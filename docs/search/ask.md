@@ -255,11 +255,11 @@ Chat models write Markdown, with formulas in LaTeX. Both apps show what it means
 
 | Item (*Settings → Finding files → Details*) | Key | Type, default | Does |
 |---|---|---|---|
-| *Chat model* | `[search] ask_model` | string, `""` | The model that writes the answers: a server's (`qwen3:8b`) or a built-in one (`builtin:qwen3-1.7b`, `builtin:qwen3-4b`, `builtin:qwen3-14b`, [Ask without a server](ask-builtin.md)). Empty: Ask is not set up |
+| *Chat model* | `[search] ask_model` | string, `""` | The model that writes the answers: a server's (`qwen3:8b`) or a built-in one (`builtin:qwen3-1.7b`, `builtin:qwen3-4b`, `builtin:qwen3-14b`, or any GGUF file on Hugging Face as `builtin:owner/repository/file.gguf`, [Ask without a server](ask-builtin.md)). Empty: Ask is not set up |
 | *Chat model*, the list | none | | Every model Ask can take, by where it runs, the recommended one and those *slow here* marked; a built-in one is downloaded when picked. Deleting is under [Built-in models](models.md) |
 | *Chat server* | `[search] ask_url` | string, `""` | The address of a server that only chats; empty: Ask uses the server that makes the vectors ([A chat-only server](#a-chat-only-server)) |
 | *Chat server speaks* | `[search] ask_engine` | `"openai"` / `"ollama"`, `"openai"` | What the chat server speaks; used only when *Chat server* is set |
-| *Chat server's API key from the environment variable* | `[search] ask_key_env` | string, `""` | The variable that holds the chat server's key (OpenAI API only); the key itself is never in `config.toml` |
+| *Chat server's API key from the environment variable* | `[search] ask_key_env` | string, `""` | The variable that holds the chat server's key (OpenAI API only); the key itself is never in `config.toml`. On macOS Coxswain reads it once and wipes it from its own environment, so programs started from Coxswain do not get it ([program plugins](../plugins/programs.md#the-sandbox)) |
 | *Model for code questions* | `[search] ask_code_model` | string, `""` | The chat model for questions about code, on Ask's server (the *Chat server* when set); empty (*Same as Ask*): Ask's own ([A model for code questions](ask-code.md#a-model-for-code-questions)) |
 | *Let the model think first* | `[search] ask_think` | bool, `false` | Off: a model that thinks first (Qwen3, DeepSeek-R1, …) is asked not to. On: it thinks, many seconds before the first word ([Thinking](#thinking)) |
 | *Context for a server's model (tokens)* | `[search] ask_context` | number, `8192` (2,048 to 131,072) | The tokens a server's chat model is given, sources, question and answer together. Ollama is asked for this context (`num_ctx`); an OpenAI-style server must be set to at least as much. Not for the built-in models ([How much it reads](#how-much-it-reads)) |
@@ -436,7 +436,9 @@ disk.
 
 Yes: choose the [built-in chat model](ask-builtin.md) in step 4 of the guide, or in the
 *Chat model* list in Settings, or run `coxswain --meaning ask builtin:qwen3-1.7b`. It is downloaded
-once (1.0 GB) and runs on a Mac's GPU, or slowly on the processor elsewhere.
+once (1.0 GB) and runs on a Mac's GPU, or slowly on the processor elsewhere. Any other GGUF model
+on Hugging Face of an architecture it runs can be named instead ([Any model from Hugging
+Face](ask-builtin.md#any-model-from-hugging-face)).
 
 #### How do I switch Ask to another model?
 

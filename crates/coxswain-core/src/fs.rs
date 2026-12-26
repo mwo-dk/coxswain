@@ -52,6 +52,36 @@ pub fn open_regular(path: &Path) -> io::Result<fs::File> {
     Ok(f)
 }
 
+/// The text of the small file at `path` (a state file a repository or a working copy keeps),
+/// read through `open_regular`: a FIFO or a device is an error at once, never a wait, and a
+/// file longer than `cap` bytes is an error (`InvalidData`) after `cap` and one more are read,
+/// never read to its end. Text that is not UTF-8 is an error too, as with `read_to_string`.
+pub(crate) fn read_small(path: &Path, cap: u64) -> io::Result<String> {
+    let mut buf = Vec::new();
+    io::Read::read_to_end(&mut io::Read::take(open_regular(path)?, cap.saturating_add(1)), &mut buf)?;
+    if buf.len() as u64 > cap {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
+    }
+    String::from_utf8(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// A test's FIFO at `p`: opened for reading, it waits for a writer for ever.
+#[cfg(all(test, unix))]
+pub(crate) fn fifo(p: &Path) {
+    let c = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str())).unwrap();
+    // SAFETY: a valid C string.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "{}", p.display());
+}
+
+/// `f`'s result, run on a thread of its own: a test's proof that `f` returns, never waiting on
+/// a FIFO. The limit only guards against the hang a failure would be.
+#[cfg(all(test, unix))]
+pub(crate) fn returns<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(f()));
+    rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).expect("it waited on a FIFO")
+}
+
 fn is_zero(n: &u64) -> bool {
     *n == 0
 }
@@ -137,19 +167,42 @@ pub(crate) fn passing(path: &Path) -> PathBuf {
 
 /// `bytes` as the new content of `path`, through a file beside it, so a failed write never
 /// leaves a half-written `path` (and the file beside it is removed); with `own`, readable by the
-/// user alone, as `private` makes it.
+/// user alone, as `private` makes it. Without, `path` keeps its permission bits, and a new one is
+/// readable by the user alone too: the config may hold a mirror's login (#1814). On Windows a new
+/// file has its folder's access list, which in the user's profile is theirs alone.
 pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = passing(path);
+    #[cfg(unix)]
+    let old = fs::metadata(path).ok();
     let done = (|| {
         if own {
             private(dir, None)?;
         } else {
             fs::create_dir_all(dir)?;
         }
-        // On the disk before it takes the name: a crash never leaves an empty file there.
-        let mut f = fs::File::create(&tmp)?;
+        // On the disk before it takes the name: a crash never leaves an empty file there. For
+        // this user alone from the start, never readable by others for a moment.
+        let mut new = fs::OpenOptions::new();
+        new.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+        let mut f = new.open(&tmp)?;
         io::Write::write_all(&mut f, bytes)?;
+        // The old file's bits, and its group where this user may give it; where not, nothing
+        // for the group. Made 0600 already, so a new file needs no change (nor a disk that
+        // takes none).
+        #[cfg(unix)]
+        if let Some(old) = old.filter(|_| !own) {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let mut mode = old.permissions().mode() & 0o777;
+            if old.gid() != f.metadata()?.gid() && std::os::unix::fs::fchown(&f, None, Some(old.gid())).is_err() {
+                mode &= 0o707;
+            }
+            if mode != 0o600 {
+                f.set_permissions(fs::Permissions::from_mode(mode))?;
+            }
+        }
         f.sync_all()?;
         drop(f);
         if own {
@@ -260,6 +313,13 @@ pub fn list_with_archive(
     list_inner(dir, show_hidden, false)
 }
 
+/// `list`, but an entry of a folder on disk that cannot be looked at (no search permission on
+/// the folder, a disk that dropped out after its names were read) fails the whole listing
+/// instead of being left out: for Compare folders, where a folder read in part is not the same.
+pub fn list_strict(dir: &Path, show_hidden: bool) -> io::Result<Vec<Entry>> {
+    list_full(dir, show_hidden, false, true).map(|(entries, _)| entries)
+}
+
 /// `list_with_archive` as a panel holds it: an entry's path is left out (empty) where it is
 /// `dir` joined with its name, as it is for nearly all, so a folder of millions holds each name
 /// once and not its whole path too. `Entry::path_in` gives it back.
@@ -277,7 +337,7 @@ fn lean(dir: &Path, entries: &mut [Entry]) {
 }
 
 fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
-    let (mut all, inside) = list_full(dir, show_hidden, lean_paths)?;
+    let (mut all, inside) = list_full(dir, show_hidden, lean_paths, false)?;
     if lean_paths {
         lean(dir, &mut all);
     }
@@ -285,8 +345,9 @@ fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Ve
 }
 
 /// `lean_paths`: the two that can be millions (a folder on disk, one in an archive) leave the
-/// paths out as they are made, so they are never all held at once.
-fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
+/// paths out as they are made, so they are never all held at once. `strict`: an entry that
+/// cannot be looked at fails the listing rather than being skipped.
+fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool, strict: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
     if !dir.is_dir()
         && let Some(at) = crate::history::split(dir)
     {
@@ -342,7 +403,11 @@ fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec
         // Entries can vanish between readdir and stat; skip them.
         // A name that is not UTF-8 is shown changed: its own path is kept, joined it would be another.
         let lossless = lean_paths && de.file_name().to_str().is_some();
-        if let Ok(mut e) = Entry::from_path(de.path(), name, de.metadata())
+        let e = Entry::from_path(de.path(), name, de.metadata());
+        if strict && let Err(err) = e {
+            return Err(err);
+        }
+        if let Ok(mut e) = e
             && (show_hidden || !e.hidden)
         {
             if lossless {
@@ -963,7 +1028,7 @@ fn copy_entry(src: &Path, to: &Path) -> io::Result<()> {
             crate::t!("err.exists", "path" => to.display()),
         ))
     } else {
-        copy_file(src, to, false)
+        copy_file(src, to, false).map(drop)
     }
 }
 
@@ -1062,14 +1127,20 @@ thread_local! {
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// A test's other user, called once with the passing name of a small file's copy, before
+    /// it is made.
+    static PASSING_FILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The file `src` to `to`, which is not there. `sync`: written through to the disk before it
 /// returns, for a move that deletes the original next. Written under a passing name beside `to`
 /// and renamed when whole: a copy that fails half way (a full disk) or is stopped leaves nothing,
 /// so trying again is not refused as "exists", and a `to` that is there (`src` itself, seen
-/// through another mount) is never opened, so never emptied.
-fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
+/// through another mount) is never opened, so never emptied. Dated and given its mode through
+/// its own handle before it is named; once named, what stands at `to` must still be that copy
+/// (`Id`), else it is refused and the name taken back (#1848). The copy's `Id`, for a move's
+/// steps after it.
+fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<Id> {
     #[cfg(test)]
     {
         let n = COPIES.get() + 1;
@@ -1086,25 +1157,188 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
     // which are.
     if meta.len() <= STEP && !(sync && cfg!(windows)) {
         let tmp = beside(to);
-        let r = fs::copy(src, &tmp).and_then(|_| {
-            #[cfg(unix)]
-            if sync {
-                sync_file(&fs::File::open(&tmp)?)?;
-            }
-            put(&tmp, to)
-        });
+        #[cfg(test)]
+        if let Some(plant) = PASSING_FILE.take() {
+            plant(&tmp);
+        }
+        // Something already at the passing name is not ours: refused, and left where it is.
+        let r = match copy_whole(src, &tmp, &meta, sync) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(&tmp)),
+            made => made.and_then(|id| put(&tmp, to).map(|()| id)),
+        };
         if r.is_err() {
             let _ = fs::remove_file(&tmp);
         }
-        r?;
+        still_ours(to, r?)
     } else {
-        copy_in_steps(src, to, &meta, sync)?;
+        still_ours(to, copy_in_steps(src, to, &meta, sync)?)
     }
-    // The original's date (Windows and macOS copy it themselves). As the owner, a file
-    // open for reading may be dated, a read-only one too.
+}
+
+/// A copy as its own handle saw it once whole: which file it is on its disk (device and inode
+/// on unix, volume serial and file index on Windows), its length, date, owner (unix) and number
+/// of names. Always read: a copy whose own cannot be read is refused, never left unchecked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Id {
+    file: (u64, u64),
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    owner: u32,
+    names: u64,
+}
+
+/// The `Id` of the open file `f`.
+fn id_of(f: &fs::File) -> io::Result<Id> {
+    let m = f.metadata()?;
     #[cfg(unix)]
-    let _ = meta.modified().and_then(|t| fs::File::open(to)?.set_modified(t));
-    Ok(())
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(Id { file: (m.dev(), m.ino()), len: m.len(), modified: m.modified().ok(), owner: m.uid(), names: m.nlink() })
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+        // SAFETY: an open handle and a structure the call fills.
+        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { GetFileInformationByHandle(f.as_raw_handle(), &mut info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let file = (u64::from(info.dwVolumeSerialNumber), u64::from(info.nFileIndexHigh) << 32 | u64::from(info.nFileIndexLow));
+        Ok(Id { file, len: m.len(), modified: m.modified().ok(), owner: 0, names: u64::from(info.nNumberOfLinks) })
+    }
+}
+
+/// The `Id` of what stands at `p` itself, a link not followed; `None` when it is no plain file
+/// (a link, a folder).
+fn id_at(p: &Path) -> io::Result<Option<Id>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = fs::symlink_metadata(p)?;
+        Ok(m.is_file().then(|| Id { file: (m.dev(), m.ino()), len: m.len(), modified: m.modified().ok(), owner: m.uid(), names: m.nlink() }))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES};
+        let f = fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).open(p)?;
+        if !f.metadata()?.is_file() {
+            return Ok(None);
+        }
+        id_of(&f).map(Some)
+    }
+}
+
+/// Whether what stands at `to` is the copy `id`: a plain file (never a link or a folder), that
+/// same file, or, on a disk that numbers a file anew when it is named (FAT on the BSDs, a FUSE
+/// disk without fixed numbers such as sshfs), a plain file of the copy's owner (as the disk
+/// shows it) with no other name, of the copy's length and date. Another user's link, file or
+/// second name of one of ours is not.
+fn is_copy(id: &Id, to: &Path) -> io::Result<bool> {
+    let Some(at) = id_at(to)? else { return Ok(false) };
+    // Some FUSE disks give no count of names (0).
+    Ok(at.file == id.file || at.len == id.len && at.modified == id.modified && at.owner == id.owner && at.names <= 1)
+}
+
+/// `id`, when what stands at `to` is that copy (`is_copy`). Otherwise another user, in a folder
+/// they may write that is not sticky, renamed the finished copy away and put something (a link)
+/// at its passing name before it was named: that is refused, and the name it got taken back, so
+/// no step by name (a move's attributes, its checks) reaches another file (#1848).
+fn still_ours(to: &Path, id: Id) -> io::Result<Id> {
+    if !is_copy(&id, to)? {
+        if !fs::symlink_metadata(to)?.is_dir() {
+            let _ = remove_entry(to);
+        }
+        return Err(exists(to));
+    }
+    Ok(id)
+}
+
+/// A small file `src` whole to its passing name `tmp`, made anew: anything already there, a link
+/// another user planted at the name included, fails the copy and is never written through
+/// (#1787). For this user alone while it is written, then `src`'s mode, as `copy_in_steps` does.
+fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Result<Id> {
+    // Windows' own copy, which keeps a file's streams (where it came from) and attributes, told
+    // to fail on anything at the name. A move does not come here.
+    #[cfg(windows)]
+    {
+        let _ = (meta, sync);
+        let (from, into) = (wide_path(src)?, wide_path(tmp)?);
+        if unsafe { windows_sys::Win32::Storage::FileSystem::CopyFileW(from.as_ptr(), into.as_ptr(), 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Which file the system made, read at once (not through a link): `still_ours` checks it
+        // after the name.
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES};
+            let f = fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).open(tmp)?;
+            if !f.metadata()?.is_file() {
+                return Err(exists(tmp));
+            }
+            id_of(&f)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let from = fs::File::open(src)?;
+        // A clone where the disk can (APFS), which makes the name anew too.
+        #[cfg(target_vendor = "apple")]
+        {
+            use std::os::fd::AsRawFd;
+            let name = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(tmp.as_os_str()))?;
+            // Owned by this user even when run as root (`CLONE_NOOWNERCOPY`).
+            if unsafe { libc::fclonefileat(from.as_raw_fd(), libc::AT_FDCWD, name.as_ptr(), 0x0002) } == 0 {
+                // A clone has the original's date already; never through a link at its name.
+                use std::os::unix::fs::OpenOptionsExt;
+                let clone = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(tmp)?;
+                // Read by its name, so only taken as the clone when it can be nothing else: a
+                // plain file of this user's with no other name, as long as the original.
+                use std::os::unix::fs::MetadataExt;
+                let m = clone.metadata()?;
+                // As long as the original now: a file that grows (a log) has grown meanwhile.
+                // SAFETY: geteuid cannot fail.
+                if !m.is_file() || m.nlink() != 1 || m.uid() != unsafe { libc::geteuid() } || m.len() != from.metadata()?.len() {
+                    return Err(exists(tmp));
+                }
+                if sync {
+                    sync_file(&clone)?;
+                }
+                return id_of(&clone);
+            }
+        }
+        let mut new = fs::OpenOptions::new();
+        new.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
+        let out = new.open(tmp)?;
+        // The data and, as the system's own copy does, extended attributes and ACLs.
+        #[cfg(target_vendor = "apple")]
+        {
+            use std::os::fd::AsRawFd;
+            if unsafe { libc::fcopyfile(from.as_raw_fd(), out.as_raw_fd(), std::ptr::null_mut(), libc::COPYFILE_METADATA | libc::COPYFILE_DATA) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        // `copy_file_range` on Linux, a clone where the disk can.
+        #[cfg(not(target_vendor = "apple"))]
+        io::copy(&mut &from, &mut &out)?;
+        // The original's date, through the copy's own handle, never by its name; where the
+        // disk refuses one (some shares), the copy stands undated, as before.
+        if let Ok(t) = meta.modified() {
+            let _ = out.set_modified(t);
+        }
+        #[cfg(unix)]
+        out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(
+            std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777,
+        ))?;
+        // Its mode on the disk too: a move deletes the original next.
+        if sync {
+            sync_file(&out)?;
+        }
+        id_of(&out)
+    }
 }
 
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
@@ -1113,7 +1347,7 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<()> {
 // ponytail: the system's clone, and on macOS and Windows a file's extended attributes and
 // streams, are given up for Stop; copyfile(3) and CopyFileExW with their progress callbacks
 // would keep them.
-fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, sync: bool) -> io::Result<()> {
+fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, sync: bool) -> io::Result<Id> {
     use std::io::{Read, Seek, Write};
     let tmp = beside(to);
     let mut from = fs::File::open(src)?;
@@ -1159,8 +1393,9 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, sync: bool) -> io::
             p.set_readonly(meta.permissions().readonly());
             out.set_permissions(p)?;
         }
+        let id = id_of(&out)?;
         drop(out);
-        put(&tmp, to)
+        put(&tmp, to).map(|()| id)
     })();
     if r.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -1555,15 +1790,38 @@ fn refusal(name: &std::ffi::OsStr) -> String {
 /// a user keeps a group they are in), each where the disk and the user's rights allow.
 /// What the disks refuse is not asked again in that operation (`refusals_once`).
 fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
+    keep_on(meta, src, to, None);
+}
+
+/// `keep`, only while `to` is the file `id` names (when it is known): a move's copy whose name
+/// another user took meanwhile gets nothing (#1848). A file's mode is set through a handle
+/// opened without following a link and found to be that copy, never by its name.
+fn keep_on(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) {
     #[cfg(unix)]
     REFUSED.with_borrow_mut(|kept| {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let mut once = Refused::default();
         let refused = kept.as_mut().unwrap_or(&mut once);
         // The owner first, and only when it differs: a change of owner takes the copy's
         // set-user and set-group bits (and a file's capabilities) away, given back below.
         let Ok(copy) = fs::symlink_metadata(to) else { return };
+        if id.is_some_and(|id| !is_copy(&id, to).unwrap_or(false)) {
+            return;
+        }
         let bits = copy.permissions().mode() & 0o7777;
+        let chmod = |mode: u32| {
+            // For reading, else (a copy its owner may not read) for writing, never emptied.
+            let open = |read: bool| fs::OpenOptions::new().read(read).write(!read).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(to);
+            open(true)
+                .or_else(|e| if e.kind() == io::ErrorKind::PermissionDenied { open(false) } else { Err(e) })
+                .and_then(|f| {
+                    let m = f.metadata()?;
+                    if (m.dev(), m.ino()) != (copy.dev(), copy.ino()) {
+                        return Err(exists(to));
+                    }
+                    f.set_permissions(fs::Permissions::from_mode(mode))
+                })
+        };
         let pair = (copy.dev(), meta.uid(), meta.gid());
         let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid()) && !refused.owners.contains(&pair) && {
             #[cfg(test)]
@@ -1587,7 +1845,7 @@ fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
                     let names: Vec<_> = names.filter(|n| !refused.set.contains(&space(n))).collect();
                     // A read-only file takes no `user.*` attribute (Linux): writable while they
                     // are set, and only when it has any to set.
-                    let opened = !names.is_empty() && copy.is_file() && bits & 0o200 == 0 && fs::set_permissions(to, fs::Permissions::from_mode(bits | 0o200)).is_ok();
+                    let opened = !names.is_empty() && copy.is_file() && bits & 0o200 == 0 && chmod(bits | 0o200).is_ok();
                     for n in names {
                         let space = space(&n);
                         if let Ok(Some(v)) = xattr::get(src, &n)
@@ -1597,18 +1855,18 @@ fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
                         }
                     }
                     if opened && !chowned {
-                        let _ = fs::set_permissions(to, fs::Permissions::from_mode(bits));
+                        let _ = chmod(bits);
                     }
                 }
             }
         }
         // The copy's own bits again (a folder gets its own after its files are in).
         if chowned && copy.is_file() {
-            let _ = fs::set_permissions(to, fs::Permissions::from_mode(bits));
+            let _ = chmod(bits);
         }
     });
     #[cfg(not(unix))]
-    let _ = (meta, src, to);
+    let _ = (meta, src, to, id);
 }
 
 /// A move that ends by a panic still gives the folders it opened their own mode.
@@ -1664,15 +1922,22 @@ fn put_back(log: &mut Moved) -> bool {
 /// One file (or link) of `move_across`. When anything fails, the original stays and the copy
 /// goes.
 fn move_file(src: &Path, to: &Path, before: &fs::Metadata) -> io::Result<()> {
-    if before.is_file() {
-        copy_file(src, to, true)?;
+    let id = if before.is_file() {
+        Some(copy_file(src, to, true)?)
     } else {
         copy_entry(src, to)?;
-    }
-    keep(before, src, to);
+        None
+    };
+    keep_on(before, src, to, id);
     let checked = (|| {
         let (now, copy) = (fs::symlink_metadata(src)?, fs::symlink_metadata(to)?);
-        // Changed while it was copied, or the copy is short: the original stays.
+        // Changed while it was copied, or the copy is short, or no longer the copy at all
+        // (another user's link put at its name, #1848): the original stays.
+        if let Some(id) = id
+            && !is_copy(&id, to)?
+        {
+            return Err(exists(to));
+        }
         if before.is_file()
             && (copy.len() != before.len()
                 || now.len() != before.len()
@@ -3669,6 +3934,151 @@ mod tests {
         assert!(name.starts_with(&format!(".{}", "é".repeat(90))));
     }
 
+    /// A copy's identity is read on every system (Windows: its volume and file index), and a
+    /// name that holds another file is refused and taken back (#1848); a small copy and a
+    /// large one each come out under their name, checked.
+    #[test]
+    fn a_copy_is_named_only_while_it_is_still_that_copy() {
+        let d = super::Scratch::named("copy-id");
+        let (a, b) = (d.join("a"), d.join("b"));
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        std::fs::write(&b, "bb").unwrap();
+        let id = super::id_of(&std::fs::File::open(&a).unwrap()).unwrap();
+        assert_eq!(super::id_at(&a).unwrap(), Some(id));
+        assert_eq!(super::still_ours(&a, id).unwrap(), id);
+        assert_eq!(super::still_ours(&b, id).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert!(std::fs::symlink_metadata(&b).is_err(), "taken back");
+        // A disk that numbers a file anew when it is named: a plain file of ours, with no other
+        // name, of the copy's length and date, is the copy; with a second name it is not.
+        #[cfg(unix)]
+        {
+            let c = d.join("c");
+            std::fs::write(&c, "a").unwrap();
+            if let Some(t) = id.modified {
+                std::fs::File::options().write(true).open(&c).unwrap().set_modified(t).unwrap();
+            }
+            assert!(super::is_copy(&id, &c).unwrap());
+            std::fs::hard_link(&c, d.join("c2")).unwrap();
+            assert!(!super::is_copy(&id, &c).unwrap());
+            std::os::unix::fs::symlink(&a, d.join("l")).unwrap();
+            assert!(!super::is_copy(&id, &d.join("l")).unwrap());
+            // Another owner's file of that length and date is not; a copy the disk shows under
+            // another owner (sshfs) is, when the copy's own handle showed that owner too.
+            std::fs::remove_file(d.join("c2")).unwrap();
+            assert!(super::is_copy(&id, &c).unwrap());
+            assert!(!super::is_copy(&super::Id { owner: id.owner + 1, ..id }, &c).unwrap());
+        }
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "a");
+        for (name, len) in [("small", 5u64), ("large", super::STEP + 1)] {
+            let src = d.join(format!("{name}.src"));
+            std::fs::write(&src, "12345").unwrap();
+            std::fs::File::options().write(true).open(&src).unwrap().set_len(len).unwrap();
+            let to = d.join(name);
+            let id = super::copy_file(&src, &to, false).unwrap();
+            assert_eq!(super::id_at(&to).unwrap().map(|i| i.file), Some(id.file), "{name}");
+            assert_eq!(std::fs::metadata(&to).unwrap().len(), len, "{name}");
+        }
+    }
+
+    /// Another user, in a folder they may write that is not sticky, renames a finished copy
+    /// away and puts a link to a file of ours at its passing name before it is named: the copy
+    /// is refused, the name it got is taken back, and the file the link leads to keeps its date
+    /// and mode, for a small and a large copy and for a move across disks (#1848).
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_swapped_for_a_link_before_its_name_reaches_nothing_else() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("copy-swapped");
+        let victim = d.join("victim");
+        std::fs::write(&victim, "mine").unwrap();
+        std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let now = std::fs::metadata(&victim).unwrap().modified().unwrap();
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        // Right before a name is given: the passing file beside it moved away, a link put there.
+        super::MEANWHILE.set(Some(|to| {
+            let dir = to.parent().unwrap();
+            let prefix = format!(".{}.coxswain-tmp-", to.file_name().unwrap().to_string_lossy());
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.file_name().unwrap().to_string_lossy().starts_with(&prefix) && !p.is_symlink() {
+                    std::fs::rename(&p, dir.join("stolen")).unwrap();
+                    std::os::unix::fs::symlink(dir.join("victim"), &p).unwrap();
+                    let _ = std::fs::remove_file(dir.join("stolen"));
+                }
+            }
+        }));
+        for (name, len) in [("small", 5u64), ("large", super::STEP + 1)] {
+            let src = d.join(format!("{name}.src"));
+            std::fs::write(&src, "12345").unwrap();
+            std::fs::File::options().write(true).open(&src).unwrap().set_len(len).unwrap();
+            std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o644)).unwrap();
+            std::fs::File::open(&src).unwrap().set_modified(old).unwrap();
+            let to = d.join(name);
+            let r = super::copy_file(&src, &to, false);
+            assert_eq!(r.unwrap_err().kind(), io::ErrorKind::AlreadyExists, "{name}");
+            assert!(std::fs::symlink_metadata(&to).is_err(), "{name}: the name is taken back");
+            let v = std::fs::metadata(&victim).unwrap();
+            assert_eq!((v.modified().unwrap(), v.permissions().mode() & 0o777), (now, 0o600), "{name}");
+            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine");
+        }
+        // A move across disks: the original stays, the file the link leads to is not touched.
+        let src = d.join("moved.src");
+        std::fs::write(&src, "12345").unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o444)).unwrap();
+        let _ = xattr::set(&src, "user.coxswain", b"kept");
+        super::ACROSS.set(true);
+        let mut left = false;
+        let r = super::bin_move(&src, &d.join("moved"), &mut left);
+        super::ACROSS.set(false);
+        super::MEANWHILE.set(None);
+        assert!(r.is_err());
+        assert_eq!(std::fs::read_to_string(&src).unwrap(), "12345");
+        assert!(std::fs::symlink_metadata(d.join("moved")).is_err());
+        let v = std::fs::metadata(&victim).unwrap();
+        assert_eq!((v.modified().unwrap(), v.permissions().mode() & 0o777), (now, 0o600));
+        assert!(xattr::get(&victim, "user.coxswain").unwrap_or(None).is_none());
+    }
+
+    /// A link another user planted at a small file's passing name is never written through: the
+    /// copy fails and the link's target keeps its bytes, for a copy and for a move's copy alike
+    /// (#1787). Without a plant the copy has the original's bytes and mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_small_copy_never_writes_through_a_link_at_its_passing_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("small-planted");
+        let src = d.join("a.txt");
+        std::fs::write(&src, "new bytes").unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o640)).unwrap();
+        let meta = std::fs::metadata(&src).unwrap();
+        let link: fn(&Path) = |at| std::os::unix::fs::symlink(at.with_file_name("victim"), at).unwrap();
+        let dangling: fn(&Path) = |at| std::os::unix::fs::symlink(at.with_file_name("nowhere"), at).unwrap();
+        let file: fn(&Path) = |at| std::fs::write(at, "theirs").unwrap();
+        for sync in [false, true] {
+            let victim = d.join("victim");
+            std::fs::write(&victim, "mine").unwrap();
+            for (kind, plant) in [("link", link), ("dangling", dangling), ("file", file)] {
+                let to = d.join(format!("to-{sync}-{kind}"));
+                super::PASSING_FILE.set(Some(plant));
+                let r = super::copy_file(&src, &to, sync);
+                assert!(super::PASSING_FILE.take().is_none(), "{sync} {kind}: planted");
+                assert_eq!(r.unwrap_err().kind(), io::ErrorKind::AlreadyExists, "{sync} {kind}");
+                assert_eq!(std::fs::read_to_string(&victim).unwrap(), "mine", "{sync} {kind}");
+                assert!(!d.join("nowhere").exists(), "{sync} {kind}: made through the link");
+                assert!(!to.exists(), "{sync} {kind}");
+                // What was planted is left where it is.
+                let planted = std::fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(&format!(".to-{sync}-{kind}.coxswain-tmp-"))).count();
+                assert_eq!(planted, 1, "{sync} {kind}");
+            }
+            super::copy_whole(&src, &d.join(format!("plain-{sync}")), &meta, sync).unwrap();
+            let plain = d.join(format!("plain-{sync}"));
+            assert_eq!(std::fs::read_to_string(&plain).unwrap(), "new bytes", "{sync}");
+            assert_eq!(std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777, 0o640, "{sync}");
+            std::fs::remove_file(&victim).unwrap();
+        }
+    }
+
     /// A disk's top folder the user cannot write (another disk mounted at a folder root
     /// owns) has no bin of the user's: what would go there goes to the home bin. A bin another
     /// user could lead elsewhere is never used (the spec's checks): a `.Trash` that is a link or
@@ -5037,6 +5447,25 @@ mod tests {
         fs::remove_dir(&there).unwrap();
         super::put(&folder, &there).unwrap();
         assert!(there.is_dir() && !folder.exists());
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A small file is read whole; one past the cap, a pipe, a folder or an endless device is
+    /// an error at once.
+    #[cfg(unix)]
+    #[test]
+    fn fs_read_small_reads_only_small_plain_files() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = tmp("small");
+        fs::write(d.join("four"), "four").unwrap();
+        assert_eq!(read_small(&d.join("four"), 4).unwrap(), "four");
+        assert_eq!(read_small(&d.join("four"), 3).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let pipe = std::ffi::CString::new(d.join("pipe").as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        assert!(read_small(&d.join("pipe"), 4).is_err());
+        assert!(read_small(&d, 4).is_err());
+        assert!(read_small(Path::new("/dev/zero"), 4).is_err());
+        assert_eq!(read_small(&d.join("none"), 4).unwrap_err().kind(), io::ErrorKind::NotFound);
         fs::remove_dir_all(d).unwrap();
     }
 

@@ -349,8 +349,67 @@ pub(crate) static SERVING: AtomicBool = AtomicBool::new(false);
 /// A request longer than this is nobody's: the connection is dropped, so a stray process on the
 /// machine cannot make the helper swallow memory.
 const LINE_MAX: u64 = 1 << 20;
-/// How long a connection has to say hello; an app does so at once.
+/// How long a connection has, in all, to say hello; an app does so at once. A deadline, not a
+/// wait for each read: a stranger sending a byte now and then is cut off all the same.
 const HELLO_WAIT: Duration = Duration::from_secs(5);
+/// The longest hello: a token, a version and a number.
+const HELLO_MAX: u64 = 4 << 10;
+/// Connections that have not said hello, at most: for one more the one waiting longest is
+/// closed, so another program on the machine cannot take all the helper's threads and
+/// descriptors, nor keep an app out by filling the places (an app says hello at once).
+const UNGREETED_MOST: usize = 16;
+
+/// The connections that have not said hello, oldest first, each with a number of its own.
+#[derive(Clone, Default)]
+struct Waiting(Arc<Mutex<(u64, std::collections::VecDeque<(u64, TcpStream)>)>>);
+
+impl Waiting {
+    /// `stream` in the queue, the oldest closed when the queue is full; `None` when the stream
+    /// cannot be kept (no descriptor for its copy).
+    fn take(&self, stream: &TcpStream) -> Option<Ungreeted> {
+        let copy = stream.try_clone().ok()?;
+        let mut w = self.0.lock().unwrap();
+        while w.1.len() >= UNGREETED_MOST {
+            if let Some((_, old)) = w.1.pop_front() {
+                // Its read ends now, or at its deadline at the latest.
+                let _ = old.shutdown(std::net::Shutdown::Both);
+            }
+        }
+        w.0 += 1;
+        let id = w.0;
+        w.1.push_back((id, copy));
+        Some(Ungreeted(id, self.clone()))
+    }
+}
+
+/// One connection that has not said hello yet, out of the queue when it says hello or ends.
+struct Ungreeted(u64, Waiting);
+
+impl Drop for Ungreeted {
+    fn drop(&mut self) {
+        self.1 .0.lock().unwrap().1.retain(|(id, _)| *id != self.0);
+    }
+}
+
+/// A connection whose every read gets only what is left of the time until `until`, while that
+/// is set; then it times out without reading.
+struct Until {
+    stream: TcpStream,
+    until: Option<Instant>,
+}
+
+impl Read for Until {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(until) = self.until {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.stream.set_read_timeout(Some(left))?;
+        }
+        self.stream.read(buf)
+    }
+}
 
 /// 128 bits from the system's random source, as hex.
 fn token() -> String {
@@ -374,6 +433,13 @@ fn is_token(theirs: &str, token: &str) -> bool {
 /// Be the helper: serve until no app has asked for `LINGER`. Returns at once when another
 /// helper already runs.
 pub fn serve() -> io::Result<()> {
+    // The keys an app handed it, then its settings, which wipe those its environment holds
+    // (`secret_env`): first of all, before it starts a thread or a program.
+    crate::secret_env::take_handed();
+    let search = Config::load_search();
+    // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
+    // `[search]` the one kept even when the rest is refused.
+    let loaded = Config::load();
     SERVING.store(true, Ordering::Relaxed);
     PROGRAM.get_or_init(|| std::env::current_exe().ok().and_then(|p| Some((program(&p)?, p))));
     // Not one that grows without end, when a helper fails again and again.
@@ -385,7 +451,7 @@ pub fn serve() -> io::Result<()> {
         "helper starts, process {}",
         std::process::id()
     ));
-    let served = serve_here();
+    let served = serve_here(search, loaded);
     if let Err(e) = &served {
         note(format_args!("helper stops: {e}"));
     }
@@ -430,7 +496,7 @@ fn replaced(was: &Program, path: &Path) -> bool {
     program(path).as_ref() != Some(was)
 }
 
-fn serve_here() -> io::Result<()> {
+fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Result<()> {
     crate::fs::lock_down();
     // Started by launchd, the helper has the bare system PATH, without the programs that read
     // more (Homebrew's tesseract, pdftotext).
@@ -438,10 +504,6 @@ fn serve_here() -> io::Result<()> {
         crate::tools::login_path();
     }
     let dir = folder().ok_or_else(|| io::Error::other("no cache folder"))?;
-    let search = Config::load_search();
-    // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
-    // `[search]` the one kept even when the rest is refused.
-    let loaded = Config::load();
     // Which plugin reads which type of file (#1288), as the apps have it, read again as each
     // scan begins; when config.toml does not load, not known: what plugins read in the store
     // is left as it is.
@@ -574,8 +636,22 @@ fn serve_in(
             last.clone(),
             text_roots.clone(),
         );
+        let ungreeted = Waiting::default();
         std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
+            for stream in listener.incoming() {
+                let stream = match stream {
+                    Ok(stream) => stream,
+                    // Out of descriptors, mostly: some come back as connections end.
+                    Err(_) => {
+                        std::thread::sleep(Duration::from_millis(100));
+                        continue;
+                    }
+                };
+                // Out of descriptors for its copy: closed, as an accept error would be.
+                let Some(waiting) = ungreeted.take(&stream) else {
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                };
                 let (index, store, roots, token, proof, clients, quit, last, counted) = (
                     index.clone(),
                     store.clone(),
@@ -587,8 +663,9 @@ fn serve_in(
                     last.clone(),
                     counted.clone(),
                 );
-                std::thread::spawn(move || {
-                    clients.fetch_add(1, Ordering::SeqCst);
+                let spawned = std::thread::Builder::new().spawn(move || {
+                    // A client from its hello on: until then it keeps no helper here.
+                    let mut waiting = Some(waiting);
                     let _ = answer(
                         ours,
                         stream,
@@ -599,10 +676,21 @@ fn serve_in(
                         &proof,
                         &quit,
                         &counted,
+                        &mut || {
+                            waiting = None;
+                            clients.fetch_add(1, Ordering::SeqCst);
+                        },
                     );
-                    clients.fetch_sub(1, Ordering::SeqCst);
-                    *last.lock().unwrap() = Instant::now();
+                    if waiting.is_none() {
+                        clients.fetch_sub(1, Ordering::SeqCst);
+                        *last.lock().unwrap() = Instant::now();
+                    }
                 });
+                // No thread to be had: the connection is closed, and its count goes with it.
+                if let Err(e) = spawned {
+                    note_once(format!("a connection was closed: no thread for it ({e})"));
+                    std::thread::sleep(Duration::from_millis(100));
+                }
             }
         });
     }
@@ -745,18 +833,28 @@ fn answer(
     proof: &str,
     quit: &AtomicBool,
     counted: &Counted,
+    greeted: &mut dyn FnMut(),
 ) -> io::Result<()> {
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(HELLO_WAIT))?;
+    #[cfg(not(test))]
+    let hello_wait = HELLO_WAIT;
+    // Scaled as a test's waits are, so a test of a connection that never says hello sees it
+    // still open whatever the machine.
+    #[cfg(test)]
+    let hello_wait = crate::test_limit(HELLO_WAIT);
     let mut out = stream.try_clone()?;
-    let mut from = BufReader::new(stream);
+    let mut from = BufReader::new(Until {
+        stream,
+        until: Some(Instant::now() + hello_wait),
+    });
     let mut said_hello = false;
     // The app's version: a reply it could not read is sent in the form it knows.
     let mut app_version = String::new();
     let mut line = String::new();
     loop {
         line.clear();
-        if (&mut from).take(LINE_MAX).read_line(&mut line)? == 0 || !line.ends_with('\n') {
+        let most = if said_hello { LINE_MAX } else { HELLO_MAX };
+        if (&mut from).take(most).read_line(&mut line)? == 0 || !line.ends_with('\n') {
             return Ok(());
         }
         let reply = match serde_json::from_str(&line).map_err(io::Error::other)? {
@@ -768,9 +866,13 @@ fn answer(
                 if !is_token(&theirs, token) {
                     return Ok(());
                 }
+                if !said_hello {
+                    greeted();
+                }
                 said_hello = true;
                 app_version.clone_from(&version);
                 // An app keeps its line open for as long as it runs.
+                from.get_mut().until = None;
                 out.set_read_timeout(None)?;
                 match greet(ours, &version, protocol) {
                     // A helper on its way out sends newcomers to the next one.
@@ -920,7 +1022,7 @@ fn answer(
                 let mut gone = false;
                 let done = match crate::chat::of(&model) {
                     Some(m) => {
-                        crate::chat::ask(m, cpu, think, &earlier, &question, &sources, |text| {
+                        crate::chat::ask(&m, cpu, think, &earlier, &question, &sources, |text| {
                             gone = send(&mut out, &Reply::Piece { text: text.into() }).is_err();
                             !gone
                         })
@@ -1445,13 +1547,15 @@ impl Client {
         let Some((mut line, token, proof)) = dial(dir) else {
             return Hi::Nobody;
         };
-        let reply = exchange(
+        // Whatever listens there is heard out only for a hello's length before its proof counts.
+        let reply = exchange_within(
             &mut line,
             &Request::Hello {
                 token,
                 version: self.ours.0.into(),
                 protocol: self.ours.1,
             },
+            HELLO_MAX,
         );
         // Whatever listens on the port must show the address file's second token to be heard.
         let ours = |theirs: &Option<String>| {
@@ -1598,13 +1702,21 @@ fn dial(dir: &Path) -> Option<(Line, String, Option<String>)> {
     Some(((BufReader::new(stream.try_clone().ok()?), stream), token, proof))
 }
 
-fn exchange((from, to): &mut Line, request: &Request) -> io::Result<Reply> {
+fn exchange(line: &mut Line, request: &Request) -> io::Result<Reply> {
+    exchange_within(line, request, u64::MAX)
+}
+
+/// `exchange` with an answer of at most `most` bytes: a longer one is an error.
+fn exchange_within((from, to): &mut Line, request: &Request, most: u64) -> io::Result<Reply> {
     let mut text = serde_json::to_string(request).map_err(io::Error::other)?;
     text.push('\n');
     to.write_all(text.as_bytes())?;
     let mut line = String::new();
-    if from.read_line(&mut line)? == 0 {
+    if from.take(most).read_line(&mut line)? == 0 {
         return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    if line.len() as u64 >= most && !line.ends_with('\n') {
+        return Err(io::ErrorKind::InvalidData.into());
     }
     serde_json::from_str(&line).map_err(io::Error::other)
 }
@@ -1640,9 +1752,22 @@ pub(crate) fn launch(exe: &Path, stay: bool) -> io::Result<()> {
     if stay {
         c.arg(crate::service::STAY);
     }
-    let mut child = c.spawn()?;
+    let mut child = start(c, &Config::load_search())?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// `c` started, handed the keys `search` names on its stdin where the app has wiped them from
+/// its environment (`secret_env`, macOS): the helper makes vectors with the meaning server's
+/// key, and in its environment the key would be readable to any process (`kern.procargs2`).
+pub(crate) fn start(mut c: std::process::Command, search: &SearchConfig) -> io::Result<std::process::Child> {
+    let keys = crate::secret_env::hand_to(&mut c, search);
+    let mut child = c.spawn()?;
+    // A few hundred bytes at most, which the pipe takes whole; closed after them.
+    if let (Some(keys), Some(mut to)) = (keys, child.stdin.take()) {
+        let _ = to.write_all(&keys);
+    }
+    Ok(child)
 }
 
 fn detached(exe: &Path) -> std::process::Command {
@@ -2324,6 +2449,128 @@ mod tests {
         assert!(!alone.shared());
         // The helper may still hold the store: on Windows an open file cannot be removed.
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A connection's time to say hello is a deadline: once it is gone a read times out though
+    /// bytes wait, so a stranger sending one now and then is cut off all the same (#1804).
+    #[test]
+    fn the_time_to_say_hello_is_a_deadline() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut them = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        them.write_all(b"{").unwrap();
+        let mut until = Until {
+            stream,
+            until: Some(Instant::now()),
+        };
+        let mut buf = [0u8; 8];
+        assert_eq!(until.read(&mut buf).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        until.until = None;
+        assert_eq!(until.read(&mut buf).unwrap(), 1);
+    }
+
+    /// The helper's port, once it runs, found without connecting to it.
+    fn port_of(dir: &Path) -> u16 {
+        let wait = Instant::now();
+        loop {
+            if let Some(port) = runs_in(dir)
+                .then(|| std::fs::read_to_string(dir.join("index.addr")).ok())
+                .flatten()
+                .and_then(|t| t.lines().next()?.parse::<u16>().ok())
+            {
+                return port;
+            }
+            assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(5)), "no helper");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Places for connections that have not said hello are full of strangers: an app still comes
+    /// in, says hello and is answered, and the stranger waiting longest is closed for it while
+    /// the others wait on; an app that said hello holds no place (#1804).
+    #[test]
+    fn an_app_comes_in_when_strangers_fill_the_places() {
+        let d = tree("strangers");
+        let dir = d.join("cache");
+        helper(&d, Duration::from_secs(30))();
+        let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port_of(&dir)));
+        let hello = |line: &mut Line, token: String| {
+            exchange(
+                line,
+                &Request::Hello {
+                    token,
+                    version: VERSION.into(),
+                    protocol: PROTOCOL,
+                },
+            )
+        };
+        let strangers: Vec<TcpStream> =
+            (0..UNGREETED_MOST).map(|_| TcpStream::connect(at).unwrap()).collect();
+        // A stranger the helper has taken in is closed by nothing but the helper.
+        let open = |s: &TcpStream| {
+            let mut buf = [0u8; 1];
+            s.set_nonblocking(true).unwrap();
+            let open = matches!((&*s).read(&mut buf), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
+            s.set_nonblocking(false).unwrap();
+            open
+        };
+        // Taken in turn after them: let in, the first stranger closed for it.
+        let (mut app, token, _) = dial(&dir).unwrap();
+        assert!(matches!(hello(&mut app, token), Ok(Reply::Hello { same: true, .. })));
+        assert!(matches!(exchange(&mut app, &Request::Status), Ok(Reply::Status(_))));
+        strangers[0].set_read_timeout(Some(crate::test_limit(Duration::from_secs(5)))).unwrap();
+        let mut buf = [0u8; 1];
+        // Closed, not timed out: a time running out would prove nothing.
+        let read = (&strangers[0]).read(&mut buf);
+        assert!(
+            matches!(&read, Ok(0))
+                || matches!(&read, Err(e) if matches!(e.kind(), io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted)),
+            "the stranger waiting longest is closed"
+        );
+        // An app that said hello holds no place: the next one closes no stranger.
+        let (mut next, token, _) = dial(&dir).unwrap();
+        assert!(matches!(hello(&mut next, token), Ok(Reply::Hello { same: true, .. })));
+        assert_eq!(strangers[1..].iter().filter(|s| open(s)).count(), UNGREETED_MOST - 1);
+        assert!(matches!(exchange(&mut app, &Request::Status), Ok(Reply::Status(_))));
+        drop(strangers);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A connection that never says hello keeps no helper: one that lingers briefly leaves while
+    /// the stranger's connection is still open (#1804).
+    #[test]
+    fn a_stranger_keeps_no_helper() {
+        let d = tree("stranger-stays");
+        let dir = d.join("cache");
+        lingering(OURS, &d, Duration::from_secs(1))();
+        let port = port_of(&dir);
+        let mut stranger = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let wait = Instant::now();
+        while runs_in(&dir) {
+            assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(10)), "the helper stays");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // Gone while the stranger's line is open: not closed by its time running out.
+        stranger.set_nonblocking(true).unwrap();
+        let mut buf = [0u8; 1];
+        assert_eq!(stranger.read(&mut buf).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// An app hears out whatever answers its hello only for a hello's length (#1804).
+    #[test]
+    fn a_long_answer_to_hello_is_not_read_whole() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let to = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut them, _) = listener.accept().unwrap();
+        std::thread::spawn(move || {
+            let _ = them.write_all(&vec![b'a'; 2 << 20]);
+        });
+        let mut line = (BufReader::new(to.try_clone().unwrap()), to);
+        assert!(matches!(
+            exchange_within(&mut line, &Request::Status, HELLO_MAX),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
     }
 
     /// A helper that ended without tidying left `index.addr` behind, and something else listens

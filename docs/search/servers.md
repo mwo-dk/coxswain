@@ -143,9 +143,13 @@ questions. Use a server you trust, or one on `localhost`.
 
 In an environment variable; name that variable under *API key from the environment variable*
 (`meaning_key_env`). The variable must be set where the search helper starts: in your session, or in
-the systemd unit, LaunchAgent or autostart entry when the helper [starts with your session](helper.md). The key
-goes only to the saved *Server*. Over `http://` it travels unencrypted, as do your passages:
-use `https://` for a server on another machine.
+the systemd unit, LaunchAgent or autostart entry when the helper [starts with your session](helper.md). On
+macOS Coxswain reads it once and then wipes it from its own environment, so a plugin cannot read
+it there ([program plugins](../plugins/programs.md#the-sandbox)); a helper an app starts is handed it over a
+pipe. The key goes only to the saved *Server*: the same scheme, host and port. Another address
+typed in the setup guide, or whose models Settings lists, is asked without it, so a mistyped host
+never sees it. Over `http://` it travels unencrypted, as do your passages: use `https://` for a
+server on another machine.
 
 #### Why does switching the model start over?
 

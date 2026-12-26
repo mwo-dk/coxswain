@@ -20,6 +20,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -45,7 +47,9 @@ pub(crate) const FILES_MAX: usize = 500_000;
 /// The most tar entries read from all layers together.
 const READ_MAX: usize = 2_000_000;
 /// What one layer may unpack to: 200 times its packed size, at least 1 GiB, at most 64 GiB.
-const UNPACK_FLOOR: u64 = 1 << 30;
+/// The whole image too, its layers read to make the tree, each blob counted once however
+/// often its manifest names it: 200 times their packed sizes together, within the same bounds.
+const UNPACK_FLOOR: u64 = if cfg!(test) { 4 << 20 } else { 1 << 30 };
 const UNPACK_RATIO: u64 = 200;
 const UNPACK_MAX: u64 = 64 << 30;
 /// The most links followed resolving one path, as a kernel's ELOOP; the most path parts one
@@ -120,6 +124,23 @@ impl Store {
                 Ok((n, t)) => format!("{n}:{:?}", t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())),
                 Err(_) => "missing".into(),
             },
+        }
+    }
+
+    /// What tells one blob from another whatever it is named by: in a tar where its bytes are
+    /// (a link to it, `<id>/layer.tar`, is the same blob), in a folder the file itself (its
+    /// device and inode; elsewhere its full path in lower case, as a digest's hex may be in
+    /// either case on a disk that does not tell them apart).
+    fn identity(&self, name: &str) -> Option<String> {
+        match self {
+            Store::Tar(_, m) => m.get(name).map(|(at, n)| format!("{at}:{n}")),
+            #[cfg(unix)]
+            Store::Dir(d) => {
+                use std::os::unix::fs::MetadataExt;
+                std::fs::metadata(d.join(name)).ok().map(|m| format!("{}:{}", m.dev(), m.ino()))
+            }
+            #[cfg(not(unix))]
+            Store::Dir(d) => std::fs::canonicalize(d.join(name)).ok().map(|p| p.to_string_lossy().to_lowercase()),
         }
     }
 
@@ -503,29 +524,46 @@ fn cap(packed: u64) -> u64 {
     packed.saturating_mul(UNPACK_RATIO).clamp(UNPACK_FLOOR, UNPACK_MAX)
 }
 
+/// What all of the image may unpack to while its tree is made: `cap` of its blobs' packed
+/// sizes together, the floor once for the whole image (many tiny layers get no floor each),
+/// each blob once by what it is (`Store::identity`), not by the name it is given, so a
+/// manifest naming one blob 256 times, spelled any way, gets no more than one.
+fn image_cap(store: &Store, layers: &[(String, u64)]) -> u64 {
+    let mut seen = std::collections::HashSet::new();
+    let distinct = layers.iter().filter(|(name, _)| seen.insert(store.identity(name).unwrap_or_else(|| name.clone())));
+    cap(distinct.fold(0u64, |a, (_, n)| a.saturating_add(*n)))
+}
+
 /// A layer's tar from its start, its compression (gzip, zstd, none) found from its first
-/// bytes, and what it unpacks to capped. With `note`, the places it can be unpacked from again
-/// (`tar_index`) are noted on the way.
-fn layer(store: &Store, name: &str, packed: u64, note: Option<crate::tar_index::Points>) -> io::Result<(Box<dyn Read>, Pack)> {
-    let mut r = BufReader::new(store.open(name)?);
+/// bytes, and what it unpacks to capped, also by what is `left` for the whole image when given.
+/// With `note`, the places it can be unpacked from again (`tar_index`) are noted on the way.
+/// Read through Stop, so a layer unpacked at length stops inside it.
+fn layer(
+    store: &Store,
+    name: &str,
+    packed: u64,
+    note: Option<crate::tar_index::Points>,
+    image: Option<&Rc<Cell<u64>>>,
+) -> io::Result<(Box<dyn Read>, Pack)> {
+    let mut r = BufReader::new(crate::stop::Halting(store.open(name)?));
     let pack = pack_of(r.fill_buf()?);
     let un: Box<dyn Read> = match pack {
         Pack::Gz => Box::new(crate::tar_index::Gz::new(r, note)),
         Pack::Zst => Box::new(crate::tar_index::Zst::new(r, note)),
         Pack::Plain => Box::new(r),
     };
-    Ok((Box::new(Capped { inner: un, left: cap(packed) }), pack))
+    Ok((Box::new(Capped { inner: un, left: cap(packed), image: image.cloned() }), pack))
 }
 
 /// A layer's tar from a noted place on (`p.out` bytes into it).
 fn layer_from(store: &Store, name: &str, packed: u64, pack: Pack, p: &crate::tar_index::Point) -> io::Result<Box<dyn Read>> {
-    let src = BufReader::new(store.open_at(name, p.file)?);
+    let src = BufReader::new(crate::stop::Halting(store.open_at(name, p.file)?));
     let un: Box<dyn Read> = match pack {
         Pack::Gz => Box::new(crate::tar_index::Gz::from(src, p)),
         Pack::Zst => Box::new(crate::tar_index::Zst::from(src, p)),
         Pack::Plain => Box::new(src),
     };
-    Ok(Box::new(Capped { inner: un, left: cap(packed) }))
+    Ok(Box::new(Capped { inner: un, left: cap(packed), image: None }))
 }
 
 /// Where the places a layer of the image at `path` can be unpacked from are kept.
@@ -573,25 +611,31 @@ fn pass(r: &mut dyn Read, n: u64) -> io::Result<()> {
     Ok(())
 }
 
-/// A reader that fails past `left` bytes: a layer that unpacks to far more than it could hold
-/// (a bomb) is stopped, not read to its end.
+/// A reader that fails past `left` bytes, or past what is left of the whole image's (`image`,
+/// shared by its layers): a layer that unpacks to far more than it could hold (a bomb), or
+/// one named over and over, is stopped, not read to its end.
 struct Capped<R> {
     inner: R,
     left: u64,
+    image: Option<Rc<Cell<u64>>>,
 }
 
 impl<R: Read> Read for Capped<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.left == 0 {
+        let left = self.image.as_ref().map_or(self.left, |i| i.get().min(self.left));
+        if left == 0 {
             // One byte more says whether it ends here.
             return match self.inner.read(&mut [0])? {
                 0 => Ok(0),
                 _ => Err(io::Error::new(io::ErrorKind::FileTooLarge, t!("container_image.unpacks_too_much"))),
             };
         }
-        let n = buf.len().min(self.left.min(usize::MAX as u64) as usize);
+        let n = buf.len().min(left.min(usize::MAX as u64) as usize);
         let got = self.inner.read(&mut buf[..n])?;
         self.left -= got as u64;
+        if let Some(i) = &self.image {
+            i.set(i.get() - got as u64);
+        }
         Ok(got)
     }
 }
@@ -673,10 +717,11 @@ pub(crate) fn tree_known(path: &Path) -> bool {
 fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
     let mut files: BTreeMap<String, Node> = BTreeMap::new();
     let mut read = 0usize;
+    let budget = Rc::new(Cell::new(image_cap(&o.store, &o.image.layers)));
     for (l, (name, packed)) in o.image.layers.iter().enumerate() {
         let mut ordinal = 0usize;
         let points = crate::tar_index::Points::default();
-        let (r, pack) = layer(&o.store, name, *packed, Some(points.clone()))?;
+        let (r, pack) = layer(&o.store, name, *packed, Some(points.clone()), Some(&budget))?;
         // What this layer's whiteouts take away from lower layers: a path and all below it
         // (`.wh.<name>`), or only what is below (an opaque folder). Applied when the layer is
         // read, once each.
@@ -988,7 +1033,7 @@ fn by_place<T>(
             if behind {
                 cur = Some(match p {
                     Some(p) => (layer_from(&o.store, name, packed, pack, p)?, p.out),
-                    None => (layer(&o.store, name, packed, None)?.0, 0),
+                    None => (layer(&o.store, name, packed, None, None)?.0, 0),
                 });
             }
         }
@@ -1017,7 +1062,7 @@ fn by_entry<T>(
     let mut by_entry: HashMap<usize, Src> = want.keys().map(|s| (s.entry, *s)).collect();
     let mut ordinal = 0usize;
     let mut go = true;
-    let r = crate::archive::PaxSized::new(crate::archive::Fwd(layer(&o.store, name, packed, None)?.0));
+    let r = crate::archive::PaxSized::new(crate::archive::Fwd(layer(&o.store, name, packed, None, None)?.0));
     crate::archive::tar_named(tar::Archive::new(r).entries_with_seek()?, &crate::work::Work::default(), |_, _, e| {
         let at = ordinal;
         ordinal += 1;
@@ -1336,11 +1381,79 @@ pub(crate) mod tests {
     #[test]
     fn a_layer_bomb_is_stopped() {
         // 3 GiB of zeros packs to a few MB: far past 200 times that.
-        let mut c = Capped { inner: io::repeat(0).take(3 << 30), left: UNPACK_FLOOR };
+        let mut c = Capped { inner: io::repeat(0).take(3 << 30), left: UNPACK_FLOOR, image: None };
         let e = io::copy(&mut c, &mut io::sink()).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::FileTooLarge);
-        let mut ok = Capped { inner: io::repeat(0).take(10), left: 10 };
+        let mut ok = Capped { inner: io::repeat(0).take(10), left: 10, image: None };
         assert_eq!(io::copy(&mut ok, &mut io::sink()).unwrap(), 10);
+    }
+
+    /// A manifest naming one small gzip layer over and over unpacks it each time it is
+    /// named: the whole image shares one budget, counted by its blobs, each once (#1815).
+    #[test]
+    fn a_layer_named_over_and_over_shares_one_budget() {
+        let _alone = crate::archive::tests::nested_alone();
+        let dir = crate::pictures::tests::folder("image-same-layer");
+        // 3 MiB of zeros packs to some KB: within one layer's cap (4 MiB in tests).
+        let zeros = vec![0u8; 3 << 20];
+        let l = gz(&tar_of(&[("zeros", zeros.as_slice())]));
+        let once = dir.join("once.tar");
+        std::fs::write(&once, docker_tar_of(std::slice::from_ref(&l))).unwrap();
+        assert!(tree(&once).unwrap().files.contains_key("zeros"));
+        let twice = dir.join("twice.tar");
+        std::fs::write(&twice, docker_tar_of(&[l.clone(), l.clone()])).unwrap();
+        let e = tree(&twice).err().expect("past the image's budget");
+        assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+        // The same blob under another name, a link to it as `docker save` writes them: one blob.
+        let blob = format!("blobs/sha256/{}", digest(&l));
+        let m = serde_json::json!([{"RepoTags": ["demo:1"], "Layers": [blob, "alias/layer.tar"]}]).to_string();
+        let link = format!("alias/layer.tar -> ../{blob}");
+        let aliased = dir.join("aliased.tar");
+        std::fs::write(&aliased, tar_of(&[(blob.as_str(), l.as_slice()), (link.as_str(), b""), ("manifest.json", m.as_bytes())])).unwrap();
+        let e = tree(&aliased).err().expect("one blob under two names");
+        assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+        // In a layout folder too, the digest's hex in capitals naming the same file where the
+        // disk does not tell case apart, or a hard link to it.
+        let oci = dir.join("oci");
+        oci_dir(&oci, std::slice::from_ref(&l));
+        let d = digest(&l);
+        let upper_path = oci.join("blobs/sha256").join(d.to_uppercase());
+        if !upper_path.exists() {
+            std::fs::hard_link(oci.join("blobs/sha256").join(&d), &upper_path).unwrap();
+        }
+        let ix: Value = serde_json::from_slice(&std::fs::read(oci.join("index.json")).unwrap()).unwrap();
+        let mb = ix["manifests"][0]["digest"].as_str().unwrap().trim_start_matches("sha256:").to_string();
+        let mut man: Value = serde_json::from_slice(&std::fs::read(oci.join("blobs/sha256").join(&mb)).unwrap()).unwrap();
+        let first = man["layers"][0].clone();
+        let mut upper = first.clone();
+        upper["digest"] = Value::String(format!("sha256:{}", d.to_uppercase()));
+        man["layers"] = Value::Array(vec![first, upper]);
+        std::fs::write(oci.join("blobs/sha256").join(&mb), man.to_string()).unwrap();
+        let e = tree(&oci.join("index.json")).err().expect("one file under two names");
+        assert_eq!(e.kind(), io::ErrorKind::FileTooLarge, "{e}");
+        // A layer being read stops at Stop, and says so.
+        let stopped = dir.join("stopped.tar");
+        std::fs::write(&stopped, docker_tar_of(std::slice::from_ref(&l))).unwrap();
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        crate::stop::TRIP.set(1);
+        let e = crate::stop::during(&flag, || tree(&stopped)).err().expect("stopped");
+        crate::stop::TRIP.set(0);
+        assert!(crate::stop::is(&e), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The floor is the image's, once: 64 tiny distinct layers get about it, not 64 floors;
+    /// large ones get 200 times their sizes together, 64 GiB at most.
+    #[test]
+    fn the_image_budget_has_one_floor() {
+        let tiny: Vec<(String, u64)> = (0..64).map(|i| (format!("l{i}"), 100)).collect();
+        let at: HashMap<String, (u64, u64)> = tiny.iter().enumerate().map(|(i, (n, s))| (n.clone(), (i as u64 * 1024, *s))).collect();
+        let store = Store::Tar(PathBuf::new(), at);
+        assert_eq!(image_cap(&store, &tiny), UNPACK_FLOOR);
+        let big: Vec<(String, u64)> = (0..64).map(|i| (format!("l{i}"), 1 << 20)).collect();
+        assert_eq!(image_cap(&store, &big), (64u64 << 20) * UNPACK_RATIO);
+        let huge: Vec<(String, u64)> = (0..64).map(|i| (format!("l{i}"), 1 << 30)).collect();
+        assert_eq!(image_cap(&store, &huge), UNPACK_MAX);
     }
 
     #[test]

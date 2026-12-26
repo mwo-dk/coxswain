@@ -36,8 +36,9 @@ const KEPT: usize = 256;
 /// Bytes of names a kept list holds at most: an archive of a few megabytes can name 50,000
 /// entries of 64 KB each, gigabytes to keep. Such a list is not kept; the archive is listed again.
 pub(crate) const KEPT_NAMES: usize = 64 << 20;
-/// What is kept changes form: an older form is never read.
-const FORM: &str = "2";
+/// What is kept changes form: an older form is never read. 3: a gzip of many members could be
+/// listed short before (#1812), so what was kept before is listed again.
+const FORM: &str = "3";
 
 fn folder() -> Option<PathBuf> {
     Some(crate::helper::folder()?.join("archive-index"))
@@ -320,7 +321,7 @@ fn xz_from(path: &Path, at: u64) -> io::Result<Option<(Box<dyn Read>, u64)>> {
         .chain(blocks)
         .chain(io::Cursor::new(index));
     Ok(Some((
-        Box::new(lzma_rust2::XzReader::new(stream, false)),
+        crate::archive::xz(stream, false),
         at - before,
     )))
 }
@@ -467,17 +468,30 @@ impl<R: io::BufRead> Gz<R> {
     /// Reads a member's header; false at the end, or before what follows the last member that
     /// is no gzip (as `gzip -d` leaves it).
     fn header(&mut self) -> io::Result<bool> {
-        let first = self.members == 0;
-        if !first && self.src.fill_buf()?.len() < 3 {
-            return Ok(false);
-        }
-        if !first && self.src.fill_buf()?[..3] != [0x1f, 0x8b, 8] {
-            return Ok(false);
-        }
         let mut h = [0u8; 10];
-        self.exact(&mut h)?;
-        if h[..3] != [0x1f, 0x8b, 8] {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "not a gzip file"));
+        if self.members == 0 {
+            self.exact(&mut h)?;
+            if h[..3] != [0x1f, 0x8b, 8] {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "not a gzip file"));
+            }
+        } else {
+            // Read, not looked at with `fill_buf`: that hands back what is left in the buffer,
+            // perhaps 1 or 2 bytes of the next member, without filling it (#1812). Only the
+            // end of the file stops it short.
+            let mut n = 0;
+            while n < 3 {
+                match self.src.read(&mut h[n..3]) {
+                    Ok(0) => break,
+                    Ok(k) => n += k,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            self.file += n as u64;
+            if n < 3 || h[..3] != [0x1f, 0x8b, 8] {
+                return Ok(false);
+            }
+            self.exact(&mut h[3..])?;
         }
         let flags = h[3];
         if flags & 4 != 0 {
@@ -1416,6 +1430,30 @@ mod tests {
         let mut got = vec![];
         Gz::new(&tail[..], None).read_to_end(&mut got).unwrap();
         assert_eq!(got, b"hello");
+    }
+
+    #[test]
+    fn a_member_starting_one_or_two_bytes_before_the_buffer_ends_is_read() {
+        // `fill_buf` hands back what is left in the buffer without filling it: a member that
+        // starts 1 or 2 bytes before its end was once taken for what follows the last member.
+        let first = gzip(b"the first member");
+        for left in [1, 2, 3] {
+            let mut gz = first.clone();
+            gz.extend(gzip(b"and the second"));
+            gz.extend(gzip(b"and the third"));
+            let mut got = vec![];
+            Gz::new(io::BufReader::with_capacity(first.len() + left, &gz[..]), None).read_to_end(&mut got).unwrap();
+            assert_eq!(got, b"the first memberand the secondand the third", "{left} left");
+        }
+        // What follows the last member that is no gzip is still left, cut by the buffer too.
+        let mut tail = gzip(b"hello");
+        let n = tail.len();
+        tail.extend_from_slice(&[0x1f, 0x8b, 0]);
+        for cap in [n + 1, n + 2] {
+            let mut got = vec![];
+            Gz::new(io::BufReader::with_capacity(cap, &tail[..]), None).read_to_end(&mut got).unwrap();
+            assert_eq!(got, b"hello");
+        }
     }
 
     #[test]

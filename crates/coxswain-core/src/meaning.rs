@@ -24,26 +24,26 @@ pub const MODEL: &str = "multilingual-e5-small";
 const REPO: &str = "intfloat/multilingual-e5-small";
 const REVISION: &str = "614241f622f53c4eeff9890bdc4f31cfecc418b3";
 /// The files of the model.
-const FILES: &[Pinned] = &[
+const FILES: &[Pinned<'static>] = &[
     Pinned {
         repo: REPO,
         revision: REVISION,
         name: "config.json",
-        sha: "69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959",
+        sha: Some("69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959"),
         len: 655,
     },
     Pinned {
         repo: REPO,
         revision: REVISION,
         name: "tokenizer.json",
-        sha: "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+        sha: Some("0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"),
         len: 17_082_730,
     },
     Pinned {
         repo: REPO,
         revision: REVISION,
         name: "model.safetensors",
-        sha: "1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477",
+        sha: Some("1a55775f53449dac10a2bcbc312469fac40b96d53198c407081a831f81c98477"),
         len: 470_641_600,
     },
 ];
@@ -108,12 +108,16 @@ pub fn download(p: &Progress) -> io::Result<()> {
     )
 }
 
-/// A file of a model on Hugging Face, at a pinned revision, with its SHA-256 and bytes.
-pub(crate) struct Pinned {
-    pub repo: &'static str,
-    pub revision: &'static str,
-    pub name: &'static str,
-    pub sha: &'static str,
+/// A file of a model on Hugging Face, at a revision, with its bytes and SHA-256. The built-in
+/// models' files are known here; a model the user names has them from the Hub's listing at
+/// download time, and its small files kept in git (not LFS) have no SHA-256 there: `sha` None
+/// takes what arrives, and `fetch_from` says what that was.
+#[derive(Clone, Copy)]
+pub(crate) struct Pinned<'a> {
+    pub repo: &'a str,
+    pub revision: &'a str,
+    pub name: &'a str,
+    pub sha: Option<&'a str>,
     pub len: u64,
 }
 
@@ -248,7 +252,7 @@ fn percent_decoded(s: &str) -> String {
 }
 
 /// Why a download failed, naming the host and, when it may be blocked, that a mirror can be set.
-fn fetch_failed(hub: &str, why: impl std::fmt::Display) -> io::Error {
+pub(crate) fn fetch_failed(hub: &str, why: impl std::fmt::Display) -> io::Error {
     let host = crate::settings::host(hub);
     let why = without_login(&why.to_string(), login_of(hub));
     let key = if hub == HUB { "models.fetch_failed" } else { "models.fetch_failed_mirror" };
@@ -260,11 +264,11 @@ fn fetch_failed(hub: &str, why: impl std::fmt::Display) -> io::Error {
 /// that is there already (placed by hand, or by an earlier download) of the right length is
 /// checked too, and taken only when its SHA-256 is the pinned one.
 pub(crate) fn fetch(dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io::Result<()> {
-    fetch_from(&hub(), dir, files, p)
+    fetch_from(&hub(), dir, files, p).map(|_| ())
 }
 
-/// `fetch` from the server at `hub`.
-pub(crate) fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io::Result<()> {
+/// `fetch` from the server at `hub`; the SHA-256 of each file, in their order.
+pub(crate) fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: &Progress) -> io::Result<Vec<String>> {
     std::fs::create_dir_all(dir)?;
     p.total.store(total(files), Ordering::Relaxed);
     p.done.store(0, Ordering::Relaxed);
@@ -275,6 +279,7 @@ pub(crate) fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: 
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
     });
+    let mut shas = Vec::with_capacity(files.len());
     for &Pinned {
         repo,
         revision,
@@ -286,11 +291,16 @@ pub(crate) fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: 
         let file = dir.join(name);
         if std::fs::metadata(&file).is_ok_and(|m| m.len() == len) {
             let hex = sha_of(&file, &p.cancel)?;
-            if hex != sha {
+            if sha.is_some_and(|sha| hex != sha) {
                 return Err(io::Error::other(t!("models.file_wrong", "file" => file.display(), "sha" => hex)));
             }
             p.done.fetch_add(len, Ordering::Relaxed);
+            shas.push(hex);
             continue;
+        }
+        // A file in a folder of its repository keeps that folder.
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
         }
         let url = format!("{hub}/{repo}/resolve/{revision}/{name}");
         let body = agent.get(&url).call().map_err(|e| fetch_failed(hub, e))?.into_body();
@@ -331,13 +341,14 @@ pub(crate) fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: 
         }
         drop(out);
         let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if got != len || hex != sha {
+        if got != len || sha.is_some_and(|sha| hex != sha) {
             let _ = std::fs::remove_file(&part);
             return Err(other_file());
         }
         std::fs::rename(part, file)?;
+        shas.push(hex);
     }
-    Ok(())
+    Ok(shas)
 }
 
 /// The SHA-256 of a file, in hex.
@@ -810,9 +821,7 @@ pub(crate) fn agent(f: impl FnOnce(Builder) -> Builder) -> ureq::Agent {
 
 /// The API key the settings name a variable for, when that variable is set.
 pub fn key_of(cfg: &crate::config::SearchConfig) -> Option<String> {
-    (!cfg.meaning_key_env.is_empty())
-        .then(|| std::env::var(&cfg.meaning_key_env).ok())
-        .flatten()
+    crate::secret_env::var(&cfg.meaning_key_env)
 }
 
 /// `cfg` with the server fields (`meaning_engine`, `meaning_url`, `meaning_key_env`) set to the
@@ -1322,7 +1331,7 @@ pub fn ask(
     }
     if let Some(m) = crate::chat::of(&cfg.ask_model) {
         return crate::chat::ask(
-            m,
+            &m,
             cfg.meaning_device == "cpu",
             cfg.ask_think,
             earlier,
@@ -1381,7 +1390,7 @@ pub fn instruct(
     piece: impl FnMut(&str) -> bool,
 ) -> Result<(), String> {
     if let Some(m) = crate::chat::of(&cfg.ask_model) {
-        return crate::chat::instruct(m, cfg.meaning_device == "cpu", system, user, piece);
+        return crate::chat::instruct(&m, cfg.meaning_device == "cpu", system, user, piece);
     }
     if cfg.ask_model.is_empty() {
         return Err("no chat model is set for Ask".into());
@@ -2217,11 +2226,11 @@ mod tests {
         assert!(super::tls().unversioned_rustls_crypto_provider().is_some());
     }
 
-    const TINY: Pinned = Pinned {
+    const TINY: Pinned<'static> = Pinned {
         repo: "org/tiny",
         revision: "rev1",
         name: "tiny.bin",
-        sha: "94af034dc1d9b33a900fa5bc9734534820af20691fd7a1aab9f66c5a317a31c6",
+        sha: Some("94af034dc1d9b33a900fa5bc9734534820af20691fd7a1aab9f66c5a317a31c6"),
         len: 11,
     };
     use super::{Pinned, Progress};
@@ -2499,7 +2508,7 @@ mod tests {
     #[test]
     fn the_chat_servers_key_and_checks_stay_with_the_chat_server() {
         let (var, secret) = std::env::vars()
-            .find(|(_, v)| !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
+            .find(|(k, v)| crate::secret_env::usable(k) && !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
             .unwrap();
         // The vector server's key variable is unset; the chat server's is set.
         let cfg = crate::config::SearchConfig {
@@ -3025,7 +3034,7 @@ mod tests {
     fn meaning_sends_the_key_and_tells_a_refusal_from_a_server_that_is_down() {
         // A variable every machine has stands in for the key's.
         let (var, secret) = std::env::vars()
-            .find(|(_, v)| !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
+            .find(|(k, v)| crate::secret_env::usable(k) && !v.is_empty() && v.is_ascii() && !v.contains(['\r', '\n']))
             .unwrap();
         let (url, server) = one_answer("200 OK", "{\"data\":[{\"id\":\"nomic\"}]}");
         assert_eq!(server_models(true, &url, Some(&secret)).unwrap(), ["nomic"]);

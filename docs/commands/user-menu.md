@@ -143,17 +143,50 @@ In `command`:
 
 | Placeholder | Becomes |
 |---|---|
-| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-` comes as `./-name` (`.\-name` on Windows), so the program does not take it for an option. Empty on `..` |
+| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-`, `+`, `!`, `(`, `)`, `@`, `|`, `\`, `&` or `~` comes as `./name` (`.\name` on Windows), so the program does not take it for an option; so does a name run as the program itself (`%f`, `timeout 30 %f`), so no program of that name on your PATH runs instead. On `..` the entry does not run |
 | `%d` | The panel's folder, as a full path; on Windows `.`, the same folder, as the command runs there |
 | `%s` | The marked files as full paths, separated by spaces; when nothing is marked, the name under the cursor |
 | `%%` | A single `%` |
+
+An entry that uses `%f` or `%s` needs a file to put there. On `..`, in an empty panel, or for
+`%s` with nothing marked and no file under the cursor, it does not run: the terminal app's
+status line and the desktop app's status bar say *Not run: this command uses %f or %s, and
+there is no file under the cursor or marked.* So `rm -rf %d/%f` on `..` never becomes
+`rm -rf` of the folder itself. An entry with only `%d` (or a literal `%%f`) runs anywhere.
 
 Each is quoted for the shell when it needs it: `'it'\''s here.txt'` on the BSDs, illumos, Linux and macOS.
 Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name that needs
 quotes goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
 inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become another name. The
-terminal app shows the line with the names in. So
-names with spaces or quotes are safe; do not put your own quotes around a placeholder.
+terminal app shows the line with the names in. On the BSDs, illumos, Linux and macOS a name is
+handed to the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line,
+`"${COXSWAIN_0}"` in its place), so names with spaces, quotes or `$(…)` in them stay one word.
+Inside your own `"…"` Coxswain closes them before the name and opens them again after it, so the name stays part of that word (`git commit -m "Update %f"`).
+
+**An entry hands the name to the program as one word, and a program that runs its arguments
+will run it.** `python3 %f` runs the file; `vim %f` opens it. Where the shell, or a program
+named on the line, would read the name as code, Coxswain does not run the entry. It stays in
+the menu, and choosing it shows on the status line which placeholder stands there and the safe
+form.
+
+| Refused | Why | Write instead |
+|---|---|---|
+| A placeholder inside `'…'` (also bash's `$'…'`) or after `\` (`ls '%s'`) | the name would be part of your quoted text | `ls %s` |
+| Inside `$(…)`, backquotes, `<(…)` or `>(…)` (`echo $(basename %f)`) | the shell reads the substitution as a line of its own | `basename %f`, or a script |
+| Inside `${…}`, `$[…]`, `(( … ))` or `[[ … ]]`; on a command of `let`, `read`, `declare`, `typeset`, `local` or `readonly`, after `printf -v` or `test -v` (`[[ %f -eq 0 ]]`, `read %f`) | bash evaluates it as arithmetic, which can run a command | a script: `./script.sh %f` |
+| On a line whose quotes or substitutions do not close, or with a comment or here-document inside `$(…)` | Coxswain cannot tell where the name stands | close them, or a script |
+| In or after a here-document or here-string (`cat <<< %f`) | the text may go to a program that reads commands | `cat %f`, or a script |
+| As the code of a shell wherever it stands on the command, its `-c` anywhere, also in a cluster (`sh -c "vim %f"`, `bash -xc "%f"`, `bash -O x -c "%f"`, `strace -f sh -c "%f"`), unless a script comes first with, for python and the POSIX shells only, options before it that take no value (`python3 tool.py -c %f` gives tool.py the `-c`); fixed code in `'…'` after every code option is fine, of `eval` or of an interpreter (`perl -e`, `python3 -c`, `node -e`, `ruby -e`, `php -r`, an awk or sed script without `-f`); for PowerShell and php, any option before the name but a few known to be harmless (`-NoProfile`, `-NoLogo`, `-NonInteractive`, `-File`; php's options without a value and `-f`); a long option of env, sudo, doas, flock or script that Coxswain does not know; a shortened long option counts as the option it starts (`sudo --sh`, `env --split`); a program's name counts in any case and with `.exe`, `.cmd`, `.bat` or `.com` (`PowerShell.exe`) | the name would be read as code | `sh -c 'vim "$1"' _ %f` |
+| Anywhere on a command of `xargs`, `watch`, `ssh`, `su`, `runuser`, `chroot`, `systemd-run`, `busybox`, `trap`, `alias`, `sudo -s` or `-i`, `find -exec` or `-execdir`, `env -S`, `flock -c`, `script -c`, `at`, `batch` or `parallel`, wherever it stands on the command (`strace -o x xargs vim %f`) | they run what they are given through a shell or as a command line of their own | a script: `./script.sh %f` |
+| `xargs`, `at`, `sed`, `awk` and the other names above even as text (`grep at %f`, `grep sed %f`) | every word counts as a possible program, so nothing in front of one hides it | `grep '[a]t' %f`, `grep '[s]ed' %f` |
+| On a command whose program is named by a variable, a substitution or a pattern (`$X %f`, `/bin/s* %f`) | which program runs cannot be told | the program's own name |
+| A terminal's one word after `-e` (`xterm -e %f`, `xterm -e "vim %f"`) | the terminal hands that word to a shell | `xterm -e vim %f` |
+
+Fixed code after `sh -c '…'`, with the names after it, is fine: `sh -c 'vim "$1"' _ %f` hands
+the name to the code as `$1`. The safe form for anything else is a script of your own, run as
+`./script.sh %f`. `%%` may stand anywhere (`printf '%%s\n' %f`). On Windows an entry with a
+placeholder inside its own `"…"` does not run (cmd.exe would expand a `%PATH%` in the name
+there), except `%d`, which is `.`.
 
 ## Ready-made entries to copy
 
@@ -319,10 +352,28 @@ path, or `%s`, which gives full paths of the marked files.
 The name under the cursor, as `%f` does. With files marked it gives their full paths, whatever
 the cursor is on.
 
+#### Why does my entry say *Not run* on `..`?
+
+It uses `%f` or `%s`, and `..` is no file to put there; an empty panel is the same, and `%s`
+also needs a marked file or a file under the cursor. Before, the placeholder became nothing,
+so `rm -rf %d/%f` removed the folder itself. Move the cursor onto a file, mark some, or use
+`%d` for the folder.
+
 #### Should I put quotes around %f?
 
-No. Coxswain already quotes each name when it needs it; your own quotes would end up inside the
-command as part of the name. Write `git diff -- %f`, not `git diff -- "%f"`.
+There is no need: Coxswain quotes each name itself. Double quotes are fine (`git commit -m
+"Update %f"` keeps the name in that one word); single quotes are not, and an entry with a
+placeholder inside `'…'` does not run: the status line says *%f stands where a file’s name would
+be read as code*, with the safe form. Write `git diff -- %f`, not `git diff -- '%f'`.
+
+#### Why does my entry say a name would be read as code?
+
+The placeholder stands where the shell, or a program the entry names, would run the name: inside
+`'…'`, `$(…)` or a here-document, as code for `sh -c`, `eval` or an interpreter, or on a command
+of `xargs`, `watch`, `ssh`, `su`, `sudo -s`, `find -exec`, `env -S`, `at`, `batch`, `parallel` or a
+terminal's `-e`. A file named `$(touch x)` would run `touch x` there. Hand the name to the program
+as an argument (`vim %f`), to fixed code as `sh -c 'vim "$1"' _ %f`, or write a script and run it
+as `./script.sh %f`. See the table under [Your own entries](#your-own-entries).
 
 #### My entry uses fish (or zsh) syntax and fails.
 

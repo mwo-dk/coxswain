@@ -23,6 +23,7 @@ pub mod chess;
 pub mod chess;
 pub mod bsd;
 pub mod chat;
+pub mod chat_hub;
 pub mod cloud;
 pub mod compare;
 pub mod clouds;
@@ -97,6 +98,7 @@ pub mod neural;
 #[path = "off/neural.rs"]
 pub mod neural;
 pub mod notices;
+pub(crate) mod secret_env;
 pub mod tips;
 pub mod pick;
 pub mod pictures;

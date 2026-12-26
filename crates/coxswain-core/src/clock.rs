@@ -9,17 +9,26 @@ pub fn local(secs: i64, format: &str) -> Option<String> {
 }
 
 pub fn local_in(secs: i64, zone: &TimeZone, format: &str) -> Option<String> {
-    Some(Timestamp::from_second(secs).ok()?.to_zoned_datetime(zone.clone()).strftime(format).to_string())
+    written(Timestamp::from_second(secs).ok()?.to_zoned_datetime(zone.clone()).strftime(format))
+}
+
+/// A date written out, or `None` when the format cannot be written: `to_string` would panic
+/// there, and some formats come from files, such as a model's template.
+fn written(d: impl std::fmt::Display) -> Option<String> {
+    use std::fmt::Write;
+    let mut s = String::new();
+    write!(s, "{d}").ok()?;
+    Some(s)
 }
 
 /// `secs` since 1970 written as `format`, in UTC.
 pub fn utc(secs: i64, format: &str) -> Option<String> {
-    Some(Timestamp::from_second(secs).ok()?.strftime(format).to_string())
+    written(Timestamp::from_second(secs).ok()?.strftime(format))
 }
 
 /// Now, written as `format`, in local time.
 pub fn now_local(format: &str) -> String {
-    jiff::ZonedDateTime::now().strftime(format).to_string()
+    written(jiff::ZonedDateTime::now().strftime(format)).unwrap_or_default()
 }
 
 /// Today's date in UTC, `2026-10-16`.

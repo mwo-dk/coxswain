@@ -4,7 +4,8 @@
 
 Coxswain downloads a model only when you choose one: the embedding model for
 [search by meaning](meaning.md) (multilingual-e5-small, 465 MB) and the chat models for
-[Ask without a server](ask-builtin.md) (Qwen3 1.7B, 4B Instruct, 14B), and Whisper's models for [transcripts of speech](transcripts.md). They live in the cache
+[Ask without a server](ask-builtin.md) (the suggested Qwen3 1.7B, 4B Instruct, 14B, and any GGUF
+model you name from Hugging Face), and Whisper's models for [transcripts of speech](transcripts.md). They live in the cache
 folder, and the [search helper](helper.md) loads the one in use when it is needed. *Built-in
 models* lists every one on the disk, with what is left over: an unfinished download, or a model
 of an older version that a new release replaced. You see where each is, whether it is loaded and
@@ -37,13 +38,13 @@ One entry per folder in the cache folder's `models` folder, those in use first:
 
 | Part | Example | Says |
 |---|---|---|
-| Name | *Qwen3 14B*, *multilingual-e5-small* | The model; a leftover by the model it was |
+| Name | *Qwen3 14B*, *multilingual-e5-small*, *Qwen3-4B-Instruct-2507-Q4_K_M (unsloth/Qwen3-4B-Instruct-2507-GGUF)* | The model (one you named: its file and repository); a leftover by the model it was |
 | What it is for | *for Ask*, *for search by meaning*, *for transcripts of speech*, *an unfinished download*, *an older version*, *not one of Coxswain's models* | Leftovers are never in use |
 | Size | *8.4 GB* | On the disk, all its files |
 | In use | *in use* / *not in use* | `ask_model` names it, or search by meaning is on with the built-in model, or (*Whisper*) `[search] whisper` is on |
 | Loaded | *loaded on the CPU, about 8.4 GB of memory*, *loaded on the GPU (Metal)*, *not loaded* | Whether the search helper (or the app, without a helper) holds it now, and where |
 | Last used | *last used 2026-10-08*, *not used yet* | When it was last loaded or asked |
-| Folder | `~/.cache/coxswain/models/qwen3-14b-a04a82c4` | With **Show in panel** (desktop) or **Enter** (terminal) |
+| Folder | `~/.cache/coxswain/models/qwen3-14b-a04a82c4`; one you named: `hf--owner--repository--file.gguf--` and eight characters of its revision | With **Show in panel** (desktop) or **Enter** (terminal) |
 
 The memory is about the size of the model's weights; a chat model holds a little more for the
 question it reads. A chat model is let go by itself five minutes after its last answer.
@@ -53,7 +54,7 @@ question it reads. A chat model is let go by itself five minutes after its last 
 | App | Where |
 |---|---|
 | Desktop app | **Ctrl+,** → *Finding files* → *Details* → *Built-in models* (or `coxswain-gui --settings=models`). Each model has its line, its folder with **Show in panel**, **Unload now** (a chat model that is loaded) and **Delete**; **Delete all not in use (8.4 GB)** under the list |
-| Terminal app | **F12** (or *Settings* in **F9**) → *Finding files*, the *Built-in models* heading near the end (or `coxswain --settings=models`). One row per model: its name, then its line. The bottom line names the folder and the keys: *Enter: show its folder · Delete: delete it · U: unload it*. The last row is **[ Delete all not in use (8.4 GB) ]** |
+| Terminal app | **F12** (or *Settings* in **F9**) → *Finding files*, the *Built-in models* heading near the end (or `coxswain --settings=models`). One row per model: its name, then its line. The bottom line names the folder and the keys: *Enter: show its folder · Delete: delete it · U: unload it*, and on a model you named from Hugging Face *· N: download a newer version*. The last row is **[ Delete all not in use (8.4 GB) ]** |
 | Both apps | The same models are rows of [Disk use](../reference/disk-use.md) (Settings → *Privacy and updates*), beside everything else Coxswain keeps on the disk, with the same **Delete** (*Clear* there) |
 | Command line | `coxswain --models` ([below](#on-the-command-line)) |
 
@@ -64,6 +65,7 @@ question it reads. A chat model is let go by itself five minutes after its last 
 | Show its folder | **Show in panel** | **Enter** on its row | Settings closes; the active panel opens the folder |
 | Unload now | **Unload now** | **U** on its row | The helper lets the chat model go at once: *Qwen3 14B is unloaded: its memory is free.* The next question loads it again. The embedding model stays loaded while search by meaning uses it: *It stays loaded while search by meaning uses it.* |
 | Delete | **Delete** (a second click on the one in use: *Click again to delete Qwen3 14B*) | **Delete** on its row (the one in use asks: *Qwen3 14B is in use. Delete it anyway? Enter deletes it, Esc keeps it*) | The folder goes: *Deleted Qwen3 14B: 8.4 GB freed.* A chat model is unloaded first |
+| Download a newer version (a model you named from Hugging Face) | **Download a newer version** | **N** on its row (it runs `coxswain --models update` on the plain terminal) | Asks the Hub for the file's newest revision. A newer file goes into a folder of its own and is used from then on: *A newer version of … is downloaded and used; the older one stays under Built-in models until you delete it.* The older one is listed as *an older version*. The same file: *… is the newest version already: nothing was downloaded.* Nothing is ever checked by itself ([Any model from Hugging Face](ask-builtin.md#any-model-from-hugging-face)) |
 | Delete all not in use | **Delete all not in use (size)** | **Enter** on **[ Delete all not in use (size) ]** | Every model not in use goes, leftovers included: *Deleted 2 not in use: 9.4 GB freed.* |
 
 ## Deleting the model in use
@@ -83,6 +85,7 @@ which:
 coxswain --models                     # the list
 coxswain --models delete qwen3-14b    # one, by its id, its name or the folder's name
 coxswain --models delete unused       # everything not in use, leftovers too
+coxswain --models update NAME         # a newer version of a model named from Hugging Face
 ```
 
 `coxswain --models` prints each model's folder name, its name, its line and its folder, then
@@ -94,7 +97,9 @@ terminal app.
 
 ## Where models come from
 
-The built-in models come from Hugging Face, at a pinned revision, and every file is checked
+The built-in models come from Hugging Face: a suggestion at a pinned revision, a model you named at
+the newest revision when you download it, with the sizes and SHA-256 the Hub lists for it then
+(written down beside it in `coxswain-model.json`). Every file is checked
 against its SHA-256 before it is used, so any server that serves the same bytes is as safe as
 Hugging Face itself. Where a network blocks `huggingface.co`, name another one:
 
@@ -119,9 +124,11 @@ HF_ENDPOINT variable).* A mirror that fails says *Could not download from the mi
 may be a page the network sent in place of the file (*… is not the file expected*) or a
 connection that broke off. A mirror's address must start with `https://` or `http://` and hold no
 `?` or `#`: another one is refused as you enter it, and says why. A mirror that needs a login
-takes it in the address (`https://user:token@host`). It is kept in `config.toml` as written and
+takes it in the address (`https://user:token@host`). It is kept in `config.toml` as written, and
 the *Model mirror* field shows it, as it is where you edit it; everywhere else (*What can leave
-this machine*, the offers, messages) only the host is named. Use a token that can only read. A redirect from an `https://` mirror to plain `http://` is refused.
+this machine*, the offers, messages) only the host is named. A `config.toml` with such a login is
+saved readable by you alone; without one, a save keeps the permissions the file has, and a new
+one is readable by you alone. Use a token that can only read. A redirect from an `https://` mirror to plain `http://` is refused.
 
 ## The terminal app and the desktop app
 

@@ -927,7 +927,7 @@
         {/if}
       {:else if (kind === "video" || kind === "audio") && ui.cfg.media_missing}
         <!-- Showing a player without GStreamer's plugins would take the whole page down. -->
-        <p class="more">{ui.cfg.media_missing} <button class="link" onclick={() => invoke("open_path", { path: e.path })}>{t("preview.media_open")}</button></p>
+        <p class="more">{ui.cfg.media_missing} <button class="link" onclick={() => invoke("open_path", { path: e.path }).catch((err) => (ui.status = String(err)))}>{t("preview.media_open")}</button></p>
       {:else if kind === "gpx"}
         {#if gpxMap?.file?.error}<p class="more">{gpxMap.file.error}</p>{:else if gpxMap?.file}<div class="media svg"><img src={convertFileSrc(gpxMap.file)} alt={e.name} /></div>{/if}
       {:else if kind === "video"}

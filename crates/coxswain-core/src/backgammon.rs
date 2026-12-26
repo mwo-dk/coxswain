@@ -257,11 +257,9 @@ pub(crate) mod tests {
     }
 
     /// A match whose move line holds a long run of tabs: reading it is linear in the line's
-    /// length (8 times the tabs, not 64 times the work). bragd-gamefiles 0.3.0 reads such a line
-    /// in quadratic time, hours for a long one (bragd #709). Ignored until the version that
-    /// fixes it is pinned in this crate's Cargo.toml; then the ignore goes.
+    /// length (8 times the tabs, not 64 times the work). bragd-gamefiles before 0.3.1 read such a
+    /// line in quadratic time, hours for a long one (bragd #709).
     #[test]
-    #[ignore = "bragd-gamefiles 0.3.0 reads a long tabbed line in quadratic time (bragd #709); un-ignore when the fixed version is pinned"]
     fn a_long_tabbed_line_is_read_in_linear_time() {
         let mat = |tabs: usize| {
             format!(" 3 point match\n\n Game 1\n Anna : 0\tBram : 0\n  1) 31: 8/5 6/5{}42: 8/4 6/4\n", "\t".repeat(tabs))

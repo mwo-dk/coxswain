@@ -1,0 +1,1 @@
+| **A crafted PDF form can no longer use up all memory when it is read.** A page whose many annotations all fall back on the form's shared fonts had those fonts copied once for every annotation, all held at once; the annotations now share one copy. The text read from PDFs is unchanged, so no store reads its PDFs again. | [Documents it reads](search/documents.md#formats) |

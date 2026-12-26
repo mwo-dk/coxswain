@@ -7,7 +7,7 @@
 //! |---|---|
 //! | FreeBSD | Capsicum: capability mode, the program started by `ld-elf.so.1 -f` with its libraries' folders as handles (`LD_LIBRARY_PATH_FDS`) |
 //! | Linux | Landlock (the disk) and a seccomp filter (sockets, new processes, other processes' signals and memory) |
-//! | macOS | The system's sandbox profile language, through `/usr/bin/sandbox-exec` |
+//! | macOS | The system's sandbox profile language, through `/usr/bin/sandbox-exec`, started by a helper with an empty environment |
 //! | Windows | An AppContainer of its own with no capabilities, in a job that allows one process |
 //! | OpenBSD, NetBSD, illumos | None: a program runs only once trusted (#1703) |
 //!
@@ -28,7 +28,7 @@ pub(super) use freebsd::Prepared;
 #[cfg(target_os = "linux")]
 pub(super) use linux::Prepared;
 #[cfg(target_os = "macos")]
-pub(super) use macos::command;
+pub(super) use macos::{Child, command, footprint};
 
 /// Whether this system has a sandbox for programs at all.
 pub const HAS: bool = cfg!(any(target_os = "freebsd", target_os = "linux", target_os = "macos", windows));

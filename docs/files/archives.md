@@ -151,7 +151,7 @@ date, so it is never shown for the archive as it is now.
 | Format | How it is written anew |
 |---|---|
 | Zip | Every entry that stays is copied over as it is, compressed and (if locked) still locked: nothing is unpacked. New files are compressed with Deflate. Quick even for large zips. |
-| Tar, plain or compressed | Every entry is read and written into a plain tar next to the archive (a hidden `.…-tar.….coxswain-tmp`), which is then compressed into the new file: gzip and bzip2 at their default level, xz at level 6, zstd at its fastest level. A compressed tar is unpacked and packed again in full, so it takes as long as packing it would, and its size may differ afterwards. |
+| Tar, plain or compressed | Every entry is read and written into a plain tar next to the archive (a hidden `.…-tar.….coxswain-tmp`), which is then compressed into the new file: gzip and bzip2 at their default level, xz at level 6, zstd at its fastest level. A compressed tar is unpacked and packed again in full, so it takes as long as packing it would, and its size may differ afterwards. An entry that keeps its name keeps it byte for byte: a name that is not UTF-8 (Latin-1, Shift-JIS), a `./` in front of it (as `tar -cf x.tar .` writes) and its link's target stay as they were, also inside a folder you rename. On Windows a tar with a name that is not UTF-8 cannot be opened at all. |
 | 7z | 7z cannot copy entries as they are: every entry is unpacked and packed again (LZMA2) on its way from the old file to the new, keeping its dates and attributes. Nothing is written to the temp folder. A 7z with locked contents needs its password for this ([Passwords](archive-passwords.md)). |
 
 Copying **from one archive into another** goes through a folder of its own in the cache
@@ -166,7 +166,9 @@ first*), in red in the desktop app and on the line under the field in the termin
 warning: you can still go ahead.
 
 The new archive is a new file with the old one's permissions, and hard links to the old one
-keep pointing at the old contents. Files added to a zip keep their Unix permissions (the
+keep pointing at the old contents. An archive reached through a symbolic link (`~/docs.zip`
+leading to `/mnt/nas/docs.zip`) is written anew where the link leads, beside the archive
+itself: the link stays a link. Files added to a zip keep their Unix permissions (the
 executable bit).
 
 ## Why not RAR
@@ -194,6 +196,16 @@ through an installed 7-Zip instead, read-only, like a disk image
   checks the disk has room for its data, or for its whole size on a disk that keeps no holes
   (FAT, exFAT), and otherwise refuses with *… does not fit here: it needs … on the
   disk, and … is free*, writing nothing, so a small tar that claims a huge file cannot fill a disk.
+- **An xz that asks for too much memory:** a `.tar.xz`, a packed cpio or an RPM whose xz blocks
+  (or plain lzma header) ask for more than 256 MB of memory to unpack (`xz -9` asks for 64 MB)
+  is not read: the status line says *Unpacking this needs more than the 256 MB of memory
+  Coxswain gives it: it may be made to fill the memory*. A 7z's blocks may have a dictionary
+  of 256 MB at most. Use `xz -d` to unpack one made with a larger dictionary on purpose.
+- **A 7z whose list of contents gives a part twice** (each folder's sizes or checksums, the
+  files' empty ones, their names or times): 7-Zip writes each once, and a crafted list repeating
+  one could take hours to read through, so Coxswain's own reader passes it to the 7z library
+  instead, which reads its list whole (64 MB of list at most) and opens it or says on the status
+  line why it cannot.
 - **A tar whose PAX records do not give a file one plain size** (two sizes, one that is not a
   number), or whose sparse map does not add up (pieces that overlap, are out of order or go past
   the file's end, data that is not what the map says, more than 262,144 pieces), does not open:

@@ -197,11 +197,12 @@ runs while the app must keep answering.
 | Trees (JSON, YAML, TOML) | 500 entries per level | *… n more* |
 | Archives | Every entry; only the rows on screen are made, a picked file's first 64 KB shown | A compressed tar over 16 MB (a container image over 256 MB) whose list is not kept waits for *List what is inside* |
 | Word, notebooks, PowerPoint quick view | 25 MB | *Too large to preview* |
+| Coxswain's own `index.bin`, or a file that starts like it | 1 GB, and only as long as its header says | Shown as an ordinary file, not read whole ([Data files](data.md#coxswains-own-index-and-store)) |
 | A file read whole through the app's file protocol | 512 MiB | Refused; video and audio are read in pieces |
 | draw.io | 32 MB | Cut off, does not parse |
 | A neural network model drawn by Netron, and each file next to it that it reads | 512 MiB | *Netron cannot draw it:* and the reason; the facts still show |
 | E-mail text | 200,000 characters | – |
-| Certificates (`.pem` `.crt` `.cer` `.der`) and property lists (`.plist`, as read, as built and as the XML shown) | 64 MB | *Too large to preview* |
+| Certificates (`.pem` `.crt` `.cer` `.der`) and property lists (`.plist`, as read, as built and as the XML shown) | 64 MB; a property list, binary, XML or text, at most 512 levels deep | *Too large to preview* |
 | What a tool prints as the preview (PlantUML's and D2's pictures and the other diagram kinds, reStructuredText's page, DuckDB's tables) | 50 MB; 8 MB for a diagram inside an AsciiDoc document | *Too large to preview*, never a cut result |
 | Tool runs | `[preview] timeout`, 120 s, for all the steps of one preview together | *Stopped after 120 s (the timeout in [preview])* |
 | A tool's own output kept (GDAL's descriptions and the like) | 4 MB | The rest is read and dropped |

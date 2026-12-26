@@ -94,13 +94,16 @@ class Select(unittest.TestCase):
         self.assertEqual(deleted(versions, manifests), {"1i", "1a", "1r", "2i", "2a", "2r", "3i", "3a", "3r"})
 
 
-class Newest(unittest.TestCase):
-    def test_every_patch_of_the_last_three_minors(self):
-        tags = ["v2.8.0", "v2.9.0", "v2.9.1", "v2.10.0", "v2.10.1", "v2.10.2", "v2.11.0", "v2.11.0-rc1", "v1.40.0", "vX"]
-        self.assertEqual(cleanup.newest(tags), ["v2.9.0", "v2.9.1", "v2.10.0", "v2.10.1", "v2.10.2", "v2.11.0"])
+class Releases(unittest.TestCase):
+    def test_every_release_tag_oldest_first(self):
+        tags = ["v2.10.0", "v2.9.1", "v2.11.0-rc1", "v1.40.0", "vX", "v3.0.0", "v2.9.0", "2.9.2"]
+        self.assertEqual(cleanup.releases(tags), ["v1.40.0", "v2.9.0", "v2.9.1", "v2.10.0", "v3.0.0"])
 
-    def test_a_major_counts_by_its_minor(self):
-        self.assertEqual(cleanup.newest(["v2.34.2", "v3.0.0", "v2.33.0", "v2.32.5"]), ["v2.33.0", "v2.34.2", "v3.0.0"])
+    def test_a_later_release_without_pins_stops_the_run(self):
+        tags = ["v1.0.0", "v1.1.0", "v1.2.0", "v1.3.0"]
+        cleanup.check_counts(tags, {"v1.0.0": 0, "v1.1.0": 0, "v1.2.0": 2, "v1.3.0": 3})
+        with self.assertRaises(RuntimeError):
+            cleanup.check_counts(tags, {"v1.0.0": 0, "v1.1.0": 2, "v1.2.0": 0, "v1.3.0": 3})
 
 
 if __name__ == "__main__":

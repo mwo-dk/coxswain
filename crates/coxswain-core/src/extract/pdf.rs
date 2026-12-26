@@ -57,6 +57,11 @@ const MAX_PROGRAM: usize = 256 * 1024;
 /// The most widths of characters written out for all the fonts of a document. A run of them is
 /// a few bytes in the file, however long it says it is.
 const MAX_WIDTHS: usize = 1 << 18;
+/// The most entries of encodings written out for all the fonts of a document, counted as
+/// `copied` counts them. One encoding of a few hundred thousand names, which every font of a
+/// page names, is a few bytes more in the file for each font and a copy of it all in each. A
+/// font's own encoding is a few hundred entries: this is thousands of fonts.
+const MAX_DIFFERENCES: usize = 1 << 21;
 /// What lopdf builds of a file takes far more room than the file: 120 bytes for every number,
 /// name or string of an object, five times that for a list, and five times for every operator
 /// of a page's content. So what it is given is weighed first, in things of 120 bytes. The
@@ -184,8 +189,14 @@ struct Book {
     /// page: numbers no object of the document has.
     tree: ObjectId,
     above: ObjectId,
+    /// The resources the pages made for looks share (`on_top`).
+    shared: Shared,
     costs: Costs,
 }
+
+/// Resources the looks of annotations share, each at a number of its own, by where they are
+/// written: the look's stream, or `None` for the form's. And the next number free for one.
+type Shared = (HashMap<Option<ObjectId>, ObjectId>, u32);
 
 impl Book {
     /// The document of `bytes`, its pages listed. `None`: no document to be loaded from it.
@@ -239,6 +250,7 @@ impl Book {
             pages,
             tree,
             above,
+            shared: (HashMap::new(), free.checked_add(1)?),
             costs: HashMap::new(),
         })
     }
@@ -258,7 +270,13 @@ impl Book {
         };
         let doc = &mut self.doc;
         let mut text = String::new();
-        for on_top in std::iter::once(None).chain(on_top(doc, page).into_iter().map(Some)) {
+        let objects = doc.objects.len();
+        let looks = on_top(doc, page, &mut self.shared);
+        // Resources put at numbers of their own may have moved what was weighed before.
+        if doc.objects.len() != objects {
+            self.costs.clear();
+        }
+        for on_top in std::iter::once(None).chain(looks.into_iter().map(Some)) {
             if super::now() > until || *given > MAX_TEXT {
                 return false;
             }
@@ -649,41 +667,76 @@ fn rebuilt(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// What lies on top of a page, the fields of a form, notes, stamps: every annotation that has
 /// a look of its own has it as a stream of content, and is given as a page with that content.
-fn on_top(doc: &Document, page: ObjectId) -> Vec<Dictionary> {
-    let annotations = doc
-        .get_dictionary(page)
-        .ok()
-        .and_then(|page| held(doc, page, b"Annots"))
-        .and_then(|o| o.as_array().ok());
-    // The fields of a form may count on the fonts that the form as a whole names.
-    let shared = doc
-        .catalog()
-        .ok()
-        .and_then(|c| dict_at(doc, c, b"AcroForm"))
-        .and_then(|form| form.get(b"DR").ok());
-    let looks = annotations
+/// Resources written into the look, or the form's that it falls back on, are not copied into
+/// each such page: one annotation named a thousand times, or a thousand looks, would hold a
+/// thousand copies of them at once. Each is put once at a number of its own (`shared`), which
+/// the pages refer to.
+fn on_top(doc: &mut Document, page: ObjectId, shared: &mut Shared) -> Vec<Dictionary> {
+    // The look of each annotation, and where its resources are: the reference written, or
+    // the place of resources written in (the look's stream, `None` for the form's).
+    let looks: Vec<(ObjectId, Result<Object, Option<ObjectId>>)> = {
+        let doc = &*doc;
+        let annotations = doc
+            .get_dictionary(page)
+            .ok()
+            .and_then(|page| held(doc, page, b"Annots"))
+            .and_then(|o| o.as_array().ok());
+        // The fields of a form may count on the fonts that the form as a whole names.
+        let form = doc
+            .catalog()
+            .ok()
+            .and_then(|c| dict_at(doc, c, b"AcroForm"))
+            .and_then(|form| form.get(b"DR").ok())
+            .map(|dr| (dr, None));
+        annotations
+            .into_iter()
+            .flatten()
+            .take(MAX_ON_TOP)
+            .filter_map(|annotation| {
+                let annotation = doc.dereference(annotation).ok()?.1.as_dict().ok()?;
+                let (id, look) = stream_at(doc, dict_at(doc, annotation, b"AP")?.get(b"N").ok()?)?;
+                let resources = match look.dict.get(b"Resources").ok().map(|r| (r, Some(id))).or(form) {
+                    Some((reference @ Object::Reference(_), _)) => Ok(reference.clone()),
+                    Some((_, place)) => Err(place),
+                    None => Ok(Dictionary::new().into()),
+                };
+                Some((id, resources))
+            })
+            .collect()
+    };
+    let (placed, next) = shared;
+    looks
         .into_iter()
-        .flatten()
-        .take(MAX_ON_TOP)
-        .filter_map(|annotation| {
-            let annotation = doc.dereference(annotation).ok()?.1.as_dict().ok()?;
-            let (id, look) = stream_at(doc, dict_at(doc, annotation, b"AP")?.get(b"N").ok()?)?;
+        .filter_map(|(id, resources)| {
+            let resources = match resources {
+                Ok(object) => object,
+                Err(place) => {
+                    let at = match placed.get(&place) {
+                        Some(&at) => at,
+                        None => {
+                            let written = match place {
+                                Some(look) => doc.get_object(look).ok()?.as_stream().ok()?.dict.get(b"Resources").ok()?,
+                                None => doc.catalog().ok().and_then(|c| dict_at(doc, c, b"AcroForm"))?.get(b"DR").ok()?,
+                            }
+                            .clone();
+                            let at = (*next, 0);
+                            *next = next.checked_add(1)?;
+                            doc.objects.insert(at, written);
+                            placed.insert(place, at);
+                            at
+                        }
+                    };
+                    Object::Reference(at)
+                }
+            };
             let mut page = Dictionary::new();
             page.set("Type", "Page");
             page.set("MediaBox", vec![0.into(), 0.into(), 612.into(), 792.into()]);
-            page.set(
-                "Resources",
-                look.dict
-                    .get(b"Resources")
-                    .ok()
-                    .or(shared)
-                    .cloned()
-                    .unwrap_or(Dictionary::new().into()),
-            );
+            page.set("Resources", resources);
             page.set("Contents", id);
             Some(page)
-        });
-    looks.collect()
+        })
+        .collect()
 }
 
 /// What a dictionary has under a key, a reference followed.
@@ -1233,6 +1286,7 @@ impl Calm {
                 plain: HashMap::new(),
                 applied: HashSet::new(),
                 widths: MAX_WIDTHS,
+                differences: MAX_DIFFERENCES,
                 until,
             },
             mended: HashSet::new(),
@@ -2105,6 +2159,8 @@ struct Mending {
     applied: HashSet<ObjectId>,
     /// How many widths of characters may still be written out.
     widths: usize,
+    /// How many entries of encodings may still be written out.
+    differences: usize,
     until: Instant,
 }
 
@@ -2143,6 +2199,7 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
         plain,
         applied,
         widths,
+        differences,
         until,
     } = mending;
     let until = *until;
@@ -2219,8 +2276,7 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
             .map(|e| {
                 held(doc, e, b"Differences")
                     .and_then(|o| o.as_array().ok())
-                    .cloned()
-                    .unwrap_or_default()
+                    .map_or(&[][..], Vec::as_slice)
             });
         if let Some(own) = own {
             let base = name(dict, b"BaseFont").unwrap_or_default();
@@ -2233,7 +2289,25 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
                 (true, true) => Some(SYMBOL),
                 _ => None,
             };
-            if let Some(built_in) = built_in {
+            // Written out within what is left for all the fonts. Past it, this font and every
+            // one after it are left as they are, so no font after counts its entries again.
+            let written = built_in
+                .map(|b| {
+                    let mut n = b.split(' ').count();
+                    for entry in own {
+                        if n > *differences {
+                            break;
+                        }
+                        n += copied(entry);
+                    }
+                    n
+                })
+                .filter(|&n| n <= *differences);
+            if built_in.is_some() && written.is_none() {
+                *differences = 0;
+            }
+            if let (Some(built_in), Some(written)) = (built_in, written) {
+                *differences -= written;
                 let mut all: Vec<Object> = built_in
                     .split(' ')
                     .map(|word| {
@@ -2243,7 +2317,7 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
                         )
                     })
                     .collect();
-                all.extend(own);
+                all.extend(own.iter().cloned());
                 let mut encoding = Dictionary::new();
                 encoding.set("Differences", all);
                 dict.set("Encoding", encoding);
@@ -2264,6 +2338,17 @@ fn mend_font(dict: &mut Dictionary, doc: &Document, mending: &mut Mending) {
         if let Some(written) = written {
             dict.set("W", written);
         }
+    }
+}
+
+/// What a copy of an entry of an encoding costs: one for a code or a name, and one more for
+/// every 120 bytes of a name or string, the entries of a list or a dictionary in it each.
+fn copied(object: &Object) -> usize {
+    match object {
+        Object::Name(bytes) | Object::String(bytes, _) => 1 + bytes.len() / 120,
+        Object::Array(items) => 5 + items.iter().map(copied).sum::<usize>(),
+        Object::Dictionary(dict) => 2 + dict.iter().map(|(key, item)| 1 + key.len() / 120 + copied(item)).sum::<usize>(),
+        _ => 1,
     }
 }
 
@@ -3736,6 +3821,52 @@ mod tests {
     }
 
     #[test]
+    fn pdf_looks_share_the_resources_of_the_form_and_are_not_copied_into_each() {
+        // One annotation named `times` times, with a font of an encoding of `names` names in
+        // the resources written into its look (`own`), or else into the form's in the catalog.
+        let file = |times: usize, names: usize, own: bool| {
+            let font = format!(
+                "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [1 {}] >> >> >>",
+                "/a ".repeat(names)
+            );
+            let (form, look) = if own { (String::new(), format!("/Resources << {font} >>")) } else { (format!("/AcroForm << /DR << {font} >> >>"), String::new()) };
+            let page = format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [{}] >>",
+                "6 0 R ".repeat(times)
+            );
+            let objects = [
+                format!("<< /Type /Catalog /Pages 2 0 R {form} >>").into_bytes(),
+                b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_vec(),
+                HELVETICA.to_vec(),
+                page.into_bytes(),
+                stream("", b"BT /F1 12 Tf 72 700 Td (Name:) Tj ET"),
+                b"<< /Type /Annot /Subtype /Widget /FT /Tx /Rect [100 690 300 710] /AP << /N 7 0 R >> >>".to_vec(),
+                stream(&format!("/Type /XObject /Subtype /Form /BBox [0 0 200 20] {look}"), b"BT /F1 12 Tf 2 5 Td (Ada) Tj ET"),
+            ];
+            pdf(&objects)
+        };
+        for own in [false, true] {
+            // What a thousand looks hold together, the resources counted where they are put.
+            let names = 20_000;
+            let mut doc = Document::load_mem(&file(MAX_ON_TOP, names, own)).unwrap();
+            let page = doc.page_iter().next().unwrap();
+            let weight = |doc: &Document| doc.objects.values().map(weighs).sum::<u64>();
+            let before = weight(&doc);
+            let mut shared = (HashMap::new(), 100);
+            let looks = on_top(&mut doc, page, &mut shared);
+            let held = weight(&doc) - before + looks.iter().map(|l| weighs(&l.clone().into())).sum::<u64>();
+            assert_eq!(looks.len(), MAX_ON_TOP);
+            assert!(held < names as u64 + 100 * MAX_ON_TOP as u64, "one copy of the resources, not one for each look: {held}");
+            // The page read again puts nothing more.
+            let objects = doc.objects.len();
+            assert_eq!(on_top(&mut doc, page, &mut shared).len(), MAX_ON_TOP);
+            assert_eq!(doc.objects.len(), objects);
+            // A few looks read as before, each with its font.
+            assert_eq!(read("shared-form", &file(3, 3, own)).as_deref(), Some("Name:\nAda\nAda\nAda"));
+        }
+    }
+
+    #[test]
     fn pdf_opens_with_an_empty_password_and_reads_objects_kept_in_streams() {
         // Encrypted as PDF 1.4 has it, by lopdf. The page is in an object stream and nowhere else.
         let locked = |password: &str| {
@@ -4594,6 +4725,45 @@ mod tests {
             read("differences", &file).as_deref(),
             Some("first that’s – fine\nαβγ")
         );
+    }
+
+    #[test]
+    fn pdf_an_encoding_every_font_names_is_copied_within_a_budget() {
+        // One encoding of differences from no base, which every font of the page names: each
+        // font gets the standard names and a copy of it all, until the room for all is used.
+        // The standard names and codes, and the font's own entries, the first of them its code.
+        let per_font = |entries: usize| STANDARD.split(' ').count() + entries;
+        let fonts_written = |names: &str, fonts: usize| {
+            let encoding = format!("<< /Differences [1 {names}] >>");
+            let mut more = vec![encoding.into_bytes()];
+            more.extend((0..fonts).map(|_| b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding 4 0 R >>".to_vec()));
+            let names: String = (0..fonts).map(|n| format!("/G{n} {} 0 R ", 5 + n)).collect();
+            let mut doc = Document::load_mem(&document(&format!("/Font << {names}>>"), &more, &[stream("", b"BT /G0 12 Tf (a) Tj ET")])).unwrap();
+            let page = doc.page_iter().next().unwrap();
+            let mut calm = Calm::new(&doc, Instant::now() + TIME);
+            calm.ready(&mut doc, page, false).unwrap();
+            let written: Vec<Vec<Object>> = (0..fonts)
+                .filter_map(|n| match doc.get_dictionary((5 + n as u32, 0)).unwrap().get(b"Encoding") {
+                    Ok(Object::Dictionary(e)) => Some(e.get(b"Differences").unwrap().as_array().unwrap().clone()),
+                    _ => None,
+                })
+                .collect();
+            (written, MAX_DIFFERENCES - calm.mending.differences)
+        };
+        let (small, used) = fonts_written("/a /b /c", 3);
+        let standard = STANDARD.split(' ').map(|w| w.strip_prefix('/').map_or_else(|| Object::Integer(w.parse().unwrap()), |n| Object::Name(n.into())));
+        let expected: Vec<Object> = standard.chain([Object::Integer(1), Object::Name(b"a".to_vec()), Object::Name(b"b".to_vec()), Object::Name(b"c".to_vec())]).collect();
+        assert_eq!((small.len(), used), (3, 3 * per_font(4)), "a few small fonts: each one mended");
+        assert!(small.iter().all(|d| *d == expected), "the standard names, then the font's own, as before");
+        // As many as fit, the rest left as they are; a list inside costs what it holds.
+        for names in ["/a ".repeat(200_000), format!("[{}]", "/a ".repeat(200_000))] {
+            let cost = per_font(1) + if names.starts_with('[') { 5 + 200_000 } else { 200_000 };
+            let fit = MAX_DIFFERENCES / cost;
+            assert!(fit < 20);
+            let (written, used) = fonts_written(&names, 20);
+            // The font that did not fit closed the room for every font after it.
+            assert_eq!((written.len(), used), (fit, MAX_DIFFERENCES));
+        }
     }
 
     #[test]

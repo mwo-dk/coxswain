@@ -75,6 +75,10 @@ pub struct Found {
     pub too_deep: bool,
     /// Something was found that is not the same, whatever the counts say.
     pub differ: bool,
+    /// Folders that could not be listed (marked different, not walked into), and the first of
+    /// them: the summary says so, so a tree read only in part is never called the same.
+    pub unreadable: u64,
+    pub first_unreadable: Option<PathBuf>,
 }
 
 /// How deep the walk goes: below this a folder is marked different, not walked into, so a tree
@@ -91,11 +95,12 @@ impl Found {
             .map(|(s, &(n, bytes))| crate::t!("compare.state_count", "n" => crate::settings::count(n as usize), "state" => s.label(), "size" => crate::settings::human(bytes)))
             .collect();
         let deep = self.too_deep.then(|| crate::t!("compare.too_deep", "n" => DEEPEST));
-        if !self.too_deep && !self.differ {
+        let unread = self.first_unreadable.as_ref().map(|p| crate::t!("compare.unreadable", "n" => crate::settings::count(self.unreadable as usize), "path" => p.display()));
+        if !self.too_deep && !self.differ && unread.is_none() {
             return crate::t!("compare.folders_same");
         }
-        let parts = if parts.is_empty() && deep.is_none() { vec![State::Different.label()] } else { parts };
-        parts.into_iter().chain(deep).collect::<Vec<_>>().join(" · ")
+        let parts = if parts.is_empty() && deep.is_none() && unread.is_none() { vec![State::Different.label()] } else { parts };
+        parts.into_iter().chain(deep).chain(unread).collect::<Vec<_>>().join(" · ")
     }
 }
 
@@ -178,19 +183,51 @@ fn file_state(a: &crate::fs::Entry, b: &crate::fs::Entry, mode: Mode, stop: &Ato
     if a.size != b.size {
         return newer();
     }
-    // Bytes only where both are on the disk.
-    if mode == Mode::Content && a.path.is_file() && b.path.is_file() {
-        return if same_bytes(&a.path, &b.path, stop).unwrap_or(false) { State::Same } else { newer() };
+    if mode == Mode::Content {
+        match (on_disk(&a.path), on_disk(&b.path)) {
+            (Bytes::Here, Bytes::Here) => {
+                return if same_bytes(&a.path, &b.path, stop).unwrap_or(false) { State::Same } else { newer() };
+            }
+            // Never *Same* without its bytes read.
+            (Bytes::Lost, _) | (_, Bytes::Lost) => return newer(),
+            _ => {}
+        }
     }
     if a.modified.abs_diff(b.modified) <= SLACK { State::Same } else { newer() }
 }
 
-/// The entries of `dir` by name, `..` and a sync run's own leftovers (`sync::ours`) left out:
+/// Where a file's bytes are, for a byte-by-byte compare.
+#[derive(Debug, PartialEq)]
+enum Bytes {
+    /// A file on the disk.
+    Here,
+    /// Not at hand (inside an archive, a git history or a cloud store), or no regular file (a
+    /// pipe, a device): matched by size and time.
+    Elsewhere,
+    /// A file on the disk that can no longer be looked at, or is no file any more, since its
+    /// folder was listed (a share that dropped, a folder that lost its search permission).
+    Lost,
+}
+
+fn on_disk(path: &Path) -> Bytes {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() => Bytes::Here,
+        Ok(m) if m.is_dir() => Bytes::Lost,
+        Ok(_) => Bytes::Elsewhere,
+        // Told by where the path is, as `fs::list` tells it, not by why the look failed.
+        Err(_) if crate::archive::split(path).is_some() || crate::history::split(path).is_some() || crate::storage::inside(path) => Bytes::Elsewhere,
+        // Anything else is a file on the disk that could not be looked at.
+        Err(_) => Bytes::Lost,
+    }
+}
+
+/// The entries of `dir` by name (an entry that cannot be looked at fails it: a folder read in
+/// part is not the same), `..` and a sync run's own leftovers (`sync::ours`) left out:
 /// those are Coxswain's, not the user's, and would keep two folders made alike from being the same.
-fn entries(dir: &Path) -> Vec<crate::fs::Entry> {
-    let mut v: Vec<_> = crate::fs::list(dir, true).unwrap_or_default().into_iter().filter(|e| !e.is_parent() && !super::sync::ours(&e.name)).collect();
+fn entries(dir: &Path) -> std::io::Result<Vec<crate::fs::Entry>> {
+    let mut v: Vec<_> = crate::fs::list_strict(dir, true)?.into_iter().filter(|e| !e.is_parent() && !super::sync::ours(&e.name)).collect();
     v.sort_by(|a, b| a.name.cmp(&b.name));
-    v
+    Ok(v)
 }
 
 struct Walk<'a> {
@@ -220,7 +257,22 @@ impl Walk<'_> {
             self.found.lock().unwrap_or_else(|e| e.into_inner()).too_deep = true;
             return false;
         }
-        let (a, b) = (entries(l), entries(r));
+        // A folder that cannot be listed is not taken for an empty one: the pair is different,
+        // and the summary names it.
+        let (a, b) = match (entries(l), entries(r)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (a, b) => {
+                let mut f = self.found.lock().unwrap_or_else(|e| e.into_inner());
+                f.differ = true;
+                for (dir, failed) in [(l, a.is_err()), (r, b.is_err())] {
+                    if failed {
+                        f.unreadable += 1;
+                        f.first_unreadable.get_or_insert_with(|| dir.to_path_buf());
+                    }
+                }
+                return false;
+            }
+        };
         let (mut i, mut j, mut same) = (0, 0, true);
         while (i < a.len() || j < b.len()) && !self.stop.load(Ordering::Relaxed) {
             let order = match (a.get(i), b.get(j)) {
@@ -270,7 +322,8 @@ impl Walk<'_> {
             };
             same &= state == State::Same;
         }
-        same
+        // Stopped half way: what was not looked at is not the same.
+        same && !self.stop.load(Ordering::Relaxed)
     }
 }
 
@@ -427,6 +480,117 @@ mod tests {
         assert_eq!(found.states.get("d"), Some(&State::Different));
         assert!(found.summary().contains(&DEEPEST.to_string()), "{}", found.summary());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A file that cannot be looked at once its folder was listed (#1832) is not matched by
+    /// its size and date when comparing byte by byte: it is never *Same*.
+    #[test]
+    fn a_file_that_cannot_be_looked_at_is_never_the_same_byte_by_byte() {
+        let d = super::super::tests::tempfile_dir("folders-stat-fails");
+        let (l, r) = (d.join("l"), d.join("r"));
+        for p in [&l, &r] {
+            std::fs::create_dir_all(p).unwrap();
+            std::fs::write(p.join("a.txt"), "same").unwrap();
+        }
+        let entry = |dir: &Path| entries(dir).unwrap().into_iter().find(|e| e.name == "a.txt").unwrap();
+        let (a, mut b) = (entry(&l), entry(&r));
+        b.modified = a.modified;
+        let stop = AtomicBool::default();
+        assert_eq!(file_state(&a, &b, Mode::Content, &stop), State::Same, "both read");
+        // Gone after the listing: the look at it fails.
+        std::fs::remove_file(r.join("a.txt")).unwrap();
+        assert_eq!(file_state(&a, &b, Mode::Content, &stop), State::Different);
+        assert_eq!(file_state(&b, &a, Mode::Content, &stop), State::Different);
+        // A folder in its place now.
+        std::fs::create_dir(r.join("a.txt")).unwrap();
+        assert_eq!(file_state(&a, &b, Mode::Content, &stop), State::Different);
+        // By size and date, as asked, it is still the same.
+        assert_eq!(file_state(&a, &b, Mode::Quick, &stop), State::Same);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Inside an archive, where the bytes are not at hand, files still match by size and date.
+    #[test]
+    fn files_in_archives_match_by_size_and_date_byte_by_byte() {
+        let d = super::super::tests::tempfile_dir("folders-in-zip");
+        for name in ["l.zip", "r.zip"] {
+            let mut w = zip::ZipWriter::new(std::fs::File::create(d.join(name)).unwrap());
+            w.start_file("a.txt", zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut w, b"same").unwrap();
+            w.finish().unwrap();
+        }
+        let (l, r) = (d.join("l.zip"), d.join("r.zip"));
+        let entry = |dir: &Path| entries(dir).unwrap().into_iter().find(|e| e.name == "a.txt").unwrap();
+        let (a, b) = (entry(&l), entry(&r));
+        assert_eq!(on_disk(&a.path), Bytes::Elsewhere);
+        assert_eq!(file_state(&a, &b, Mode::Content, &AtomicBool::default()), State::Same);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn folders_that_cannot_be_listed_are_never_the_same() {
+        let d = super::super::tests::tempfile_dir("folders-unread");
+        let (l, r) = (d.join("gone-l"), d.join("gone-r"));
+        let (found, stop, seen) = (Mutex::default(), AtomicBool::default(), AtomicU64::default());
+        assert!(!Walk { mode: Mode::Quick, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0));
+        let found = found.into_inner().unwrap();
+        assert!(found.differ);
+        assert_eq!(found.unreadable, 2);
+        assert_eq!(found.first_unreadable.as_deref(), Some(l.as_path()));
+        assert_ne!(found.summary(), crate::t!("compare.folders_same"));
+        assert!(found.summary().contains(&l.display().to_string()), "{}", found.summary());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_subfolder_marks_its_pair_different() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::super::tests::tempfile_dir("folders-unread-sub");
+        let (l, r) = (d.join("l"), d.join("r"));
+        for p in [&l, &r] {
+            std::fs::create_dir_all(p.join("locked")).unwrap();
+            std::fs::write(p.join("locked/a.txt"), "a").unwrap();
+            std::fs::write(p.join("b.txt"), "b").unwrap();
+        }
+        let set = |p: &Path, mode| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        /// Gives the folders their permissions back, a failed assertion too, so they can be removed.
+        struct Unlock(Vec<PathBuf>);
+        impl Drop for Unlock {
+            fn drop(&mut self) {
+                for p in &self.0 {
+                    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755));
+                }
+                let _ = std::fs::remove_dir_all(self.0[0].parent().and_then(Path::parent).unwrap());
+            }
+        }
+        let _unlock = Unlock(vec![l.join("locked"), r.join("locked")]);
+        let walk = || {
+            let (found, stop, seen) = (Mutex::default(), AtomicBool::default(), AtomicU64::default());
+            let same = Walk { mode: Mode::Quick, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0);
+            (same, found.into_inner().unwrap())
+        };
+        // No permissions at all (the names cannot be read), then read but not search (the names
+        // can be read, nothing in it looked at): neither is an empty folder.
+        for mode in [0o000, 0o444] {
+            set(&l.join("locked"), mode);
+            set(&r.join("locked"), 0o755);
+            // Run as root, a folder without permissions is still read: nothing to prove there.
+            if std::fs::metadata(l.join("locked/a.txt")).is_ok() {
+                return;
+            }
+            let (same, found) = walk();
+            assert!(!same, "{mode:o}");
+            assert_eq!(found.states.get("locked"), Some(&State::Different), "unreadable on one side ({mode:o})");
+            assert_eq!(found.states.get("locked/a.txt"), None, "nothing in it is called only-here ({mode:o})");
+            assert_eq!(found.states.get("b.txt"), Some(&State::Same));
+            set(&r.join("locked"), mode);
+            let (same, found) = walk();
+            assert!(!same, "unreadable on both sides is not the same ({mode:o})");
+            assert_eq!(found.states.get("locked"), Some(&State::Different));
+            assert_eq!(found.unreadable, 2);
+            assert_ne!(found.summary(), crate::t!("compare.folders_same"));
+        }
     }
 
     #[cfg(unix)]

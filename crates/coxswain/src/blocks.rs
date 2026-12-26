@@ -1233,6 +1233,13 @@ impl Viewer {
                     self.decide(false);
                     Outcome::Stay
                 }
+                // A picker only chooses: the change is not saved.
+                crate::compare::Outcome::Save if coxswain_core::pick::choosing() => {
+                    if let Some((_, cmp)) = &mut self.proposal {
+                        cmp.say(t!("pick.refused"));
+                    }
+                    Outcome::Stay
+                }
                 // F2 or Ctrl+S held down since before this change was shown: no Save, and the
                 // line says how to save.
                 crate::compare::Outcome::Save if held => {

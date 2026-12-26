@@ -90,7 +90,7 @@ blake3 = "1.8.7"
 sys-locale = "0.3.2"
 # Zip entries carry local time without a zone: the system's zone turns it into a moment and back.
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform", "tzdb-concatenated"] }
-rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }
 quick-xml = "0.42.0"
 # A preview's web link parsed and shown as it opens (`preview::weblink`). Pure Rust.
 url = "2"
@@ -99,13 +99,17 @@ encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
 hayro = { version = "0.10.0", optional = true }
 # The length of a song or a recording, for the hours Transcribe asks about (pure Rust).
-lofty = { version = "0.25.4", optional = true }
+lofty = { version = "0.26.0", optional = true }
 candle-core = "0.11.0"
 candle-nn = "0.11.0"
 candle-transformers = "0.11.0"
 # candle-core turns on its `onig` regex backend (Oniguruma, C; it builds under musl-tools), so the
 # pure-Rust `fancy-regex` backend would only be dead code next to it. 0.22 is what candle-core wants.
 tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
+# A named built-in chat model's own chat template (Jinja, from its GGUF file), run as Hugging
+# Face's tools run it: Python's string methods through pycompat. Pure Rust.
+minijinja = { version = "3", features = ["json", "loop_controls", "fuel"] }
+minijinja-contrib = { version = "3", default-features = false, features = ["pycompat"] }
 sha2 = "0.11.1"
 hmac = "0.13"
 # The key of an old .xls locked with Excel's default password (decrypt only).
@@ -137,14 +141,14 @@ lz4_flex = { version = "0.14", optional = true, default-features = false, featur
 snap = { version = "1", optional = true }
 # The game file readers, the games table's rows and the position index (#862): kept in bragd,
 # pinned to an exact version.
-bragd-gamefiles = { version = "=0.3.0", optional = true }
+bragd-gamefiles = { version = "=0.3.1", optional = true }
 # Board views over the readers and the rules crates (#1350): the games preview's adapter.
-bragd-boards = { version = "=0.2.0", optional = true }
+bragd-boards = { version = "=0.2.1", optional = true }
 # Chess positions and moves for playing on and the engines (#1350; cozy-chess before).
-rules-chess = { version = "=0.1.1", optional = true }
+rules-chess = { version = "=0.1.2", optional = true }
 # Backgammon positions, dice and the cube, as bragd-gamefiles' match reader plays them (#1323): the
 # board the preview draws. The version bragd-gamefiles uses.
-rules-backgammon = { version = "=0.2.0", optional = true }
+rules-backgammon = { version = "=0.2.1", optional = true }
 # Names sort by the language's alphabet: ICU4X's collator, pure Rust, with the tables of only
 # Coxswain's languages baked in (`src/collate/data`, made by tools/collation-data.sh).
 icu_collator = { version = "2.3.1", default-features = false }
@@ -163,7 +167,7 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # JPEG XL, in pure Rust; no colour management library (lcms2 is C).
 jxl-oxide = { version = "0.12.6", optional = true, default-features = false, features = ["image", "rayon"] }
 # Outlook's `.msg` is a compound file (OLE); not the one tauri's `infer` brings (0.14).
-cfb = { version = "0.16", optional = true }
+cfb = { version = "0.17", optional = true }
 # A data file's tree in the preview: YAML, in pure Rust, its maps in their order.
 yaml-rust2 = { version = "0.13.2", default-features = false }
 # A property list (binary or XML) for the preview, as XML.
@@ -183,14 +187,14 @@ wasmparser = { version = "0.264", optional = true, default-features = false, fea
 wasmi = { version = "2", optional = true, default-features = false, features = ["std", "validate", "simd", "auto-dispatch"] }
 # A plugin's SVG picture, drawn in a child process held to a memory cap and a deadline (#1289):
 # the terminal app's resvg, without fonts, raster images or gzip, so nothing it names is read.
-resvg = { version = "0.50", optional = true, default-features = false }
+resvg = { version = "0.51", optional = true, default-features = false }
 
 # statfs(2) for the ZFS dataset a folder is on, and chflags(2) for file flags.
 [dev-dependencies]
 # Builds the cabinets the tests read (MSZIP).
 cab = "0.6.0"
 # Builds the Outlook messages and old workbooks the tests read, also without the documents module.
-cfb = "0.16"
+cfb = "0.17"
 # The CRC-32 of the speed gate's 4 GiB zip entry of zeros, combined, never read (tests/preview_speed.rs).
 crc32fast = "1.5"
 
