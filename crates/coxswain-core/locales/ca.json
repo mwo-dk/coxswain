@@ -4792,6 +4792,7 @@
  "viruses.unread": "No s'han pogut llegir ({n}):",
  "viruses.quarantine_at": "Carpeta de quarantena: {path}",
  "viruses.root": "Analitza si hi ha virus no s'executa com a root: els seus contenidors també s'executarien com a root. Executeu el Coxswain amb el vostre usuari.",
+ "images.root": "Coxswain s’executa com a root i per això no inicia cap contenidor: també s’executaria com a root. Executeu Coxswain amb el vostre propi usuari.",
  "viruses.sealed": "ClamAV s'executa a {runtime} sense accés a la xarxa i llegeix els fitxers sense poder-los canviar.",
  "viruses.stopped": "Aturat: no s'ha canviat res",
  "viruses.title": "Trobat per ClamAV",

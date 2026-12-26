@@ -4792,6 +4792,7 @@
  "viruses.unread": "Non leggibili ({n}):",
  "viruses.quarantine_at": "Cartella di quarantena: {path}",
  "viruses.root": "Cerca virus non funziona come root: anche i suoi container girerebbero come root. Avvia Coxswain con il tuo utente.",
+ "images.root": "Coxswain è in esecuzione come root, quindi non avvia alcun container: anche il container verrebbe eseguito come root. Avvia Coxswain con il tuo utente.",
  "viruses.sealed": "ClamAV gira in {runtime} senza accesso alla rete e legge i file senza poterli modificare.",
  "viruses.stopped": "Fermato: non è cambiato nulla",
  "viruses.title": "Trovato da ClamAV",

@@ -4792,6 +4792,7 @@
  "viruses.unread": "לא ניתן היה לקרוא ({n}):",
  "viruses.quarantine_at": "תיקיית ההסגר: {path}",
  "viruses.root": "סריקת וירוסים לא רצה כ-root: גם הקונטיינרים שלה היו רצים כ-root. הריצו את Coxswain כמשתמש שלכם.",
+ "images.root": "Coxswain פועל כ-root ולכן אינו מפעיל מכולה: גם היא הייתה פועלת כ-root. הפעילו את Coxswain כמשתמש שלכם.",
  "viruses.sealed": "ClamAV רץ ב־{runtime} בלי גישה לרשת וקורא את הקבצים בלי יכולת לשנות אותם.",
  "viruses.stopped": "נעצר: שום דבר לא השתנה",
  "viruses.title": "נמצא על ידי ClamAV",

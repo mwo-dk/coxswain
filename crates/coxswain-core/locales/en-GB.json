@@ -4719,6 +4719,7 @@
  "viruses.unread": "Could not be read ({n}):",
  "viruses.quarantine_at": "Quarantine folder: {path}",
  "viruses.root": "Scan for viruses does not run as root: its containers would run as root too. Run Coxswain as your own user.",
+ "images.root": "Coxswain runs as root, so it starts no container: the container would run as root too. Run Coxswain as your own user.",
  "viruses.sealed": "ClamAV runs in {runtime} without network access and reads the files without being able to change them.",
  "viruses.stopped": "Stopped: nothing was changed",
  "viruses.title": "Found by ClamAV",

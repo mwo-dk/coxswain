@@ -250,20 +250,20 @@ fn after_part(from: u64, length: Option<u64>, heard: Option<u64>) -> (u64, bool,
 
 /// The command for `secs` seconds of `file` from `start` (`secs` None: to its end).
 #[allow(clippy::too_many_arguments)]
-fn command(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<u64>, scratch: &Path, name: &str) -> Option<Command> {
-    let model_name = model.file_name()?.to_str()?;
+fn command(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<u64>, scratch: &Path, name: &str) -> Result<Command, String> {
+    let model_name = model.file_name().and_then(|n| n.to_str()).ok_or("no command")?;
     let len = secs.unwrap_or(360_000).to_string();
     match engine {
         Engine::Container { rt, path, image } => {
             // The one file, under a name of the container's own: its ending is all it keeps.
             let ending = ext(file).filter(|e| e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric())).unwrap_or_else(|| "bin".into());
             let at = format!("/src/in.{ending}");
-            let mut c = crate::images::sealed_file(rt, path, name, file, &at, None);
+            let mut c = crate::images::sealed_file(rt, path, name, file, &at, None)?;
             c.arg("--pull=never");
-            c.arg("--mount").arg(crate::images::bind(model.parent()?, "/models", true));
+            c.arg("--mount").arg(crate::images::bind(model.parent().ok_or("no command")?, "/models", true));
             c.args(["--entrypoint", "sh", image.as_str(), "-c", SCRIPT, "sh", &at]);
             c.args([start.to_string(), len, model_name.to_string(), threads().to_string()]);
-            Some(c)
+            Ok(c)
         }
         Engine::Local { cli, ffmpeg } => {
             let wav = scratch.join("a.wav");
@@ -272,9 +272,9 @@ fn command(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<
             match ffmpeg {
                 Some(_) => c.arg(&wav),
                 // Without ffmpeg whisper-cli reads WAV, MP3, FLAC and Ogg itself, whole.
-                None => c.arg(std::path::absolute(file).ok()?),
+                None => c.arg(std::path::absolute(file).map_err(|e| e.to_string())?),
             };
-            Some(c)
+            Ok(c)
         }
     }
 }
@@ -357,7 +357,7 @@ fn run_cli(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<
     if let Engine::Container { path, image, .. } = engine {
         crate::images::bounds_work(path, image);
     }
-    let mut c = command(engine, model, file, start, secs, scratch, &name).ok_or("no command")?;
+    let mut c = command(engine, model, file, start, secs, scratch, &name)?;
     let child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
     // Long enough for the slowest model on a slow machine: three times as long as the part
     // plays, at least half an hour.

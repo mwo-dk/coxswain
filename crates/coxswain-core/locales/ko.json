@@ -4624,6 +4624,7 @@
  "viruses.unread": "읽을 수 없음 ({n}):",
  "viruses.quarantine_at": "격리 폴더: {path}",
  "viruses.root": "바이러스 검사는 root로 실행되지 않습니다. 그 컨테이너도 root로 실행되기 때문입니다. Coxswain을 자신의 사용자로 실행하세요.",
+ "images.root": "Coxswain이 root로 실행 중이므로 컨테이너를 시작하지 않습니다. 컨테이너도 root로 실행되기 때문입니다. Coxswain을 본인 사용자로 실행하세요.",
  "viruses.sealed": "ClamAV는 네트워크 접근이 없는 {runtime} 안에서 실행되며, 파일을 바꿀 수 없는 상태로 읽습니다.",
  "viruses.stopped": "중지됨: 아무것도 바뀌지 않았습니다",
  "viruses.title": "ClamAV가 찾은 것",

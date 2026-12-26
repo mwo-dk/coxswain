@@ -4795,6 +4795,7 @@
  "viruses.unread": "Nešlo přečíst ({n}):",
  "viruses.quarantine_at": "Složka karantény: {path}",
  "viruses.root": "Prohledat na viry neběží jako root: jeho kontejnery by pak běžely jako root také. Spusťte Coxswain jako svůj vlastní uživatel.",
+ "images.root": "Coxswain běží jako root, a proto nespouští žádný kontejner: i ten by běžel jako root. Spusťte Coxswain jako svůj vlastní uživatel.",
  "viruses.sealed": "ClamAV běží v {runtime} bez přístupu k síti a čte soubory, aniž by je mohl změnit.",
  "viruses.stopped": "Zastaveno: nic se nezměnilo",
  "viruses.title": "Nalezeno ClamAV",

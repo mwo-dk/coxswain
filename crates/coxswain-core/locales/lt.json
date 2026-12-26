@@ -4792,6 +4792,7 @@
  "viruses.unread": "Nepavyko perskaityti ({n}):",
  "viruses.quarantine_at": "Karantino aplankas: {path}",
  "viruses.root": "Tikrinti dėl virusų neveikia kaip root: jo konteineriai irgi veiktų kaip root. Paleiskite Coxswain savo naudotojo teisėmis.",
+ "images.root": "Coxswain veikia kaip root, todėl nepaleidžia jokio konteinerio: konteineris taip pat veiktų kaip root. Paleiskite Coxswain savo naudotoju.",
  "viruses.sealed": "ClamAV veikia {runtime} be tinklo prieigos ir skaito failus negalėdamas jų pakeisti.",
  "viruses.stopped": "Sustabdyta: niekas nepakeista",
  "viruses.title": "ClamAV rado",
