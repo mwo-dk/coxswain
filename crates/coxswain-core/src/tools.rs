@@ -539,7 +539,7 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     }
     let words = &kept[..];
     let all = || words.iter().flat_map(|w| w.names.iter().copied()).collect::<Vec<_>>();
-    let base = |w: &RuleWord| w.text.rsplit('/').next().unwrap_or(&w.text).to_string();
+    let base = program_name;
     let short = |t: &str| t.strip_prefix('-').filter(|c| !c.is_empty() && !c.starts_with('-') && c.chars().all(|l| l.is_ascii_alphabetic())).map(str::to_string);
     // bash evaluates what stands in `[[ … ]]` and `(( … ))` (`a[$(…)]`).
     if words.iter().any(|w| w.text == "[[" || w.text.starts_with("((")) {
@@ -581,13 +581,11 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
                 break;
             }
             let cluster = short(t).unwrap_or_default();
-            if (wrapper == "env" && (long_option(t, &["--split-string"]) || cluster.contains('S')))
-                || (matches!(wrapper.as_str(), "sudo" | "doas") && (long_option(t, &["--shell", "--login"]) || cluster.contains(['s', 'i'])))
-            {
+            let long = long_kind(&wrapper, t);
+            if (wrapper == "env" && cluster.contains('S')) || (matches!(wrapper.as_str(), "sudo" | "doas") && cluster.contains(['s', 'i'])) || matches!(long, Some(Long::Code | Long::Unknown)) {
                 return (all(), false);
             }
-            let long_takes: Vec<&str> = takes.iter().copied().filter(|o| o.starts_with("--")).collect();
-            i += if takes.contains(&t) || (!t.contains('=') && long_option(t, &long_takes)) { 2 } else { 1 };
+            i += if takes.contains(&t) || long == Some(Long::Value) { 2 } else { 1 };
         }
         // timeout's duration.
         if wrapper == "timeout" {
@@ -614,15 +612,62 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
 
 /// The placeholders of a command refused when its word `i` is taken for its program.
 /// Whether `t` is one of `options`, or a GNU abbreviation of one (`--split` for
-/// `--split-string`, `--sh=x` for `--shell`): at least two letters after `--`.
+/// `--split-string`, `--s=x` for `--shell`).
 fn long_option(t: &str, options: &[&str]) -> bool {
     let t = t.split_once('=').map_or(t, |(n, _)| n);
-    t.starts_with("--") && t.len() > 3 && options.iter().any(|o| o.starts_with(t))
+    t.starts_with("--") && t.len() > 2 && options.iter().any(|o| o.starts_with(t))
+}
+
+/// What a long option of env, sudo, doas, flock or script does before its command.
+#[derive(PartialEq)]
+enum Long {
+    /// Runs its value, or the command, through a shell (`--command`, `--shell`).
+    Code,
+    /// Takes the next word.
+    Value,
+    /// Takes none, or its value after `=`.
+    Plain,
+    /// Not known: it may be either of the first two.
+    Unknown,
+}
+
+fn long_kind(program: &str, t: &str) -> Option<Long> {
+    if !t.starts_with("--") || t == "--" {
+        return None;
+    }
+    let (code, value, plain): (&[&str], &[&str], &[&str]) = match program {
+        "env" => (&["--split-string"], &["--unset", "--chdir"], &["--ignore-environment", "--null", "--debug", "--default-signal", "--ignore-signal", "--block-signal", "--list-signal-handling", "--help", "--version"]),
+        "sudo" | "doas" => (
+            &["--shell", "--login"],
+            &["--user", "--group", "--chdir", "--chroot", "--host", "--prompt", "--other-user", "--role", "--type", "--close-from"],
+            &["--background", "--preserve-env", "--edit", "--set-home", "--non-interactive", "--stdin", "--reset-timestamp", "--remove-timestamp", "--list", "--validate", "--askpass", "--bell", "--preserve-groups", "--help", "--version"],
+        ),
+        "flock" => (&["--command"], &["--timeout", "--wait", "--conflict-exit-code"], &["--shared", "--exclusive", "--unlock", "--nonblock", "--nb", "--no-fork", "--close", "--verbose", "--fcntl", "--help", "--version"]),
+        "script" => (&["--command"], &["--echo", "--log-in", "--log-out", "--log-io", "--log-timing", "--logging-format", "--output-limit"], &["--append", "--return", "--flush", "--force", "--quiet", "--timing", "--help", "--version"]),
+        _ => return None,
+    };
+    Some(if long_option(t, code) {
+        Long::Code
+    } else if long_option(t, value) {
+        if t.contains('=') { Long::Plain } else { Long::Value }
+    } else if long_option(t, plain) {
+        Long::Plain
+    } else {
+        Long::Unknown
+    })
+}
+
+/// A program's name as the rules know it: its last part (after `/` or `\`), in lower case,
+/// without `.exe`, `.cmd`, `.bat` or `.com` (`C:\…\PowerShell.exe` is `powershell`).
+fn program_name(w: &RuleWord) -> String {
+    let source = if w.raw.contains('\\') { w.raw.as_str() } else { w.text.as_str() };
+    let last = source.rsplit(['/', '\\']).next().unwrap_or(source).trim_matches(['"', '\'']).to_ascii_lowercase();
+    [".exe", ".cmd", ".bat", ".com"].iter().find_map(|x| last.strip_suffix(x)).map_or(last.clone(), str::to_string)
 }
 
 fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
     let all = || words.iter().flat_map(|w| w.names.iter().copied()).collect::<Vec<_>>();
-    let base = |w: &RuleWord| w.text.rsplit('/').next().unwrap_or(&w.text).to_string();
+    let base = program_name;
     let short = |t: &str| t.strip_prefix('-').filter(|c| !c.is_empty() && !c.starts_with('-') && c.chars().all(|l| l.is_ascii_alphabetic())).map(str::to_string);
     let program = &words[i];
     let name = base(program);
@@ -647,7 +692,7 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
                 break;
             }
             v.push(a);
-            let value = matches!(name.as_str(), "sudo" | "doas") && (matches!(t, "-u" | "-g" | "-C" | "-D" | "-h" | "-p" | "-U" | "-r" | "-t" | "-T" | "-R") || (!t.contains('=') && long_option(t, &["--user", "--group", "--chdir", "--chroot", "--host", "--prompt", "--other-user", "--role", "--type", "--close-from"])));
+            let value = (matches!(name.as_str(), "sudo" | "doas") && matches!(t, "-u" | "-g" | "-C" | "-D" | "-h" | "-p" | "-U" | "-r" | "-t" | "-T" | "-R")) || long_kind(&name, t) == Some(Long::Value);
             k += if value { 2 } else { 1 };
         }
         v
@@ -656,19 +701,21 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
     let letters_of = |t: &str| t.strip_prefix('-').filter(|r| !r.starts_with('-')).map(|r| r.chars().take_while(char::is_ascii_alphabetic).collect::<String>()).unwrap_or_default();
     let shell_option = |t: &str| {
         let cluster = short(t).unwrap_or_default();
-        match name.as_str() {
-            "flock" | "script" => t == "-c" || long_option(t, &["--command"]) || letters_of(t).contains('c'),
-            "sudo" | "doas" => long_option(t, &["--shell", "--login"]) || cluster.contains(['s', 'i']),
-            "env" => long_option(t, &["--split-string"]) || letters_of(t).contains('S'),
-            _ => false,
-        }
+        // (A long option not known may take the command to a shell: fail closed.)
+        matches!(long_kind(&name, t), Some(Long::Code | Long::Unknown))
+            || match name.as_str() {
+                "flock" | "script" => t == "-c" || letters_of(t).contains('c'),
+                "sudo" | "doas" => cluster.contains(['s', 'i']),
+                "env" => letters_of(t).contains('S'),
+                _ => false,
+            }
     };
     // (flock's own options stand before its second free word: its lock, then its command.)
     let second = {
         let (mut free, mut k, mut at) = (0, 0, args.len());
         while k < args.len() {
             let t = args[k].text.as_str();
-            if (!t.contains('=') && long_option(t, &["--timeout", "--conflict-exit-code", "--wait"])) || short(t).is_some_and(|c| c.ends_with(['w', 'E'])) {
+            if long_kind("flock", t) == Some(Long::Value) || short(t).is_some_and(|c| c.ends_with(['w', 'E'])) {
                 k += 2;
                 continue;
             }
@@ -721,10 +768,11 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
             if !harmless {
                 return args[k..].iter().flat_map(|w| w.names.iter().copied()).collect();
             }
-            if t == "--" || t == "-f" || (kind != "php" && "file".starts_with(&t.trim_start_matches(['-', '/']).to_ascii_lowercase())) {
+            if t == "--" || (kind != "php" && "file".starts_with(&t.trim_start_matches(['-', '/']).to_ascii_lowercase())) {
                 return vec![];
             }
-            k += 1;
+            // php's `-f` takes its script; options may follow it.
+            k += if t == "-f" { 2 } else { 1 };
         }
         return vec![];
     }
@@ -736,7 +784,7 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
         "ruby" => (&["-e"], "e"),
         "python" | "pypy" => (&["-c"], "c"),
         "node" | "nodejs" | "bun" => (&["-e", "-p", "--eval", "--print"], ""),
-        "lua" | "luajit" | "Rscript" | "osascript" => (&["-e"], ""),
+        "lua" | "luajit" | "rscript" | "osascript" => (&["-e"], ""),
         "awk" | "gawk" | "mawk" | "nawk" => (&["-e", "--source"], ""),
         "sed" | "gsed" => (&["-e", "--expression"], ""),
         _ => return vec![],
