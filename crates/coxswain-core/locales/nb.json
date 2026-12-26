@@ -349,6 +349,7 @@
  "archive.format_tar_zst": "tar.zst: raskt og lite, uten passord",
  "archive.format_zip": "Zip: åpnes overalt, et passord låser innholdet",
  "archive.header_too_big": "Innholdslisten i denne 7z-filen pakkes ut til {mb} MB, mer enn de {max} MB Coxswain åpner: den kan være laget for å fylle minnet",
+ "archive.too_much_memory": "Utpakkingen trenger mer enn de {max} MB minne Coxswain gir den: den kan være laget for å fylle minnet",
  "archive.inside_tip": "Du er inne i et arkiv: F5 kopierer ut av det, F6 flytter ut, F8 tar ut; det du kopierer inn, legges til",
  "archive.locked_again": "Det passordet åpnet det ikke. Prøv igjen:",
  "archive.locked_label": "Passordet (holdes i minnet mens appen kjører, lagres aldri):",

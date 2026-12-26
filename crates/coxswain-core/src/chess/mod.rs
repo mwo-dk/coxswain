@@ -27,16 +27,16 @@ use crate::config::Theme;
 
 /// The files beside `path` under its name (a SCID or ChessBase database's), each opened by its
 /// ending: `path` itself for its own ending in any case, else the same case first, else in
-/// capitals.
+/// capitals. Plain files only: a FIFO at a companion's name would never answer (#1817).
 pub(crate) fn beside(path: &Path) -> Box<bragd_gamefiles::Files> {
     let p = path.to_path_buf();
     Box::new(move |ext| {
         if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) {
-            return Ok(Box::new(std::fs::File::open(&p)?) as Box<dyn bragd_gamefiles::Source>);
+            return Ok(Box::new(crate::fs::open_regular(&p)?) as Box<dyn bragd_gamefiles::Source>);
         }
         let exact = p.with_extension(ext);
         let file = if exact.exists() { exact } else { p.with_extension(ext.to_ascii_uppercase()) };
-        Ok(Box::new(std::fs::File::open(file)?) as Box<dyn bragd_gamefiles::Source>)
+        Ok(Box::new(crate::fs::open_regular(&file)?) as Box<dyn bragd_gamefiles::Source>)
     })
 }
 
@@ -76,7 +76,8 @@ pub fn read_positions(path: &Path) -> std::io::Result<Vec<Position>> {
     if games::in_archive(path) {
         bytes = crate::archive::head(path, games::MAX_GAME as u64)?.0;
     } else {
-        std::fs::File::open(path)?.take(games::MAX_GAME as u64).read_to_end(&mut bytes)?;
+        // A plain file only: a FIFO named `x.epd` would never answer (#1817).
+        crate::fs::open_regular(path)?.take(games::MAX_GAME as u64).read_to_end(&mut bytes)?;
     }
     Ok(positions(&String::from_utf8_lossy(&bytes)))
 }
@@ -187,6 +188,24 @@ fn from_hsl(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A FIFO at a SCID database's companion's name, or named as an EPD file, is refused, never
+    /// waited on (#1817).
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_beside_a_database_is_refused_not_waited_on() {
+        let d = crate::fs::Scratch::named("chess-fifo");
+        std::fs::write(d.join("x.si4"), "index").unwrap();
+        crate::fs::fifo(&d.join("x.sg4"));
+        let si4 = d.join("x.si4");
+        let r = crate::fs::returns(move || super::beside(&si4)("sg4").err().map(|e| e.kind()));
+        assert_eq!(r, Some(std::io::ErrorKind::InvalidInput));
+        let si4 = d.join("x.si4");
+        assert!(crate::fs::returns(move || super::beside(&si4)("si4").is_ok()));
+        let epd = d.join("x.epd");
+        crate::fs::fifo(&epd);
+        assert!(crate::fs::returns(move || super::read_positions(&epd).is_err()));
+    }
 
     #[test]
     fn moves_as_shown() {

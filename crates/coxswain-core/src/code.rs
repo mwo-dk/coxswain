@@ -1874,7 +1874,8 @@ pub fn map(dir: &Path, room: usize, skip: &[String]) -> String {
     let mut text_of = |rel: &str| -> String {
         let mut buf = vec![];
         if read <= 24 << 20
-            && let Ok(f) = std::fs::File::open(dir.join(rel))
+            // A plain file only: a FIFO named `x.rs` would never answer (#1817).
+            && let Ok(f) = crate::fs::open_regular(&dir.join(rel))
         {
             let _ = f.take(512 << 10).read_to_end(&mut buf);
         }

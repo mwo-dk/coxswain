@@ -353,6 +353,7 @@
  "archive.format_tar_zst": "tar.zst : rapide et petit, pas de mot de passe",
  "archive.format_zip": "Zip : s’ouvre partout, un mot de passe verrouille le contenu",
  "archive.header_too_big": "La liste du contenu de ce 7z se décompresse en {mb} Mo, plus que les {max} Mo qu’ouvre Coxswain : il peut être fait pour remplir la mémoire",
+ "archive.too_much_memory": "La décompression demande plus que les {max} Mo de mémoire que lui donne Coxswain : elle peut être faite pour remplir la mémoire",
  "archive.inside_tip": "Vous êtes dans une archive : F5 copie hors, F6 déplace hors, F8 retire ; ce qui y est copié est ajouté",
  "archive.locked_again": "Ce mot de passe ne l’a pas ouverte. Réessayez :",
  "archive.locked_label": "Son mot de passe (gardé en mémoire tant que l’application tourne, jamais enregistré) :",

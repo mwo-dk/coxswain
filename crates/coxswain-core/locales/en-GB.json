@@ -319,6 +319,7 @@
  "archive.format_tar_zst": "tar.zst: fast and small, no password",
  "archive.format_zip": "Zip: opens everywhere, a password locks the contents",
  "archive.header_too_big": "This 7z's list of contents unpacks to {mb} MB, more than the {max} MB Coxswain opens: it may be made to fill the memory",
+ "archive.too_much_memory": "Unpacking this needs more than the {max} MB of memory Coxswain gives it: it may be made to fill the memory",
  "archive.inside_tip": "You are inside an archive: F5 copies out of it, F6 moves out, F8 takes out; copies into it are added",
  "archive.locked_again": "That password did not open it. Try again:",
  "archive.locked_label": "Its password (kept in memory while the app runs, never saved):",

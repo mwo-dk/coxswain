@@ -23,6 +23,7 @@ pub mod bsd;
 pub mod chat;
 pub mod chat_hub;
 pub mod hub_models;
+mod gguf_tokenizer;
 pub mod cloud;
 pub mod compare;
 pub mod clouds;

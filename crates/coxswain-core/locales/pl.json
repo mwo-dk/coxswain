@@ -357,6 +357,7 @@
  "archive.format_tar_zst": "tar.zst: szybkie i małe, bez hasła",
  "archive.format_zip": "Zip: otwiera się wszędzie, hasło blokuje zawartość",
  "archive.header_too_big": "Spis zawartości tego 7z rozpakowuje się do {mb} MB, więcej niż {max} MB, które otwiera Coxswain: może być zrobiony po to, by zapełnić pamięć",
+ "archive.too_much_memory": "Rozpakowanie wymaga więcej niż {max} MB pamięci, które daje mu Coxswain: może być zrobione po to, by zapełnić pamięć",
  "archive.inside_tip": "Jesteś w archiwum: F5 kopiuje z niego, F6 przenosi na zewnątrz, F8 usuwa z niego; kopie do niego są dodawane",
  "archive.locked_again": "To hasło go nie otworzyło. Spróbuj ponownie:",
  "archive.locked_label": "Hasło (trzymane w pamięci, póki aplikacja działa, nigdy nie zapisywane):",

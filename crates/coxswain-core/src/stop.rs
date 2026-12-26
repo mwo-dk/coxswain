@@ -164,3 +164,15 @@ impl<R: Read> Read for Reader<R> {
         Ok(n)
     }
 }
+
+/// A reader that fails once Stop is pressed, like `Reader`, but counts nothing: for bytes on
+/// the way that are not what the operation's progress counts (a 7z's list of contents, an
+/// image's packed layers whose files' bytes are counted as they come out).
+pub(crate) struct Halting<R>(pub R);
+
+impl<R: Read> Read for Halting<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        check()?;
+        self.0.read(buf)
+    }
+}

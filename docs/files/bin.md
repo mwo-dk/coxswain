@@ -169,6 +169,10 @@ It is listed while the disk is mounted. On FreeBSD, the other BSDs and Linux, fi
 a disk without a bin of yours went to the bin in your home folder, so look there; elsewhere they were deleted for good
 (see [Delete](delete.md#why-did-f8-on-a-shared-disk-put-my-files-in-the-home-bin)).
 
+An item whose note in the bin's `info` folder is not a plain file (a pipe, a link to a device)
+or is larger than 64 KB is not listed either: such a note is no bin's, and reading it would
+make the listing wait or fill memory. The item stays in the disk's `files` folder.
+
 #### Why is a disk's bin left out?
 
 Another user of the machine could have made a `.Trash-1000` on a shared disk, filled it with
