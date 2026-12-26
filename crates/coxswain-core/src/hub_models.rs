@@ -79,7 +79,7 @@ pub struct Record {
     /// Whisper: the work a second of sound takes, against the tiny model's.
     #[serde(default)]
     pub cost: f64,
-    /// When it was downloaded, in seconds since 1970.
+    /// When it was downloaded, in milliseconds since 1970.
     pub downloaded: u64,
 }
 
@@ -548,7 +548,7 @@ fn caught_header(bytes: &[u8]) -> Result<Hparams, String> {
 // ---------------------------------------------------------------- downloading
 
 fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// Fetches `wanted` of `repo` at `revision` into `models`'s folder `prefix` + eight characters,
