@@ -171,7 +171,7 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
                         return None;
                     }
                     std::fs::symlink_metadata(b.dir.join("files").join(info.file_stem()?)).ok()?;
-                    let (origin, deleted) = crate::bin::fd::parse(&String::from_utf8_lossy(&std::fs::read(&info).ok()?), b.top.as_deref())?;
+                    let (origin, deleted) = crate::bin::fd::read_info(&info, b.top.as_deref())?;
                     (deleted >= since && comparable(&origin) == *want).then_some((info, deleted))
                 })
             })
@@ -203,7 +203,7 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
     let bin = crate::bin::fd::Bin::at(bin.to_path_buf());
     // Put back where the bin's info file says, which must be the place undo asks for (an info
     // file with a relative path is read against its disk's top).
-    let origin = fs::read(info).ok().and_then(|t| crate::bin::fd::parse(&String::from_utf8_lossy(&t), bin.top.as_deref()));
+    let origin = crate::bin::fd::read_info(info, bin.top.as_deref());
     if origin.is_none_or(|(o, _)| comparable(&o) != want) {
         return Err(gone());
     }

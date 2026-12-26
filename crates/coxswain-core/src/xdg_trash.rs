@@ -162,7 +162,8 @@ fn restore_in(trash: &Path, name: &str, path: &Path) -> io::Result<()> {
     let not_in = || io::Error::new(io::ErrorKind::NotFound, crate::t!("err.not_in_trash"));
     // Before the read: what is read is then this info file, or a newer one that fails below.
     let was = (crate::bin::fd::id(&file), crate::bin::fd::id(&info));
-    let body = fs::read_to_string(&info).map_err(|_| not_in())?;
+    // A plain file of the size an info file has, never a FIFO's wait (#1817).
+    let body = crate::fs::read_small(&info, 64 << 10).map_err(|_| not_in())?;
     // Still the one this path put there, not another under a name freed and taken since.
     if !body
         .lines()

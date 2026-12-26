@@ -65,6 +65,23 @@ pub(crate) fn read_small(path: &Path, cap: u64) -> io::Result<String> {
     String::from_utf8(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
+/// A test's FIFO at `p`: opened for reading, it waits for a writer for ever.
+#[cfg(all(test, unix))]
+pub(crate) fn fifo(p: &Path) {
+    let c = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str())).unwrap();
+    // SAFETY: a valid C string.
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "{}", p.display());
+}
+
+/// `f`'s result, run on a thread of its own: a test's proof that `f` returns, never waiting on
+/// a FIFO. The limit only guards against the hang a failure would be.
+#[cfg(all(test, unix))]
+pub(crate) fn returns<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(f()));
+    rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).expect("it waited on a FIFO")
+}
+
 fn is_zero(n: &u64) -> bool {
     *n == 0
 }

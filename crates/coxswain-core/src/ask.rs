@@ -682,7 +682,9 @@ pub fn overview(dir: &Path, bytes: usize, exclude: &[String]) -> Vec<(PathBuf, S
 fn skip(dir: &Path, exclude: &[String]) -> Vec<String> {
     let mut skip: Vec<String> = exclude.to_vec();
     // ponytail: plain names from the top .gitignore only; patterns and nested ones are not read.
-    if let Ok(ignore) = std::fs::read_to_string(dir.join(".gitignore")) {
+    // A plain file of a megabyte at most: a FIFO or a link to a device there would hang the
+    // app, a huge file fill its memory (#1817).
+    if let Ok(ignore) = crate::fs::read_small(&dir.join(".gitignore"), 1 << 20) {
         skip.extend(
             ignore
                 .lines()
@@ -758,10 +760,11 @@ fn walk(
     }
 }
 
-/// The start of a file, `bytes` at most, as text.
+/// The start of a file, `bytes` at most, as text; nothing when it is no plain file (a FIFO
+/// would never answer, #1817).
 fn head(path: &Path, bytes: usize) -> String {
     let mut buf = vec![];
-    let _ = std::fs::File::open(path).and_then(|f| f.take(bytes as u64 + 4).read_to_end(&mut buf));
+    let _ = crate::fs::open_regular(path).and_then(|f| f.take(bytes as u64 + 4).read_to_end(&mut buf));
     String::from_utf8_lossy(&buf).into_owned()
 }
 
@@ -780,6 +783,40 @@ fn cut(text: &str, bytes: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A FIFO at a README's, a `.gitignore`'s and a source file's name is never waited on, a
+    /// `.gitignore` that is a link to a device or a huge file never read to its end (#1817):
+    /// the overview and its code map return.
+    #[cfg(unix)]
+    #[test]
+    fn ask_overview_never_waits_on_a_pipe_nor_reads_without_end() {
+        use crate::fs::{fifo, returns};
+        let d = crate::fs::Scratch::named("ask-fifo");
+        let dir = d.to_path_buf();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        std::fs::create_dir(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+        for p in ["README.md", ".gitignore", "src/lib.rs"] {
+            fifo(&dir.join(p));
+        }
+        let at = dir.clone();
+        let out = returns(move || super::overview(&at, 20_000, &[]));
+        assert!(out.iter().any(|(p, _)| p.ends_with("Cargo.toml")));
+        let at = dir.clone();
+        assert!(returns(move || crate::code::map(&at, 20_000, &[])).contains("main.rs"));
+        let ignore = dir.join(".gitignore");
+        std::fs::remove_file(&ignore).unwrap();
+        std::os::unix::fs::symlink("/dev/zero", &ignore).unwrap();
+        let at = dir.clone();
+        assert_eq!(returns(move || super::skip(&at, &["x".into()])), ["x"]);
+        // Past its megabyte: not read at all, so its first names are not taken either.
+        std::fs::remove_file(&ignore).unwrap();
+        std::fs::write(&ignore, "target\n").unwrap();
+        std::fs::File::options().write(true).open(&ignore).unwrap().set_len(2 << 20).unwrap();
+        assert_eq!(super::skip(&dir, &["x".into()]), ["x"]);
+        std::fs::write(&ignore, "target\n").unwrap();
+        assert_eq!(super::skip(&dir, &["x".into()]), ["x", "target"]);
+    }
+
     #[test]
     fn ask_leaves_string_tables_out() {
         for p in [
