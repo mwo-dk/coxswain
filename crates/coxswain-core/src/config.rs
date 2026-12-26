@@ -1545,9 +1545,10 @@ impl UserCommand {
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
     /// A command that uses `%f` or `%s` with no file to put there (the cursor on `..`, an
     /// empty panel, nothing marked) is refused with the message to show: `rm -rf %d/%f` would
-    /// otherwise remove the folder itself. `..`, the folder or its parent as `file` is no file.
+    /// otherwise remove the folder itself. `..`, the folder or its parent as `file` is no file
+    /// (a FreeBSD package's own row in its `@package` listing too, where no command can run).
     pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
-        let file = file.filter(|f| f.file_name().is_some_and(|n| n != "..") && *f != dir && Some(*f) != dir.parent());
+        let file = file.filter(|f| f.file_name().is_some() && *f != dir && Some(*f) != dir.parent());
         let mut line = crate::tools::Line::default();
         let file_q = file
             .map(|f| {
