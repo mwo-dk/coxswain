@@ -987,17 +987,15 @@ impl MadeDir {
         #[cfg(unix)]
         let id = {
             use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-            // Opened without following a link, and only a folder of this user's: one another
-            // user put at the name in the moment since it was made is never noted as it.
-            // SAFETY: geteuid cannot fail.
-            let me = unsafe { libc::geteuid() };
+            // Opened without following a link: a link put at the name in the moment since it
+            // was made is never noted as it. Its owner is not asked: a share may show another
+            // (sshfs, NFS squashing), and the system refuses to set another user's folder.
             fs::OpenOptions::new()
                 .read(true)
                 .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
                 .open(path)
                 .and_then(|f| f.metadata())
                 .ok()
-                .filter(|m| m.uid() == me)
                 .map(|m| (m.dev(), m.ino()))
         };
         MadeDir {
@@ -1032,14 +1030,16 @@ impl MadeDir {
             }
             None => 0o700 | inherited,
         };
-        f.set_permissions(fs::Permissions::from_mode(mode))
+        // A set-group bit the system will not let this user set (FreeBSD, outside the folder's
+        // group) is left off rather than the whole mode.
+        f.set_permissions(fs::Permissions::from_mode(mode)).or_else(|e| if mode & 0o2000 != 0 { f.set_permissions(fs::Permissions::from_mode(mode & !0o2000)) } else { Err(e) })
     }
 }
 
 /// The folders a copy made given their originals' dates and permission bits (the sticky one too), the innermost
 /// first, once all is in (#1789): a read-only one would have kept its files out, and each file
-/// made in one changed its date; with `own` false, this user's alone again (a failed copy's,
-/// so it can be removed). On Windows nothing is set: a folder's ACLs are left as the system
+/// made in one changed its date; with `own` false, this user's alone again, the outermost first
+/// (a failed copy's, so it can be removed). On Windows nothing is set: a folder's ACLs are left as the system
 /// made them.
 fn settle(dirs: &[MadeDir], own: bool) {
     // Permission bits and the sticky one (a shared folder whose files only their owners may
