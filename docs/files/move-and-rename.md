@@ -97,9 +97,11 @@ file there (up to 65,536 such files in one move; past them, or when the file or 
 meanwhile, each name is a file of its own). A
 folder that you may not write (`555`, a read-only checkout) is opened for the move and has its
 own permissions again on the other disk, or where it was when the move fails or is stopped. A
-folder the move made on the other disk is yours alone while its files go in; when the move fails
-or is stopped it has its original's permissions, writable for you, so undo can empty and remove
-it. A
+folder the move made on the other disk is yours alone (`700`) while its files go in, and stays
+so when the move fails or is stopped, so undo can empty and remove it; it gets its original's
+permissions, and as root its owner and group, once everything in it is over. When root's move of
+another user's folder stops half way, that user cannot open the folder it left until it is undone
+or moved again. A
 file that also has a name outside what you move ends up as two files, one on each disk. A link's
 own date is not kept.
 
