@@ -30,6 +30,10 @@ const MAX_XML: u64 = 16 * 1024 * 1024;
 /// read as it is unpacked; `TIME` stops it sooner.
 const WHOLE_XML: u64 = 4 << 30;
 
+/// The most runs and paragraphs inside each other kept track of: a document nests a few, a
+/// crafted one opens millions and never closes them. Those deeper are counted, not kept.
+const NESTED: usize = 256;
+
 /// The most time one file is read for: what is read by then is its text. A file can make each
 /// piece of text cost more than the last (runs opened and never closed, each asked whether it
 /// hides its text), and the reader in the background must go on to the next file.
@@ -298,7 +302,7 @@ struct Run {
 /// still read. The styles it defines go into `styles`.
 fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styles: &mut Styles) {
     use quick_xml::events::Event;
-    let mut reader = quick_xml::Reader::from_reader(xml);
+    let mut reader = quick_xml::Reader::from_reader(super::Bounded::new(xml));
     let mut buf = vec![];
     // An end without a start, or an "&" on its own, is no reason to stop reading.
     let config = reader.config_mut();
@@ -320,6 +324,7 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
     // style or a section says is not displayed. `props` counts the properties of a paragraph
     // mark and those a run had before a tracked change: a `w:vanish` there hides no text.
     let (mut runs, mut paragraphs, mut props) = (Vec::<Run>::new(), Vec::<Option<String>>::new(), 0usize);
+    let (mut deeper_runs, mut deeper_paragraphs) = (0usize, 0usize);
     // The style being defined, and whether the reader is in Word's defaults.
     let (mut style, mut defaults) = (None::<String>, false);
     let off = |e: &quick_xml::events::BytesStart| {
@@ -464,8 +469,10 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                 keep(out, sign);
             }
             match name.local_name().as_ref() {
-                "r" if !closes => runs.push(Run { direct: None, style: None }),
-                "p" if !closes => paragraphs.push(None),
+                "r" if !closes && runs.len() < NESTED => runs.push(Run { direct: None, style: None }),
+                "r" if !closes => deeper_runs += 1,
+                "p" if !closes && paragraphs.len() < NESTED => paragraphs.push(None),
+                "p" if !closes => deeper_paragraphs += 1,
                 "pPr" | "rPrChange" if !closes => props += 1,
                 "framePr" if super::attr(element, "dropCap").is_some() => joins = 2,
                 // A watermark, and WordArt, is a shape whose words are an attribute.
@@ -508,7 +515,9 @@ fn read(xml: impl std::io::BufRead, format: &Format, out: &mut super::Text, styl
                     "ddList" => list = None,
                     "style" => style = None,
                     "pPr" | "rPrChange" => props = props.saturating_sub(1),
+                    "r" if deeper_runs > 0 => deeper_runs -= 1,
                     "r" => drop(runs.pop()),
+                    "p" if deeper_paragraphs > 0 => deeper_paragraphs -= 1,
                     "p" => drop(paragraphs.pop()),
                     _ => {}
                 }
@@ -1356,5 +1365,22 @@ mod tests {
             Some("Within the limit\nA header")
         );
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Runs and paragraphs opened by the million and never closed are kept track of only so
+    /// deep: the text inside and after them is read as ever.
+    #[test]
+    fn runs_and_paragraphs_nested_past_the_limit_still_close() {
+        let n = 3 * NESTED;
+        let xml = format!(
+            "{}{}<w:t>deep</w:t>{}{}<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden</w:t></w:r><w:r><w:t>after</w:t></w:r></w:p>",
+            "<w:p>".repeat(n),
+            "<w:r>".repeat(n),
+            "</w:r>".repeat(n),
+            "</w:p>".repeat(n)
+        );
+        let mut out = crate::extract::Text::new();
+        read(xml.as_bytes(), &WORD, &mut out, &mut Styles::default());
+        assert_eq!(tidy(&out), "deep\nafter");
     }
 }

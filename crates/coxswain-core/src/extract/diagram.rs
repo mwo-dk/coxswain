@@ -14,6 +14,15 @@ use regex::Regex;
 /// Lines of sentences at most per diagram: a generated graph can have thousands of arrows.
 const MOST: usize = 2000;
 
+/// The most bytes of a name or a label in a sentence: a box says a few words, and a crafted one
+/// of megabytes, named on every arrow, would be copied into every sentence.
+const LONGEST: usize = 4096;
+
+/// The start of `name`, `LONGEST` bytes at most.
+pub(super) fn short(name: &str) -> &str {
+    &name[..name.floor_char_boundary(LONGEST)]
+}
+
 /// A sentence per arrow, then `text`. The sentences come first: search by meaning gives vectors
 /// to the start of a file only, and what flows where is what a diagram is about.
 fn with(text: String, sentences: Vec<String>) -> String {
@@ -30,7 +39,7 @@ fn with(text: String, sentences: Vec<String>) -> String {
 }
 
 fn sentence(from: &str, to: &str, label: &str) -> String {
-    let label = label.trim();
+    let (from, to, label) = (short(from), short(to), short(label.trim()));
     if label.is_empty() {
         format!("{from} to {to}.")
     } else {
@@ -77,14 +86,12 @@ fn mermaid_sentences(text: &str) -> Vec<String> {
             names.insert(c[1].to_string(), c[2].trim().to_string());
         }
     }
-    let name = |id: &str| {
-        names
-            .get(id.trim())
-            .cloned()
-            .unwrap_or_else(|| id.trim().to_string())
-    };
+    let name = |id: &str| short(names.get(id.trim()).map_or(id.trim(), String::as_str)).to_string();
     let mut out = vec![];
     for line in text.lines() {
+        if out.len() >= MOST {
+            break;
+        }
         let line = line.trim();
         if line.starts_with("%%") || line.is_empty() {
             continue;
@@ -97,7 +104,9 @@ fn mermaid_sentences(text: &str) -> Vec<String> {
         let bare = SHAPE.replace_all(line, "$1");
         let mut last: Option<String> = None;
         let mut rest = bare.as_ref();
-        while let Some(m) = FLOW.captures(rest) {
+        while out.len() < MOST
+            && let Some(m) = FLOW.captures(rest)
+        {
             let whole = m.get(0).unwrap();
             let (before, after) = (&rest[..whole.start()], &rest[whole.end()..]);
             let from = last.take().unwrap_or_else(|| before.trim().to_string());
@@ -133,7 +142,9 @@ pub fn markdown(text: String) -> String {
                 block = Some(String::new())
             }
             Some(b) if fence.starts_with("```") || fence.starts_with("~~~") => {
-                sentences.extend(mermaid_sentences(b));
+                if sentences.len() < MOST {
+                    sentences.extend(mermaid_sentences(b));
+                }
                 block = None;
             }
             Some(b) => {
@@ -168,17 +179,22 @@ pub fn graphviz(text: String) -> String {
         .collect();
     let name = |id: &str| {
         let id = id.trim_matches('"');
-        names.get(id).cloned().unwrap_or_else(|| id.to_string())
+        short(names.get(id).map_or(id, String::as_str)).to_string()
     };
     let mut sentences = vec![];
     for statement in text.split([';', '\n']) {
+        if sentences.len() >= MOST {
+            break;
+        }
         let label = DOT_LABEL
             .captures(statement.rsplit_once('[').map_or("", |r| r.1))
             .map(|c| c[1].replace("\\n", " "))
             .unwrap_or_default();
         // A chain a -> b -> c: each step, the regex starting again at the node it ended on.
         let mut at = 0;
-        while let Some(c) = DOT_EDGE.captures_at(statement, at) {
+        while sentences.len() < MOST
+            && let Some(c) = DOT_EDGE.captures_at(statement, at)
+        {
             sentences.push(sentence(&name(&c[1]), &name(&c[2]), &label));
             at = c.get(2).unwrap().start();
         }
@@ -207,10 +223,11 @@ pub fn plantuml(text: String) -> String {
         .filter_map(|l| UML_ALIAS.captures(l))
         .map(|c| (c[2].to_string(), clean(&c[1])))
         .collect();
-    let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| clean(id));
+    let name = |id: &str| short(&names.get(id).cloned().unwrap_or_else(|| clean(id))).to_string();
     let sentences = text
         .lines()
         .filter_map(|l| UML.captures(l))
+        .take(MOST)
         .map(|c| {
             let (a, b) = (name(&c[1]), name(&c[3]));
             let label = c.get(4).map_or("", |m| m.as_str());
@@ -326,5 +343,37 @@ mod tests {
                 markdown(format!("```mermaid\n{junk}")),
             );
         }
+    }
+
+    /// One node with a label of megabytes, named on every one of a great many arrows: no more
+    /// than `MOST` sentences are made, none holding more than `LONGEST` bytes of a name.
+    #[test]
+    fn diagram_a_huge_label_on_countless_arrows_builds_few_short_sentences() {
+        let label = "w".repeat(100 * LONGEST);
+        let arrows = "A-->A\n".repeat(3 * MOST);
+        let flow = format!("flowchart LR\nA[{label}]\n{arrows}");
+        let made = mermaid_sentences(&flow);
+        assert_eq!(made.len(), MOST);
+        assert!(made.iter().all(|s| s.len() <= 2 * LONGEST + 16), "{}", made[0].len());
+        let one_line = format!("flowchart LR\nA[{label}]\n{}A\n", "A-->".repeat(3 * MOST));
+        assert_eq!(mermaid_sentences(&one_line).len(), MOST);
+        let sentences = |text: String| text.lines().filter(|l| l.contains(" to ")).map(str::len).collect::<Vec<_>>();
+        for text in [
+            markdown(format!("```mermaid\n{flow}```\n```mermaid\n{flow}```\n")),
+            graphviz(format!("digraph {{ a [label=\"{label}\"]\n{} }}", "a -> a\n".repeat(3 * MOST))),
+            plantuml(format!("participant \"{label}\" as A\n{}", "A -> A : {label}\n".repeat(3 * MOST))),
+        ] {
+            let said = sentences(text);
+            assert_eq!(said.len(), MOST);
+            assert!(said.iter().all(|&n| n <= 3 * LONGEST + 16), "{}", said[0]);
+        }
+    }
+
+    /// Names and labels as long as real diagrams have are said whole, as before the cut.
+    #[test]
+    fn diagram_real_names_are_whole() {
+        let label = "Sign in with the identity provider of the organisation ".repeat(20);
+        let said = mermaid(format!("flowchart LR\nA[{label}] --> B[Token]\n"));
+        assert!(said.starts_with(&format!("{} to Token.\n", label.trim())), "{said}");
     }
 }

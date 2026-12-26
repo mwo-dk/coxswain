@@ -418,17 +418,22 @@ fn labels(xml: &str, out: &mut String, mut room: Option<&mut u64>) {
             // own, as every page counts from 0 again.
             Ok(Event::End(e)) if e.local_name().as_ref() == "root" => {
                 for (from, to, id) in arrows.drain(..) {
+                    // A full text takes no more: an arrow's sentence would be built for nothing.
+                    if out.len() >= MAX_TEXT {
+                        break;
+                    }
                     if let (Some(a), Some(b)) = (names.get(&from), names.get(&to)) {
+                        let short = super::diagram::short;
                         let label = on_arrow
                             .get(&id)
                             .filter(|l| names.get(&id) != Some(*l))
-                            .map_or(String::new(), |l| format!(": {}", l.replace('\n', " ")));
+                            .map_or(String::new(), |l| format!(": {}", short(l).replace('\n', " ")));
                         super::push_within(
                             out,
                             &format!(
                                 "{} to {}{label}.\n",
-                                a.replace('\n', " "),
-                                b.replace('\n', " ")
+                                short(a).replace('\n', " "),
+                                short(b).replace('\n', " ")
                             ),
                             MAX_TEXT,
                         );
@@ -1170,5 +1175,23 @@ mod tests {
         assert!((MAX_TEXT - 3..=MAX_TEXT).contains(&diagram(&long).len()));
         let long = format!("<mxCell value=\"{}\"/>", "é".repeat(MAX_TEXT));
         assert_eq!(diagram(&long).len(), MAX_TEXT);
+    }
+
+    /// A shape with a label of megabytes on every arrow: each arrow's sentence holds the start
+    /// of it, `LONGEST` bytes, not all of it.
+    #[test]
+    fn diagram_a_huge_label_is_short_in_its_arrows_sentences() {
+        let long = "w".repeat(1 << 20);
+        let edges: String = (0..50)
+            .map(|i| format!(r#"<mxCell id="e{i}" edge="1" source="2" target="3"/>"#))
+            .collect();
+        let xml = format!(
+            r#"<mxGraphModel><root><mxCell id="2" value="{long}" vertex="1"/><mxCell id="3" value="Tank" vertex="1"/>{edges}</root></mxGraphModel>"#
+        );
+        let mut out = String::new();
+        labels(&xml, &mut out, None);
+        let said: Vec<&str> = out.lines().filter(|l| l.ends_with(" to Tank.")).collect();
+        assert_eq!(said.len(), 50);
+        assert!(said.iter().all(|l| l.len() <= 4096 + 16), "{}", said[0].len());
     }
 }
