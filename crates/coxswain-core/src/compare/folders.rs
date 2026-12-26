@@ -190,10 +190,11 @@ fn file_state(a: &crate::fs::Entry, b: &crate::fs::Entry, mode: Mode, stop: &Ato
     if a.modified.abs_diff(b.modified) <= SLACK { State::Same } else { newer() }
 }
 
-/// The entries of `dir` by name, `..` and a sync run's own leftovers (`sync::ours`) left out:
+/// The entries of `dir` by name (an entry that cannot be looked at fails it: a folder read in
+/// part is not the same), `..` and a sync run's own leftovers (`sync::ours`) left out:
 /// those are Coxswain's, not the user's, and would keep two folders made alike from being the same.
 fn entries(dir: &Path) -> std::io::Result<Vec<crate::fs::Entry>> {
-    let mut v: Vec<_> = crate::fs::list(dir, true)?.into_iter().filter(|e| !e.is_parent() && !super::sync::ours(&e.name)).collect();
+    let mut v: Vec<_> = crate::fs::list_strict(dir, true)?.into_iter().filter(|e| !e.is_parent() && !super::sync::ours(&e.name)).collect();
     v.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(v)
 }
@@ -290,7 +291,8 @@ impl Walk<'_> {
             };
             same &= state == State::Same;
         }
-        same
+        // Stopped half way: what was not looked at is not the same.
+        same && !self.stop.load(Ordering::Relaxed)
     }
 }
 
@@ -475,30 +477,44 @@ mod tests {
             std::fs::write(p.join("locked/a.txt"), "a").unwrap();
             std::fs::write(p.join("b.txt"), "b").unwrap();
         }
-        let lock = |p: &Path, mode| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        let set = |p: &Path, mode| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        /// Gives the folders their permissions back, a failed assertion too, so they can be removed.
+        struct Unlock(Vec<PathBuf>);
+        impl Drop for Unlock {
+            fn drop(&mut self) {
+                for p in &self.0 {
+                    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755));
+                }
+                let _ = std::fs::remove_dir_all(self.0[0].parent().and_then(Path::parent).unwrap());
+            }
+        }
+        let _unlock = Unlock(vec![l.join("locked"), r.join("locked")]);
         let walk = || {
             let (found, stop, seen) = (Mutex::default(), AtomicBool::default(), AtomicU64::default());
             let same = Walk { mode: Mode::Quick, found: &found, stop: &stop, seen: &seen, deepest: DEEPEST }.folder(&l, &r, "", 0);
             (same, found.into_inner().unwrap())
         };
-        lock(&l.join("locked"), 0o000);
-        // Run as root, a folder without permissions is still read: nothing to prove there.
-        if std::fs::read_dir(l.join("locked")).is_err() {
+        // No permissions at all (the names cannot be read), then read but not search (the names
+        // can be read, nothing in it looked at): neither is an empty folder.
+        for mode in [0o000, 0o444] {
+            set(&l.join("locked"), mode);
+            set(&r.join("locked"), 0o755);
+            // Run as root, a folder without permissions is still read: nothing to prove there.
+            if std::fs::metadata(l.join("locked/a.txt")).is_ok() {
+                return;
+            }
             let (same, found) = walk();
-            assert!(!same);
-            assert_eq!(found.states.get("locked"), Some(&State::Different), "unreadable on one side");
-            assert_eq!(found.states.get("locked/a.txt"), None, "nothing in it is called only-here");
+            assert!(!same, "{mode:o}");
+            assert_eq!(found.states.get("locked"), Some(&State::Different), "unreadable on one side ({mode:o})");
+            assert_eq!(found.states.get("locked/a.txt"), None, "nothing in it is called only-here ({mode:o})");
             assert_eq!(found.states.get("b.txt"), Some(&State::Same));
-            lock(&r.join("locked"), 0o000);
+            set(&r.join("locked"), mode);
             let (same, found) = walk();
-            assert!(!same, "unreadable on both sides is not the same");
+            assert!(!same, "unreadable on both sides is not the same ({mode:o})");
             assert_eq!(found.states.get("locked"), Some(&State::Different));
             assert_eq!(found.unreadable, 2);
             assert_ne!(found.summary(), crate::t!("compare.folders_same"));
         }
-        lock(&l.join("locked"), 0o755);
-        lock(&r.join("locked"), 0o755);
-        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[cfg(unix)]

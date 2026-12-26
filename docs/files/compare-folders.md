@@ -212,10 +212,12 @@ levels not compared (marked different)*.
 ## Folders that cannot be read
 
 A folder that cannot be listed (another user's private folder, a disk or share that drops out
-half way, a read error) is never taken for an empty one. The pair is marked **≠** in both panels,
-nothing in it is marked *only here*, and the summary ends with *folders that could not be read:
-2, the first /media/backup/photos (marked different)*, naming the first such folder in full. So
-the status line never says *The folders are the same* about a tree that was read only in part.
+half way, a folder whose names can be read but not what they are, a read error) is never taken
+for an empty one. The pair is marked **≠** in both panels (when it is one of the two folders
+compared, only the summary can say it), nothing in it is marked *only here*, and the summary
+ends with *folders that could not be read: 2, the first /media/backup/photos (marked
+different)*, naming the first such folder in full. So the status line never says *The folders
+are the same* about a tree that was read only in part.
 
 ## In the terminal app
 

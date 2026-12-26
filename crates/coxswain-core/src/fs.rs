@@ -260,6 +260,13 @@ pub fn list_with_archive(
     list_inner(dir, show_hidden, false)
 }
 
+/// `list`, but an entry of a folder on disk that cannot be looked at (no search permission on
+/// the folder, a disk that dropped out after its names were read) fails the whole listing
+/// instead of being left out: for Compare folders, where a folder read in part is not the same.
+pub fn list_strict(dir: &Path, show_hidden: bool) -> io::Result<Vec<Entry>> {
+    list_full(dir, show_hidden, false, true).map(|(entries, _)| entries)
+}
+
 /// `list_with_archive` as a panel holds it: an entry's path is left out (empty) where it is
 /// `dir` joined with its name, as it is for nearly all, so a folder of millions holds each name
 /// once and not its whole path too. `Entry::path_in` gives it back.
@@ -277,7 +284,7 @@ fn lean(dir: &Path, entries: &mut [Entry]) {
 }
 
 fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
-    let (mut all, inside) = list_full(dir, show_hidden, lean_paths)?;
+    let (mut all, inside) = list_full(dir, show_hidden, lean_paths, false)?;
     if lean_paths {
         lean(dir, &mut all);
     }
@@ -285,8 +292,9 @@ fn list_inner(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Ve
 }
 
 /// `lean_paths`: the two that can be millions (a folder on disk, one in an archive) leave the
-/// paths out as they are made, so they are never all held at once.
-fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
+/// paths out as they are made, so they are never all held at once. `strict`: an entry that
+/// cannot be looked at fails the listing rather than being skipped.
+fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool, strict: bool) -> io::Result<(Vec<Entry>, Option<InArchive>)> {
     if !dir.is_dir()
         && let Some(at) = crate::history::split(dir)
     {
@@ -342,7 +350,11 @@ fn list_full(dir: &Path, show_hidden: bool, lean_paths: bool) -> io::Result<(Vec
         // Entries can vanish between readdir and stat; skip them.
         // A name that is not UTF-8 is shown changed: its own path is kept, joined it would be another.
         let lossless = lean_paths && de.file_name().to_str().is_some();
-        if let Ok(mut e) = Entry::from_path(de.path(), name, de.metadata())
+        let e = Entry::from_path(de.path(), name, de.metadata());
+        if strict && let Err(err) = e {
+            return Err(err);
+        }
+        if let Ok(mut e) = e
             && (show_hidden || !e.hidden)
         {
             if lossless {
