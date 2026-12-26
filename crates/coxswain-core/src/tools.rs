@@ -735,6 +735,10 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
             return false;
         }
     }
+    // A brace in the program word: bash (`/bin/sh` on some systems) expands `{perl,x.pl}`.
+    if first.contains(['{', '}']) && !matches!(first.as_str(), "{" | "}" | "{}") {
+        return false;
+    }
     // `x+=/ls` is an assignment to bash, not the program `ls`; make reads assigned names as
     // its own code (`FILE=%f make`).
     if first.contains('=') || (matches!(base, "make" | "gmake" | "bmake") && words[..i].iter().any(|w| placeholder(&w.raw))) {

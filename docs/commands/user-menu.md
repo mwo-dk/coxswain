@@ -193,6 +193,7 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | a shell or interpreter with an option before its script (`python3 -X dev x.py %f`), or a name in its code (`sh -c %f`, `python3 -c %f`) | the name would be code |
 | `watch`, `ssh`, `su`, `xargs`, `parallel`, `at`, `batch`, `tmux`, `screen`, `script`, `flock`, `swaymsg`, `i3-msg`, `hyprctl`, `adb`, `mosh`, `autossh`, `watchexec`, `hyperfine`, `sg`, `sudo -s` or `-i`, `env -S`, `find -exec` or `-execdir`, and `nohup`, `timeout` or `nice` before one | they hand their words to a shell once more |
 | `eval`, `source`, `.` | they run their words |
+| a brace in the program word (`{perl,x.pl} %f`), a brace group's own `{` and `}` aside | bash, which is `/bin/sh` on some systems, expands it into another program |
 | a program named by a variable or a pattern (`/bin/$X`, `python$V`, `/bin/s[h]`, `~/bin/$X`), `$EDITOR`, `$VISUAL` and a plain `$HOME/…`, `${HOME}/…` or `~/…` path aside | which program runs cannot be told |
 | a name joined to an option (`mpv --script=%f`), or after an option that may take code (a short cluster with `c` or `e`, or a long one naming command, eval, exec, execute, expr, expression, script, run, init or rcfile: `foo -e %f`, `foo --run-script %f`), for a program Coxswain does not know | the option may run or load code |
 | a name inside `'…'`, inside `$(…)`, `` `…` ``, `<(…)`, `>(…)`, a here-document or a here-string, after `\`, `((`, `[[` or `case` | the shell reads it again |
