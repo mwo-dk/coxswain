@@ -7157,6 +7157,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A store made before a `.tar.gz` of many gzip members was read whole (#1812) lists each
+    /// `.tar.gz` once more, and no other archive.
+    #[test]
+    fn store_made_before_the_gzip_fix_lists_its_tar_gz_again_and_nothing_else() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-gzip-tar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (home, src) = (d.join("home"), d.join("src"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("notes.txt"), "the launch window opens in march").unwrap();
+        let (gz, tar) = (home.join("packed.tar.gz"), home.join("plain.tar"));
+        crate::archive::create(&gz, &[src.join("notes.txt")]).unwrap();
+        crate::archive::create(&tar, &[src.join("notes.txt")]).unwrap();
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        let s = |p: PathBuf| p.to_string_lossy().into_owned();
+        let (in_gz, in_tar) = (s(gz.join("notes.txt")), s(tar.join("notes.txt")));
+        let has_text = |p: &str| -> Option<i64> {
+            store.db.lock().unwrap().query_row("SELECT has_text FROM files WHERE path = ?1", [p], |r| r.get(0)).ok()
+        };
+        assert_eq!((has_text(&in_gz), has_text(&in_tar)), (Some(1), Some(1)));
+        // As a short list left it: a member missing from each, and no tag.
+        let as_before = |tag: Option<&str>| {
+            let db = store.db.lock().unwrap();
+            for p in [&in_gz, &in_tar] {
+                db.execute("DELETE FROM files WHERE path = ?1", [p]).unwrap();
+            }
+            match tag {
+                Some(t) => db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('readers.gzip-tar', ?1)", [t]).unwrap(),
+                None => db.execute("DELETE FROM meta WHERE key = 'readers.gzip-tar'", []).unwrap(),
+            };
+        };
+        as_before(None);
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(has_text(&in_gz), Some(1), "the .tar.gz is listed again");
+        assert_eq!(has_text(&in_tar), None, "a plain tar is not");
+        as_before(Some("1"));
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(has_text(&in_gz), None, "listed once, not every scan");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A store made before search looked into container images lists its image tars once
     /// more, so the files of their layers are found, and redoes nothing else; a store a newer
     /// reader made is left as it is.
@@ -7201,11 +7245,11 @@ mod tests {
         assert_eq!(has_text(&member), None, "a plain tar is not listed again");
         assert_eq!(has_text(&plain), Some(0), "a file on disk is not read again");
         // Once: the next scan lists nothing again.
-        as_before(Some("1"));
+        as_before(Some("2"));
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(has_text(&inner), None, "listed once, not every scan");
         // A newer reader's store: an older one leaves it be.
-        as_before(Some("2"));
+        as_before(Some("3"));
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(has_text(&inner), None, "a newer reader's work stays");
         drop(store);
