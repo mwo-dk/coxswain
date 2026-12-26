@@ -2983,10 +2983,10 @@ mod tests {
             assert!(made("python3 tool.py %f").is_ok());
             assert!(made("ls %d | sort").is_ok());
             assert!(made("mpv %f").is_ok());
-            for good in ["sh script.sh %f", "node x.js %f", "sh -c 'vim \"$1\"' _ %f", "tar czf b-$(date +%F).tgz %s", "cd \"%d/My Files\"", "lp -d $PRINTER -n 2 %f", "git commit -m \"Update %f\"", "FILE=%f ./x.sh", "(cd %d && ls)", "convert %f out.png", "nohup mpv \"%f\" >/dev/null 2>&1 &", "$EDITOR %f"] {
+            for good in ["sh script.sh %f", "node x.js %f", "sh -c 'vim \"$1\"' _ %f", "tar czf b-$(date +%F).tgz %s", "cd \"%d/My Files\"", "lp -d $PRINTER -n 2 %f", "git commit -m \"Update %f\"", "FILE=%f ./x.sh", "(cd %d && ls)", "convert %f out.png", "nohup mpv \"%f\" >/dev/null 2>&1 &", "$EDITOR %f", "ffmpeg -i %f out.mp4", "pandoc -o out.pdf %f", "convert -resize 50% %f", "mpv --sub-file %s"] {
                 assert!(made(good).is_ok(), "{good}");
             }
-            for bad in ["mpv --script=%f", "ffmpeg -i %f", "make FILE=%f", "perl x.pl %f", "python3 -X dev x.py %f", "sudo -s ls %f", "ls %d; sh", "xargs ls %f", "eval ls %f", "/bin/$X %f", "/bin/l? %f", "find . -exec ls {} \\; %f", "env -S ls %f", "nohup bash -c ls %f"] {
+            for bad in ["mpv --script=%f", "foo -e %f", "foo --exec %f", "foo --run-script %f", "foo -xc %f", "make FILE=%f", "perl x.pl %f", "python3 -X dev x.py %f", "sudo -s ls %f", "ls %d; sh", "xargs ls %f", "eval ls %f", "/bin/$X %f", "/bin/l? %f", "find . -exec ls {} \\; %f", "env -S ls %f", "nohup bash -c ls %f"] {
                 assert_eq!(made(bad).map(|l| l.shown()), unsure(&bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2]), "{bad}");
             }
             assert_eq!(made("echo COXSWAIN_0 %f").map(|l| l.shown()), unsure("COXSWAIN_"));

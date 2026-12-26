@@ -4272,7 +4272,7 @@
  "usermenu.add": "Legg til din egen kommando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} står i anførselstegn i denne kommandoen, der skallet kunne kjøre et filnavn som kode: fjern anførselstegnene, Coxswain setter dem selv",
- "usermenu.unsure": "{placeholder} står der et filnavn kanskje ikke forblir rene data, så denne oppføringen kjører ikke. Et navn kan gis til et program som argument (til et program Coxswain ikke kjenner bare helt, ikke som verdi til et valg), til et skript (python3 tool.py %f, sh script.sh %f) eller etter sh -c '…' _; aldri til perl, inn i kode (sh -c, eval), til ssh, watch, xargs eller sudo -s, til et program navngitt med $ eller et mønster, eller inni '…'. Skriv ellers ditt eget skript og kjør det som ./script.sh %f",
+ "usermenu.unsure": "{placeholder} står der et filnavn kanskje ikke forblir rene data, så denne oppføringen kjører ikke. Et navn kan gis til et program som argument (til et program Coxswain ikke kjenner bare helt, ikke sammen med et valg eller etter et som kan ta kode, som -e), til et skript (python3 tool.py %f, sh script.sh %f) eller etter sh -c '…' _; aldri til perl, inn i kode (sh -c, eval), til ssh, watch, xargs eller sudo -s, til et program navngitt med $ eller et mønster, eller inni '…'. Skriv ellers ditt eget skript og kjør det som ./script.sh %f",
  "usermenu.scripts_folder": "Åpne skriptmappen",
  "usermenu.sha256": "SHA-256 av filen",
  "usermenu.terminal": "Åpne en terminal her",

@@ -4194,7 +4194,7 @@
  "usermenu.add": "自分のコマンドを追加…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "このコマンドでは {placeholder} が引用符の中にあり、シェルがファイル名をコードとして実行するおそれがあります。引用符を外してください。Coxswain が自分で引用符を付けます",
- "usermenu.unsure": "{placeholder} は、ファイル名が単なるデータのままでいられないかもしれない場所にあるため、この項目は実行されません。名前はプログラムの引数として(Coxswain が知らないプログラムには丸ごとだけで、オプションの値としては不可)、スクリプトへ(python3 tool.py %f、sh script.sh %f)、または sh -c '…' _ の後に渡せます。perl、コードの中(sh -c、eval)、ssh・watch・xargs・sudo -s、$ やパターンで指定したプログラム、'…' の中には渡せません。それ以外は自分のスクリプトを書き、./script.sh %f として実行してください",
+ "usermenu.unsure": "{placeholder} は、ファイル名が単なるデータのままでいられないかもしれない場所にあるため、この項目は実行されません。名前はプログラムの引数として(Coxswain が知らないプログラムには丸ごとだけで、オプションにつなげたり、-e のようにコードを取りうるオプションの後に置いたりは不可)、スクリプトへ(python3 tool.py %f、sh script.sh %f)、または sh -c '…' _ の後に渡せます。perl、コードの中(sh -c、eval)、ssh・watch・xargs・sudo -s、$ やパターンで指定したプログラム、'…' の中には渡せません。それ以外は自分のスクリプトを書き、./script.sh %f として実行してください",
  "usermenu.scripts_folder": "スクリプトのフォルダーを開く",
  "usermenu.sha256": "ファイルの SHA-256",
  "usermenu.terminal": "ここで端末を開く",

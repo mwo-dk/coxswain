@@ -170,7 +170,7 @@ Coxswain then checks the whole line. A placeholder is accepted:
 | Where | Example |
 |---|---|
 | An argument of a program that runs none of its arguments, whole, in a word or in `"…"` (ls, cp, mv, rm, cat, less, grep, tar, zip, vim, nvim, emacs, xdg-open, open, notify-send, the sha256 tools, test, cd, lp, the terminals Coxswain knows …) | `vim %d/%f`, `notify-send "Done: "%s`, `cd "%d/My Files"` |
-| A whole argument of any other program, not an option's value | `mpv %f`, `convert %f out.png`, `nohup mpv "%f" &` |
+| A whole argument of any other program, also an option's value, but not joined to an option or after one that may take code | `mpv %f`, `ffmpeg -i %f out.mp4`, `pandoc -o out.pdf %f`, `nohup mpv "%f" &` |
 | `git add`, `blame`, `commit`, `diff`, `log`, `mv`, `restore`, `rm`, `show`, `status`, and the message of `git commit -m` | `git diff -- %f`, `git commit -m "Update %f"` |
 | After a script given to a shell or interpreter, with no option before the script | `python3 tool.py %f`, `sh script.sh %f`, `node x.js %f` |
 | After a shell's `-c` with fixed code in `'…'`, as its positional parameters | `sh -c 'vim "$1"' _ %f`, `fish -c 'for f in $argv; echo $f; end' -- %s` |
@@ -187,7 +187,7 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | `watch`, `ssh`, `su`, `xargs`, `at`, `batch`, `tmux`, `screen`, `script`, `flock`, `sudo -s` or `-i`, `env -S`, `find -exec` or `-execdir`, and `nohup`, `timeout` or `nice` before one | they hand their words to a shell once more |
 | `eval`, `source`, `.` | they run their words |
 | a program named by a variable or a pattern (`/bin/$X`, `python$V`, `/bin/s[h]`), `$EDITOR` and `$VISUAL` aside | which program runs cannot be told |
-| a name as an option's value of a program Coxswain does not know (`mpv --script=%f`, `ffmpeg -i %f`) | the option may load code |
+| a name joined to an option (`mpv --script=%f`), or after an option that may take code (a short cluster with `c` or `e`, or a long one naming command, eval, exec, execute, expr, expression, script, run, init or rcfile: `foo -e %f`, `foo --run-script %f`), for a program Coxswain does not know | the option may run or load code |
 | a name inside `'…'`, inside `$(…)`, `` `…` ``, `<(…)`, `>(…)`, a here-document or a here-string, after `\`, `((`, `[[` or `case` | the shell reads it again |
 | a name after `let`, `declare`, `read`, `printf -v`, `test -v`, in a `printf` that converts numbers or in `test -eq` | bash works it out as a sum |
 | a quoted text of several words holding a name, for a program that may run it (`watch "sh %f"`, `xterm -e "vim %f"`) | it is a command line |

@@ -4272,7 +4272,7 @@
  "usermenu.add": "Lisää oma komento…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} on lainausmerkeissä tässä komennossa, jolloin komentotulkki voisi suorittaa tiedoston nimen koodina: poista lainausmerkit, Coxswain lisää ne itse",
- "usermenu.unsure": "{placeholder} on kohdassa, jossa tiedostonimi ei ehkä pysy pelkkänä datana, joten tätä kohtaa ei suoriteta. Nimen voi antaa ohjelmalle argumenttina (ohjelmalle, jota Coxswain ei tunne, vain kokonaisena, ei valitsimen arvona), skriptille (python3 tool.py %f, sh script.sh %f) tai sh -c '…' _ -muodon jälkeen; ei koskaan perlille, koodiin (sh -c, eval), ssh:lle, watchille, xargsille tai sudo -s:lle, $-merkillä tai kuviolla nimetylle ohjelmalle eikä '…'-lainausten sisään. Kirjoita muuten oma skripti ja suorita se muodossa ./script.sh %f",
+ "usermenu.unsure": "{placeholder} on kohdassa, jossa tiedostonimi ei ehkä pysy pelkkänä datana, joten tätä kohtaa ei suoriteta. Nimen voi antaa ohjelmalle argumenttina (ohjelmalle, jota Coxswain ei tunne, vain kokonaisena, ei valitsimeen liitettynä eikä koodia ottavan valitsimen, kuten -e, jälkeen), skriptille (python3 tool.py %f, sh script.sh %f) tai sh -c '…' _ -muodon jälkeen; ei koskaan perlille, koodiin (sh -c, eval), ssh:lle, watchille, xargsille tai sudo -s:lle, $-merkillä tai kuviolla nimetylle ohjelmalle eikä '…'-lainausten sisään. Kirjoita muuten oma skripti ja suorita se muodossa ./script.sh %f",
  "usermenu.scripts_folder": "Avaa skriptikansio",
  "usermenu.sha256": "Tiedoston SHA-256",
  "usermenu.terminal": "Avaa pääte tähän",

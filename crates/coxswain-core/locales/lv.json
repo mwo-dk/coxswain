@@ -4350,7 +4350,7 @@
  "usermenu.add": "Pievienot savu komandu…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} šajā komandā ir pēdiņās, kur čaula varētu izpildīt faila nosaukumu kā kodu: noņemiet pēdiņas, Coxswain tās pievieno pats",
- "usermenu.unsure": "{placeholder} atrodas vietā, kur faila nosaukums var nepalikt vienkārši dati, tāpēc šis ieraksts netiek izpildīts. Nosaukumu var nodot programmai kā argumentu (programmai, ko Coxswain nepazīst, tikai veselu, ne kā opcijas vērtību), skriptam (python3 tool.py %f, sh script.sh %f) vai pēc sh -c '…' _; nekad perl, kodā (sh -c, eval), ssh, watch, xargs vai sudo -s, programmai, kas nosaukta ar $ vai šablonu, un ne '…' iekšpusē. Citādi uzrakstiet savu skriptu un palaidiet to kā ./script.sh %f",
+ "usermenu.unsure": "{placeholder} atrodas vietā, kur faila nosaukums var nepalikt vienkārši dati, tāpēc šis ieraksts netiek izpildīts. Nosaukumu var nodot programmai kā argumentu (programmai, ko Coxswain nepazīst, tikai veselu, ne pievienotu opcijai un ne aiz opcijas, kas var ņemt kodu, kā -e), skriptam (python3 tool.py %f, sh script.sh %f) vai pēc sh -c '…' _; nekad perl, kodā (sh -c, eval), ssh, watch, xargs vai sudo -s, programmai, kas nosaukta ar $ vai šablonu, un ne '…' iekšpusē. Citādi uzrakstiet savu skriptu un palaidiet to kā ./script.sh %f",
  "usermenu.scripts_folder": "Atvērt skriptu mapi",
  "usermenu.sha256": "Faila SHA-256",
  "usermenu.terminal": "Atvērt termināli šeit",

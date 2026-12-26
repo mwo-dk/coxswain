@@ -4350,7 +4350,7 @@
  "usermenu.add": "Aggiungi un tuo comando…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} è tra virgolette in questo comando, dove la shell potrebbe eseguire il nome di un file come codice: togli le virgolette, Coxswain le mette da sé",
- "usermenu.unsure": "{placeholder} si trova dove il nome di un file potrebbe non restare un semplice dato, quindi questa voce non viene eseguita. Un nome può andare a un programma come argomento (a un programma che Coxswain non conosce solo intero, non come valore di un’opzione), a uno script (python3 tool.py %f, sh script.sh %f) o dopo sh -c '…' _; mai a perl, dentro del codice (sh -c, eval), a ssh, watch, xargs o sudo -s, a un programma indicato con $ o con un modello, né tra '…'. Altrimenti scrivi uno script tuo ed eseguilo come ./script.sh %f",
+ "usermenu.unsure": "{placeholder} si trova dove il nome di un file potrebbe non restare un semplice dato, quindi questa voce non viene eseguita. Un nome può andare a un programma come argomento (a un programma che Coxswain non conosce solo intero, non attaccato a un’opzione né dopo un’opzione che può prendere codice, come -e), a uno script (python3 tool.py %f, sh script.sh %f) o dopo sh -c '…' _; mai a perl, dentro del codice (sh -c, eval), a ssh, watch, xargs o sudo -s, a un programma indicato con $ o con un modello, né tra '…'. Altrimenti scrivi uno script tuo ed eseguilo come ./script.sh %f",
  "usermenu.scripts_folder": "Apri la cartella degli script",
  "usermenu.sha256": "SHA-256 del file",
  "usermenu.terminal": "Apri un terminale qui",

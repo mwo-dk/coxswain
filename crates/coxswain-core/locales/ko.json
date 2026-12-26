@@ -4194,7 +4194,7 @@
  "usermenu.add": "나만의 명령 추가…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "이 명령에서 {placeholder}이(가) 따옴표 안에 있어 셸이 파일 이름을 코드로 실행할 수 있습니다. 따옴표를 빼세요. Coxswain이 직접 따옴표를 붙입니다",
- "usermenu.unsure": "{placeholder}이(가) 파일 이름이 단순한 데이터로 남지 않을 수 있는 곳에 있어 이 항목은 실행되지 않습니다. 이름은 프로그램의 인수로(Coxswain이 모르는 프로그램에는 통째로만, 옵션의 값으로는 안 됨), 스크립트에(python3 tool.py %f, sh script.sh %f), 또는 sh -c '…' _ 뒤에 줄 수 있습니다. perl, 코드 안(sh -c, eval), ssh·watch·xargs·sudo -s, $나 패턴으로 지정한 프로그램, '…' 안에는 줄 수 없습니다. 그 밖에는 직접 스크립트를 작성해 ./script.sh %f 로 실행하세요",
+ "usermenu.unsure": "{placeholder}이(가) 파일 이름이 단순한 데이터로 남지 않을 수 있는 곳에 있어 이 항목은 실행되지 않습니다. 이름은 프로그램의 인수로(Coxswain이 모르는 프로그램에는 통째로만, 옵션에 붙이거나 -e처럼 코드를 받을 수 있는 옵션 뒤에는 안 됨), 스크립트에(python3 tool.py %f, sh script.sh %f), 또는 sh -c '…' _ 뒤에 줄 수 있습니다. perl, 코드 안(sh -c, eval), ssh·watch·xargs·sudo -s, $나 패턴으로 지정한 프로그램, '…' 안에는 줄 수 없습니다. 그 밖에는 직접 스크립트를 작성해 ./script.sh %f 로 실행하세요",
  "usermenu.scripts_folder": "스크립트 폴더 열기",
  "usermenu.sha256": "파일의 SHA-256",
  "usermenu.terminal": "여기서 터미널 열기",

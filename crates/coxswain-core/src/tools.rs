@@ -272,8 +272,8 @@ const DANGERS: &[&str] = &[
 /// The user menu's rule over the whole line (#1816), on top of `places`: no command on it is a
 /// named danger (a shell or interpreter but in `prog script.sh …` or `sh -c '…' _ names…`,
 /// perl ever, a re-reader, `find -exec`, `sudo -s`, `env -S`, `eval`, a program word with `$`
-/// or a glob); and a name given to a program not on `SAFE_PROGRAMS` is a whole positional
-/// argument (`mpv %f`, not `mpv --script=%f`). `%f`, `%d` and `%s` are the placeholders.
+/// or a glob); and a name given to a program not on `SAFE_PROGRAMS` is a whole argument, not
+/// after an option that may take code (`mpv %f`, `ffmpeg -i %f`; not `foo -e %f`, `mpv --script=%f`). `%f`, `%d` and `%s` are the placeholders.
 pub fn menu_line(line: &str) -> bool {
     let placeholder = |w: &str| {
         let w = w.replace("%%", "");
@@ -427,10 +427,18 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
     if SAFE_PROGRAMS.contains(&base) || (base == "git" && args.first().is_some_and(|s| SAFE_GIT.contains(&s.text.as_str()))) {
         return true;
     }
-    // Any other program: a name only as a whole positional argument (`mpv %f`, `"%f"`), never
-    // an option's value (`mpv --script=%f`, `ffmpeg -i %f`).
+    // Any other program: a name only as a whole argument (`mpv %f`, `"%f"`, `ffmpeg -i %f`),
+    // never joined to an option (`mpv --script=%f`) or after one that may take code (`-e`,
+    // `-xc`, `--exec`, `--run-script`).
+    let code_option = |o: &str| {
+        if let Some(long) = o.strip_prefix("--") {
+            ["command", "eval", "exec", "execute", "expr", "expression", "script", "run", "init", "rcfile"].iter().any(|k| long.contains(k))
+        } else {
+            short_cluster(o).contains(['c', 'e'])
+        }
+    };
     args.iter().enumerate().all(|(j, a)| {
-        !placeholder(&a.text) || (matches!(a.raw.as_str(), "%f" | "%d" | "%s" | "\"%f\"" | "\"%d\"" | "\"%s\"") && (j == 0 || !args[j - 1].text.starts_with('-') || args[j - 1].text == "--"))
+        !placeholder(&a.text) || (matches!(a.raw.as_str(), "%f" | "%d" | "%s" | "\"%f\"" | "\"%d\"" | "\"%s\"") && (j == 0 || !code_option(&args[j - 1].text)))
     })
 }
 

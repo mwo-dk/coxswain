@@ -4350,7 +4350,7 @@
  "usermenu.add": "Ajouter votre propre commande…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} est entre guillemets dans cette commande, où le shell pourrait exécuter un nom de fichier comme du code : retirez les guillemets, Coxswain les met lui-même",
- "usermenu.unsure": "{placeholder} se trouve là où un nom de fichier risque de ne pas rester une simple donnée : cette entrée ne s’exécute donc pas. Un nom peut aller à un programme comme argument (à un programme que Coxswain ne connaît pas seulement entier, pas comme valeur d’une option), à un script (python3 tool.py %f, sh script.sh %f) ou après sh -c '…' _ ; jamais à perl, dans du code (sh -c, eval), à ssh, watch, xargs ou sudo -s, à un programme nommé par $ ou un motif, ni entre '…'. Sinon, écrivez votre propre script et lancez-le avec ./script.sh %f",
+ "usermenu.unsure": "{placeholder} se trouve là où un nom de fichier risque de ne pas rester une simple donnée : cette entrée ne s’exécute donc pas. Un nom peut aller à un programme comme argument (à un programme que Coxswain ne connaît pas seulement entier, ni collé à une option ni après une option qui peut prendre du code, comme -e), à un script (python3 tool.py %f, sh script.sh %f) ou après sh -c '…' _ ; jamais à perl, dans du code (sh -c, eval), à ssh, watch, xargs ou sudo -s, à un programme nommé par $ ou un motif, ni entre '…'. Sinon, écrivez votre propre script et lancez-le avec ./script.sh %f",
  "usermenu.scripts_folder": "Ouvrir le dossier des scripts",
  "usermenu.sha256": "SHA-256 du fichier",
  "usermenu.terminal": "Ouvrir un terminal ici",

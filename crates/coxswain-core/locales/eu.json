@@ -4272,7 +4272,7 @@
  "usermenu.add": "Gehitu zure komandoa…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "{placeholder} komatxo artean dago komando honetan, eta shellak fitxategi-izen bat kode gisa exekuta lezake: kendu komatxoak, Coxswainek berak jartzen ditu",
- "usermenu.unsure": "{placeholder} fitxategi-izen bat datu soil gisa gera ez daitekeen lekuan dago, beraz sarrera hau ez da exekutatzen. Izen bat programa bati argumentu gisa eman dakioke (Coxswainek ezagutzen ez duen programa bati osorik soilik, ez aukera baten balio gisa), script bati (python3 tool.py %f, sh script.sh %f) edo sh -c '…' _ ondoren; inoiz ez perl-i, kodearen barruan (sh -c, eval), ssh, watch, xargs edo sudo -s-i, $ edo eredu batez izendatutako programa bati, ezta '…' barruan ere. Bestela, idatzi zure script propioa eta exekutatu ./script.sh %f gisa",
+ "usermenu.unsure": "{placeholder} fitxategi-izen bat datu soil gisa gera ez daitekeen lekuan dago, beraz sarrera hau ez da exekutatzen. Izen bat programa bati argumentu gisa eman dakioke (Coxswainek ezagutzen ez duen programa bati osorik soilik, ez aukera bati itsatsita ez kodea har dezakeen aukera baten ondoren, -e bezala), script bati (python3 tool.py %f, sh script.sh %f) edo sh -c '…' _ ondoren; inoiz ez perl-i, kodearen barruan (sh -c, eval), ssh, watch, xargs edo sudo -s-i, $ edo eredu batez izendatutako programa bati, ezta '…' barruan ere. Bestela, idatzi zure script propioa eta exekutatu ./script.sh %f gisa",
  "usermenu.scripts_folder": "Ireki scripten karpeta",
  "usermenu.sha256": "Fitxategiaren SHA-256",
  "usermenu.terminal": "Ireki terminal bat hemen",

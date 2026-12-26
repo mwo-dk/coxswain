@@ -4205,7 +4205,7 @@
  "usermenu.add": "新增自訂指令…",
  "usermenu.git_status": "git status",
  "usermenu.quoted": "此命令中的 {placeholder} 位於引號內，殼層可能把檔名當成程式碼執行：請移除引號，Coxswain 會自行加上",
- "usermenu.unsure": "{placeholder} 位於檔案名稱可能無法保持為單純資料之處,因此此項目不會執行。名稱可以作為參數交給程式(交給 Coxswain 不認識的程式時只能完整一個,不可作為選項的值)、交給指令碼(python3 tool.py %f、sh script.sh %f),或放在 sh -c '…' _ 之後;絕不可交給 perl、放進程式碼(sh -c、eval)、交給 ssh、watch、xargs 或 sudo -s、交給以 $ 或樣式指定的程式,也不可在 '…' 之內。否則請自行撰寫指令碼並以 ./script.sh %f 執行",
+ "usermenu.unsure": "{placeholder} 位於檔案名稱可能無法保持為單純資料之處,因此此項目不會執行。名稱可以作為參數交給程式(交給 Coxswain 不認識的程式時只能完整一個,不可接在選項上,也不可放在可接受程式碼的選項(如 -e)之後)、交給指令碼(python3 tool.py %f、sh script.sh %f),或放在 sh -c '…' _ 之後;絕不可交給 perl、放進程式碼(sh -c、eval)、交給 ssh、watch、xargs 或 sudo -s、交給以 $ 或樣式指定的程式,也不可在 '…' 之內。否則請自行撰寫指令碼並以 ./script.sh %f 執行",
  "usermenu.scripts_folder": "開啟指令碼資料夾",
  "usermenu.sha256": "檔案的 SHA-256",
  "usermenu.terminal": "在此開啟終端機",
