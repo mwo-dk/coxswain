@@ -144,6 +144,23 @@ fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "a broken 7z header")
 }
 
+/// The property ids of one section of a header seen so far: each is given once (as 7-Zip
+/// writes them), so a header repeating one (each time a loop over every folder or file,
+/// for a byte) is broken, not read for ever.
+#[derive(Default)]
+struct Once(u64);
+
+impl Once {
+    fn take(&mut self, id: u8) -> io::Result<()> {
+        let bit = 1u64 << (id % 64);
+        if id >= 64 || self.0 & bit != 0 {
+            return Err(bad());
+        }
+        self.0 |= bit;
+        Ok(())
+    }
+}
+
 fn unpack<'a, R: Read + 'a>(from: R, codec: Codec, size: u64) -> io::Result<Box<dyn Read + 'a>> {
     Ok(match codec {
         Codec::Copy => Box::new(from),
@@ -264,8 +281,13 @@ fn streams<R: Read>(h: &mut Hdr<R>, most: u64) -> io::Result<Streams> {
     if id == 0x06 {
         s.pack_pos = h.number()?;
         let n = h.count(most)?;
+        let mut once = Once::default();
         loop {
-            match h.byte()? {
+            let id = h.byte()?;
+            if id != 0x00 {
+                once.take(id)?;
+            }
+            match id {
                 0x00 => break,
                 0x09 => {
                     for _ in 0..n {
@@ -348,8 +370,13 @@ fn streams<R: Read>(h: &mut Hdr<R>, most: u64) -> io::Result<Streams> {
                 }
             }
         }
+        let mut once = Once::default();
         loop {
-            match h.byte()? {
+            let id = h.byte()?;
+            if id != 0x00 {
+                once.take(id)?;
+            }
+            match id {
                 0x00 => break,
                 0x0A => {
                     let d = h.defined(n)?;
@@ -369,8 +396,13 @@ fn streams<R: Read>(h: &mut Hdr<R>, most: u64) -> io::Result<Streams> {
     let mut sizes: Option<Vec<u64>> = None;
     let mut crcs: Option<Vec<Option<u32>>> = None;
     if id == 0x08 {
+        let mut once = Once::default();
         loop {
-            match h.byte()? {
+            let id = h.byte()?;
+            if id != 0x00 {
+                once.take(id)?;
+            }
+            match id {
                 0x00 => break,
                 0x0D => {
                     for p in per.iter_mut() {
@@ -561,10 +593,11 @@ fn read_keeping<R: Read + Seek>(
             let codec = block.codec.ok_or_else(unsure)?;
             file.seek(SeekFrom::Start(block.at))?;
             let packed = BufReader::new((&mut *file).take(block.packed));
+            // Through Stop: a list of contents may unpack to `MAX_HEADER`, read as it comes.
             let mut h = Hdr {
                 r: BufReader::with_capacity(
                     1 << 16,
-                    unpack(packed, codec, block.unpacked)?.take(block.unpacked),
+                    crate::stop::Reader(unpack(packed, codec, block.unpacked)?.take(block.unpacked)),
                 ),
             };
             if h.byte()? != 0x01 {
@@ -616,12 +649,17 @@ fn files<R: Read>(
         let (mut empty_stream, mut empty_file) = (None::<Vec<bool>>, None::<Vec<bool>>);
         // The names kept, by their place in the list, and how many there are.
         let (mut names, mut count, mut times) = (vec![], 0usize, vec![0u64; 0]);
+        let mut once = Once::default();
         loop {
             let kind = h.byte()?;
             if kind == 0 {
                 break;
             }
             let size = h.number()?;
+            // Those read here once each; the others are skipped, each costing its size.
+            if matches!(kind, 0x0E | 0x0F | 0x11 | 0x14) {
+                once.take(kind)?;
+            }
             match kind {
                 0x0E => empty_stream = Some(h.bits(n)?),
                 0x0F => {
@@ -806,6 +844,63 @@ mod tests {
         bytes.extend([0x0A, 0x01]);
         let e = super::read(&mut std::io::Cursor::new(bytes), usize::MAX).err().expect("refused");
         assert_eq!(e.kind(), std::io::ErrorKind::Unsupported, "{e}");
+    }
+
+    /// A 7z of `header`, a plain (not packed) one, right after the start header.
+    fn plain_7z(header: &[u8]) -> Vec<u8> {
+        let mut bytes = b"7z\xBC\xAF\x27\x1C\x00\x04".to_vec();
+        bytes.extend([0u8; 4]);
+        bytes.extend(0u64.to_le_bytes());
+        bytes.extend((header.len() as u64).to_le_bytes());
+        bytes.extend([0u8; 4]);
+        bytes.extend(header);
+        bytes
+    }
+
+    /// A header of 1,000 stored folders, one empty file each, whose sub-streams give their
+    /// sizes `times` times.
+    fn sizes_given(times: usize) -> Vec<u8> {
+        // 1,000 as 7-Zip writes it: one byte more, its top bits in the first.
+        let folders = [0x80 | 0x03, 0xE8];
+        let mut h = vec![0x01, 0x04, 0x06, 0x00];
+        h.extend(folders);
+        h.push(0x09);
+        h.extend([0x00; 1000]);
+        h.extend([0x00, 0x07, 0x0B]);
+        h.extend(folders);
+        h.push(0x00);
+        for _ in 0..1000 {
+            // One coder, its id one byte: stored.
+            h.extend([0x01, 0x01, 0x00]);
+        }
+        h.push(0x0C);
+        h.extend([0x00; 1000]);
+        h.extend([0x00, 0x08]);
+        h.extend(std::iter::repeat_n(0x09, times));
+        h.extend([0x00, 0x00, 0x00]);
+        h
+    }
+
+    /// A property given twice in a section is a broken header, not read again: in a packed
+    /// header of 1 GiB a repeated byte would each time loop over every folder (#1815).
+    #[test]
+    fn a_property_given_twice_is_refused() {
+        let read = |h: &[u8]| super::read(&mut std::io::Cursor::new(plain_7z(h)), usize::MAX);
+        assert!(read(&sizes_given(1)).is_ok());
+        let e = read(&sizes_given(2)).err().expect("refused");
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{e}");
+        // The files' "which empty stream is a file", twice over: each would count them all.
+        let files = |empty_file_times: usize| {
+            let mut h = vec![0x01, 0x05, 0x01, 0x0E, 0x01, 0x80];
+            for _ in 0..empty_file_times {
+                h.extend([0x0F, 0x01, 0x80]);
+            }
+            h.extend([0x11, 0x05, 0x00, b'a', 0x00, 0x00, 0x00, 0x00, 0x00]);
+            h
+        };
+        let l = read(&files(1)).unwrap();
+        assert_eq!((l.entries.len(), l.entries[0].dir), (1, false));
+        assert!(read(&files(2)).is_err());
     }
 
     /// A file whose bytes do not check out is an error at its end, not wrong bytes.
