@@ -356,10 +356,8 @@ day; texts and Settings show the name without the digest.
   code; the tests run on them.
 - **The builds older versions pin stay.** Coxswain's own images (`ghcr.io/mwo-dk/coxswain-*`)
   are rebuilt every week. A build that a newer one replaced is deleted from GHCR once it is 90
-  days old, unless the current code or any release of the last three minor versions pins it
-  (coxswain X.Y.0 and all its patch releases count as one), or it is among the newest five
-  builds. So an older Coxswain can pull what it pins for at least 90 days after that build was made, and for as long as
-  its minor version is one of the last three.
+  days old, unless the current code or any published release pins it, or it is among the
+  newest five builds. So any released version of Coxswain can still pull the builds it pins.
 - **An update takes the new pin.** With *Keep images up to date* on, the next round pulls the
   new pin of each image whose old one Coxswain ran in, and removes the copy of the old one by
   its name. A pull that fails keeps the old copy for the next round. Without it, the next
