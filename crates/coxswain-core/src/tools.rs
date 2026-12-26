@@ -335,13 +335,12 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
     if !dollars_quoted_if(line, &|rest| rest.starts_with("PWD") || rest.starts_with("{PWD")) {
         return false;
     }
-    // An unquoted `$(…)` or `` `…` `` that may give a name (`$(command pwd)`, `$(echo $PWD)`),
-    // or any after a `cd`.
-    let cds = commands.iter().any(|(c, _)| {
-        let words = command_words(c);
-        matches!(program_at(&words), Program::At(i) if matches!(words[i].text.as_str(), "cd" | "pushd" | "popd"))
-    });
-    if unquoted_substitutions(line).iter().any(|inner| cds || inner.contains(['$', '`']) || inner.contains("pwd")) {
+    // The entry runs in the panel's folder, so any substitution may print a name: backquotes
+    // never, `$(…)` only inside `"…"` and holding no expansion of its own
+    // (`tar czf "b-$(date +%F).tgz" %s`).
+    // (An arithmetic `$((2 + 3))` of numbers alone is no substitution.)
+    let arithmetic = |inner: &str| inner.starts_with('(') && inner.ends_with(')') && inner.chars().all(|c| c.is_ascii_digit() || " ()+-*/%<>=!&|^~".contains(c));
+    if substitutions(line).iter().any(|(inner, quoted, tick)| !arithmetic(inner) && (*tick || !quoted || inner.contains(['$', '`']))) {
         return false;
     }
     // A process substitution takes what is written like a pipe.
@@ -372,12 +371,14 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
     };
     // Anywhere on the line, before the write too (a loop runs it again): no other command
     // that reads a file, through `<` or an argument, into a program that may run it.
-    if commands.iter().any(|(c, _)| writes(c)) {
+    // (A command alone on its line has nothing else to read what it writes: `pandoc -o x.pdf %f`.)
+    if commands.iter().filter(|(c, _)| !c.is_empty()).count() > 1 && commands.iter().any(|(c, _)| writes(c)) {
         let reads = |c: &[MenuWord]| {
             let words = command_words(c);
             let into = c.iter().any(|w| w.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with('<'));
             match program_at(&words) {
-                Program::At(i) => !RUNS_NO_ARGUMENT.contains(&program(&words[i].text)) && (into || (!writes(c) && i + 1 < words.len())),
+                // (`command_words` leaves out redirections and their targets.)
+                Program::At(i) => !RUNS_NO_ARGUMENT.contains(&program(&words[i].text)) && (into || i + 1 < words.len()),
                 Program::None => false,
                 Program::Unsure => true,
             }
@@ -393,9 +394,9 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
     pipes_keep_names(&commands, placeholder) && commands.iter().all(|(c, _)| menu_command(c, placeholder))
 }
 
-/// The texts of the `$(…)` and `` `…` `` of `line` outside quotes (one that does not close
-/// runs to the end).
-fn unquoted_substitutions(line: &str) -> Vec<String> {
+/// The `$(…)` and `` `…` `` of `line` outside `'…'`: each one's text, whether it stands in
+/// `"…"`, and whether it is a backquote (one that does not close runs to the end).
+fn substitutions(line: &str) -> Vec<(String, bool, bool)> {
     let chars: Vec<char> = line.chars().collect();
     let (mut out, mut i, mut single, mut double) = (vec![], 0, false, false);
     while i < chars.len() {
@@ -403,7 +404,7 @@ fn unquoted_substitutions(line: &str) -> Vec<String> {
             '\\' if !single => i += 1,
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
-            '$' if !single && !double && chars.get(i + 1) == Some(&'(') => {
+            '$' if !single && chars.get(i + 1) == Some(&'(') => {
                 let (mut depth, mut j) = (1, i + 2);
                 while j < chars.len() && depth > 0 {
                     match chars[j] {
@@ -413,13 +414,13 @@ fn unquoted_substitutions(line: &str) -> Vec<String> {
                     }
                     j += 1;
                 }
-                out.push(chars[i + 2..j.saturating_sub(usize::from(depth == 0)).max(i + 2)].iter().collect());
+                out.push((chars[i + 2..j.saturating_sub(usize::from(depth == 0)).max(i + 2)].iter().collect(), double, false));
                 i = j;
                 continue;
             }
-            '`' if !single && !double => {
+            '`' if !single => {
                 let j = chars[i + 1..].iter().position(|&c| c == '`').map_or(chars.len(), |p| i + 1 + p);
-                out.push(chars[i + 1..j].iter().collect());
+                out.push((chars[i + 1..j].iter().collect(), double, true));
                 i = j + 1;
                 continue;
             }

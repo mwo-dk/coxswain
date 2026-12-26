@@ -182,7 +182,7 @@ Coxswain then checks the whole line. A placeholder is accepted:
 | The file itself, or a script run by its path, also behind `nohup`, `timeout`, `nice`, `sudo -u` | `./%f`, `~/bin/tool %f`, `timeout 30 %f` |
 | `$EDITOR` / `$VISUAL` | `$EDITOR %f` |
 | a program under your home folder, judged by its name | `$HOME/bin/python3 tool.py %f`, `~/bin/tool %f` |
-| In a pipe, a `;`, `&&` or `\|\|` chain, a `( … )` or `{ …; }` group, or after a `$(…)` that holds no placeholder, when every command on the line is accepted | `ls %d \| sort`, `tar czf b-$(date +%F).tgz %s` |
+| In a pipe, a `;`, `&&` or `\|\|` chain, a `( … )` or `{ …; }` group, or after a `$(…)` inside `"…"` that holds no `$` or backquote, when every command on the line is accepted | `ls %d \| sort`, `tar czf "b-$(date +%F).tgz" %s` |
 | A variable's value before a command: FILE, FILES, FILENAME, NAME, DIR, FOLDER, TARGET, SRC, SOURCE, DEST, INPUT, OUTPUT, IN, OUT, WINEPREFIX, or one of your own with a lower-case letter | `FILE=%f ./x.sh` |
 
 A placeholder is refused, and with it the whole line, when anything on the line is one of these:
@@ -212,8 +212,8 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | a terminal's own option before the command it runs (`foot -T title vim %f`) | the option may take the next word, so what runs cannot be told |
 | a name in a variable before a program that is not a plain data one (`LESSOPEN=%f`, also after `env`), and `%s` in any variable (`FILES=%s ./x.sh`) | the program reads the variable as code; several names split into commands |
 | after a pipe on a line with a name, anything later on the line that may run what it reads (`echo %f \| (cd sub && sqlite3 x.db)`); a process substitution `>(…)` | the group or `if` after the pipe reads the name too |
-| on a line that writes to a file (`> list`, `>&list`, `&>list`, `tee`, `-o`, `--output`, but not `>/dev/null`, `2>&1` or `>&-`), any other command, before or after, that reads a file into a program that may run it (`echo %f > list; sh list`); `cat list`, `sort` and the like are fine | the file holds the name |
-| the current folder unquoted (`tar czf x.tgz $PWD`); an unquoted `$(…)` or backquotes holding `$`, `pwd` or another substitution, or any on a line with `cd`; after `cd %d`, any unquoted variable | the folder's name is a name too; write `"$PWD"` |
+| on a line that writes to a file (`> list`, `>&list`, `&>list`, `tee`, `-o`, `--output`, but not `>/dev/null`, `2>&1` or `>&-`), any command, before or after, the writing one too, that reads a file into a program that may run it (`echo %f > list; sh list`, `echo %f > list; sh list > out`); a command alone on its line is fine (`pandoc -o out.pdf %f`); `cat list`, `sort` and the like are fine | the file holds the name |
+| on a line with a name: the current folder unquoted (`tar czf x.tgz $PWD`); any backquote; any `$(…)` outside `"…"` (`tar czf b-$(date +%F).tgz %s`), and one inside that holds `$` or a backquote; after `cd %d`, any unquoted variable | the entry runs in the panel's folder, so a substitution may print a name; write `tar czf "b-$(date +%F).tgz" %s` and `"$PWD"` |
 | tar or bsdtar with any option outside those that only name data (`c x t r u f v z j J a p C T`, `--file`, `--directory`, `--exclude` and the like), also clustered in a first word without `-` (`tar xIf`) | many of tar's options run commands |
 | a shell or re-reader anywhere on a command that also has an option running a command of its own (tar's `-I`, `-F`, `--to-command`, `--info-script`, `--new-volume-script`, `--checkpoint-action=exec=`, zip's `-TT`, `--unzip-command`, also abbreviated), and any name at all on such a command | that option runs it |
 | a name after vim's `--remote…` options, or after kitty's own commands (`kitty +runpy`, `kitty @ launch`) | they run it as editor or kitty code |
