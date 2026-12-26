@@ -254,10 +254,12 @@ jobs:
           cargo build -p coxswain-gui --locked --features sealed-check
           plays="$RUNNER_TEMP/plays"
           # The image by its digest and the packages from Arch's archive of one day, so neither
-          # changes under the check.
+          # changes under the check. The archive has a second server for that day (pacman goes
+          # to it when the first does not answer), and pacman runs up to three times: a server
+          # has been down for half an hour.
           printf '%s\n' 'FROM docker.io/library/archlinux@sha256:ff915a70e9b20e35d4bd0b596df4d5955ad252c3df03b9fcc8f71890ea5ae334' \
-            'RUN echo '"'"'Server = https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch'"'"' > /etc/pacman.d/mirrorlist' \
-            'RUN pacman -Syyuu --noconfirm --needed webkit2gtk-4.1 gtk3 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav xorg-server-xvfb xorg-xauth dbus perl python && pacman -Scc --noconfirm' \
+            'RUN printf '"'"'%s\n'"'"' '"'"'Server = https://archive.archlinux.org/repos/2026/12/20/$repo/os/$arch'"'"' '"'"'Server = https://ala.seblu.net/repos/2026/12/20/$repo/os/$arch'"'"' > /etc/pacman.d/mirrorlist' \
+            'RUN for try in 1 2 3; do pacman -Syyuu --noconfirm --needed webkit2gtk-4.1 gtk3 gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav xorg-server-xvfb xorg-xauth dbus perl python && break; [ "$try" = 3 ] && exit 1; sleep $((try * 30)); done; pacman -Scc --noconfirm' \
             | docker build -q -t sealed-media - > /dev/null
           home="$RUNNER_TEMP/sealed-media-home"
           out="$RUNNER_TEMP/sealed-media-out"
