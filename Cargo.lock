@@ -426,9 +426,9 @@ dependencies = [
 
 [[package]]
 name = "bragd-boards"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c09fda5d9e9041ec07dcbddcb6fa82679eb5d910ef59f225c158aeb9f1a92612"
+checksum = "59c01aa12c3206026f6f8951d61d4b89de262e6336ab0aec08025dc10e778c14"
 dependencies = [
  "bragd-gamefiles",
  "rules-chess",
@@ -440,9 +440,9 @@ dependencies = [
 
 [[package]]
 name = "bragd-gamefiles"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9d9c6eaba2f62c05ad84a617ad2ec4f56722a7e11373ed86fc7642b5df12bee"
+checksum = "256ea08b7e927c9ae69e92c6e6e0c8d53334ae51406a472345833ee361fba243"
 dependencies = [
  "blake3",
  "encoding_rs",
@@ -6333,15 +6333,15 @@ dependencies = [
 
 [[package]]
 name = "rules-backgammon"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5d1a644892276a004bac0dbfd94f7816c6969dd96f2303f77afd4221b7f82f9"
+checksum = "e990edae88e90ce066ddeb5f66be9ada956ed77144633b12be7f3e9ba3fd5128"
 
 [[package]]
 name = "rules-chess"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8acea8c176c7f1a76707e0e190e51890b602f88752c1d294c1fe2bc0791f81c"
+checksum = "4728874373216cd74364237dcb7cbb60a930f16fac8237451280befd06b4dca3"
 
 [[package]]
 name = "rules-draughts"
@@ -6351,9 +6351,9 @@ checksum = "e7bc64192a0d5c4ba2927977612823f4e3cf4c315b60a3364266fa8a4df0d774"
 
 [[package]]
 name = "rules-go"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "04994451a75ed1bcd8c6d598ea6a959eb60f7ecbba451aa502d785141cc3931a"
+checksum = "becc519dc3957d8fba0ff567cf93a792e0aea73de93da8613e6c2f1db30458e8"
 
 [[package]]
 name = "rules-senet"
@@ -6363,9 +6363,9 @@ checksum = "97bcc578f07facf9db87b3877c81c9eb7df2b3b7775aaab8be57db7eaa52aa22"
 
 [[package]]
 name = "rules-shogi"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efe5d22a73e8cc14611f4b462b4dac10b1093c69f4b192b3177ad002fbee0081"
+checksum = "d67465fd82c55f66fc2e214a2037476dc05f803ed3885e9c2844ba2ec3d6b083"
 
 [[package]]
 name = "rules-tafl"
@@ -6381,9 +6381,9 @@ checksum = "aa0813d6c8c5382ecefe984115ae407cf02395699adfb3fbb190a93a1d959b5d"
 
 [[package]]
 name = "rules-xiangqi"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a94b4ce128fdda482ef21612b945211e1201fd952fac60c2096428027e132ad"
+checksum = "94f215f4738a52af2b04dafc26e38af1829780c6fea99a2a7a3e9b6e6a72976b"
 
 [[package]]
 name = "rusqlite"
