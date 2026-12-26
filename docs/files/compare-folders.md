@@ -219,6 +219,12 @@ ends with *folders that could not be read: 2, the first /media/backup/photos (ma
 different)*, naming the first such folder in full. So the status line never says *The folders
 are the same* about a tree that was read only in part.
 
+A file works the same way when comparing byte by byte. A file on this computer that can no longer
+be looked at by the time its bytes are compared (its share dropped out, its folder lost its
+permission, it was deleted or replaced by a folder after its folder was listed) is marked **≠**,
+or **>** and **<** when its time says which is newer. It is never matched by its size and time
+instead: *byte by byte* says *the same* only about bytes it read.
+
 ## In the terminal app
 
 ![The terminal app in Classic blue comparing Backups/rocket on the left with projects/rocket on the right: a red ≠ beside src in both panels, > beside Cargo.toml on the left and < on the right, + beside notes.txt on the left and beside docs, target and README.md on the right, and the summary on the status line](../screenshots/compare-folders-tui.png)
