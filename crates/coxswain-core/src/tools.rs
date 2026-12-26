@@ -323,7 +323,20 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
         let assigns = c.iter().any(|w| w.text.split_once('=').is_some_and(|(n, v)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && placeholder(v)));
         (loops && c.iter().any(|w| placeholder(&w.raw))) || assigns
     });
-    if takes && ((splits && !dollars_quoted(line)) || line.contains("$(") || line.contains('`')) {
+    // Into a folder by its name (`cd %d`), the current folder's name is one too.
+    let enters = commands.iter().any(|(c, _)| {
+        let words = command_words(c);
+        matches!(program_at(&words), Program::At(i) if matches!(words[i].text.as_str(), "cd" | "pushd")) && c.iter().any(|w| placeholder(&w.raw))
+    });
+    if (takes || enters) && ((splits && !dollars_quoted(line)) || line.contains("$(") || line.contains('`')) {
+        return false;
+    }
+    // The folder's name, unquoted or through `pwd` (`tar czf x.tgz $PWD`, `$(pwd)`).
+    if !dollars_quoted_if(line, &|rest| rest.starts_with("PWD") || rest.starts_with("{PWD")) || line.contains("$(pwd") || line.contains("`pwd") {
+        return false;
+    }
+    // A process substitution takes what is written like a pipe.
+    if line.contains(">(") {
         return false;
     }
     // A here-document or here-string on a line with a name.
@@ -332,13 +345,23 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
     }
     // A line that writes a name to a file reads files only into programs that run nothing
     // (`echo %f > list; sh < list`).
-    let redirect = |w: &MenuWord, sign: char| w.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(sign);
-    let writes = commands.iter().any(|(c, _)| c.iter().any(|w| redirect(w, '>')));
-    if writes {
-        for (c, _) in &commands {
-            if c.iter().any(|w| redirect(w, '<')) && program_of(c).is_none_or(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str())) {
+    // (`echo %f > list; sh list`, `sort -o list`, `tee list`): after a write to a file every
+    // later command runs nothing it reads. Not `>/dev/null`, `2>&1`.
+    let writes = |c: &[MenuWord]| {
+        c.iter().enumerate().any(|(j, w)| {
+            let t = w.text.trim_start_matches(|c: char| c.is_ascii_digit());
+            let Some(rest) = t.strip_prefix('>') else {
                 return false;
-            }
+            };
+            let target = rest.trim_start_matches(['>', '|']);
+            let target = if target.is_empty() { c.get(j + 1).map_or("", |n| n.text.as_str()) } else { target };
+            target != "/dev/null" && !target.starts_with('&')
+        }) || program_of(c).is_some_and(|p| p == "tee")
+            || c.iter().any(|w| w.text == "--output" || w.text.starts_with("--output=") || (w.text.starts_with("-o") && !w.text.starts_with("--")))
+    };
+    if let Some(k) = commands.iter().position(|(c, _)| writes(c)) {
+        if commands[k + 1..].iter().any(|(c, _)| !c.is_empty() && program_of(c).is_some_and(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str()))) {
+            return false;
         }
     }
     // Every `$` expansion on a line with a name counts as one (`cd %d; sh -c "$PWD"`, `read x
@@ -386,7 +409,8 @@ fn pipes_keep_names(commands: &[(Vec<MenuWord>, bool)], placeholder: &dyn Fn(&st
         if !c.is_empty() && after_pipe && program_of(c).is_some_and(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str())) {
             return false;
         }
-        after_pipe = *pipe || (c.is_empty() && after_pipe);
+        // Once piped, everything after: a group, `if` or loop after the pipe reads it too.
+        after_pipe |= *pipe;
     }
     true
 }
@@ -394,6 +418,11 @@ fn pipes_keep_names(commands: &[(Vec<MenuWord>, bool)], placeholder: &dyn Fn(&st
 /// Whether every `$name`, `$1`, `$@`, `${…}` in sh text stands inside `"…"` (or `'…'`, where
 /// it is no variable).
 fn dollars_quoted(code: &str) -> bool {
+    dollars_quoted_if(code, &|_| true)
+}
+
+/// `dollars_quoted` for the expansions whose text after `$` `which` takes.
+fn dollars_quoted_if(code: &str, which: &dyn Fn(&str) -> bool) -> bool {
     let chars: Vec<char> = code.chars().collect();
     let (mut double, mut single, mut i) = (false, false, 0);
     while i < chars.len() {
@@ -401,7 +430,7 @@ fn dollars_quoted(code: &str) -> bool {
             '\\' if !single => i += 1,
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
-            '$' if !double && !single && chars.get(i + 1).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '*' | '{')) => return false,
+            '$' if !double && !single && chars.get(i + 1).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '*' | '{')) && which(&chars[i + 1..].iter().collect::<String>()) => return false,
             _ => {}
         }
         i += 1;
@@ -555,6 +584,8 @@ fn commands(line: &str) -> Vec<(Vec<MenuWord>, bool)> {
         comment = false;
         if esc {
             esc = false;
+            // An escaped character is no operator (`\>&`).
+            prev = '_';
             // `\` before a line break: the line goes on.
             if c != '\n' {
                 open = true;
@@ -692,6 +723,18 @@ fn judge(words: &[&MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
         return true;
     }
     let base = first.rsplit('/').next().unwrap_or(first);
+    // A name given to a variable before the program (also after `env`, `timeout 5 env`):
+    // only to one that holds data, and never several (`FILES=%s` splits into commands).
+    for w in &words[..i] {
+        if let Some((n, _)) = w.text.split_once('=')
+            && !n.is_empty()
+            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && placeholder(&w.raw)
+            && (!data_variable(n) || ["%s", "$@", "$*"].iter().any(|m| w.raw.contains(m)))
+        {
+            return false;
+        }
+    }
     // `x+=/ls` is an assignment to bash, not the program `ls`; make reads assigned names as
     // its own code (`FILE=%f make`).
     if first.contains('=') || (matches!(base, "make" | "gmake" | "bmake") && words[..i].iter().any(|w| placeholder(&w.raw))) {
