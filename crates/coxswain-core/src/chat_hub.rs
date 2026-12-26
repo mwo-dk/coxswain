@@ -110,17 +110,27 @@ pub(crate) fn header_bounded<R: Read + Seek>(r: &mut R, within: u64) -> Result<(
             }
             self.skip(n)
         }
-        /// Moves past an entry's key, and says whether it is `general.alignment`.
+        /// Moves past an entry's key, and says whether it is `general.alignment` as candle reads
+        /// keys: NULs at the end dropped.
         fn alignment_key(&mut self) -> Result<bool, Unsafe> {
             const KEY: &[u8] = b"general.alignment";
             let n = self.len()?;
-            if n != KEY.len() as u64 {
+            if n < KEY.len() as u64 || n > 4096 {
                 if n > MOST_STRING {
                     return Err(Unsafe::Bad(format!("a text of {n} bytes")));
                 }
                 return self.skip(n).map(|_| false);
             }
-            Ok(self.bytes::<17>()? == KEY)
+            let at = self.r.stream_position().map_err(|_| Unsafe::Short)?;
+            if at.saturating_add(n) > self.end {
+                return Err(Unsafe::Short);
+            }
+            let mut key = vec![0u8; n as usize];
+            self.r.read_exact(&mut key).map_err(|_| Unsafe::Short)?;
+            while key.last() == Some(&0) {
+                key.pop();
+            }
+            Ok(key == KEY)
         }
         /// An integer value of `kind`, or `None` for another kind (moved past all the same).
         fn integer(&mut self, kind: u32) -> Result<Option<i128>, Unsafe> {
@@ -191,12 +201,17 @@ pub(crate) fn header_bounded<R: Read + Seek>(r: &mut R, within: u64) -> Result<(
     if tensors > MOST_ENTRIES || entries > MOST_ENTRIES {
         return bad(format!("{tensors} tensors and {entries} entries"));
     }
+    let mut aligned = false;
     for _ in 0..entries {
         let alignment = w.alignment_key()?;
         let kind = w.u32()?;
         if !alignment {
             w.value(kind, 0)?;
             continue;
+        }
+        // Of two, candle keeps the last: only one is let through, so the one checked is it.
+        if std::mem::replace(&mut aligned, true) {
+            return bad("two alignments".into());
         }
         // candle divides by it: never 0, and a power of two as GGUF says, of a sane size.
         if let Some(a) = w.integer(kind)?.filter(|&a| a <= 0 || a > MOST_ALIGNMENT || (a & (a - 1)) != 0) {
@@ -222,10 +237,109 @@ pub(crate) fn read_header<R: Read + Seek>(r: &mut R, within: u64) -> Result<gguf
     r.seek(SeekFrom::Start(start)).map_err(|_| Unsafe::Short)?;
     // A second guard: should candle still panic on a header the walk let through, the file is
     // refused rather than the app ended.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gguf_file::Content::read(r))) {
-        Ok(read) => read.map_err(|e| Unsafe::Bad(e.to_string())),
-        Err(_) => Err(Unsafe::Bad("the header cannot be read".into())),
+    let c = match caught(|| gguf_file::Content::read(r)) {
+        Some(read) => read.map_err(|e| Unsafe::Bad(e.to_string()))?,
+        None => return Err(Unsafe::Bad("the header cannot be read".into())),
+    };
+    sane(&c).map_err(Unsafe::Bad)?;
+    Ok(c)
+}
+
+/// The sizes a model's header gives that candle builds its model from, and the range each must
+/// keep, as `<architecture>.<name>`: candle divides by some, allocates by others and aborts
+/// past memory, which no guard can catch. Real models stay far inside.
+const SIZES: &[(&str, u64, u64)] = &[
+    ("attention.head_count", 1, 1024),
+    ("attention.head_count_kv", 1, 1024),
+    ("attention.key_length", 1, 4096),
+    ("attention.value_length", 1, 4096),
+    ("attention.sliding_window", 0, 1 << 20),
+    ("attention.sliding_window_type", 1, 1024),
+    ("block_count", 1, 1024),
+    ("context_length", 1, 1 << 20),
+    ("embedding_length", 1, 1 << 16),
+    ("feed_forward_length", 1, 1 << 18),
+    ("rope.dimension_count", 1, 4096),
+    ("expert_count", 0, 1024),
+    ("expert_used_count", 0, 1024),
+];
+
+/// The factors a header gives, which must be numbers above 0 and of a sane size.
+const FACTORS: &[&str] = &["rope.freq_base", "rope.local_freq_base", "rope.scaling.factor", "attention.layer_norm_rms_epsilon"];
+
+/// Whether the sizes and factors in a model's header are ones candle can build a model from
+/// without dividing by 0 or asking for more memory than there is: why not, in words.
+pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
+    use gguf_file::Value as V;
+    let int = |v: &V| -> Option<i128> {
+        Some(match v {
+            V::U8(n) => i128::from(*n),
+            V::I8(n) => i128::from(*n),
+            V::U16(n) => i128::from(*n),
+            V::I16(n) => i128::from(*n),
+            V::U32(n) => i128::from(*n),
+            V::I32(n) => i128::from(*n),
+            V::U64(n) => i128::from(*n),
+            V::I64(n) => i128::from(*n),
+            _ => return None,
+        })
+    };
+    // By its name after the architecture, whichever that is: Gemma's code looks under several.
+    let of = |name: &'static str| c.metadata.iter().filter(move |(k, _)| k.split_once('.').is_some_and(|(_, rest)| rest == name));
+    for (name, lo, hi) in SIZES {
+        for (k, v) in of(name) {
+            match int(v) {
+                Some(n) if n >= i128::from(*lo) && n <= i128::from(*hi) => {}
+                Some(n) => return Err(format!("{k} is {n}, outside {lo} to {hi}")),
+                None => return Err(format!("{k} is not a whole number")),
+            }
+        }
     }
+    for name in FACTORS {
+        for (k, v) in of(name) {
+            let f = match v {
+                V::F32(f) => f64::from(*f),
+                V::F64(f) => *f,
+                _ => return Err(format!("{k} is not a number")),
+            };
+            if !(f.is_finite() && f > 0.0 && f < 1e12) {
+                return Err(format!("{k} is {f}"));
+            }
+        }
+    }
+    // The heads share the keys and values evenly.
+    for (k, v) in of("attention.head_count") {
+        let arch = k.split_once('.').map_or("", |(a, _)| a);
+        let kv = c.metadata.get(&format!("{arch}.attention.head_count_kv")).and_then(int);
+        if let (Some(heads), Some(kv)) = (int(v), kv)
+            && heads % kv != 0
+        {
+            return Err(format!("{heads} heads cannot share {kv} key-value heads"));
+        }
+    }
+    Ok(())
+}
+
+thread_local! {
+    static CAUGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `work`, a panic in it caught: `None` then. The panic hook is not called for it, since the
+/// terminal app's gives the terminal back as if the program ended (as `preview::parquet_rows`).
+pub(crate) fn caught<T>(work: impl FnOnce() -> T) -> Option<T> {
+    static QUIET: std::sync::Once = std::sync::Once::new();
+    QUIET.call_once(|| {
+        let loud = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            if !CAUGHT.get() {
+                loud(panic);
+            }
+        }));
+    });
+    let was = CAUGHT.replace(true);
+    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).ok();
+    CAUGHT.set(was);
+    got
 }
 
 /// A file downloaded, as it arrived.
@@ -317,8 +431,9 @@ fn repo_of_url(url: &str) -> Option<String> {
 
 /// Whether `repo` is `owner/name` as the Hub writes them.
 fn valid_repo(repo: &str) -> bool {
-    // No `--`: it separates the parts of a model's folder name (`prefix`).
-    let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && !p.contains("--") && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    // No `--`, and no `-` at either end of a part: `--` separates the parts of a model's folder
+    // name (`prefix`), and `a-/b` and `a/-b` would both be `a---b`. The Hub allows neither.
+    let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && !p.contains("--") && !p.starts_with('-') && !p.ends_with('-') && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     repo.split_once('/').is_some_and(|(o, n)| ok(o) && ok(n))
 }
 
@@ -329,7 +444,7 @@ fn valid_file(file: &str) -> bool {
         && !file.starts_with('/')
         && !file.contains("--")
         && file.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+/".contains(c))
-        && file.split('/').all(|p| !p.is_empty() && p != "." && p != "..")
+        && file.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && !p.starts_with('-') && !p.ends_with('-'))
 }
 
 /// A model the user named: a repository on the Hub and, when known, a GGUF file in it.
@@ -650,7 +765,7 @@ pub(crate) mod tests {
         assert_eq!(n("https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Q4/Qwen3-4B-Q4_K_M.gguf?download=true"), file("unsloth/Qwen3-4B-GGUF", "Q4/Qwen3-4B-Q4_K_M.gguf"));
         assert_eq!(n("hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF"), Ok(("bartowski/Llama-3.2-3B-Instruct-GGUF".into(), None)));
         assert_eq!(n("https://huggingface.co/Qwen/Qwen3-4B"), Ok(("Qwen/Qwen3-4B".into(), None)));
-        for bad in ["", "qwen3:8b", "llama3", "a/b/model.safetensors", "../x/y.gguf", "a/b/../../etc.gguf", "a b/c", "a/b/c\\d.gguf"] {
+        for bad in ["", "qwen3:8b", "llama3", "a/b/model.safetensors", "../x/y.gguf", "a/b/../../etc.gguf", "a b/c", "a/b/c\\d.gguf", "a-/b/c.gguf", "a/-b/c.gguf", "a/b/x-/c.gguf", "a/b/-c.gguf"] {
             assert!(Name::parse(bad).is_err(), "{bad}");
         }
         assert_eq!(Name::parse("a/b/c.gguf").unwrap().key().as_deref(), Some("builtin:a/b/c.gguf"));
@@ -906,6 +1021,26 @@ pub(crate) mod tests {
         bad(aligned(5, &(-32i32).to_le_bytes()), "alignment of -32");
         bad(aligned(0, &[0]), "alignment of 0");
         assert_eq!(check(&aligned(4, &32u32.to_le_bytes())), Ok(()));
+        // candle drops NULs at a key's end, so `general.alignment\0` is the same key.
+        let nul = {
+            let mut b = 19u64.to_le_bytes().to_vec();
+            b.extend(b"general.alignment\0\0");
+            b.extend(4u32.to_le_bytes());
+            b.extend(0u32.to_le_bytes());
+            crafted(0, 1, &b)
+        };
+        bad(nul, "alignment of 0");
+        let two = {
+            let one = |v: u32| {
+                let mut b = 17u64.to_le_bytes().to_vec();
+                b.extend(b"general.alignment");
+                b.extend(4u32.to_le_bytes());
+                b.extend(v.to_le_bytes());
+                b
+            };
+            crafted(0, 2, &[one(32), one(64)].concat())
+        };
+        bad(two, "two alignments");
         assert!(read_header(&mut io::Cursor::new(aligned(4, &32u32.to_le_bytes())), 1 << 10).is_ok());
         // Counts and lengths that fit the limits but not the bytes: short, never parsed.
         assert_eq!(check(&crafted(0, 1, &entry(9, &array(0, 1 << 20)))), Err(Unsafe::Short));
@@ -921,6 +1056,52 @@ pub(crate) mod tests {
         assert_eq!(asked.try_iter().filter(|p| p.contains("/resolve/")).count(), 1, "only the head was asked for");
         assert!(all_in(&models).is_empty());
         let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// The sizes candle builds a model from are checked first: a head count of 0 would divide
+    /// by 0, a block count or context of four billion would ask for more memory than there is.
+    #[test]
+    fn a_header_whose_sizes_candle_cannot_build_is_refused() {
+        use gguf_file::Value as V;
+        let (real, _) = tiny_model("qwen3", CHATML);
+        let c = read_header(&mut io::Cursor::new(&real), real.len() as u64).unwrap();
+        assert_eq!(sane(&c), Ok(()));
+        for (key, value, says) in [
+            ("qwen3.attention.head_count", V::U32(0), "outside 1 to 1024"),
+            ("qwen3.attention.head_count_kv", V::U32(0), "outside 1 to 1024"),
+            ("qwen3.block_count", V::U32(u32::MAX), "outside"),
+            ("qwen3.context_length", V::U32(u32::MAX), "outside"),
+            ("qwen3.embedding_length", V::I32(-1), "outside"),
+            ("gemma3.attention.sliding_window_type", V::U32(0), "outside"),
+            ("qwen3.block_count", V::String("x".into()), "whole number"),
+            ("qwen3.rope.freq_base", V::F32(f32::NAN), "NaN"),
+            ("qwen3.attention.layer_norm_rms_epsilon", V::F32(0.0), "is 0"),
+            ("qwen3.attention.head_count_kv", V::U32(3), "cannot share"),
+        ] {
+            let mut bad = read_header(&mut io::Cursor::new(&real), real.len() as u64).unwrap();
+            bad.metadata.insert(key.into(), value);
+            let why = sane(&bad).unwrap_err();
+            assert!(why.contains(says), "{key}: {why}");
+        }
+        // Written into a file, such a header is refused before candle reads it, and said.
+        let mut c = read_header(&mut io::Cursor::new(&real), real.len() as u64).unwrap();
+        c.metadata.insert("qwen3.attention.head_count".into(), V::U32(0));
+        let meta: Vec<(&str, &V)> = c.metadata.iter().map(|(k, v)| (k.as_str(), v)).collect();
+        let mut out = io::Cursor::new(Vec::new());
+        gguf_file::write(&mut out, &meta, &[]).unwrap();
+        let file = out.into_inner();
+        match read_header(&mut io::Cursor::new(&file), file.len() as u64) {
+            Err(Unsafe::Bad(why)) => assert!(why.contains("head_count is 0"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A panic in work that is caught is not shown by the panic hook, and the work says `None`.
+    #[test]
+    fn a_caught_panic_is_none() {
+        assert_eq!(caught(|| 1), Some(1));
+        assert_eq!(caught(|| -> i32 { panic!("crafted") }), None);
+        assert_eq!(caught(|| caught(|| -> i32 { panic!("inner") })), Some(None));
     }
 
     #[test]

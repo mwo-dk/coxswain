@@ -126,8 +126,10 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return vec![];
     };
-    // `ask_model` as its model's own key: a file's address typed by hand names the same model.
-    let ask_key = crate::chat::of(&cfg.ask_model).map_or_else(|| cfg.ask_model.clone(), |m| m.key());
+    // Every setting that names a chat model, as its model's own key: a file's address typed by
+    // hand names the same model.
+    let in_use_keys = [model_key(&cfg.ask_model), model_key(&cfg.ask_code_model)];
+    let in_use = |key: String| in_use_keys.iter().flatten().any(|k| *k == key);
     let where_ = |metal: bool| {
         if metal {
             t!("meaning.on_metal")
@@ -179,7 +181,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                 entry.name = m.name.to_string();
                 if m.installed_in(&path) {
                     entry.what = For::Ask;
-                    entry.in_use = ask_key == m.key();
+                    entry.in_use = in_use(m.key());
                     entry.loaded = loaded
                         .chat
                         .as_ref()
@@ -198,7 +200,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                         entry.name = m.name.to_string();
                         if m.folder().as_deref() == Some(path.as_path()) {
                             entry.what = For::Ask;
-                            entry.in_use = ask_key == m.key();
+                            entry.in_use = in_use(m.key());
                             entry.loaded = loaded
                                 .chat
                                 .as_ref()
@@ -234,6 +236,20 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
     out
 }
 
+/// The key of the model a setting names, as the model's own (`None` when it names none).
+fn model_key(setting: &str) -> Option<String> {
+    (!setting.is_empty()).then(|| crate::chat::of(setting).map_or_else(|| setting.to_string(), |m| m.key()))
+}
+
+/// The key of the built-in chat model whose download `entry` is.
+fn entry_key(entry: &Entry) -> Option<String> {
+    crate::chat::MODELS
+        .iter()
+        .find(|m| m.name == entry.name)
+        .map(|m| m.key())
+        .or_else(|| named_of(entry).map(|m| m.key()))
+}
+
 /// Bytes the models not in use take: what "Delete all not in use" frees.
 pub fn unused_bytes(entries: &[Entry]) -> u64 {
     entries.iter().filter(|e| !e.in_use).map(|e| e.bytes).sum()
@@ -252,6 +268,15 @@ pub fn instead(
     let mut changes = serde_json::Map::new();
     match entry.what {
         For::Ask => {
+            // The model for code goes back to Ask's own when it is this one.
+            let key = entry_key(entry);
+            if key.is_some() && key == model_key(&cfg.ask_code_model) {
+                changes.insert("ask_code_model".into(), String::new().into());
+                if key != model_key(&cfg.ask_model) {
+                    let said = t!("models.deleted_ask_now", "model" => entry.name.as_str(), "next" => crate::chat::shown(&cfg.ask_model));
+                    return Some((changes, said));
+                }
+            }
             // The recommended one, if it is at hand: a server's, or another built-in one downloaded.
             let next = crate::setup::recommend_ask(cfg, look);
             let next = match crate::chat::of(&next) {
@@ -399,6 +424,36 @@ mod tests {
         );
         assert_eq!(unused_bytes(&all), 6000);
         assert!(instead(&cfg, e, None).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A built-in model set as Ask's model for code is in use too: "delete all not in use"
+    /// keeps it, and deleting it by hand gives code questions back to Ask's own model.
+    #[test]
+    fn the_model_for_code_is_in_use() {
+        let dir = std::env::temp_dir().join(format!("coxswain-models-code-{}", std::process::id()));
+        let (small, other) = (&crate::chat::MODELS[0], &crate::chat::MODELS[1]);
+        let folder = dir.join(small.folder_name());
+        std::fs::create_dir_all(&folder).unwrap();
+        // Its files at their sizes, sparse: nothing is written.
+        for f in small.pins() {
+            std::fs::File::create(folder.join(f.name)).unwrap().set_len(f.len).unwrap();
+        }
+        let cfg = SearchConfig {
+            ask_model: other.key(),
+            ask_code_model: small.key(),
+            ..SearchConfig::default()
+        };
+        let all = list_in(&dir, &cfg, &Loaded::default());
+        let e = all.iter().find(|e| e.folder == folder).unwrap();
+        assert_eq!((e.what, e.in_use), (For::Ask, true), "{all:?}");
+        assert_eq!(unused_bytes(&all), 0);
+        let (changes, said) = instead(&cfg, e, None).unwrap();
+        assert_eq!(changes.get("ask_code_model").and_then(|v| v.as_str()), Some(""));
+        assert!(!changes.contains_key("ask_model") && said.contains(e.name.as_str()), "{changes:?} {said}");
+        // Neither setting names it: not in use.
+        let cfg = SearchConfig { ask_model: other.key(), ..SearchConfig::default() };
+        assert!(!list_in(&dir, &cfg, &Loaded::default()).iter().any(|e| e.in_use));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

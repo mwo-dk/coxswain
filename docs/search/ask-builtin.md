@@ -85,9 +85,11 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    Face*; a copy by someone else that anyone may download works.
 4. **The download**, into a folder of its own in the built-in models' folder
    (`hf--owner--repository--file.gguf--` and the first eight characters of the revision), each
-   file checked against the size and SHA-256 the listing gave. What arrived is written down
-   beside it in `coxswain-model.json`: the revision, each file's SHA-256 and length, the
-   architecture.
+   file checked against the size and SHA-256 the listing gave. A small file kept in git rather
+   than Git LFS (often `tokenizer.json`) has no SHA-256 in the listing: it is checked by its size
+   and the revision it came from, and its SHA-256 is recorded as it arrived. What arrived is
+   written down beside it in `coxswain-model.json`: the revision, each file's SHA-256 and
+   length, the architecture.
 
 The model then answers with its own chat template, the one in its file, so a Llama, Gemma or Phi
 model writes its turns as it was trained to. A template that thinks first (Qwen3's hybrid
