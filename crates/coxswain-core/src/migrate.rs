@@ -283,24 +283,18 @@ fn rename(t: &mut dyn TableLike, renames: &[(&str, &str)], mut said: impl FnMut(
     }
 }
 
-/// On start, before the config is read: a config.toml of 1.x rewritten (through a file beside
-/// it, so a half-written one never replaces it), and what changed kept in the state for the
-/// notice. An error says what could not be done; the app goes on.
-pub fn on_start() -> Result<(), String> {
-    // A picker writes nothing of Coxswain's own: the next normal start migrates.
-    if crate::pick::choosing() {
-        return Ok(());
-    }
-    let Some(path) = crate::config::Config::path() else {
-        return Ok(());
-    };
+/// The config.toml at `path` rewritten when it is one of 1.x, under the config's lock and read
+/// again there, so a setting the other app saves meanwhile is kept (#1814); what changed, or
+/// `None` when nothing did. Only a config that needs it is locked: a start takes no lock.
+fn migrate_at(path: &std::path::Path) -> Result<Option<Vec<String>>, String> {
     // Through a link (a config kept with dotfiles) to the file itself.
-    let path = std::fs::canonicalize(&path).unwrap_or(path);
-    if std::fs::read_to_string(&path).is_err() {
-        return Ok(());
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(None);
+    };
+    if rewrite(&text)?.is_none() {
+        return Ok(None);
     }
-    // Under the config's lock, read again there: a setting the other app saves meanwhile is
-    // kept (#1814).
     let mut changes = Vec::new();
     let said = crate::config::update_config(&path, |text| {
         Ok(match rewrite(text)? {
@@ -318,9 +312,23 @@ pub fn on_start() -> Result<(), String> {
         let why = e.strip_prefix(&format!("{}: ", path.display())).unwrap_or(&e).to_string();
         crate::t!("notice.migrate_failed", "path" => path.display(), "why" => why, "changes" => changes.join(", "))
     })?;
-    if said.is_empty() {
+    Ok(Some(said).filter(|s| !s.is_empty()))
+}
+
+/// On start, before the config is read: a config.toml of 1.x rewritten (through a file beside
+/// it, so a half-written one never replaces it), and what changed kept in the state for the
+/// notice. An error says what could not be done; the app goes on.
+pub fn on_start() -> Result<(), String> {
+    // A picker writes nothing of Coxswain's own: the next normal start migrates.
+    if crate::pick::choosing() {
         return Ok(());
     }
+    let Some(path) = crate::config::Config::path() else {
+        return Ok(());
+    };
+    let Some(said) = migrate_at(&path)? else {
+        return Ok(());
+    };
     // The last rewrite only: an earlier one's notice was shown then.
     crate::state::AppState::edit(|st| st.migrated = said).1.map_err(|e| e.to_string())
 }
@@ -441,6 +449,26 @@ max_results = 500
         assert!(new.contains("# no calibre\n") && !new.contains("preview"), "{new}");
         let (new, _) = rewrite("preview = { ebooks = true, timeout = 60 }\n").unwrap().unwrap();
         assert_eq!(crate::config::Config::parse(&new).unwrap().preview.timeout, 60, "{new}");
+    }
+
+    /// The migration writes through `update_config`: a private config of 1.x stays private, and
+    /// one that needs nothing is neither written nor locked (#1814).
+    #[test]
+    fn migrate_keeps_a_private_config_private_and_leaves_a_current_one_alone() {
+        let d = crate::fs::Scratch::named("migrate-mode");
+        let path = d.join("config.toml");
+        std::fs::write(&path, OLD).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+        let said = migrate_at(&path).unwrap().unwrap();
+        assert!(said.contains(&"[keys] mkdir → new_folder".to_string()), "{said:?}");
+        let new = std::fs::read_to_string(&path).unwrap();
+        assert!(rewrite(&new).unwrap().is_none(), "{new}");
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions()) & 0o777, 0o600);
+        std::fs::remove_file(d.join("config.toml.lock")).unwrap();
+        assert_eq!(migrate_at(&path).unwrap(), None);
+        assert!(!d.join("config.toml.lock").exists(), "a current config is locked");
     }
 
     #[test]

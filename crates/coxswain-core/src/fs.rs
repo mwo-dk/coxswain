@@ -144,7 +144,7 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = passing(path);
     #[cfg(unix)]
-    let mode = fs::metadata(path).map_or(0o600, |m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o777);
+    let old = fs::metadata(path).ok();
     let done = (|| {
         if own {
             private(dir, None)?;
@@ -159,9 +159,19 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
         let mut f = new.open(&tmp)?;
         io::Write::write_all(&mut f, bytes)?;
+        // The old file's bits, and its group where this user may give it; where not, nothing
+        // for the group. Made 0600 already, so a new file needs no change (nor a disk that
+        // takes none).
         #[cfg(unix)]
-        if !own {
-            f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))?;
+        if let Some(old) = old.filter(|_| !own) {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            let mut mode = old.permissions().mode() & 0o777;
+            if old.gid() != f.metadata()?.gid() && std::os::unix::fs::fchown(&f, None, Some(old.gid())).is_err() {
+                mode &= 0o707;
+            }
+            if mode != 0o600 {
+                f.set_permissions(fs::Permissions::from_mode(mode))?;
+            }
         }
         f.sync_all()?;
         drop(f);

@@ -119,9 +119,11 @@ HF_ENDPOINT variable).* A mirror that fails says *Could not download from the mi
 may be a page the network sent in place of the file (*… is not the file expected*) or a
 connection that broke off. A mirror's address must start with `https://` or `http://` and hold no
 `?` or `#`: another one is refused as you enter it, and says why. A mirror that needs a login
-takes it in the address (`https://user:token@host`). It is kept in `config.toml` as written (a new `config.toml` is readable by you alone, and a
-save keeps the permissions it has) and the *Model mirror* field shows it, as it is where you edit it; everywhere else (*What can leave
-this machine*, the offers, messages) only the host is named. Use a token that can only read. A redirect from an `https://` mirror to plain `http://` is refused.
+takes it in the address (`https://user:token@host`). It is kept in `config.toml` as written, and
+the *Model mirror* field shows it, as it is where you edit it; everywhere else (*What can leave
+this machine*, the offers, messages) only the host is named. A `config.toml` with such a login is
+saved readable by you alone; without one, a save keeps the permissions the file has, and a new
+one is readable by you alone. Use a token that can only read. A redirect from an `https://` mirror to plain `http://` is refused.
 
 ## The terminal app and the desktop app
 
