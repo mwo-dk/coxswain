@@ -181,7 +181,9 @@ fn own_start() -> Option<u64> {
 /// removed (`rm -f`), not left to `--rm` alone, which a `run` that is killed never gets to.
 pub fn stop(rt: &Path, name: &str) {
     for verb in [&["kill", name][..], &["rm", "-f", name]] {
-        let _ = crate::tools::command(rt).args(verb).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let mut c = crate::tools::command(rt);
+        c.args(verb);
+        let _ = crate::tools::capture_aside(c, crate::tools::ASK_RUNTIME, 4096);
     }
 }
 
@@ -492,15 +494,14 @@ fn user_of(rootless_podman: bool, uid: u32, gid: u32, groups: &[u32]) -> Result<
 /// which is how podman runs for a user.
 pub(crate) fn rootless(rt: &Path) -> bool {
     static ROOTLESS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ROOTLESS.get_or_init(|| {
-        crate::tools::command(rt)
-            .args(["info", "--format", "{{.Host.Security.Rootless}}"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim() != "false")
-            .unwrap_or(true)
-    })
+    if let Some(&r) = ROOTLESS.get() {
+        return r;
+    }
+    let mut c = crate::tools::command(rt);
+    c.args(["info", "--format", "{{.Host.Security.Rootless}}"]);
+    // A podman stuck on a stale lock is asked again next time, not believed for good.
+    let Ok(o) = crate::tools::capture_aside(c, crate::tools::ASK_RUNTIME, 4096) else { return true };
+    *ROOTLESS.get_or_init(|| String::from_utf8_lossy(&o.stdout).trim() != "false")
 }
 
 /// What `bounds_work` found, by runtime and image.

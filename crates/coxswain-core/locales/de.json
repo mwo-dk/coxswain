@@ -4273,6 +4273,8 @@
  "usermenu.add": "Eigenen Befehl hinzufügen…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "Nicht ausgeführt: Dieser Befehl verwendet %f oder %s, und unter dem Cursor steht keine Datei, markiert ist auch keine.",
+ "usermenu.quoted": "{placeholder} steht in diesem Befehl in Anführungszeichen, wo die Shell einen Dateinamen als Code ausführen könnte: Entfernen Sie die Anführungszeichen, Coxswain setzt sie selbst",
+ "usermenu.unsure": "{placeholder} steht dort, wo ein Dateiname als Code gelesen würde, daher wird dieser Eintrag nicht ausgeführt: in '…', $(…), Backquotes oder einem Here-Dokument, als Code für sh -c, eval oder einen Interpreter (perl -e, python -c) oder für xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel oder das -e eines Terminals. Übergib den Namen einem Programm als Argument (vim %f) oder schreib ein Skript und führe es als ./script.sh %f aus",
  "usermenu.scripts_folder": "Skriptordner öffnen",
  "usermenu.sha256": "SHA-256 der Datei",
  "usermenu.terminal": "Hier ein Terminal öffnen",

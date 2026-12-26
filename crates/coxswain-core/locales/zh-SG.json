@@ -4206,6 +4206,8 @@
  "usermenu.add": "添加自定义命令…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "未运行：此命令使用 %f 或 %s，但光标处没有文件，也没有标记的文件。",
+ "usermenu.quoted": "此命令中的 {placeholder} 位于引号内，shell 可能把文件名当作代码执行：请去掉引号，Coxswain 会自行加上",
+ "usermenu.unsure": "{placeholder} 位于文件名会被当作代码读取的位置，因此不会运行此项：在 '…'、$(…)、反引号或 here 文档之中，作为 sh -c、eval 或解释器 (perl -e、python -c) 的代码，或交给 xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel 或终端的 -e。请把名称作为参数传给程序 (vim %f)，或写一个脚本并以 ./script.sh %f 运行",
  "usermenu.scripts_folder": "打开脚本文件夹",
  "usermenu.sha256": "文件的 SHA-256",
  "usermenu.terminal": "在此打开终端",

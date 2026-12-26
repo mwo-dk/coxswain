@@ -4273,6 +4273,8 @@
  "usermenu.add": "Legg til din eigen kommando…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "Ikkje køyrd: kommandoen brukar %f eller %s, og det er inga fil under markøren eller merkt.",
+ "usermenu.quoted": "{placeholder} står i hermeteikn i denne kommandoen, der skalet kunne køyre eit filnamn som kode: fjern hermeteikna, Coxswain set dei sjølv",
+ "usermenu.unsure": "{placeholder} står der eit filnamn ville blitt lese som kode, så denne oppføringa vert ikkje køyrd: inne i '…', $(…), bakoverfnuttar eller eit here-dokument, som kode for sh -c, eval eller ein tolk (perl -e, python -c) eller for xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel eller -e til ein terminal. Gje namnet til eit program som argument (vim %f), eller skriv eit skript og køyr det som ./script.sh %f",
  "usermenu.scripts_folder": "Opne skriptmappa",
  "usermenu.sha256": "SHA-256 av fila",
  "usermenu.terminal": "Opne ein terminal her",

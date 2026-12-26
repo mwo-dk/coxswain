@@ -4351,6 +4351,8 @@
  "usermenu.add": "Aggiungi un tuo comando…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "Non eseguito: questo comando usa %f o %s e non c'è nessun file sotto il cursore né contrassegnato.",
+ "usermenu.quoted": "{placeholder} è tra virgolette in questo comando, dove la shell potrebbe eseguire il nome di un file come codice: togli le virgolette, Coxswain le mette da sé",
+ "usermenu.unsure": "{placeholder} si trova dove il nome di un file verrebbe letto come codice, quindi questa voce non viene eseguita: dentro '…', $(…), apici inversi o un here-document, come codice per sh -c, eval o un interprete (perl -e, python -c), oppure per xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel o l’opzione -e di un terminale. Passa il nome a un programma come argomento (vim %f), oppure scrivi uno script ed eseguilo come ./script.sh %f",
  "usermenu.scripts_folder": "Apri la cartella degli script",
  "usermenu.sha256": "SHA-256 del file",
  "usermenu.terminal": "Apri un terminale qui",

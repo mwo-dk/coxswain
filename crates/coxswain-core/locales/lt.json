@@ -4351,6 +4351,8 @@
  "usermenu.add": "Pridėti savo komandą…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "Nevykdyta: ši komanda naudoja %f arba %s, o po žymekliu ar pažymėto failo nėra.",
+ "usermenu.quoted": "{placeholder} šioje komandoje yra kabutėse, kur apvalkalas galėtų vykdyti failo pavadinimą kaip kodą: pašalinkite kabutes, Coxswain jas uždeda pats",
+ "usermenu.unsure": "{placeholder} yra ten, kur failo vardas būtų skaitomas kaip kodas, todėl šis įrašas nevykdomas: '…', $(…), atvirkštinių kabučių ar here dokumento viduje, kaip kodas sh -c, eval ar interpretatoriui (perl -e, python -c) arba xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel ar terminalo -e. Perduokite vardą programai kaip argumentą (vim %f) arba parašykite scenarijų ir paleiskite jį kaip ./script.sh %f",
  "usermenu.scripts_folder": "Atverti scenarijų aplanką",
  "usermenu.sha256": "Failo SHA-256",
  "usermenu.terminal": "Atverti terminalą čia",

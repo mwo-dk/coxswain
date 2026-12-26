@@ -4351,6 +4351,8 @@
  "usermenu.add": "Ajouter votre propre commande…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "Non exécutée : cette commande utilise %f ou %s, et aucun fichier n'est sous le curseur ni marqué.",
+ "usermenu.quoted": "{placeholder} est entre guillemets dans cette commande, où le shell pourrait exécuter un nom de fichier comme du code : retirez les guillemets, Coxswain les met lui-même",
+ "usermenu.unsure": "{placeholder} se trouve là où le nom d’un fichier serait lu comme du code, donc cette entrée ne s’exécute pas : dans '…', $(…), des accents graves ou un here-document, comme code pour sh -c, eval ou un interpréteur (perl -e, python -c), ou pour xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel ou l’option -e d’un terminal. Passez le nom à un programme comme argument (vim %f), ou écrivez un script et lancez-le avec ./script.sh %f",
  "usermenu.scripts_folder": "Ouvrir le dossier des scripts",
  "usermenu.sha256": "SHA-256 du fichier",
  "usermenu.terminal": "Ouvrir un terminal ici",

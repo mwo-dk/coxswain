@@ -4351,6 +4351,8 @@
  "usermenu.add": "Afegeix una ordre pròpia…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "No s'ha executat: aquesta ordre fa servir %f o %s, i no hi ha cap fitxer sota el cursor ni marcat.",
+ "usermenu.quoted": "{placeholder} és entre cometes en aquesta ordre, on l’intèrpret podria executar el nom d’un fitxer com a codi: traieu les cometes, Coxswain les posa ell mateix",
+ "usermenu.unsure": "{placeholder} és on el nom d’un fitxer es llegiria com a codi, així que aquesta entrada no s’executa: dins de '…', $(…), accents greus o un here-document, com a codi per a sh -c, eval o un intèrpret (perl -e, python -c), o per a xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel o l’opció -e d’un terminal. Passeu el nom a un programa com a argument (vim %f), o escriviu un script i executeu-lo com a ./script.sh %f",
  "usermenu.scripts_folder": "Obre la carpeta dels scripts",
  "usermenu.sha256": "SHA-256 del fitxer",
  "usermenu.terminal": "Obre un terminal aquí",

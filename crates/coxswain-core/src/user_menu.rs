@@ -256,6 +256,29 @@ fn script_line_in(dir: &Path, script: &Path, file: Option<&Path>, selected: &[Pa
 mod tests {
     use super::*;
 
+    /// Every built-in entry, on every system, runs (#1816).
+    #[cfg(unix)]
+    #[test]
+    fn the_built_in_entries_run() {
+        for os in ["freebsd", "openbsd", "netbsd", "illumos", "linux", "android", "macos"] {
+            for u in defaults(os, &|_: &str| true) {
+                assert!(u.expand(Path::new("/w/d"), Some(Path::new("/w/d/a b")), &[]).is_ok(), "{os}: {}", u.command);
+            }
+        }
+    }
+
+    /// A refused entry stays in the menu, and choosing it says why and names the safe form (#1816).
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_entry_is_listed_and_says_why() {
+        let cfg = Config::parse("[[user_menu]]\nkey = \"p\"\nlabel = \"Run it\"\ncommand = \"xargs vim %f\"\n").unwrap();
+        let dir = std::env::temp_dir();
+        let list = entries(&cfg, &dir, None);
+        let entry = list.iter().find(|u| u.label == "Run it").expect("still listed");
+        assert_eq!(entry.expand(&dir, Some(&dir.join("x.py")), &[]).map(|l| l.cmd), Err(crate::t!("usermenu.unsure", "placeholder" => "%f")));
+        assert!(crate::t!("usermenu.unsure", "placeholder" => "%f").contains("./script.sh %f"), "it names the safe form");
+    }
+
     #[cfg(unix)]
     #[test]
     fn only_scripts_from_the_folder_run() {

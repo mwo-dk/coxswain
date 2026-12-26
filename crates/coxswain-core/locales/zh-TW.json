@@ -4206,6 +4206,8 @@
  "usermenu.add": "新增自訂指令…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "未執行：此指令使用 %f 或 %s，但游標下沒有檔案，也沒有標記的檔案。",
+ "usermenu.quoted": "此命令中的 {placeholder} 位於引號內，殼層可能把檔名當成程式碼執行：請移除引號，Coxswain 會自行加上",
+ "usermenu.unsure": "{placeholder} 位於檔案名稱會被當作程式碼讀取的位置，因此不會執行此項目：在 '…'、$(…)、反引號或 here 文件之中，作為 sh -c、eval 或直譯器 (perl -e、python -c) 的程式碼，或交給 xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel 或終端機的 -e。請把名稱當作引數傳給程式 (vim %f)，或寫一個腳本並以 ./script.sh %f 執行",
  "usermenu.scripts_folder": "開啟指令碼資料夾",
  "usermenu.sha256": "檔案的 SHA-256",
  "usermenu.terminal": "在此開啟終端機",

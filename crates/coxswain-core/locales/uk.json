@@ -4429,6 +4429,8 @@
  "usermenu.add": "Додати власну команду…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "Не запущено: ця команда використовує %f або %s, а під курсором чи серед позначених немає файлу.",
+ "usermenu.quoted": "{placeholder} стоїть у лапках у цій команді, де оболонка могла б виконати назву файлу як код: приберіть лапки, Coxswain додає їх сам",
+ "usermenu.unsure": "{placeholder} стоїть там, де ім’я файлу було б прочитане як код, тому цей пункт не запускається: усередині '…', $(…), зворотних лапок або here-документа, як код для sh -c, eval чи інтерпретатора (perl -e, python -c) або для xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel чи -e термінала. Передайте ім’я програмі як аргумент (vim %f) або напишіть скрипт і запустіть його як ./script.sh %f",
  "usermenu.scripts_folder": "Відкрити папку скриптів",
  "usermenu.sha256": "SHA-256 файлу",
  "usermenu.terminal": "Відкрити термінал тут",

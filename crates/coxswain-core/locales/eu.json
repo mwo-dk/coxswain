@@ -4273,6 +4273,8 @@
  "usermenu.add": "Gehitu zure komandoa…",
  "usermenu.git_status": "git status",
  "usermenu.needs_file": "Ez da exekutatu: komando honek %f edo %s erabiltzen du, eta ez dago fitxategirik kurtsorearen azpian ezta markatuta ere.",
+ "usermenu.quoted": "{placeholder} komatxo artean dago komando honetan, eta shellak fitxategi-izen bat kode gisa exekuta lezake: kendu komatxoak, Coxswainek berak jartzen ditu",
+ "usermenu.unsure": "{placeholder} fitxategi baten izena kode gisa irakurriko litzatekeen lekuan dago, beraz sarrera hau ez da exekutatzen: '…', $(…), alderantzizko komatxoen edo here-dokumentu baten barruan, sh -c, eval edo interpretatzaile baten kode gisa (perl -e, python -c), edo xargs, watch, ssh, su, sudo -s, find -exec, env -S, at, batch, parallel edo terminal baten -e aukerarako. Eman izena programa bati argumentu gisa (vim %f), edo idatzi script bat eta exekutatu ./script.sh %f gisa",
  "usermenu.scripts_folder": "Ireki scripten karpeta",
  "usermenu.sha256": "Fitxategiaren SHA-256",
  "usermenu.terminal": "Ireki terminal bat hemen",
