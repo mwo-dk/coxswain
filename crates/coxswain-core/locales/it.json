@@ -6096,5 +6096,14 @@
  "tui.hub_pick": "Quale (1–{n})? Enter da solo annulla.",
  "ask.hub_template": "Il template di chat in {file} non può essere eseguito: {why}. Scegli un altro file, oppure esegui il modello su un server di modelli (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} richiede circa {need} GB di memoria, più di quanta ne abbia questo computer ({have} GB). Scegli un file più piccolo, per esempio quantizzato con meno bit.",
- "ask.too_long": "La domanda e le sue fonti arrivano a {tokens} token, più di quanti il modello ne accetti ({most}). Fai una domanda più breve o incolla meno testo."
+ "ask.too_long": "La domanda e le sue fonti arrivano a {tokens} token, più di quanti il modello ne accetti ({most}). Fai una domanda più breve o incolla meno testo.",
+ "models.hub_bad_name": "«{name}» non indica alcun modello su Hugging Face: scrivi {want} (va bene anche l’indirizzo di una pagina).",
+ "models.hub_refused": "{file} non può essere usato qui: {why}.",
+ "models.updated_embed": "Una versione più recente di {model} ({revision}) è stata scaricata accanto a quella in uso. Non viene riletto nulla: la ricerca mantiene la versione con cui sono stati fatti i suoi vettori. Per usare la nuova, indicala nelle Impostazioni, che prima dicono cosa viene riletto.",
+ "settings.meaning_hub_hint": "Scrivi proprietario/repository di un modello BERT per vettori di frasi (servono model.safetensors e tokenizer.json, come nei modelli e5 e bge). Prima del download non viene chiesto nulla a {host}. I file vanno in {folder}, verificati con il loro SHA-256. Usare il modello rifà i vettori di ogni file, e richiede tempo: le Impostazioni dicono quanto prima di iniziare, e finché non accetti il modello attuale continua a funzionare. Una versione più recente viene scaricata solo su richiesta e usata solo se la scegli.",
+ "settings.whisper_hub_hint": "Scrivi proprietario/repository/file.bin, un file ggml di whisper.cpp. Non viene chiesto nulla a {host} prima che la trascrizione sia attiva e serva il modello. Il file va in {folder}, verificato con la sua intestazione e il suo SHA-256. Una versione più recente viene scaricata solo su richiesta.",
+ "settings.hub_other": "Un modello da Hugging Face…",
+ "tui.meaning_named_done": "{model} è stato scaricato e ora crea i vettori.",
+ "setting.meaning_builtin": "Modello integrato per i vettori",
+ "setting.meaning_builtin.hint": "Il modello integrato che crea i vettori: quello con cui è iniziata la ricerca, o uno da Hugging Face. Un altro modello rilegge ogni file; le Impostazioni dicono prima quanto ci vuole, e chiedono."
 }

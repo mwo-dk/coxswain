@@ -6002,5 +6002,14 @@
  "tui.hub_pick": "Zein (1–{n})? Enter bakarrik bada, bertan behera uzten da.",
  "ask.hub_template": "{file}-ko txat-txantiloia ezin da exekutatu: {why}. Aukeratu beste fitxategi bat, edo exekutatu eredua eredu-zerbitzari batean (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} fitxategiak {need} GB memoria behar ditu gutxi gorabehera, ordenagailu honek dituenak baino gehiago ({have} GB). Aukeratu fitxategi txikiago bat, adibidez bit gutxiagotara kuantizatutakoa.",
- "ask.too_long": "Galderak eta haren iturriek {tokens} token dituzte, ereduak onartzen dituenak baino gehiago ({most}). Egin galdera laburrago bat edo itsatsi gutxiago."
+ "ask.too_long": "Galderak eta haren iturriek {tokens} token dituzte, ereduak onartzen dituenak baino gehiago ({most}). Egin galdera laburrago bat edo itsatsi gutxiago.",
+ "models.hub_bad_name": "“{name}” ez da Hugging Face-ko eredu baten izena: idatzi {want} (orri baten helbideak ere balio du).",
+ "models.hub_refused": "{file} ezin da hemen erabili: {why}.",
+ "models.updated_embed": "{model} ereduaren bertsio berriago bat ({revision}) deskargatu da erabiltzen denaren ondoan. Ez da ezer berriro irakurtzen: bilaketak bere bektoreak egiteko erabilitako bertsioari eusten dio. Berria erabiltzeko, izendatu Ezarpenetan; hark lehenik esango du zer irakurriko den berriro.",
+ "settings.meaning_hub_hint": "Idatzi jabea/biltegia esaldi-bektoreetarako BERT eredu baten (model.safetensors eta tokenizer.json behar ditu, e5 eta bge ereduek bezala). {host}(r)i ez zaio ezer galdetzen deskargatu aurretik. Fitxategiak {folder} karpetara doaz, SHA-256 bidez egiaztatuta. Eredua erabiltzeak fitxategi guztien bektoreak berriro egiten ditu, eta denbora hartzen du: Ezarpenek esaten dute zenbat hasi aurretik, eta onartu arte daukazun eredua ibiltzen da. Bertsio berriago bat eskatzen duzunean bakarrik deskargatzen da, eta hautatzen duzunean bakarrik erabiltzen da.",
+ "settings.whisper_hub_hint": "Idatzi jabea/biltegia/fitxategia.bin, whisper.cpp-ren ggml fitxategi bat. {host}(r)i ez zaio ezer galdetzen transkripzioa aktibatu eta eredua behar izan arte. Fitxategia {folder} karpetara doa, goiburua eta SHA-256 egiaztatuta. Bertsio berriago bat eskatzen duzunean bakarrik deskargatzen da.",
+ "settings.hub_other": "Hugging Face-ko eredu bat…",
+ "tui.meaning_named_done": "{model} deskargatu da eta orain bektoreak egiten ditu.",
+ "setting.meaning_builtin": "Bektoreetarako eredu integratua",
+ "setting.meaning_builtin.hint": "Bektoreak egiten dituen eredu integratua: bilaketak erabiliz hasi zena, edo Hugging Face-koren bat. Beste eredu batek fitxategi bakoitza berriro irakurtzen du; Ezarpenek lehenik esaten dute zenbat denbora behar duen, eta galdetzen dute."
 }

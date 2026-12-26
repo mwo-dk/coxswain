@@ -6002,5 +6002,14 @@
  "tui.hub_pick": "Milline (1–{n})? Ainult Enter tühistab.",
  "ask.hub_template": "Failis {file} olevat vestlusmalli ei saa käivitada: {why}. Vali mõni muu fail või käivita mudel mudeliserveris (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} vajab umbes {need} GB mälu, rohkem kui sellel arvutil on ({have} GB). Vali väiksem fail, näiteks vähemate bittidega kvantitud.",
- "ask.too_long": "Küsimus ja selle allikad on kokku {tokens} märki, rohkem kui mudel vastu võtab ({most}). Esita lühem küsimus või kleebi vähem teksti."
+ "ask.too_long": "Küsimus ja selle allikad on kokku {tokens} märki, rohkem kui mudel vastu võtab ({most}). Esita lühem küsimus või kleebi vähem teksti.",
+ "models.hub_bad_name": "„{name}” ei nimeta Hugging Face’i mudelit: kirjutage {want} (sobib ka lehe aadress).",
+ "models.hub_refused": "Faili {file} ei saa siin kasutada: {why}.",
+ "models.updated_embed": "Mudeli {model} uuem versioon ({revision}) laaditi kasutatava kõrvale. Midagi ei loeta uuesti: otsing jätab versiooni, millega selle vektorid tehti. Uue kasutamiseks nimetage see Seadetes, mis ütlevad enne, mis loetakse uuesti.",
+ "settings.meaning_hub_hint": "Kirjutage omanik/hoidla lausevektorite BERT-mudelile (see vajab faile model.safetensors ja tokenizer.json, nagu e5- ja bge-mudelid). Enne allalaadimist ei küsita {host} käest midagi. Failid lähevad kausta {folder} ja kontrollitakse SHA-256 järgi. Mudeli kasutamine teeb kõigi failide vektorid uuesti, mis võtab aega: Seaded ütlevad enne algust, kui kaua, ja kuni te nõustute, töötab olemasolev mudel. Uuem versioon laaditakse alla ainult soovi korral ja võetakse kasutusele ainult valikul.",
+ "settings.whisper_hub_hint": "Kirjutage omanik/hoidla/fail.bin, whisper.cpp ggml-fail. Enne kui transkribeerimine on sees ja vajab mudelit, ei küsita {host} käest midagi. Fail läheb kausta {folder} ja kontrollitakse päise ja SHA-256 järgi. Uuem versioon laaditakse alla ainult soovi korral.",
+ "settings.hub_other": "Mudel Hugging Facest…",
+ "tui.meaning_named_done": "{model} on alla laaditud ja teeb nüüd vektoreid.",
+ "setting.meaning_builtin": "Sisseehitatud mudel vektoritele",
+ "setting.meaning_builtin.hint": "Sisseehitatud mudel, mis teeb vektorid: see, millega otsing algas, või üks Hugging Facest. Teine mudel loeb iga faili uuesti; Seaded ütlevad enne, kui kaua see võtab, ja küsivad."
 }

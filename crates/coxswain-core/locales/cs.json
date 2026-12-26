@@ -6099,5 +6099,14 @@
  "tui.hub_pick": "Který (1–{n})? Samotný Enter zruší.",
  "ask.hub_template": "Šablonu chatu v {file} nelze spustit: {why}. Vyberte jiný soubor nebo spusťte model na serveru modelů (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} potřebuje asi {need} GB paměti, víc, než má tento počítač ({have} GB). Vyberte menší soubor, například kvantizovaný na méně bitů.",
- "ask.too_long": "Otázka a její zdroje mají {tokens} tokenů, víc, než model pojme ({most}). Položte kratší otázku nebo vložte méně textu."
+ "ask.too_long": "Otázka a její zdroje mají {tokens} tokenů, víc, než model pojme ({most}). Položte kratší otázku nebo vložte méně textu.",
+ "models.hub_bad_name": "„{name}“ nepojmenovává model na Hugging Face: napište {want} (stačí i adresa stránky).",
+ "models.hub_refused": "{file} se tady nedá použít: {why}.",
+ "models.updated_embed": "Novější verze {model} ({revision}) je stažena vedle používané. Nic se nečte znovu: hledání si ponechá verzi, se kterou vznikly jeho vektory. Chcete-li použít novou, uveďte ji v Nastavení, které nejprve řekne, co se přečte znovu.",
+ "settings.meaning_hub_hint": "Napište vlastník/repozitář modelu BERT pro vektory vět (potřebuje model.safetensors a tokenizer.json, jako modely e5 a bge). Před stažením se {host} na nic neptá. Soubory půjdou do {folder} a ověří se podle SHA-256. Použití modelu znovu vytvoří vektory všech souborů, což chvíli trvá: Nastavení řekne jak dlouho, než to začne, a dokud nesouhlasíte, funguje model, který máte. Novější verze se stahuje jen na požádání a používá se jen, když ji zvolíte.",
+ "settings.whisper_hub_hint": "Napište vlastník/repozitář/soubor.bin, soubor ggml pro whisper.cpp. {host} se na nic neptá, dokud není přepis zapnutý a nepotřebuje model. Soubor půjde do {folder} a ověří se podle hlavičky a SHA-256. Novější verze se stahuje jen na požádání.",
+ "settings.hub_other": "Model z Hugging Face…",
+ "tui.meaning_named_done": "{model} je stažen a nyní vytváří vektory.",
+ "setting.meaning_builtin": "Vestavěný model pro vektory",
+ "setting.meaning_builtin.hint": "Vestavěný model, který vytváří vektory: ten, se kterým hledání začalo, nebo jeden z Hugging Face. Jiný model čte každý soubor znovu; Nastavení nejprve řekne, jak dlouho to trvá, a zeptá se."
 }

@@ -91,6 +91,92 @@ pub(crate) fn folder_name() -> String {
     format!("{MODEL}-{}", &REVISION[..8])
 }
 
+/// The built-in model that makes the vectors, as the settings name it: what it is called in the
+/// store (`id`), where it is, and what its files say about running it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Spec {
+    /// Which model made a vector: vectors of two models cannot be compared.
+    pub id: String,
+    pub dir: PathBuf,
+    pub dims: usize,
+    pub pooling: crate::hub_models::Pooling,
+    pub query: String,
+    pub passage: String,
+    /// Tokens of a passage it reads.
+    pub tokens: usize,
+    /// Bytes of memory it takes; 0 when not known.
+    pub memory: u64,
+}
+
+/// The model `cfg` names (`meaning_builtin`: `owner/repository@revision` of a download the user
+/// chose; empty is the one Coxswain started with), when it is downloaded. Never the newest of
+/// a repository: a newer download changes nothing until the settings name its revision.
+pub(crate) fn spec_for(cfg: &crate::config::SearchConfig) -> Option<Spec> {
+    if cfg.meaning_builtin.trim().is_empty() {
+        let dir = folder().filter(|d| installed_in(d))?;
+        return Some(Spec { id: builtin_id(), dir, dims: DIMS, pooling: crate::hub_models::Pooling::Mean, query: "query: ".into(), passage: "passage: ".into(), tokens: 512, memory: 0 });
+    }
+    let name = crate::hub_models::Embedding::parse(&cfg.meaning_builtin).ok()?;
+    // A name without a revision is none yet: which download it means could change with the
+    // folders, and the vectors with it. Settings always writes the revision.
+    name.revision.as_ref()?;
+    let (dir, r) = crate::hub_models::embedding_in(&crate::models::folder()?, &name)?;
+    Some(Spec { id: format!("builtin:{}@{}", r.repo, r.short()), dir, dims: r.dims, pooling: r.pooling, query: r.query, passage: r.passage, tokens: r.tokens, memory: r.memory })
+}
+
+/// Every model for the vectors downloaded from Hugging Face, as the settings name it
+/// (`owner/repository@revision`), the oldest first: a newer download of one is a choice of its
+/// own in the lists, and none is used until chosen.
+pub fn named_downloads() -> Vec<String> {
+    let Some(models) = crate::models::folder() else { return vec![] };
+    let mut all = crate::hub_models::all_in(&models, crate::hub_models::EMBED);
+    all.sort_by_key(|(_, r)| r.downloaded);
+    all.into_iter().map(|(_, r)| format!("{}@{}", r.repo, r.short())).collect()
+}
+
+/// Whether the model `cfg` names is downloaded.
+pub fn installed_for(cfg: &crate::config::SearchConfig) -> bool {
+    spec_for(cfg).is_some()
+}
+
+/// Bytes the download of the model `cfg` names takes: known once it is downloaded, for a model
+/// from Hugging Face.
+pub fn size_for(cfg: &crate::config::SearchConfig) -> u64 {
+    if cfg.meaning_builtin.trim().is_empty() {
+        return size();
+    }
+    let name = crate::hub_models::Embedding::parse(&cfg.meaning_builtin).ok();
+    name.zip(crate::models::folder()).and_then(|(n, m)| crate::hub_models::embedding_in(&m, &n)).map_or(0, |(_, r)| r.bytes())
+}
+
+/// Where the model `cfg` names is kept.
+pub fn folder_for(cfg: &crate::config::SearchConfig) -> Option<PathBuf> {
+    if cfg.meaning_builtin.trim().is_empty() {
+        return folder();
+    }
+    let name = crate::hub_models::Embedding::parse(&cfg.meaning_builtin).ok()?;
+    let models = crate::models::folder()?;
+    Some(crate::hub_models::embedding_in(&models, &name).map(|(d, _)| d).unwrap_or_else(|| models.join(format!("{}{}", crate::hub_models::embed_prefix(&name.repo), name.revision.as_deref().unwrap_or("00000000")))))
+}
+
+/// Download the model `cfg` names when it is not there: the default one, or the one of the
+/// repository the settings name (the same revision: another is chosen in Settings).
+pub fn download_for(cfg: &crate::config::SearchConfig, p: &Progress) -> io::Result<()> {
+    if cfg.meaning_builtin.trim().is_empty() {
+        return download(p);
+    }
+    let name = crate::hub_models::Embedding::parse(&cfg.meaning_builtin).map_err(io::Error::other)?;
+    match name.revision {
+        Some(rev) => crate::hub_models::download_embedding_at(&name.repo, &rev, p).map(|_| ()),
+        None => crate::hub_models::download_embedding(&name.repo, false, p).map(|_| ()),
+    }
+}
+
+/// Delete the model `cfg` names.
+pub fn remove_for(cfg: &crate::config::SearchConfig) -> io::Result<()> {
+    folder_for(cfg).map_or(Ok(()), |f| crate::models::remove_dir(&f))
+}
+
 /// A download under way: bytes done of all, and a way to stop it.
 #[derive(Default)]
 pub struct Progress {
@@ -563,29 +649,46 @@ fn choose<M>(
 struct Bert {
     model: BertModel,
     device: Device,
+    pooling: crate::hub_models::Pooling,
 }
 
 impl Bert {
-    fn load(dir: &std::path::Path, config: &Config, device: Device) -> Result<Bert, String> {
-        // Memory-mapped: the pages are the file's, shared, and dropped by the system when short.
-        let weights = unsafe {
-            VarBuilder::from_mmaped_safetensors(
-                &[dir.join("model.safetensors")],
-                DType::F32,
-                &device,
-            )
-        }
-        .map_err(|e| e.to_string())?;
-        Ok(Bert {
-            model: BertModel::load(weights, config).map_err(|e| e.to_string())?,
-            device,
+    fn load(dir: &std::path::Path, config: &Config, device: Device, pooling: crate::hub_models::Pooling) -> Result<Bert, String> {
+        // A model's files come from its repository: a panic in reading them is a refused model.
+        crate::chat_hub::caught(|| {
+            // Memory-mapped: the pages are the file's, shared, and dropped by the system when short.
+            let weights = unsafe {
+                VarBuilder::from_mmaped_safetensors(
+                    &[dir.join("model.safetensors")],
+                    DType::F32,
+                    &device,
+                )
+            }
+            .map_err(|e| e.to_string())?;
+            Ok(Bert {
+                model: BertModel::load(weights, config).map_err(|e| e.to_string())?,
+                device,
+                pooling,
+            })
         })
+        .unwrap_or_else(|| Err("the model's files could not be read".into()))
     }
 
     /// The vectors of `texts` in one pass: each the mean of the model's last layer over its
     /// words, of length one; empty for a text the model gives nothing for. The shorter texts
     /// are padded and their padding masked, so each vector is what it would be alone.
     fn vectors(
+        &self,
+        tokenizer: &tokenizers::Tokenizer,
+        pad: u32,
+        texts: &[&str],
+    ) -> candle_core::Result<Vec<Vec<f32>>> {
+        // A panic inside candle (a model's file is a stranger's) is a failed pass, not a dead app.
+        crate::chat_hub::caught(|| self.vectors_of(tokenizer, pad, texts))
+            .unwrap_or_else(|| Err(candle_core::Error::Msg("the model failed".into())))
+    }
+
+    fn vectors_of(
         &self,
         tokenizer: &tokenizers::Tokenizer,
         pad: u32,
@@ -619,11 +722,14 @@ impl Bert {
         let mask = Tensor::from_vec(mask, (enc.len(), len), &self.device)?;
         let out = self.model.forward(&ids, &ids.zeros_like()?, Some(&mask))?;
         let m = mask.to_dtype(DType::F32)?.unsqueeze(2)?;
-        let rows: Vec<Vec<f32>> = out
-            .broadcast_mul(&m)?
-            .sum(1)?
-            .broadcast_div(&m.sum(1)?)?
-            .to_vec2()?;
+        let rows: Vec<Vec<f32>> = match self.pooling {
+            crate::hub_models::Pooling::Mean => out
+                .broadcast_mul(&m)?
+                .sum(1)?
+                .broadcast_div(&m.sum(1)?)?
+                .to_vec2()?,
+            crate::hub_models::Pooling::Cls => out.narrow(1, 0, 1)?.squeeze(1)?.to_vec2()?,
+        };
         Ok(rows
             .into_iter()
             .map(|v| {
@@ -648,18 +754,41 @@ pub struct Embedder {
     pad: u32,
     tokenizer: tokenizers::Tokenizer,
     pool: rayon::ThreadPool,
+    spec: Spec,
 }
 
 impl Embedder {
     /// The model, on the GPU when it can be and `cpu_only` is not asked.
     pub fn load(cpu_only: bool) -> Option<Embedder> {
-        let dir = folder().filter(|_| installed())?;
+        Embedder::load_for(&Default::default(), cpu_only)
+    }
+
+    /// The model `cfg` names (`meaning_builtin`), on the GPU when it can be and `cpu_only` is
+    /// not asked; none when it is not downloaded, or does not fit in this machine's memory.
+    pub fn load_for(cfg: &crate::config::SearchConfig, cpu_only: bool) -> Option<Embedder> {
+        Embedder::from_spec(spec_for(cfg)?, cpu_only)
+    }
+
+    /// The model `spec` describes.
+    pub(crate) fn from_spec(spec: Spec, cpu_only: bool) -> Option<Embedder> {
+        if !crate::chat_hub::fits_memory(spec.memory, 0, crate::setup::ram_gb()) {
+            return None;
+        }
+        let dir = spec.dir.clone();
+        // A model's files are a stranger's: read within bounds, a panic in reading them caught.
+        let size = |f: &str| std::fs::metadata(dir.join(f)).map(|m| m.len()).unwrap_or(u64::MAX);
+        if size("config.json") > 1 << 20 || size("tokenizer.json") > 64 << 20 {
+            return None;
+        }
         let config: Config =
             serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).ok()?).ok()?;
-        let mut tokenizer = tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).ok()?;
+        if config.hidden_size != spec.dims {
+            return None;
+        }
+        let mut tokenizer = crate::chat_hub::caught(|| tokenizers::Tokenizer::from_file(dir.join("tokenizer.json")).ok())??;
         tokenizer
             .with_truncation(Some(tokenizers::TruncationParams {
-                max_length: 512,
+                max_length: spec.tokens.clamp(8, 512),
                 ..Default::default()
             }))
             .ok()?;
@@ -669,11 +798,11 @@ impl Embedder {
             .build()
             .ok()?;
         let pad = config.pad_token_id as u32;
-        let cpu = Bert::load(&dir, &config, Device::Cpu).ok()?;
+        let cpu = Bert::load(&dir, &config, Device::Cpu, spec.pooling).ok()?;
         let (bert, runs) = if cfg!(target_os = "macos") {
             let gpu = || {
                 let device = Device::new_metal(0).map_err(|e| Fallback::NoMetal(e.to_string()))?;
-                Bert::load(&dir, &config, device).map_err(Fallback::Load)
+                Bert::load(&dir, &config, device, spec.pooling).map_err(Fallback::Load)
             };
             pool.install(|| {
                 choose(cpu_only, cpu, gpu, |b: &Bert, t| {
@@ -692,7 +821,13 @@ impl Embedder {
             pad,
             tokenizer,
             pool,
+            spec,
         })
+    }
+
+    /// Which model made a vector.
+    pub fn id(&self) -> &str {
+        &self.spec.id
     }
 
     /// Where the model runs now.
@@ -702,7 +837,7 @@ impl Embedder {
 
     /// The vector of a question.
     pub fn query(&self, text: &str) -> Option<Vec<f32>> {
-        self.embed(&[&format!("query: {text}")])
+        self.embed(&[&format!("{}{text}", self.spec.query)])
             .pop()
             .filter(|v| !v.is_empty())
     }
@@ -710,7 +845,7 @@ impl Embedder {
     /// The vectors of passages of a document: zeros for one the model gives none for, which
     /// scores nothing, so the ones after it keep their place.
     pub fn passages(&self, texts: &[String]) -> Vec<Vec<f32>> {
-        let texts: Vec<String> = texts.iter().map(|t| format!("passage: {t}")).collect();
+        let texts: Vec<String> = texts.iter().map(|t| format!("{}{t}", self.spec.passage)).collect();
         // By length, so each batch is padded to about its own length: passages of several
         // files, short and long mixed, would otherwise each cost as much as the longest. The
         // padding is masked, so each vector is the same either way.
@@ -719,7 +854,7 @@ impl Embedder {
         let sorted: Vec<&str> = order.iter().map(|&i| texts[i].as_str()).collect();
         let mut out = vec![vec![]; texts.len()];
         for (i, v) in order.into_iter().zip(self.embed(&sorted)) {
-            out[i] = if v.is_empty() { vec![0.0; DIMS] } else { v };
+            out[i] = if v.is_empty() { vec![0.0; self.spec.dims] } else { v };
         }
         out
     }
@@ -764,7 +899,7 @@ impl Embedder {
     fn to_cpu(&self, why: String) -> bool {
         let mut bert = self.bert.write().unwrap();
         if bert.device.is_metal() {
-            let Ok(cpu) = Bert::load(&self.dir, &self.config, Device::Cpu) else {
+            let Ok(cpu) = Bert::load(&self.dir, &self.config, Device::Cpu, self.spec.pooling) else {
                 return false;
             };
             *bert = std::sync::Arc::new(cpu);
@@ -872,7 +1007,7 @@ impl Engine {
     pub fn from_config(cfg: &crate::config::SearchConfig) -> Option<Engine> {
         match cfg.meaning_engine.as_str() {
             "ollama" | "openai" => Some(Engine::Server(Server::new(cfg))),
-            _ => Embedder::load(cfg.meaning_device == "cpu").map(Engine::Builtin),
+            _ => Embedder::load_for(cfg, cfg.meaning_device == "cpu").map(Engine::Builtin),
         }
     }
 
@@ -887,7 +1022,7 @@ impl Engine {
     /// Which model made a vector: vectors of two models cannot be compared.
     pub fn id(&self) -> String {
         match self {
-            Engine::Builtin(_) => builtin_id(),
+            Engine::Builtin(e) => e.id().to_string(),
             Engine::Server(s) => server_id(s.openai, &s.model),
         }
     }
@@ -953,7 +1088,11 @@ impl Engine {
 
     fn is_e5(&self) -> bool {
         match self {
-            Engine::Builtin(_) => true,
+            // The repository's name, not the revision's hash, which can hold "e5" too.
+            Engine::Builtin(e) => {
+                let id = e.id().to_lowercase();
+                id.rsplit_once('@').map_or(id.as_str(), |(name, _)| name).contains("e5")
+            }
             Engine::Server(s) => s.model.contains("e5"),
         }
     }
@@ -1045,6 +1184,11 @@ fn server_id(openai: bool, model: &str) -> String {
     }
 }
 
+/// Whether an engine id is a model the user named from Hugging Face (`builtin:owner/repo@rev`).
+pub fn is_named_id(id: &str) -> bool {
+    id.strip_prefix("builtin:").is_some_and(|m| m.contains('/'))
+}
+
 /// Whether two engine ids name the same model, ids saved before tags were added included.
 pub fn same_model(a: &str, b: &str) -> bool {
     let norm = |id: &str| match id.strip_prefix("ollama:") {
@@ -1061,7 +1205,12 @@ pub fn config_id(cfg: &crate::config::SearchConfig) -> String {
             let s = Server::new(cfg);
             server_id(s.openai, &s.model)
         }
-        _ => builtin_id(),
+        // A model from Hugging Face is its name and revision as the settings hold them: a newer
+        // download changes nothing until the settings name it.
+        _ => match crate::hub_models::Embedding::parse(&cfg.meaning_builtin).ok().filter(|_| !cfg.meaning_builtin.trim().is_empty()) {
+            Some(n) => spec_for(cfg).map_or_else(|| format!("builtin:{}@{}", n.repo, n.revision.as_deref().unwrap_or("?")), |s| s.id),
+            None => builtin_id(),
+        },
     }
 }
 
@@ -1143,14 +1292,7 @@ impl Server {
 
     /// What some models want in front of a question and of a passage.
     fn prefix(&self) -> (&'static str, &'static str) {
-        let m = self.model.to_lowercase();
-        if m.contains("e5") {
-            ("query: ", "passage: ")
-        } else if m.contains("nomic-embed") {
-            ("search_query: ", "search_document: ")
-        } else {
-            ("", "")
-        }
+        crate::hub_models::prefixes_of(&self.model)
     }
 
     /// Vectors of `texts`, of length one, in their order.
@@ -2939,6 +3081,24 @@ mod tests {
             }
         });
         url
+    }
+
+    /// A model named from Hugging Face is its repository and revision, whatever else is
+    /// downloaded; choosing it (or going back to the default) is a change that asks, a newer
+    /// download of the same repository is none, and nothing to ask when there are no vectors.
+    #[test]
+    fn another_built_in_model_is_a_change_that_asks_and_a_newer_download_is_none() {
+        let cfg = |name: &str| crate::config::SearchConfig { meaning_builtin: name.into(), ..Default::default() };
+        assert_eq!(config_id(&cfg("")), "builtin:multilingual-e5-small@614241f6", "the id of every store made so far");
+        assert_eq!(config_id(&cfg("org/bge@aaaaaaaa")), "builtin:org/bge@aaaaaaaa");
+        assert!(!same_model(&config_id(&cfg("")), &config_id(&cfg("org/bge@aaaaaaaa"))));
+        assert!(!same_model(&config_id(&cfg("org/bge@aaaaaaaa")), &config_id(&cfg("org/bge@bbbbbbbb"))), "a newer revision is chosen, then it asks");
+        assert!(change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), 0, 0).is_none(), "no vectors yet: nothing to lose");
+        let said = change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), 120, 900).unwrap();
+        assert!(said.contains("120"), "{said}");
+        assert!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg("org/bge@aaaaaaaa"), 120, 900).is_none());
+        let back = change_notice(&cfg("org/bge@aaaaaaaa"), &cfg(""), 120, 900);
+        assert!(back.is_some(), "back to the default reads every file again too");
     }
 
     /// An embedding model is not offered for Ask, and one set by hand is named as such.

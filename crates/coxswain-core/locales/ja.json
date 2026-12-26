@@ -5908,5 +5908,14 @@
  "tui.hub_pick": "どれにしますか（1～{n}）？ Enter だけで取り消します。",
  "ask.hub_template": "{file} のチャットテンプレートは実行できません: {why}。別のファイルを選ぶか、モデルサーバー（Ollama、LM Studio）でモデルを実行してください。",
  "ask.hub_too_big": "{file} には約 {need} GB のメモリーが必要で、このコンピューターのメモリー（{have} GB）を超えています。より少ないビットで量子化されたものなど、小さいファイルを選んでください。",
- "ask.too_long": "質問とソースは合わせて {tokens} トークンで、モデルが受け付ける量（{most}）を超えています。質問を短くするか、貼り付ける量を減らしてください。"
+ "ask.too_long": "質問とソースは合わせて {tokens} トークンで、モデルが受け付ける量（{most}）を超えています。質問を短くするか、貼り付ける量を減らしてください。",
+ "models.hub_bad_name": "「{name}」は Hugging Face のモデルを指していません。{want} と書いてください（ページのアドレスでも構いません）。",
+ "models.hub_refused": "{file} はここでは使えません: {why}。",
+ "models.updated_embed": "使用中のものの隣に、{model} の新しいバージョン（{revision}）をダウンロードしました。何も読み直しません。検索は、ベクトルを作ったバージョンのままです。新しい方を使うには設定で指定してください。設定は先に、何を読み直すかを伝えます。",
+ "settings.meaning_hub_hint": "文ベクトル用の BERT モデルの owner/repository を入力してください（e5 や bge のように model.safetensors と tokenizer.json が必要です）。ダウンロード前に {host} へは何も問い合わせません。ファイルは {folder} に入り、SHA-256 で検証されます。このモデルを使うとすべてのファイルのベクトルを作り直すので時間がかかります。設定は開始前にその時間を伝え、同意するまで今のモデルが働き続けます。新しいバージョンは求めたときだけダウンロードされ、選んだときだけ使われます。",
+ "settings.whisper_hub_hint": "owner/repository/file.bin（whisper.cpp の ggml ファイル）を入力してください。文字起こしがオンになってモデルが必要になるまで、{host} へは何も問い合わせません。ファイルは {folder} に入り、ヘッダーと SHA-256 で検証されます。新しいバージョンは求めたときだけダウンロードされます。",
+ "settings.hub_other": "Hugging Face のモデル…",
+ "tui.meaning_named_done": "{model} をダウンロードしました。これからベクトルを作ります。",
+ "setting.meaning_builtin": "ベクトル用の内蔵モデル",
+ "setting.meaning_builtin.hint": "ベクトルを作る内蔵モデル。検索を始めたときのものか、Hugging Face のものです。別のモデルにするとすべてのファイルを読み直します。設定は先にかかる時間を伝え、確認します。"
 }

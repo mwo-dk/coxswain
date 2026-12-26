@@ -167,9 +167,9 @@ pub fn run() {
     };
     if builtin {
         println!("{}", t!("setup.builtin_hint"));
-        if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed() || yes(&t!("setup.download_builtin", "host" => meaning::hub_host_of(&search()), "size" => format!("{} MB", builtin_size >> 20)))) {
+        if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed_for(&search()) || yes(&t!("setup.download_builtin", "host" => meaning::hub_host_of(&search()), "size" => format!("{} MB", builtin_size >> 20)))) {
             let p = std::sync::Arc::new(Progress::default());
-            match with_progress(&p, || if meaning::installed() { Ok(()) } else { meaning::download(&p).map_err(|e| e.to_string()) }) {
+            match with_progress(&p, || if meaning::installed_for(&search()) { Ok(()) } else { meaning::download_for(&search(), &p).map_err(|e| e.to_string()) }) {
                 Ok(()) => {
                     save("meaning_engine", "builtin");
                     turn_on("meaning");

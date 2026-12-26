@@ -684,7 +684,7 @@ fn repo_of_url(url: &str) -> Option<String> {
 }
 
 /// Whether `repo` is `owner/name` as the Hub writes them.
-fn valid_repo(repo: &str) -> bool {
+pub(crate) fn valid_repo(repo: &str) -> bool {
     // No `--`, and no `-` at either end of a part: `--` separates the parts of a model's folder
     // name (`prefix`), and `a-/b` and `a/-b` would both be `a---b`. The Hub allows neither.
     let ok = |p: &str| !p.is_empty() && p != "." && p != ".." && !p.contains("--") && !p.starts_with('-') && !p.ends_with('-') && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
@@ -692,7 +692,7 @@ fn valid_repo(repo: &str) -> bool {
 }
 
 /// Whether `file` is a path in a repository that a model's folder can hold: no `..`, no root.
-fn valid_file(file: &str) -> bool {
+pub(crate) fn valid_file(file: &str) -> bool {
     // No `--` (the folder name's separator, `prefix`), and nothing an address would have to escape.
     !file.is_empty()
         && !file.starts_with('/')
@@ -713,7 +713,13 @@ impl Name {
     /// (`…/blob/main/file.gguf`, `…/resolve/main/file.gguf`), `hf.co/owner/name`, with or without
     /// `builtin:` before it.
     pub fn parse(input: &str) -> Result<Name, String> {
-        let bad = || t!("ask.hub_bad_name", "name" => input.trim());
+        Name::parse_as(input, Some(".gguf")).map_err(|_| t!("ask.hub_bad_name", "name" => input.trim()))
+    }
+
+    /// The same for another kind of model: `ending` is what its file's name ends with (`None`:
+    /// the name has a repository only, no file). The error is for the caller to word.
+    pub(crate) fn parse_as(input: &str, ending: Option<&str>) -> Result<Name, ()> {
+        let bad = || ();
         let mut s = input.trim().trim_start_matches(crate::chat::PREFIX);
         if let Some((_, rest)) = s.split_once("://") {
             s = rest.split_once('/').map_or("", |(_, path)| path);
@@ -732,7 +738,8 @@ impl Name {
             _ => &parts[2..],
         };
         let file = (!rest.is_empty()).then(|| rest.join("/"));
-        if !valid_repo(&repo) || file.as_deref().is_some_and(|f| !valid_file(f) || !f.to_lowercase().ends_with(".gguf")) {
+        let file_ok = |f: &str| valid_file(f) && ending.is_some_and(|e| f.to_lowercase().ends_with(e));
+        if !valid_repo(&repo) || file.as_deref().is_some_and(|f| !file_ok(f)) {
             return Err(bad());
         }
         Ok(Name { repo, file })
@@ -822,7 +829,7 @@ struct Lfs {
     size: u64,
 }
 
-fn agent(hub: &str) -> ureq::Agent {
+pub(crate) fn agent(hub: &str) -> ureq::Agent {
     crate::meaning::agent(|b| {
         b.https_only(hub.starts_with("https://"))
             .http_status_as_error(false)

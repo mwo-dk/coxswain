@@ -6002,5 +6002,14 @@
  "tui.hub_pick": "Mikä (1–{n})? Pelkkä Enter peruu.",
  "ask.hub_template": "Tiedoston {file} keskustelupohjaa ei voi ajaa: {why}. Valitse toinen tiedosto tai aja malli mallipalvelimella (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} tarvitsee noin {need} Gt muistia, enemmän kuin tässä koneessa on ({have} Gt). Valitse pienempi tiedosto, esimerkiksi vähemmillä biteillä kvantisoitu.",
- "ask.too_long": "Kysymys ja sen lähteet ovat yhteensä {tokens} tokenia, enemmän kuin malli ottaa vastaan ({most}). Kysy lyhyemmin tai liitä vähemmän tekstiä."
+ "ask.too_long": "Kysymys ja sen lähteet ovat yhteensä {tokens} tokenia, enemmän kuin malli ottaa vastaan ({most}). Kysy lyhyemmin tai liitä vähemmän tekstiä.",
+ "models.hub_bad_name": "”{name}” ei nimeä mallia Hugging Facessa: kirjoita {want} (sivun osoitekin käy).",
+ "models.hub_refused": "Tiedostoa {file} ei voi käyttää täällä: {why}.",
+ "models.updated_embed": "Uudempi versio mallista {model} ({revision}) on ladattu käytössä olevan viereen. Mitään ei lueta uudelleen: haku pitää version, jolla sen vektorit tehtiin. Ota uusi käyttöön nimeämällä se asetuksissa, jotka kertovat ensin, mitä luetaan uudelleen.",
+ "settings.meaning_hub_hint": "Kirjoita omistaja/repositorio lausevektoreiden BERT-mallille (se tarvitsee tiedostot model.safetensors ja tokenizer.json, kuten e5- ja bge-malleilla on). Palvelimelta {host} ei kysytä mitään ennen latausta. Tiedostot menevät kansioon {folder} ja tarkistetaan SHA-256:lla. Mallin käyttö tekee kaikkien tiedostojen vektorit uudelleen, mikä vie aikaa: asetukset kertovat ennen alkua kuinka kauan, ja kunnes hyväksyt, nykyinen malli toimii. Uudempi versio ladataan vain pyynnöstä ja otetaan käyttöön vain valinnasta.",
+ "settings.whisper_hub_hint": "Kirjoita omistaja/repositorio/tiedosto.bin, whisper.cpp:n ggml-tiedosto. Palvelimelta {host} ei kysytä mitään ennen kuin litterointi on päällä ja tarvitsee mallin. Tiedosto menee kansioon {folder} ja tarkistetaan otsikkonsa ja SHA-256:n mukaan. Uudempi versio ladataan vain pyynnöstä.",
+ "settings.hub_other": "Malli Hugging Facesta…",
+ "tui.meaning_named_done": "{model} on ladattu ja tekee nyt vektorit.",
+ "setting.meaning_builtin": "Sisäänrakennettu malli vektoreille",
+ "setting.meaning_builtin.hint": "Sisäänrakennettu malli, joka tekee vektorit: se, jolla haku alkoi, tai yksi Hugging Facesta. Toinen malli lukee jokaisen tiedoston uudelleen; asetukset kertovat ensin, kuinka kauan se kestää, ja kysyvät."
 }

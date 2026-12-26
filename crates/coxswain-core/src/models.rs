@@ -169,10 +169,11 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                 entry.name = crate::meaning::MODEL.into();
                 if crate::meaning::installed_in(&path) {
                     entry.what = For::Meaning;
-                    entry.in_use = cfg.meaning && cfg.meaning_engine == "builtin";
+                    entry.in_use = cfg.meaning && cfg.meaning_engine == "builtin" && cfg.meaning_builtin.trim().is_empty();
                     entry.loaded = loaded
                         .meaning
                         .as_ref()
+                        .filter(|_| entry.in_use)
                         .map(|r| (r.text(), crate::meaning::size()));
                 } else {
                     entry.note = Some(t!("models.unfinished"));
@@ -189,6 +190,39 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                         .map(|(_, metal)| (where_(*metal), m.size()));
                 } else {
                     entry.note = Some(t!("models.unfinished"));
+                }
+            } else if id.starts_with(crate::hub_models::EMBED) {
+                // A model for search by meaning the user named: the settings name its revision,
+                // and a newer download beside it is used only once they do.
+                match crate::hub_models::whole(&path) {
+                    Some(r) => {
+                        entry.named = true;
+                        entry.name = format!("{}@{}", r.repo, r.short());
+                        entry.what = For::Meaning;
+                        // The default one is in use when no other is named; a named one when the settings name its revision.
+                        entry.in_use = cfg.meaning && cfg.meaning_engine == "builtin"
+                            && crate::hub_models::Embedding::parse(&cfg.meaning_builtin).ok().filter(|_| !cfg.meaning_builtin.trim().is_empty())
+                                .and_then(|n| crate::hub_models::embedding_in(dir, &n)).is_some_and(|(d, _)| d == path);
+                        entry.loaded = loaded.meaning.as_ref().filter(|_| entry.in_use).map(|r2| (r2.text(), r.memory));
+                    }
+                    None => entry.note = Some(t!("models.unfinished")),
+                }
+            } else if id.starts_with(crate::hub_models::WHISPER) {
+                // A Whisper model the user named: the newest download is the one used.
+                match crate::hub_models::whole(&path) {
+                    Some(r) => {
+                        entry.named = true;
+                        let file = r.weights().name.clone();
+                        entry.name = format!("{}/{file}", r.repo);
+                        let newest = crate::hub_models::whisper_in(&dir, &r.repo, &file).is_some_and(|(d, _)| d == path);
+                        if newest {
+                            entry.what = For::Transcripts;
+                            entry.in_use = cfg.whisper && crate::hub_models::whisper_name(&cfg.whisper_model).is_ok_and(|n| n == (r.repo.clone(), file.clone()));
+                        } else {
+                            entry.note = Some(t!("models.older"));
+                        }
+                    }
+                    None => entry.note = Some(t!("models.unfinished")),
                 }
             } else if id.starts_with(crate::chat_hub::FOLDER) {
                 // A model the user named: the newest download is the one used, an older one
@@ -362,6 +396,20 @@ pub fn named_of(entry: &Entry) -> Option<crate::chat::Model> {
 /// Download a newer version of the named model whose download `entry` is, beside the ones
 /// there: what was done, in words. Only when the user asks: nothing is checked by itself.
 pub fn update(entry: &Entry, p: &crate::meaning::Progress) -> Result<String, String> {
+    let id = entry.id.as_str();
+    // A model for search by meaning: downloaded beside, never switched to: the settings name
+    // the revision in use, and choosing another is the change that says what is read again.
+    if id.starts_with(crate::hub_models::EMBED) {
+        let r = crate::hub_models::whole(&entry.folder).ok_or_else(|| t!("models.no_newer_kind", "model" => entry.name.as_str()))?;
+        let (_, got) = crate::hub_models::download_embedding(&r.repo, true, p).map_err(|e| e.to_string())?;
+        return Ok(if got.revision == r.revision { t!("models.newest", "model" => entry.name.as_str()) } else { t!("models.updated_embed", "model" => r.repo.as_str(), "revision" => got.short()) });
+    }
+    if id.starts_with(crate::hub_models::WHISPER) {
+        let r = crate::hub_models::whole(&entry.folder).ok_or_else(|| t!("models.no_newer_kind", "model" => entry.name.as_str()))?;
+        let file = r.weights().name.clone();
+        let (_, got) = crate::hub_models::download_whisper(&r.repo, &file, true, p).map_err(|e| e.to_string())?;
+        return Ok(if got.revision == r.revision { t!("models.newest", "model" => entry.name.as_str()) } else { t!("models.updated", "model" => entry.name.as_str()) });
+    }
     let m = named_of(entry).ok_or_else(|| t!("models.no_newer_kind", "model" => entry.name.as_str()))?;
     match m.download_newer(p) {
         Ok(true) => Ok(t!("models.updated", "model" => m.name)),
@@ -425,6 +473,50 @@ mod tests {
         assert_eq!(unused_bytes(&all), 6000);
         assert!(instead(&cfg, e, None).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A model for the vectors and a Whisper model the user named are listed with their
+    /// repository: the vectors' model in use only at the revision the settings name, a newer
+    /// download beside it not in use, a Whisper model older than the newest one an older version.
+    #[test]
+    fn named_models_for_the_vectors_and_whisper_are_listed() {
+        let dir = std::env::temp_dir().join(format!("coxswain-models-named-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let make = |folder: &str, repo: &str, rev: &str, file: &str, at: u64| {
+            let d = dir.join(folder);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(file), b"0123456789").unwrap();
+            let r = crate::hub_models::Record {
+                repo: repo.into(),
+                revision: rev.into(),
+                files: vec![crate::chat_hub::Fetched { repo: repo.into(), revision: rev.into(), name: file.into(), sha256: "00".into(), len: 10 }],
+                dims: 8,
+                pooling: crate::hub_models::Pooling::Mean,
+                query: String::new(),
+                passage: String::new(),
+                tokens: 32,
+                memory: 0,
+                cost: 1.0,
+                downloaded: at,
+            };
+            std::fs::write(d.join(crate::chat_hub::RECORD), serde_json::to_vec(&r).unwrap()).unwrap();
+            d
+        };
+        let (e1, e2) = (make("hfe--org--bge--aaaaaaaa", "org/bge", "aaaaaaaa11", "model.safetensors", 1), make("hfe--org--bge--bbbbbbbb", "org/bge", "bbbbbbbb22", "model.safetensors", 2));
+        let (w1, w2) = (make("hfw--org--w--ggml-x.bin--aaaaaaaa", "org/w", "aaaaaaaa11", "ggml-x.bin", 1), make("hfw--org--w--ggml-x.bin--bbbbbbbb", "org/w", "bbbbbbbb22", "ggml-x.bin", 2));
+        let cfg = SearchConfig { meaning: true, whisper: true, meaning_builtin: "org/bge@aaaaaaaa".into(), whisper_model: "org/w/ggml-x.bin".into(), ..SearchConfig::default() };
+        let all = list_in(&dir, &cfg, &Loaded::default());
+        let of = |f: &PathBuf| all.iter().find(|e| &e.folder == f).unwrap();
+        assert_eq!((of(&e1).what, of(&e1).in_use, of(&e1).name.as_str()), (For::Meaning, true, "org/bge@aaaaaaaa"), "{all:?}");
+        assert_eq!((of(&e2).what, of(&e2).in_use), (For::Meaning, false), "a newer download is not in use until the settings name it");
+        assert_eq!((of(&w2).what, of(&w2).in_use, of(&w2).name.as_str()), (For::Transcripts, true, "org/w/ggml-x.bin"));
+        assert_eq!(of(&w1).what, For::Leftover, "the older Whisper download");
+        assert!(all.iter().filter(|e| e.named).count() == 4);
+        // Chosen by the settings, the newer revision is the one in use.
+        let cfg = SearchConfig { meaning_builtin: "org/bge@bbbbbbbb".into(), ..cfg };
+        let all = list_in(&dir, &cfg, &Loaded::default());
+        assert!(all.iter().find(|e| e.folder == e2).unwrap().in_use && !all.iter().find(|e| e.folder == e1).unwrap().in_use);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A built-in model set as Ask's model for code is in use too: "delete all not in use"

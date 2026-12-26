@@ -6002,5 +6002,14 @@
  "tui.hub_pick": "Welche (1–{n})? Enter allein bricht ab.",
  "ask.hub_template": "Die Chatvorlage in {file} lässt sich nicht ausführen: {why}. Wählen Sie eine andere Datei, oder führen Sie das Modell auf einem Modellserver (Ollama, LM Studio) aus.",
  "ask.hub_too_big": "{file} braucht etwa {need} GB Arbeitsspeicher, mehr als dieser Rechner hat ({have} GB). Wählen Sie eine kleinere Datei, etwa eine mit weniger Bits quantisierte.",
- "ask.too_long": "Die Frage und ihre Quellen ergeben {tokens} Tokens, mehr als das Modell aufnimmt ({most}). Stellen Sie eine kürzere Frage, oder fügen Sie weniger ein."
+ "ask.too_long": "Die Frage und ihre Quellen ergeben {tokens} Tokens, mehr als das Modell aufnimmt ({most}). Stellen Sie eine kürzere Frage, oder fügen Sie weniger ein.",
+ "models.hub_bad_name": "„{name}“ nennt kein Modell auf Hugging Face: Schreiben Sie {want} (die Adresse einer Seite geht auch).",
+ "models.hub_refused": "{file} lässt sich hier nicht verwenden: {why}.",
+ "models.updated_embed": "Eine neuere Version von {model} ({revision}) wurde neben der verwendeten heruntergeladen. Nichts wird neu gelesen: Die Suche behält die Version, mit der ihre Vektoren erstellt wurden. Um die neue zu verwenden, nennen Sie sie in den Einstellungen, die zuerst sagen, was neu gelesen wird.",
+ "settings.meaning_hub_hint": "Geben Sie Eigentümer/Repository eines BERT-Modells für Satzvektoren ein (es braucht model.safetensors und tokenizer.json, wie die Modelle e5 und bge). Vor dem Herunterladen wird {host} nichts gefragt. Die Dateien kommen nach {folder}, geprüft anhand ihres SHA-256. Mit dem Modell werden die Vektoren aller Dateien neu erstellt, was dauert: Die Einstellungen sagen vorher, wie lange, und bis Sie zustimmen, arbeitet das bisherige Modell weiter. Eine neuere Version wird nur auf Ihren Wunsch heruntergeladen und nur verwendet, wenn Sie sie wählen.",
+ "settings.whisper_hub_hint": "Geben Sie Eigentümer/Repository/Datei.bin ein, eine ggml-Datei für whisper.cpp. Vor dem Einschalten der Transkription, die das Modell braucht, wird {host} nichts gefragt. Die Datei kommt nach {folder}, geprüft anhand ihres Headers und ihres SHA-256. Eine neuere Version wird nur auf Ihren Wunsch heruntergeladen.",
+ "settings.hub_other": "Ein Modell von Hugging Face …",
+ "tui.meaning_named_done": "{model} ist heruntergeladen und erstellt jetzt die Vektoren.",
+ "setting.meaning_builtin": "Eingebautes Modell für die Vektoren",
+ "setting.meaning_builtin.hint": "Das eingebaute Modell, das die Vektoren erstellt: das, mit dem die Suche begann, oder eines von Hugging Face. Ein anderes Modell liest jede Datei neu; die Einstellungen sagen vorher, wie lange das dauert, und fragen."
 }

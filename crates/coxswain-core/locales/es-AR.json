@@ -6096,5 +6096,14 @@
  "tui.hub_pick": "¿Cuál (1–{n})? Enter solo cancela.",
  "ask.hub_template": "La plantilla de chat de {file} no se puede ejecutar: {why}. Elegí otro archivo, o ejecutá el modelo en un servidor de modelos (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} necesita unos {need} GB de memoria, más de los que tiene esta computadora ({have} GB). Elegí un archivo más chico, por ejemplo uno cuantizado con menos bits.",
- "ask.too_long": "La pregunta y sus fuentes suman {tokens} tokens, más de los que admite el modelo ({most}). Hacé una pregunta más corta o pegá menos texto."
+ "ask.too_long": "La pregunta y sus fuentes suman {tokens} tokens, más de los que admite el modelo ({most}). Hacé una pregunta más corta o pegá menos texto.",
+ "models.hub_bad_name": "“{name}” no nombra ningún modelo en Hugging Face: escribí {want} (la dirección de una página también sirve).",
+ "models.hub_refused": "{file} no se puede usar acá: {why}.",
+ "models.updated_embed": "Se descargó una versión más nueva de {model} ({revision}) junto a la que se usa. No se vuelve a leer nada: la búsqueda conserva la versión con la que se hicieron sus vectores. Para usar la nueva, nombrala en Ajustes, que antes dice qué se vuelve a leer.",
+ "settings.meaning_hub_hint": "Escribí propietario/repositorio de un modelo BERT para vectores de frases (necesita model.safetensors y tokenizer.json, como los modelos e5 y bge). No se le pregunta nada a {host} antes de descargar. Los archivos van a {folder}, verificados con su SHA-256. Usar el modelo rehace los vectores de todos los archivos, lo que tarda: Ajustes dice cuánto antes de empezar, y hasta que aceptes sigue funcionando el modelo que tenés. Una versión más nueva se descarga solo cuando la pedís y se usa solo cuando la elegís.",
+ "settings.whisper_hub_hint": "Escribí propietario/repositorio/archivo.bin, un archivo ggml de whisper.cpp. No se le pregunta nada a {host} hasta que la transcripción esté activada y necesite el modelo. El archivo va a {folder}, verificado con su encabezado y su SHA-256. Una versión más nueva se descarga solo cuando la pedís.",
+ "settings.hub_other": "Un modelo de Hugging Face…",
+ "tui.meaning_named_done": "{model} está descargado y ahora hace los vectores.",
+ "setting.meaning_builtin": "Modelo integrado para los vectores",
+ "setting.meaning_builtin.hint": "El modelo integrado que hace los vectores: con el que empezó la búsqueda, o uno de Hugging Face. Otro modelo vuelve a leer cada archivo; Ajustes dice antes cuánto tarda, y pregunta."
 }

@@ -22,6 +22,7 @@ pub mod chess;
 pub mod bsd;
 pub mod chat;
 pub mod chat_hub;
+pub mod hub_models;
 pub mod cloud;
 pub mod compare;
 pub mod clouds;

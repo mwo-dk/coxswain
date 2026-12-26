@@ -6096,5 +6096,14 @@
  "tui.hub_pick": "Kurį (1–{n})? Vien Enter atšaukia.",
  "ask.hub_template": "Pokalbių šablono faile {file} paleisti negalima: {why}. Pasirinkite kitą failą arba paleiskite modelį modelių serveryje (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} reikia apie {need} GB atminties, daugiau, nei turi šis kompiuteris ({have} GB). Pasirinkite mažesnį failą, pavyzdžiui, kvantuotą mažesniu bitų skaičiumi.",
- "ask.too_long": "Klausimas ir jo šaltiniai sudaro {tokens} žetonų, daugiau, nei modelis priima ({most}). Užduokite trumpesnį klausimą arba įklijuokite mažiau teksto."
+ "ask.too_long": "Klausimas ir jo šaltiniai sudaro {tokens} žetonų, daugiau, nei modelis priima ({most}). Užduokite trumpesnį klausimą arba įklijuokite mažiau teksto.",
+ "models.hub_bad_name": "„{name}“ nenurodo modelio Hugging Face: įrašykite {want} (tinka ir puslapio adresas).",
+ "models.hub_refused": "Failo {file} čia negalima naudoti: {why}.",
+ "models.updated_embed": "Naujesnė {model} versija ({revision}) atsisiųsta šalia naudojamos. Niekas neskaitoma iš naujo: paieška išlaiko versiją, kuria buvo sukurti jos vektoriai. Norėdami naudoti naują, nurodykite ją Nustatymuose, kurie pirmiausia pasako, kas bus skaitoma iš naujo.",
+ "settings.meaning_hub_hint": "Įrašykite savininkas/saugykla BERT modelio sakinių vektoriams (jam reikia model.safetensors ir tokenizer.json, kaip e5 ir bge modeliams). Prieš atsisiunčiant iš {host} nieko neklausiama. Failai keliauja į {folder} ir tikrinami pagal SHA-256. Naudojant modelį visų failų vektoriai kuriami iš naujo, tai užtrunka: Nustatymai pasako, kiek, prieš pradedant, o kol nesutinkate, veikia turimas modelis. Naujesnė versija atsisiunčiama tik paprašius ir naudojama tik pasirinkus.",
+ "settings.whisper_hub_hint": "Įrašykite savininkas/saugykla/failas.bin, whisper.cpp ggml failą. Iš {host} nieko neklausiama, kol transkribavimas neįjungtas ir nereikia modelio. Failas keliauja į {folder} ir tikrinamas pagal antraštę ir SHA-256. Naujesnė versija atsisiunčiama tik paprašius.",
+ "settings.hub_other": "Modelis iš Hugging Face…",
+ "tui.meaning_named_done": "{model} atsisiųstas ir dabar kuria vektorius.",
+ "setting.meaning_builtin": "Įtaisytas modelis vektoriams",
+ "setting.meaning_builtin.hint": "Įtaisytas modelis, kuris kuria vektorius: tas, su kuriuo prasidėjo paieška, arba vienas iš Hugging Face. Kitas modelis kiekvieną failą skaito iš naujo; Nustatymai pirmiausia pasako, kiek tai trunka, ir paklausia."
 }

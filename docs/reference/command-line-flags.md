@@ -68,7 +68,10 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
                            or turn it off and delete the model
   --meaning ollama [MODEL] meaning read by Ollama here (bge-m3 unless named; pulled if missing)
   --meaning server URL MODEL  meaning read by a server with the OpenAI API (Lemonade, LM Studio)
-  --meaning builtin        back to the built-in model
+  --meaning builtin [default|OWNER/REPO[@REVISION]]  the built-in model: the one the search
+                           began with, or a model from Hugging Face (a BERT model with
+                           model.safetensors and tokenizer.json), downloaded first; every
+                           file's vectors are then made again, which is asked first
   --meaning cpu|auto       the built-in model on the CPU only, or on the Mac's GPU (Metal)
                            when it has one (auto, the default)
   --meaning bench [URL MODEL]  time the model on 64 passages and say what the files to go take;
@@ -158,6 +161,8 @@ new search helper with the new settings. See [Search by meaning](../search/meani
 | `--meaning ollama [MODEL]` | Uses Ollama on this machine (`http://localhost:11434`) with `MODEL`, default `bge-m3`. When Ollama lacks the model it pulls it first: `Pulling bge-m3 with Ollama…`. Sets `meaning_engine = "ollama"`, `meaning_model` and `meaning = true` |
 | `--meaning server URL MODEL` | Uses a server with the OpenAI API at `URL` (for example `http://localhost:8000/api/v1` for Lemonade) with `MODEL`. It first asks the server for its models, so a wrong address fails here, not later. Sets `meaning_engine = "openai"`, `meaning_url`, `meaning_model` and `meaning = true` |
 | `--meaning builtin` | Back to the built-in model: sets `meaning_engine = "builtin"`, then does `--meaning on` |
+| `--meaning builtin default` | The model the search began with: sets `meaning_builtin = ""` after asking, since another model makes every file's vectors again |
+| `--meaning builtin OWNER/REPO[@REVISION]` | A model for the vectors from Hugging Face (a BERT model with `model.safetensors` and `tokenizer.json`): downloads its newest revision when none of the repository is there (nothing changes by that), then says how many files are read again and about how long, asks `y`, and sets `meaning_engine = "builtin"` and `meaning_builtin = "OWNER/REPO@revision"`. With a revision, only a download already there is taken ([Another model, by name](../search/meaning.md#another-model-by-name)) |
 | `--meaning bench [URL MODEL]` | Times the configured model on 64 passages and prints how many it does a second, and how long the files still to go would take at that speed. With `URL MODEL` it tries that OpenAI-API server instead, without changing `config.toml` ([How fast is it here?](../search/meaning.md#how-fast-is-it-here-and-would-another-model-be-faster)) |
 | `--meaning ask MODEL` | [Ask](../search/ask.md)'s chat model, on the *Chat server* (`ask_url`) when one is set, else the vectors' server (Ollama here with the built-in model). On Ollama a missing model is pulled first; an OpenAI-style server must list it. Sets `ask_model`. `--meaning ask off` empties it |
 | `--meaning ask builtin:qwen3-1.7b` | [The built-in chat model](../search/ask-builtin.md) instead, with no server: downloads it from huggingface.co (or your [model mirror](../search/models.md#where-models-come-from)) once (1.0 GB; `builtin:qwen3-4b` is 2.3 GB, `builtin:qwen3-14b` 8.4 GB), showing `Downloading: 42 %`, then sets `ask_model`. `--meaning ask delete` deletes the built-in chat models (the named ones too), and empties `ask_model` when it named one |
