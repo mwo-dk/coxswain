@@ -5,17 +5,18 @@ Each weekly rebuild of `ghcr.io/mwo-dk/coxswain-*` that changes leaves the build
 GHCR untagged. This deletes those, keeping:
 
 - every tagged version;
-- every digest pinned on this checkout (`master`) and by every release tag of the last three
-  minor versions (all their patch releases), read through `tools/images-pin.py`, so older
-  installs can still pull what they pin;
+- every digest pinned on this checkout (`master`) and by every published release tag (`vX.Y.Z`),
+  read through `tools/images-pin.py`, so an install of any release can still pull what it pins
+  (a release from before an image existed pins nothing of it);
 - every version younger than 90 days (a push under way, whose per-processor manifests arrive
   before their index, and late rebuilds among them);
 - the newest five images older than that;
 - everything a kept version holds or that refers to it: an index's per-processor manifests and
   attestations, and signatures or attestations whose `subject` is a kept version.
 
-It lists every version as kept (and why) or to delete before deleting anything. A pin source,
-the version list or a manifest it cannot read stops it before any deletion.
+It lists every version as kept (and why) or to delete before deleting anything. A pin source (a
+release tag it cannot fetch or read among them), the version list or a manifest it cannot read
+stops it before any deletion.
 
     python3 tools/ghcr-cleanup.py                      # every coxswain-* image pinned here: dry run
     python3 tools/ghcr-cleanup.py coxswain-duckdb      # one image: dry run
@@ -34,7 +35,6 @@ import sys
 
 REGISTRY = "ghcr.io/mwo-dk/"
 NEWEST = 5
-MINORS = 3
 DAYS = 90
 
 _spec = importlib.util.spec_from_file_location("images_pin", os.path.join(os.path.dirname(__file__), "images-pin.py"))
@@ -46,21 +46,19 @@ def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
-def newest(tags, minors=MINORS):
-    """The release tags (vX.Y.Z, no pre-releases) of the last `minors` minor versions, oldest first."""
+def releases(tags):
+    """The release tags (vX.Y.Z, no pre-releases), oldest first."""
     found = sorted((tuple(map(int, m.groups())), t) for t in tags if (m := re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", t)))
-    keep = sorted({v[:2] for v, _ in found})[-minors:]
-    return [t for v, t in found if v[:2] in keep]
+    return [t for _, t in found]
 
 
 def release_tags():
-    """Every release tag of the last MINORS minor versions, fetched so their files can be read."""
-    tags = newest(re.findall(r"refs/tags/(\S+)$", git("ls-remote", "--tags", "--refs", "origin", "v*"), re.M))
-    if len({t.rsplit(".", 1)[0] for t in tags}) < MINORS:
-        raise RuntimeError(f"found release tags of fewer than {MINORS} minor versions: {tags}")
+    """Every published release tag, fetched (in one fetch) so their files can be read."""
+    tags = releases(re.findall(r"refs/tags/(\S+)$", git("ls-remote", "--tags", "--refs", "origin", "v*"), re.M))
+    if not tags:
+        raise RuntimeError("found no release tags on origin")
     shallow = git("rev-parse", "--is-shallow-repository").strip() == "true"
-    for t in tags:
-        git("fetch", "--quiet", "--no-tags", *(["--depth=1"] if shallow else []), "origin", f"+refs/tags/{t}:refs/tags/{t}")
+    git("fetch", "--quiet", "--no-tags", *(["--depth=1"] if shallow else []), "origin", *(f"+refs/tags/{t}:refs/tags/{t}" for t in tags))
     return tags
 
 
@@ -154,7 +152,7 @@ def main():
                 pinned.setdefault(name[len(REGISTRY) :], set()).add(d)
                 if ref == "HEAD":
                     head.add(name[len(REGISTRY) :])
-    print(f"Pins read from {', '.join(sources)}")
+    print(f"Pins read from HEAD and {len(sources) - 1} release tags ({sources[1]} to {sources[-1]})")
     for p in packages or sorted(head):
         if p not in head:
             raise RuntimeError(f"{p} has no pin on this checkout: refusing to clean it")
