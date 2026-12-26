@@ -273,6 +273,7 @@ const POSITIONAL_SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh",
 /// Programs that hand what they are given to a shell or run it as a command.
 const DANGERS: &[&str] = &[
     "watch", "ssh", "su", "runuser", "xargs", "at", "batch", "tmux", "screen", "script", "flock", "nix-shell", "eval", "source", ".",
+    "parallel", "swaymsg", "i3-msg", "hyprctl", "adb", "mosh", "autossh", "watchexec", "hyperfine", "sg",
 ];
 
 /// The user menu's rule over the whole line (#1816), on top of `places`: no command on it is a
@@ -285,7 +286,43 @@ pub fn menu_line(line: &str) -> bool {
         let w = w.replace("%%", "");
         w.contains("%f") || w.contains("%d") || w.contains("%s")
     };
-    commands(line).iter().all(|c| menu_command(c, &placeholder))
+    let commands = commands(line);
+    // A variable that took a name (`for f in %s`, `set -- %s`) used unquoted would split it.
+    let loops = commands.iter().any(|(c, _)| c.first().is_some_and(|w| matches!(w.text.as_str(), "for" | "select" | "set")) && c.iter().any(|w| placeholder(&w.raw)));
+    if loops && !dollars_quoted(line) {
+        return false;
+    }
+    // A name echoed into a pipe only to programs that run nothing they read (not
+    // `echo ".import %f t" | sqlite3 db`).
+    for (k, (c, _)) in commands.iter().enumerate() {
+        let echoes = c.first().is_some_and(|w| matches!(program(&w.text), "echo" | "printf" | "cat")) && c.iter().any(|w| placeholder(&w.raw));
+        let mut j = k;
+        while echoes && commands[j].1 {
+            j += 1;
+            if commands.get(j).and_then(|(n, _)| n.first()).is_some_and(|w| !RUNS_NO_ARGUMENT.contains(&program(&w.text))) {
+                return false;
+            }
+        }
+    }
+    commands.iter().all(|(c, _)| menu_command(c, &placeholder))
+}
+
+/// Whether every `$name`, `$1`, `$@`, `${…}` in sh text stands inside `"…"` (or `'…'`, where
+/// it is no variable).
+fn dollars_quoted(code: &str) -> bool {
+    let chars: Vec<char> = code.chars().collect();
+    let (mut double, mut single, mut i) = (false, false, 0);
+    while i < chars.len() {
+        match chars[i] {
+            '\\' if !single => i += 1,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' if !double && !single && chars.get(i + 1).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '*' | '{')) => return false,
+            _ => {}
+        }
+        i += 1;
+    }
+    true
 }
 
 /// Whether some command of `line` runs a placeholder on its own as its program (`%f`,
@@ -293,23 +330,111 @@ pub fn menu_line(line: &str) -> bool {
 /// `expand` gives `./name`. Generous on purpose: wrappers, their options and numbers are
 /// skipped.
 pub fn placeholder_runs(line: &str) -> bool {
-    commands(line).iter().any(|words| {
-        let mut value = false;
-        for w in words {
-            let t = w.text.as_str();
-            let skip = std::mem::take(&mut value)
-                || t.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-                || matches!(t, "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "nohup" | "command" | "exec" | "time" | "setsid" | "builtin" | "stdbuf" | "ionice" | "nice" | "timeout" | "env" | "sudo" | "doas")
-                || t.starts_with('-')
-                || (!t.is_empty() && t.trim_end_matches(['s', 'm', 'h', 'd']).chars().all(|c| c.is_ascii_digit() || c == '.'));
-            if skip {
-                value = matches!(t, "-n" | "-u" | "-g" | "-s" | "-k" | "-c" | "-C" | "--signal" | "--kill-after" | "--user" | "--group");
-                continue;
-            }
-            return matches!(w.raw.as_str(), "%f" | "%s" | "\"%f\"" | "\"%s\"");
-        }
-        false
+    commands(line).iter().any(|(words, _)| {
+        let words = command_words(words);
+        matches!(program_at(&words), Program::At(i) if RUN_AS_PROGRAM.contains(&words[i].raw.as_str()))
     })
+}
+
+/// The only ways a placeholder may be a command's program: alone (a path is made of it).
+const RUN_AS_PROGRAM: &[&str] = &["%f", "%s", "\"%f\"", "\"%s\""];
+
+/// A command's words without its redirections and, when one stands alone (`2> log`), its
+/// target.
+fn command_words(words: &[MenuWord]) -> Vec<&MenuWord> {
+    let redirect = |w: &MenuWord| w.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(['>', '<']);
+    let mut target = false;
+    words
+        .iter()
+        .filter(|w| {
+            let skip = std::mem::take(&mut target) || redirect(w);
+            if redirect(w) && w.text.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches(['>', '<', '&']).is_empty() {
+                target = true;
+            }
+            !skip
+        })
+        .collect()
+}
+
+/// Which word of a command is its program, after keywords, assignments and the programs that
+/// run the next one with their options.
+enum Program {
+    At(usize),
+    /// None (an empty command, a `for` list): nothing runs a name.
+    None,
+    /// It cannot be told (an unknown wrapper option, a strange duration) or the wrapper
+    /// re-reads through a shell (`sudo -s`, `env -S`): refused.
+    Unsure,
+}
+
+/// The one reading of where a command's program stands, for `menu_command` and for
+/// `placeholder_runs` both.
+fn program_at(words: &[&MenuWord]) -> Program {
+    let assignment = |w: &str| w.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    let mut i = 0;
+    while words.get(i).is_some_and(|w| assignment(&w.text) || matches!(w.text.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "done" | "fi")) {
+        i += 1;
+    }
+    // A wrapper's options: `flags` take no value, `values` take the next word (or one joined);
+    // any other option is unsure. `--` ends them.
+    let opts = |from: usize, flags: &[&str], values: &[&str]| -> Option<usize> {
+        let mut j = from;
+        while let Some(o) = words.get(j).map(|o| o.text.as_str()).filter(|o| o.starts_with('-') && *o != "--") {
+            let joined = values.iter().any(|v| o.len() > v.len() && o.starts_with(v) && (v.len() == 2 || o.as_bytes()[v.len()] == b'='));
+            j += if values.contains(&o) {
+                2
+            } else if joined || flags.contains(&o) {
+                1
+            } else {
+                return None;
+            };
+        }
+        Some(j + usize::from(words.get(j).is_some_and(|o| o.text == "--")))
+    };
+    loop {
+        let Some(w) = words.get(i) else { return Program::None };
+        let next = match w.text.as_str() {
+            "for" | "select" => return Program::None,
+            "nohup" | "builtin" => Some(i + 1),
+            "command" => opts(i + 1, &["-p"], &[]),
+            "exec" => opts(i + 1, &["-c", "-l"], &["-a"]),
+            "time" => opts(i + 1, &["-p"], &[]),
+            "setsid" => opts(i + 1, &["-f", "-w", "-c", "--fork", "--wait", "--ctty"], &[]),
+            "nice" => {
+                // `nice -10` is a number.
+                let numeric = words.get(i + 1).is_some_and(|o| o.text.len() > 1 && o.text.starts_with('-') && o.text[1..].chars().all(|c| c.is_ascii_digit()));
+                if numeric { Some(i + 2) } else { opts(i + 1, &[], &["-n", "--adjustment"]) }
+            }
+            "ionice" => opts(i + 1, &["-t"], &["-c", "-n", "--class", "--classdata"]),
+            "stdbuf" => opts(i + 1, &[], &["-i", "-o", "-e", "--input", "--output", "--error"]),
+            "timeout" => opts(i + 1, &["--preserve-status", "--foreground", "-v", "--verbose"], &["-s", "-k", "--signal", "--kill-after"]).and_then(|j| {
+                // The duration: a number with an optional unit.
+                let d = words.get(j)?.text.trim_end_matches(['s', 'm', 'h', 'd']);
+                (!d.is_empty() && d.chars().all(|c| c.is_ascii_digit() || c == '.')).then_some(j + 1)
+            }),
+            "env" => {
+                if words[i + 1..].iter().any(|o| o.text.starts_with("-S") || o.text.starts_with("--split-string")) {
+                    return Program::Unsure;
+                }
+                opts(i + 1, &["-i", "-0", "--ignore-environment", "--null"], &["-u", "-C", "--unset", "--chdir"]).map(|mut j| {
+                    while words.get(j).is_some_and(|w| assignment(&w.text)) {
+                        j += 1;
+                    }
+                    j
+                })
+            }
+            "sudo" | "doas" => opts(
+                i + 1,
+                &["-E", "-H", "-n", "-P", "-b", "-k", "-K", "-A", "-S", "-B", "-N", "--preserve-env", "--set-home", "--non-interactive", "--background", "--stdin"],
+                &["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "--user", "--group", "--host", "--prompt", "--chdir", "--role", "--type", "--other-user", "--command-timeout"],
+            ),
+            _ => return Program::At(i),
+        };
+        match next {
+            Some(j) => i = j,
+            None => return Program::Unsure,
+        }
+    }
 }
 
 /// One word of a command: its text without quotes, and whether it was all one `'…'`.
@@ -319,8 +444,9 @@ struct MenuWord {
 }
 
 /// The simple commands of `line`, also those inside `$(…)`, `` `…` `` and groups.
-fn commands(line: &str) -> Vec<Vec<MenuWord>> {
-    let (mut commands, mut words) = (vec![], vec![]);
+/// Each with whether a pipe (`|`, not `||`) follows it.
+fn commands(line: &str) -> Vec<(Vec<MenuWord>, bool)> {
+    let (mut commands, mut words): (Vec<(Vec<MenuWord>, bool)>, Vec<MenuWord>) = (vec![], vec![]);
     let (mut text, mut raw, mut q, mut esc, mut open, mut prev, mut comment) = (String::new(), String::new(), None::<char>, false, false, ' ', false);
     let end = |words: &mut Vec<MenuWord>, text: &mut String, raw: &mut String, open: &mut bool| {
         if *open || !text.is_empty() {
@@ -381,10 +507,26 @@ fn commands(line: &str) -> Vec<Vec<MenuWord>> {
             }
             // `$(`: what follows is a command of its own.
             '$' if chars.get(i + 1) == Some(&'(') => {}
+            // `{}` and `a{b}` are words; a group's braces stand alone.
+            '{' if !(text.is_empty() && !open && chars.get(i + 1).is_some_and(|n| n.is_whitespace())) => {
+                text.push(c);
+                raw.push(c);
+            }
+            '}' if !text.is_empty() || open => {
+                text.push(c);
+                raw.push(c);
+            }
             c if c.is_whitespace() || ";&|(){}`".contains(c) => {
                 end(&mut words, &mut text, &mut raw, &mut open);
                 if !c.is_whitespace() || c == '\n' {
-                    commands.push(std::mem::take(&mut words));
+                    let pipe = (c == '|' && chars.get(i + 1) != Some(&'|') && before != '|') || (c == '&' && before == '|');
+                    if c == '&' && before == '|' {
+                        if let Some(last) = commands.last_mut() {
+                            *last = (std::mem::take(&mut last.0), true);
+                        }
+                        continue;
+                    }
+                    commands.push((std::mem::take(&mut words), pipe));
                 }
             }
             c => {
@@ -394,54 +536,17 @@ fn commands(line: &str) -> Vec<Vec<MenuWord>> {
         }
     }
     end(&mut words, &mut text, &mut raw, &mut open);
-    commands.push(words);
+    commands.push((words, false));
     commands
 }
 
 fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool {
-    let redirect = |w: &MenuWord| w.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with(['>', '<']);
-    let words: Vec<&MenuWord> = words.iter().filter(|w| !redirect(w)).collect();
-    let assignment = |w: &str| w.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
-    let mut i = 0;
-    while words.get(i).is_some_and(|w| assignment(&w.text) || matches!(w.text.as_str(), "if" | "then" | "else" | "elif" | "do" | "while" | "until" | "!" | "done" | "fi")) {
-        i += 1;
-    }
-    // Programs that run the next one: their options (and a value or two) are skipped.
-    loop {
-        let Some(w) = words.get(i) else { return true };
-        let opts = |from: usize, values: &[&str]| {
-            let mut j = from;
-            while let Some(o) = words.get(j).filter(|o| o.text.starts_with('-') && o.text != "--") {
-                j += if values.contains(&o.text.as_str()) { 2 } else { 1 };
-            }
-            j + usize::from(words.get(j).is_some_and(|o| o.text == "--"))
-        };
-        match w.text.as_str() {
-            "for" => return true,
-            "nohup" | "command" | "exec" | "time" | "setsid" | "builtin" => i += 1,
-            "stdbuf" | "ionice" | "nice" => i = opts(i + 1, &["-n", "-c"]),
-            "timeout" => i = opts(i + 1, &["-s", "-k", "--signal", "--kill-after"]) + 1,
-            "env" => {
-                if words[i + 1..].iter().any(|o| o.text.starts_with("-S") || o.text.starts_with("--split-string")) {
-                    return false;
-                }
-                i = opts(i + 1, &["-u", "-C", "--unset", "--chdir"]);
-                while words.get(i).is_some_and(|w| assignment(&w.text)) {
-                    i += 1;
-                }
-            }
-            "sudo" | "doas" => {
-                let shell = words[i + 1..].iter().take_while(|o| o.text.starts_with('-')).any(|o| {
-                    matches!(o.text.as_str(), "--shell" | "--login") || (!o.text.starts_with("--") && o.text[1..].contains(['s', 'i']))
-                });
-                if shell {
-                    return false;
-                }
-                i = opts(i + 1, &["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"]);
-            }
-            _ => break,
-        }
-    }
+    let words = command_words(words);
+    let i = match program_at(&words) {
+        Program::At(i) => i,
+        Program::None => return true,
+        Program::Unsure => return false,
+    };
     let first = &words[i].text;
     let args = &words[i + 1..];
     // Every word, not only the program's: a shell, perl or a re-reader anywhere on the command
@@ -459,10 +564,11 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
     if first.contains('$') || base.contains(['*', '?']) || (base.contains('[') && base != "[" && base != "[[") {
         return false;
     }
-    // The file itself run, by exec as one word (`./%f`, `timeout 30 %f`): `expand` gives it as a
-    // path (`placeholder_runs`), so no program of the same name on PATH runs instead.
+    // The file itself run, by exec as one word (`timeout 30 %f`): `expand` makes it a path
+    // (`placeholder_runs`, which reads the line through the same `program_at`), so no program
+    // of the same name on PATH runs instead. Only alone, or as `./%f` and `%d/%f`, already paths.
     if placeholder(first) {
-        return true;
+        return RUN_AS_PROGRAM.contains(&words[i].raw.as_str()) || matches!(words[i].raw.as_str(), "./%f" | "%d/%f" | "\"%d\"/%f" | "\"%d/%f\"");
     }
     let name = program(first);
     if DANGERS.contains(&name) || (name == "find" && args.iter().any(|a| a.text.starts_with("-exec") || a.text.starts_with("-ok"))) {
@@ -473,8 +579,10 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
         let positional = POSITIONAL_SHELLS.contains(&name)
             && args.first().is_some_and(|a| a.text == "-c")
             && args.get(1).is_some_and(|code| code.raw.starts_with('\'') && code.raw.ends_with('\'') && code.raw.len() > 1 && !code.raw[1..code.raw.len() - 1].contains('\'') && !placeholder(&code.text))
-            // Its parameters in `"…"`, where sh does not split them (fish never does).
-            && (name == "fish" || args.get(1).is_some_and(|code| parameters_quoted(&code.text)));
+            // Plain code: its variables in `"…"`, where sh does not split them (fish never does),
+            // no `$(…)`, `[[`, `((` or `for`, and every command in it passes this rule with the
+            // parameters as the names.
+            && args.get(1).is_some_and(|code| code_keeps_names(&code.text, name == "fish"));
         // `python3 tool.py %f`: a script, no option before it.
         let script = name != "perl" && args.first().is_some_and(|a| !a.text.starts_with(['-', '+']) && !placeholder(&a.text));
         return positional || script;
@@ -488,7 +596,12 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
     };
     // An option that re-reads its value through a shell or splits it into words.
     let rereads = |prev: &str, w: &str| {
-        REREADING_OPTIONS.contains(&prev) || (prev == "-I" && base == "tar") || (prev == "-S" && base == "scp") || w.contains("ProxyCommand")
+        // GNU takes any unambiguous start of a long option (`--to-comm`).
+        let abbreviates = |full: &&str| prev.len() >= 4 && prev.starts_with("--") && full.starts_with(prev);
+        REREADING_OPTIONS.iter().any(abbreviates)
+            || (base == "tar" && short_cluster(prev).ends_with('I'))
+            || (base == "scp" && short_cluster(prev).ends_with('S'))
+            || w.contains("ProxyCommand")
     };
     if TERMINAL_PROGRAMS.contains(&base) {
         return args.iter().enumerate().all(|(j, a)| {
@@ -521,21 +634,13 @@ fn menu_command(words: &[MenuWord], placeholder: &dyn Fn(&str) -> bool) -> bool 
     })
 }
 
-/// Whether every `$1` … `$9`, `$@`, `$*` and `${n}` in sh code stands inside `"…"`.
-fn parameters_quoted(code: &str) -> bool {
-    let chars: Vec<char> = code.chars().collect();
-    let mut double = false;
-    let mut i = 0;
-    while i < chars.len() {
-        match chars[i] {
-            '\\' => i += 1,
-            '"' => double = !double,
-            '$' if !double && chars.get(i + 1).is_some_and(|c| c.is_ascii_digit() || matches!(c, '@' | '*' | '{')) => return false,
-            _ => {}
-        }
-        i += 1;
-    }
-    true
+/// Whether the fixed code of `sh -c 'code' _ names…` keeps the names data.
+fn code_keeps_names(code: &str, fish: bool) -> bool {
+    let parameter = |w: &str| ["$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9", "$@", "$*", "$argv", "${"].iter().any(|p| w.contains(p));
+    let plain = !["$(", "`", "[[", "((", "<(", ">(", "<<"].iter().any(|t| code.contains(t));
+    let commands = commands(code);
+    let loops = commands.iter().any(|(c, _)| c.first().is_some_and(|w| w.text == "for" || w.text == "select") && !fish);
+    plain && !loops && (fish || dollars_quoted(code)) && commands.iter().all(|(c, _)| menu_command(c, &parameter))
 }
 
 /// Whether `cur` is the message of `git commit -m` (`words` from `git` on): text git does not

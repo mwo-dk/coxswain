@@ -2985,17 +2985,30 @@ mod tests {
             assert!(made("python3 tool.py %f").is_ok());
             assert!(made("ls %d | sort").is_ok());
             assert!(made("mpv %f").is_ok());
-            let named = |command: &str, name: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(dir, Some(&dir.join(name)), &[]).unwrap().shown();
+            let named = |command: &str, name: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(dir, Some(&dir.join(name)), &[]).unwrap_or_else(|e| panic!("{command}: {e}")).shown();
             assert_eq!(named("timeout 30 %f", "sh"), "timeout 30 ./sh");
             assert_eq!(named("nice -n 10 \"%f\"", "sh"), "nice -n 10 ./sh");
             assert_eq!(named("./%f", "sh"), "./sh");
             assert_eq!(named("ls %f", "sh"), "ls sh");
+            // The check and the expansion read the program word the same way: a file named `sh` in
+            // program place is `./sh` or the entry is refused, never a bare `sh`.
+            for line in ["timeout -s KILL 5 %f", "sudo -u bob %f", "env A=1 %f", "%f >out", ">out %f", "nice -n 10 %f", "nice -10 %f", "\"\"%f", "\"%f\"x", "x%f", "timeout 5x %f", "sudo --bogus %f", "stdbuf -oL %f", "sudo -D /tmp %f", "2> log %f", "command -v %f", "%f"] {
+                let u = UserCommand { key: "x".into(), label: "x".into(), command: line.into(), wait: false, when: None };
+                if let Ok(l) = u.expand(dir, Some(&dir.join("sh")), &[]) {
+                    let shown = l.shown();
+                    assert!(shown.split_whitespace().all(|w| w != "sh" && w != "'sh'"), "{line}: {shown}");
+                }
+            }
+            for refused in ["\"\"%f", "\"%f\"x", "x%f", "timeout 5x %f", "sudo --bogus %f"] {
+                assert_eq!(made(refused).map(|l| l.shown()), unsure("%f"), "{refused}");
+            }
+            assert_eq!(named("timeout -s KILL 5 %f", "sh"), "timeout -s KILL 5 ./sh");
             let all = UserCommand { key: "x".into(), label: "x".into(), command: "timeout 30 %s".into(), wait: false, when: None }.expand(dir, None, &[dir.join("sub").join("x")]).unwrap().shown();
             assert_eq!(all, "timeout 30 '/a b/sub/x'");
-            for good in ["sh script.sh %f", "node x.js %f", "sh -c 'vim \"$1\"' _ %f", "tar czf b-$(date +%F).tgz %s", "cd \"%d/My Files\"", "lp -d $PRINTER -n 2 %f", "git commit -m \"Update %f\"", "FILE=%f ./x.sh", "(cd %d && ls)", "convert %f out.png", "nohup mpv \"%f\" >/dev/null 2>&1 &", "$EDITOR %f", "ffmpeg -i %f out.mp4", "pandoc -o out.pdf %f", "convert -resize 50% %f", "mpv --sub-file %s", "make -f %f", "timeout 30 %f", "nice -n 10 %f", "sudo -u bob %f", "foot --working-directory=%d", "kitty --directory %d", "sh -c 'vim \"$@\"' _ %s", "less %f", "cp -r %f x", "[ -e %f ]"] {
+            for good in ["sh script.sh %f", "node x.js %f", "sh -c 'vim \"$1\"' _ %f", "tar czf b-$(date +%F).tgz %s", "cd \"%d/My Files\"", "lp -d $PRINTER -n 2 %f", "git commit -m \"Update %f\"", "FILE=%f ./x.sh", "(cd %d && ls)", "convert %f out.png", "nohup mpv \"%f\" >/dev/null 2>&1 &", "$EDITOR %f", "ffmpeg -i %f out.mp4", "pandoc -o out.pdf %f", "convert -resize 50% %f", "mpv --sub-file %s", "make -f %f", "timeout 30 %f", "nice -n 10 %f", "sudo -u bob %f", "foot --working-directory=%d", "kitty --directory %d", "sh -c 'vim \"$@\"' _ %s", "less %f", "cp -r %f x", "[ -e %f ]", "echo %f | sort", "for f in %s; do xdg-open \"$f\"; done", "set -- %s; ls \"$1\""] {
                 assert!(made(good).is_ok(), "{good}");
             }
-            for bad in ["mpv --script=%f", "foo -e %f", "foo --exec %f", "foo --run-script %f", "foo -xc %f", "make FILE=%f", "xterm -e %f", "gnome-terminal -e %f", "konsole -e %f", "terminator -x %f", "echo \"Open \\\"%f\\\"\"; perl x.pl %f; echo \"\\\"\\\"\"", "sudo --user bob perl x.pl %f", "stdbuf -o L perl x.pl %f", "time -p perl x.pl %f", "command -p perl x.pl %f", "coproc perl x.pl %f", "firejail perl x.pl %f", "strace perl x.pl %f", "sh -c 'vim $1' _ %f", "tar -xf a.tar --to-command %f", "tar -I %f -xf x", "tar --use-compress-program %f -xf x", "rg --pre %f x", "sort --compress-program %f x", "bat --pager %f x", "rsync -e %f a b", "scp -S %f a b", "scp -o ProxyCommand=%f a b", "less +!%f", "vim +%f", "grep -e %f x", "perl x.pl %f", "python3 -X dev x.py %f", "sudo -s ls %f", "ls %d; sh", "xargs ls %f", "eval ls %f", "/bin/$X %f", "/bin/l? %f", "find . -exec ls {} \\; %f", "env -S ls %f", "nohup bash -c ls %f"] {
+            for bad in ["mpv --script=%f", "foo -e %f", "foo --exec %f", "foo --run-script %f", "foo -xc %f", "make FILE=%f", "xterm -e %f", "gnome-terminal -e %f", "konsole -e %f", "terminator -x %f", "echo \"Open \\\"%f\\\"\"; perl x.pl %f; echo \"\\\"\\\"\"", "sudo --user bob perl x.pl %f", "stdbuf -o L perl x.pl %f", "time -p perl x.pl %f", "command -p perl x.pl %f", "coproc perl x.pl %f", "firejail perl x.pl %f", "strace perl x.pl %f", "sh -c 'vim $1' _ %f", "tar -xf a.tar --to-command %f", "tar -I %f -xf x", "tar --use-compress-program %f -xf x", "rg --pre %f x", "sort --compress-program %f x", "bat --pager %f x", "rsync -e %f a b", "scp -S %f a b", "scp -o ProxyCommand=%f a b", "less +!%f", "vim +%f", "grep -e %f x", "for f in %s; do tar tf $f; done", "set -- %s; tar tf $1", "sh -c 'for f; do tar tf $f; done' _ %f", "sh -c 'x=\"$(tar tf $1)\"' _ %f", "bash -c '[[ \"$1\" -eq 0 ]]' _ %f", "sh -c 'sh -c \"cat $1\"' _ %f", "sh -c 'echo \"$1\" | sh' _ %f", "echo \".import %f t\" | sqlite3 db", "parallel echo %f ::: 1", "swaymsg exec mpv %f", "tar xf a.tar --to-comm %f", "tar -xI %f -f a.tar", "tar xf a --to-command 2> log %f", "tar xf a --to-command {}%f", "perl x.pl %f", "python3 -X dev x.py %f", "sudo -s ls %f", "ls %d; sh", "xargs ls %f", "eval ls %f", "/bin/$X %f", "/bin/l? %f", "find . -exec ls {} \\; %f", "env -S ls %f", "nohup bash -c ls %f"] {
                 assert_eq!(made(bad).map(|l| l.shown()), unsure(&bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2]), "{bad}");
             }
             assert_eq!(made("echo COXSWAIN_0 %f").map(|l| l.shown()), unsure("COXSWAIN_"));

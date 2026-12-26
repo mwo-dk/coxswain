@@ -178,7 +178,7 @@ Coxswain then checks the whole line. A placeholder is accepted:
 | A whole argument of any other program, also an option's value, but not joined to an option or after one that may take code | `mpv %f`, `ffmpeg -i %f out.mp4`, `pandoc -o out.pdf %f`, `nohup mpv "%f" &` |
 | `git add`, `blame`, `commit`, `diff`, `log`, `mv`, `restore`, `rm`, `show`, `status`, and the message of `git commit -m` | `git diff -- %f`, `git commit -m "Update %f"` |
 | After a script given to a shell or interpreter, with no option before the script | `python3 tool.py %f`, `sh script.sh %f`, `node x.js %f` |
-| After a shell's `-c` with fixed code in `'…'` that quotes its parameters (`"$1"`, `"$@"`; fish never splits them), as its positional parameters | `sh -c 'vim "$1"' _ %f`, `fish -c 'for f in $argv; echo $f; end' -- %s` |
+| After a shell's `-c` with fixed code in `'…'` that quotes every variable (`"$1"`, `"$@"`; fish never splits them), holds no `$(…)`, `[[`, `((` or sh `for`, and whose commands pass these rules themselves, as its positional parameters | `sh -c 'vim "$1"' _ %f`, `fish -c 'for f in $argv; echo $f; end' -- %s` |
 | The file itself, or a script run by its path, also behind `nohup`, `timeout`, `nice`, `sudo -u` | `./%f`, `~/bin/tool %f`, `timeout 30 %f` |
 | `$EDITOR` / `$VISUAL` | `$EDITOR %f` |
 | In a pipe, a `;`, `&&` or `\|\|` chain, a `( … )` or `{ …; }` group, or after a `$(…)` that holds no placeholder, when every command on the line is accepted | `ls %d \| sort`, `tar czf b-$(date +%F).tgz %s` |
@@ -190,7 +190,7 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 |---|---|
 | perl, in any form, anywhere on the command (`firejail perl …` too) | its `-n`, `-p`, `-a`, `-F`, `<>` and `readline` open a name with an `open` that runs `cmd\|` |
 | a shell or interpreter with an option before its script (`python3 -X dev x.py %f`), or a name in its code (`sh -c %f`, `python3 -c %f`) | the name would be code |
-| `watch`, `ssh`, `su`, `xargs`, `at`, `batch`, `tmux`, `screen`, `script`, `flock`, `sudo -s` or `-i`, `env -S`, `find -exec` or `-execdir`, and `nohup`, `timeout` or `nice` before one | they hand their words to a shell once more |
+| `watch`, `ssh`, `su`, `xargs`, `parallel`, `at`, `batch`, `tmux`, `screen`, `script`, `flock`, `swaymsg`, `i3-msg`, `hyprctl`, `adb`, `mosh`, `autossh`, `watchexec`, `hyperfine`, `sg`, `sudo -s` or `-i`, `env -S`, `find -exec` or `-execdir`, and `nohup`, `timeout` or `nice` before one | they hand their words to a shell once more |
 | `eval`, `source`, `.` | they run their words |
 | a program named by a variable or a pattern (`/bin/$X`, `python$V`, `/bin/s[h]`), `$EDITOR` and `$VISUAL` aside | which program runs cannot be told |
 | a name joined to an option (`mpv --script=%f`), or after an option that may take code (a short cluster with `c` or `e`, or a long one naming command, eval, exec, execute, expr, expression, script, run, init or rcfile: `foo -e %f`, `foo --run-script %f`), for a program Coxswain does not know | the option may run or load code |
@@ -200,6 +200,9 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | a name a terminal would run (`xterm -e %f`, `terminator -x %f`) | xterm hands it to `sh -c` |
 | a name after an option that re-reads its value: `--to-command`, `--use-compress-program`, `--pre`, `--compress-program`, `--pager`, `--rsh`, tar's `-I`, scp's `-S`, `-o ProxyCommand`, rsync's `-e`, or joined to `+` (`less +!%f`) | the value is split or handed to a shell |
 | a shell's `-c` code with an unquoted `$1` (`sh -c 'vim $1' _ %f`) | sh splits the name into words |
+| a `for` list or `set` taking a name when a variable on the line stands unquoted (`for f in %s; do tar tf $f; done`) | the variable splits the name; write `"$f"` |
+| `echo` or `printf` of a name into a pipe to a program that may read it as commands (`echo ".import %f t" \| sqlite3 db`) | a line break in the name starts a command |
+| a name run as the program in any other form than alone, `./%f` or `%d/%f` (`""%f`, `x%f`), or behind a wrapper option Coxswain does not know (`sudo --bogus %f`) | which program runs cannot be told; alone it is given as `./name` |
 | a name before a pipe into anything that names a shell (`… \| grep sh` too) | the text may be read as code |
 
 The safe form for anything refused: write a script of your own and run it as `./script.sh %f`
