@@ -117,8 +117,21 @@ pub(crate) fn spec_for(cfg: &crate::config::SearchConfig) -> Option<Spec> {
         return Some(Spec { id: builtin_id(), dir, dims: DIMS, pooling: crate::hub_models::Pooling::Mean, query: "query: ".into(), passage: "passage: ".into(), tokens: 512, memory: 0 });
     }
     let name = crate::hub_models::Embedding::parse(&cfg.meaning_builtin).ok()?;
+    // A name without a revision is none yet: which download it means could change with the
+    // folders, and the vectors with it. Settings always writes the revision.
+    name.revision.as_ref()?;
     let (dir, r) = crate::hub_models::embedding_in(&crate::models::folder()?, &name)?;
     Some(Spec { id: format!("builtin:{}@{}", r.repo, r.short()), dir, dims: r.dims, pooling: r.pooling, query: r.query, passage: r.passage, tokens: r.tokens, memory: r.memory })
+}
+
+/// Every model for the vectors downloaded from Hugging Face, as the settings name it
+/// (`owner/repository@revision`), the oldest first: a newer download of one is a choice of its
+/// own in the lists, and none is used until chosen.
+pub fn named_downloads() -> Vec<String> {
+    let Some(models) = crate::models::folder() else { return vec![] };
+    let mut all = crate::hub_models::all_in(&models, crate::hub_models::EMBED);
+    all.sort_by_key(|(_, r)| r.downloaded);
+    all.into_iter().map(|(_, r)| format!("{}@{}", r.repo, r.short())).collect()
 }
 
 /// Whether the model `cfg` names is downloaded.
@@ -153,10 +166,9 @@ pub fn download_for(cfg: &crate::config::SearchConfig, p: &Progress) -> io::Resu
         return download(p);
     }
     let name = crate::hub_models::Embedding::parse(&cfg.meaning_builtin).map_err(io::Error::other)?;
-    let (_, r) = crate::hub_models::download_embedding(&name.repo, false, p)?;
     match name.revision {
-        Some(rev) if !r.short().eq_ignore_ascii_case(&rev) => Err(io::Error::other(t!("models.hub_refused", "file" => cfg.meaning_builtin.as_str(), "why" => "that revision is not downloaded"))),
-        _ => Ok(()),
+        Some(rev) => crate::hub_models::download_embedding_at(&name.repo, &rev, p).map(|_| ()),
+        None => crate::hub_models::download_embedding(&name.repo, false, p).map(|_| ()),
     }
 }
 
@@ -1076,7 +1088,11 @@ impl Engine {
 
     fn is_e5(&self) -> bool {
         match self {
-            Engine::Builtin(e) => e.id().to_lowercase().contains("e5"),
+            // The repository's name, not the revision's hash, which can hold "e5" too.
+            Engine::Builtin(e) => {
+                let id = e.id().to_lowercase();
+                id.rsplit_once('@').map_or(id.as_str(), |(name, _)| name).contains("e5")
+            }
             Engine::Server(s) => s.model.contains("e5"),
         }
     }
@@ -1166,6 +1182,11 @@ fn server_id(openai: bool, model: &str) -> String {
     } else {
         format!("ollama:{model}:latest")
     }
+}
+
+/// Whether an engine id is a model the user named from Hugging Face (`builtin:owner/repo@rev`).
+pub fn is_named_id(id: &str) -> bool {
+    id.strip_prefix("builtin:").is_some_and(|m| m.contains('/'))
 }
 
 /// Whether two engine ids name the same model, ids saved before tags were added included.

@@ -252,7 +252,10 @@ fn extras(hub: &str, repo: &str, revision: &str, files: &[HubFile]) -> Result<Ex
         // Transformer, Pooling and Normalize are what Coxswain runs; a Dense layer (LaBSE) or any
         // other would change the vectors, which would then not be the model's.
         let m = json(f)?;
-        for module in m.as_array().into_iter().flatten().take(16) {
+        if m.as_array().is_some_and(|a| a.len() > 16) {
+            return Err(refused(MODULES, "more than 16 modules"));
+        }
+        for module in m.as_array().into_iter().flatten() {
             let kind = module["type"].as_str().unwrap_or_default().rsplit('.').next().unwrap_or_default();
             if !["Transformer", "Pooling", "Normalize"].contains(&kind) {
                 return Err(refused(MODULES, format!("a {kind} layer, which Coxswain does not run")));
@@ -333,6 +336,18 @@ pub(crate) fn safetensors_values(head: &[u8], file_len: u64) -> Result<(u64, Vec
     ranges.sort_unstable();
     if ranges.windows(2).any(|w| w[1].0 < w[0].1) {
         return Err("tensors share bytes".into());
+    }
+    // The tensors fill the file: a few small ones in a file of gigabytes is no model, and the
+    // download would be the gigabytes.
+    let mut end = 0u64;
+    for (from, to) in &ranges {
+        if *from != end {
+            return Err("tensors leave gaps in the file".into());
+        }
+        end = *to;
+    }
+    if end != data {
+        return Err("the file is longer than its tensors".into());
     }
     Ok((values, words))
 }
@@ -567,6 +582,23 @@ pub fn download_embedding(repo: &str, newer: bool, p: &Progress) -> io::Result<(
     download_embedding_from(&crate::meaning::hub(), &models, repo, newer, p)
 }
 
+/// The download of `repo` at `revision` (the eight characters the settings hold): there already,
+/// or the newest when that is it. An older one cannot be fetched again: the Hub's listing gives
+/// the newest only, so the user is told, and nothing is downloaded.
+pub fn download_embedding_at(repo: &str, revision: &str, p: &Progress) -> io::Result<(PathBuf, Record)> {
+    let models = crate::models::folder().ok_or_else(|| io::Error::other("no cache folder"))?;
+    let name = Embedding { repo: repo.into(), revision: Some(revision.into()) };
+    if let Some(have) = embedding_in(&models, &name) {
+        return Ok(have);
+    }
+    let hub = crate::meaning::hub();
+    let (newest_revision, _) = newest(&hub, repo)?;
+    if !newest_revision.to_lowercase().starts_with(&revision.to_lowercase()) {
+        return Err(io::Error::other(t!("models.hub_refused", "file" => format!("{repo}@{revision}"), "why" => format!("that revision is gone from this computer and the Hub's newest is {}: choose the model again in Settings; its vectors are made again", &newest_revision[..8.min(newest_revision.len())]))));
+    }
+    download_embedding_from(&hub, &models, repo, false, p)
+}
+
 pub(crate) fn download_embedding_from(hub: &str, models: &Path, repo: &str, newer: bool, p: &Progress) -> io::Result<(PathBuf, Record)> {
     let have = embeddings_of(models, repo);
     if let Some(first) = have.first().filter(|_| !newer) {
@@ -734,6 +766,10 @@ mod tests {
         assert!(safetensors_values(&past, past.len() as u64).is_err());
         let shared = with(&|h| h["embeddings.LayerNorm.bias"]["data_offsets"] = h["embeddings.LayerNorm.weight"]["data_offsets"].clone());
         assert!(safetensors_values(&shared, shared.len() as u64).is_err());
+        // A file longer than its tensors is no model: the download would be the rest.
+        let mut long = file.clone();
+        long.extend_from_slice(&[0u8; 64]);
+        assert!(safetensors_values(&long, long.len() as u64).is_err());
         let odd = with(&|h| h["embeddings.LayerNorm.bias"]["dtype"] = "F8_E4M3".into());
         assert!(safetensors_values(&odd, odd.len() as u64).is_err());
     }
@@ -777,8 +813,7 @@ mod tests {
             let (url, asked) = hub(vec![("org/x", "aaaaaaaa11", files)]);
             let models = scratch(name);
             let e = download_embedding_from(&url, &models, "org/x", false, &Progress::default()).unwrap_err().to_string();
-            let weights_asked = asked.try_iter().any(|p| p.ends_with("model.safetensors") && false);
-            assert!(!weights_asked && !models.exists() || std::fs::read_dir(&models).map_or(true, |mut d| d.next().is_none()), "{name}: something was downloaded");
+            assert!(!models.exists() || std::fs::read_dir(&models).map_or(true, |mut d| d.next().is_none()), "{name}: something was downloaded");
             let _ = std::fs::remove_dir_all(&models);
             e
         };

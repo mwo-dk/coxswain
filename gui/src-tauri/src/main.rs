@@ -1348,6 +1348,8 @@ struct MeaningStatus {
     error: Option<String>,
     /// What to type for a model from Hugging Face, and what choosing one costs.
     hub_hint: String,
+    default_size: u64,
+    named: Vec<String>,
     /// The same for a Whisper model.
     whisper_hint: String,
 }
@@ -1369,6 +1371,8 @@ async fn meaning_status(ctx: tauri::State<'_, Ctx>) -> Res<MeaningStatus> {
             downloading,
             error,
             hub_hint: coxswain_core::hub_models::embedding_hint(&cfg),
+            default_size: coxswain_core::meaning::size(),
+            named: coxswain_core::meaning::named_downloads(),
             whisper_hint: coxswain_core::hub_models::whisper_hint(&cfg),
         })
     })

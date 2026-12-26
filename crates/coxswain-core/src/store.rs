@@ -120,6 +120,10 @@ impl Away {
 /// Bumped when the tables change, and when the readers learn formats: files the store has
 /// marked as without text are only read again when they change.
 const VERSION: i32 = 6;
+/// The version of a store whose vectors were made by a model the user named from Hugging Face.
+/// It reads like `VERSION`, but an older Coxswain refuses it, so one that knows no such model
+/// never takes it for the default one and throws the vectors away.
+const NAMED: i32 = 7;
 /// A snippet marks the words it found with these; the apps turn them into a highlight.
 pub const MARK: (char, char) = ('\u{1}', '\u{2}');
 /// Seconds a file stays unchanged before it gets its vectors: one an app keeps saving
@@ -333,13 +337,13 @@ impl Store {
         let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))?;
         // A newer Coxswain made this store: an older one never throws it away, it leaves it
         // alone, so going back to the newer version finds everything it had read.
-        if version > VERSION {
+        if version > NAMED {
             return Err(rusqlite::Error::SqliteFailure(
                 rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
-                Some(format!("made by a newer Coxswain (store version {version}, this one reads {VERSION}): kept as it is; update Coxswain to search inside files")),
+                Some(format!("made by a newer Coxswain (store version {version}, this one reads {NAMED}): kept as it is; update Coxswain to search inside files")),
             ));
         }
-        if version != VERSION {
+        if version != VERSION && version != NAMED {
             db.execute_batch("DROP TABLE IF EXISTS files; DROP TABLE IF EXISTS text; DROP TABLE IF EXISTS skipped; DROP TABLE IF EXISTS hashes; DROP TABLE IF EXISTS roots; DROP TABLE IF EXISTS meta; DROP TABLE IF EXISTS chunks; DROP TABLE IF EXISTS errors; DROP TABLE IF EXISTS positions; DROP TABLE IF EXISTS slow;")?;
             db.pragma_update(None, "user_version", VERSION)?;
         }
@@ -2640,6 +2644,8 @@ impl Store {
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_model', ?1)",
             [id],
         )?;
+        // A named model's vectors mark the store so an older Coxswain leaves it alone.
+        db.pragma_update(None, "user_version", if crate::meaning::is_named_id(id) { NAMED } else { VERSION })?;
         // The digest is always the one of the model now in use: one left from a model before
         // would let a third model with that digest keep vectors that are not its own (#963).
         match digest {
@@ -6297,7 +6303,7 @@ mod tests {
             "INSERT INTO errors VALUES (0, NULL, 'old'); INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00');",
         )
         .unwrap();
-        old.pragma_update(None, "user_version", VERSION + 1)
+        old.pragma_update(None, "user_version", NAMED + 1)
             .unwrap();
         drop(old);
         let err = Store::open(&d.join("search.db")).err().expect("a newer store is refused");
@@ -6309,7 +6315,7 @@ mod tests {
                 newer.query_row("SELECT count(*) FROM errors", [], |r| r.get::<_, i64>(0)).unwrap(),
                 newer.query_row("SELECT count(*) FROM chunks", [], |r| r.get::<_, i64>(0)).unwrap(),
             ),
-            (VERSION + 1, 1, 1),
+            (NAMED + 1, 1, 1),
             "the newer store keeps its version and its rows"
         );
 
@@ -8779,6 +8785,14 @@ mod tests {
             (1, 0),
             "another model: the vectors go"
         );
+        // A model named from Hugging Face marks the store so an older Coxswain leaves it alone;
+        // the default one's id takes the mark off again.
+        let version = || store.db.lock().unwrap().pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0)).unwrap();
+        store.model_is("builtin:org/bge@aaaaaaaa", None).unwrap();
+        assert_eq!(version(), NAMED);
+        store.model_is("builtin:multilingual-e5-small@614241f6", None).unwrap();
+        assert_eq!(version(), VERSION);
+        store.model_is("ollama:nomic-embed-text:latest", Some("sha256:2")).unwrap();
         // An Ollama model, then one without a digest (built in), then the first again: the
         // vectors made between are that model's, and go (#963).
         vectors();

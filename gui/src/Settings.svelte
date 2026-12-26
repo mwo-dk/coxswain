@@ -419,10 +419,11 @@
     whisperHub = false;
     set("whisper_model", name);
   }
-  function pickEmbed(value) {
+  function pickEmbed(el) {
+    const value = el.value;
     embedHub = value === HUB;
     if (embedHub) return;
-    setVectors(null, "meaning_builtin", value);
+    setVectors(el, "meaning_builtin", value);
   }
   async function embedDownload() {
     embedSaid = "";
@@ -507,7 +508,14 @@
   // A change of the vectors' model reads every file's meaning again: said, and confirmed, first.
   let vectorsChange = $state(null);
   async function setVectors(el, name, value) {
-    const why = await invoke("meaning_change", { name, value }).catch(() => null);
+    let why;
+    try {
+      why = await invoke("meaning_change", { name, value });
+    } catch (e) {
+      // Not saved unasked: the change could not be weighed.
+      if (el) el.value = s[name];
+      return void (error = String(e));
+    }
     if (!why) return set(name, value);
     vectorsChange = { why, go: () => set(name, value), keep: () => { if (el) el.value = s[name]; } };
   }
@@ -1068,7 +1076,7 @@
             {@render field("search_meaning", meaningSwitch)}
             {#snippet engine()}
               <select id="in-meaning_engine" value={s.meaning_engine} onchange={(e) => setVectors(e.currentTarget, "meaning_engine", e.currentTarget.value)}>
-                <option value="builtin">{t("settings.meaning_builtin", { size: size(meaning?.size ?? 0) })}</option>
+                <option value="builtin">{t("settings.meaning_builtin", { size: size(meaning?.default_size ?? 0) })}</option>
                 <option value="ollama">Ollama</option>
                 <option value="openai">{t("settings.meaning_openai")}</option>
               </select>
@@ -1076,9 +1084,10 @@
             {@render field("meaning_engine", engine)}
             {#if !server}
               {#snippet builtinModel()}
-                <select id="in-meaning_builtin" value={embedHub ? HUB : s.meaning_builtin} onchange={(e) => pickEmbed(e.currentTarget.value)}>
-                  <option value="">{t("settings.meaning_builtin", { size: size(meaning?.size ?? 0) })}</option>
-                  {#if s.meaning_builtin}<option value={s.meaning_builtin}>{s.meaning_builtin}</option>{/if}
+                <select id="in-meaning_builtin" value={embedHub ? HUB : s.meaning_builtin} onchange={(e) => pickEmbed(e.currentTarget)}>
+                  <option value="">{t("settings.meaning_builtin", { size: size(meaning?.default_size ?? 0) })}</option>
+                  {#each meaning?.named ?? [] as n (n)}<option value={n}>{n}</option>{/each}
+                  {#if s.meaning_builtin && !(meaning?.named ?? []).includes(s.meaning_builtin)}<option value={s.meaning_builtin}>{s.meaning_builtin}</option>{/if}
                   <option value={HUB}>{t("settings.hub_other")}</option>
                 </select>
                 {#if embedHub}

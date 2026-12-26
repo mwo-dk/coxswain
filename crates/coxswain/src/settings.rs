@@ -804,9 +804,11 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
         // The model the search started with, the model named now (a download), a new name typed.
         "meaning_builtin" => {
             let mut v = vec![(String::new(), t!("settings.meaning_builtin", "size" => cs::human(coxswain_core::meaning::size())))];
-            if !cfg.search.meaning_builtin.is_empty() {
-                v.push((cfg.search.meaning_builtin.clone(), cfg.search.meaning_builtin.clone()));
+            let mut named = coxswain_core::meaning::named_downloads();
+            if !cfg.search.meaning_builtin.is_empty() && !named.contains(&cfg.search.meaning_builtin) {
+                named.push(cfg.search.meaning_builtin.clone());
             }
+            v.extend(named.into_iter().map(|n| (n.clone(), n)));
             v.push((HUB.to_string(), t!("settings.hub_other")));
             v
         }

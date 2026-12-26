@@ -175,8 +175,10 @@ every file's vectors again. That is never a side effect:
 - The older versions stay on the disk until you delete them, and nothing about them is thrown
   away by an update. When you do choose another model, the files' old vectors go as the new
   model starts and each file gets new ones in the background, the most recently changed first;
-  search by words works all the while. Going back to an older Coxswain that has no such setting
-  makes it use the model the search began with, which reads every file again too.
+  search by words works all the while. Once vectors of a named model are stored, an older
+  Coxswain that knows no such setting leaves the store as it is (*made by a newer Coxswain … kept
+  as it is*): search inside files waits until you update it, and it never throws those vectors
+  away.
 - `coxswain --meaning builtin default` (or the first entry of the list) goes back to the model the
   search began with, which asks the same question.
 
