@@ -255,7 +255,7 @@ Chat models write Markdown, with formulas in LaTeX. Both apps show what it means
 
 | Item (*Settings → Finding files → Details*) | Key | Type, default | Does |
 |---|---|---|---|
-| *Chat model* | `[search] ask_model` | string, `""` | The model that writes the answers: a server's (`qwen3:8b`) or a built-in one (`builtin:qwen3-1.7b`, `builtin:qwen3-4b`, `builtin:qwen3-14b`, [Ask without a server](ask-builtin.md)). Empty: Ask is not set up |
+| *Chat model* | `[search] ask_model` | string, `""` | The model that writes the answers: a server's (`qwen3:8b`) or a built-in one (`builtin:qwen3-1.7b`, `builtin:qwen3-4b`, `builtin:qwen3-14b`, or any GGUF file on Hugging Face as `builtin:owner/repository/file.gguf`, [Ask without a server](ask-builtin.md)). Empty: Ask is not set up |
 | *Chat model*, the list | none | | Every model Ask can take, by where it runs, the recommended one and those *slow here* marked; a built-in one is downloaded when picked. Deleting is under [Built-in models](models.md) |
 | *Chat server* | `[search] ask_url` | string, `""` | The address of a server that only chats; empty: Ask uses the server that makes the vectors ([A chat-only server](#a-chat-only-server)) |
 | *Chat server speaks* | `[search] ask_engine` | `"openai"` / `"ollama"`, `"openai"` | What the chat server speaks; used only when *Chat server* is set |
@@ -436,7 +436,9 @@ disk.
 
 Yes: choose the [built-in chat model](ask-builtin.md) in step 4 of the guide, or in the
 *Chat model* list in Settings, or run `coxswain --meaning ask builtin:qwen3-1.7b`. It is downloaded
-once (1.0 GB) and runs on a Mac's GPU, or slowly on the processor elsewhere.
+once (1.0 GB) and runs on a Mac's GPU, or slowly on the processor elsewhere. Any other GGUF model
+on Hugging Face of an architecture it runs can be named instead ([Any model from Hugging
+Face](ask-builtin.md#any-model-from-hugging-face)).
 
 #### How do I switch Ask to another model?
 

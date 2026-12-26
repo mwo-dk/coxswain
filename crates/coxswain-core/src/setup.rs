@@ -1438,7 +1438,7 @@ pub fn better_ask<'a>(
 /// of experts that is, else the smallest larger one. Its size as the server says, else as its
 /// name says, else, for the model the hardware advice names (`hint`), the advice's.
 fn larger(f: &Found, m: &crate::chat::Model, hint: &str) -> Option<(String, bool)> {
-    let mine = size(m.id).0?;
+    let mine = size(&m.id).0?;
     let hint = hint.to_lowercase();
     f.models
         .iter()
@@ -1579,13 +1579,13 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
     let mut out = vec![];
     if let Some(m) = crate::chat::of(&cfg.ask_model) {
         let hint = advise(&look.machine, &look.found).chat;
-        let slow = match first(m) {
+        let slow = match first(&m) {
             Some(s) => t!("ask.poor_cpu", "model" => m.name, "seconds" => seconds(s)),
             None => t!("ask.poor_cpu_unknown", "model" => m.name),
         };
         let short = t!("find.ask_slow", "model" => m.name);
         let mut changes = serde_json::Map::new();
-        match better_ask(m, metal, first, &ask_servers(cfg, look), &hint) {
+        match better_ask(&m, metal, first, &ask_servers(cfg, look), &hint) {
             None => {}
             Some(Better::Server { found, model, sure }) => {
                 let key = if sure {
@@ -1674,7 +1674,7 @@ fn poor_at(cfg: &crate::config::SearchConfig, look: &Look, metal: bool) -> Vec<P
     if !cfg.ask_code_model.is_empty() && cfg.ask_code_model != cfg.ask_model {
         let advice = code_advice_at(cfg, look, metal);
         let builtin_slow = crate::chat::of(&cfg.ask_code_model)
-            .is_some_and(|m| !metal && first(m).is_none_or(|s| s >= crate::chat::QUICK));
+            .is_some_and(|m| !metal && first(&m).is_none_or(|s| s >= crate::chat::QUICK));
         if advice.slow.contains(&cfg.ask_code_model) || builtin_slow {
             let text = if builtin_slow {
                 t!("setup.code_poor_cpu", "model" => crate::chat::shown(&cfg.ask_code_model))
@@ -2085,10 +2085,21 @@ pub fn ask_choices(cfg: &crate::config::SearchConfig, look: Option<&Look>) -> Ve
     };
     let quicker = card && !models.is_empty();
     let cpu_only = cfg.meaning_device == "cpu";
+    // The suggestions for this machine, then the models the user named that are downloaded,
+    // and the one Ask is set to when it is named but not downloaded (yet).
+    let mut mine: Vec<crate::chat::Model> = crate::chat::named();
+    if let Some(m) = crate::chat::of(&cfg.ask_model).filter(|m| m.is_named() && !mine.iter().any(|x| x.id == m.id)) {
+        mine.push(m.into_owned());
+    }
     let builtin = crate::chat::fitting(ram_gb())
+        .map(std::borrow::Cow::Borrowed)
+        .chain(mine.into_iter().map(std::borrow::Cow::Owned))
         .map(|m| {
-            let first = crate::chat::estimate(m, cpu_only, false).map(|e| e.first);
-            let mut label = format!("{} · {}", m.name, crate::settings::human(m.size()));
+            let first = crate::chat::estimate(&m, cpu_only, false).map(|e| e.first);
+            let mut label = m.name.to_string();
+            if m.size() > 0 {
+                label = format!("{label} · {}", crate::settings::human(m.size()));
+            }
             if let Some(s) = first {
                 label = format!(
                     "{label} · {}",
@@ -3210,7 +3221,7 @@ mod tests {
         let ollama = ollama();
         let (small, large) = (&MODELS[0], &MODELS[2]);
         let first = |m: &crate::chat::Model| {
-            Some(match m.id {
+            Some(match m.id.as_ref() {
                 "qwen3-14b" => 110.0,
                 "qwen3-4b" => 30.0,
                 _ => 8.0,

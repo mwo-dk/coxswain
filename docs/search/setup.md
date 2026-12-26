@@ -142,7 +142,10 @@ app all steps are on one page; the terminal app asks them in order.
    Ollama here with the built-in vectors), and the [built-in chat models](ask-builtin.md) under
    *Built in · on the CPU*: *Qwen3 1.7B, built in (1.0 GB download, on the CPU; nothing leaves
    the machine)*, *Qwen3 4B Instruct, built in (2.3 GB …)* with 16 GB of memory or more and
-   *Qwen3 14B, built in (8.4 GB …)* with 32 GB or more. **Recommended** goes to a server's model
+   *Qwen3 14B, built in (8.4 GB …)* with 32 GB or more: suggestions for the machine, never forced.
+   Any other GGUF model on Hugging Face can be named in Settings instead ([Any model from Hugging
+   Face](ask-builtin.md#any-model-from-hugging-face)); a model you named and downloaded is listed
+   here too. **Recommended** goes to a server's model
    when the server runs its models on the graphics card: it beats any built-in model on the
    processor, which then says *slow here*. Without one, the built-in model for this machine is
    recommended when it suits it: always on a Mac's GPU, on a processor only when it is quick

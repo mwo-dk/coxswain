@@ -106,6 +106,10 @@ candle-transformers = "0.11.0"
 # candle-core turns on its `onig` regex backend (Oniguruma, C; it builds under musl-tools), so the
 # pure-Rust `fancy-regex` backend would only be dead code next to it. 0.22 is what candle-core wants.
 tokenizers = { version = "0.23", default-features = false, features = ["onig"] }
+# A named built-in chat model's own chat template (Jinja, from its GGUF file), run as Hugging
+# Face's tools run it: Python's string methods through pycompat. Pure Rust.
+minijinja = { version = "3", features = ["json", "loop_controls", "fuel"] }
+minijinja-contrib = { version = "3", default-features = false, features = ["pycompat"] }
 sha2 = "0.11.1"
 hmac = "0.13"
 # The key of an old .xls locked with Excel's default password (decrypt only).

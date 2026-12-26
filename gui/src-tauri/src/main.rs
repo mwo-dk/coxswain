@@ -1370,7 +1370,7 @@ type ChatDownload = (String, Arc<coxswain_core::meaning::Progress>, Option<Strin
 struct ChatModel {
     /// Its `ask_model`.
     key: String,
-    name: &'static str,
+    name: String,
     size: u64,
     /// GB of memory it needs.
     ram: u64,
@@ -1398,6 +1398,8 @@ struct ChatStatus {
     code_why: String,
     /// Whether Ask's context fits the server's model: the line and the value **Use …** sets.
     context: coxswain_core::setup::ContextAdvice,
+    /// What to type for a model from Hugging Face, and where it comes from and goes.
+    hub_hint: String,
 }
 
 /// The probes (memory, the model servers, the files) run on a blocking thread.
@@ -1418,7 +1420,7 @@ async fn chat_status(ctx: tauri::State<'_, Ctx>) -> Res<ChatStatus> {
         let suggested = chat::suggest(ram, cpu_only);
         let look = coxswain_core::setup::look(false);
         let models = chat::fitting(ram)
-            .map(|m| ChatModel { key: m.key(), name: m.name, size: m.size(), ram: m.ram, installed: m.installed(), suggested: suggested.is_some_and(|s| std::ptr::eq(m, s)), estimate: chat::estimate(m, cpu_only, true).map(|e| e.text()) })
+            .map(|m| ChatModel { key: m.key(), name: m.name.to_string(), size: m.size(), ram: m.ram, installed: m.installed(), suggested: suggested.is_some_and(|s| std::ptr::eq(m, s)), estimate: chat::estimate(m, cpu_only, true).map(|e| e.text()) })
             .collect();
         Ok(ChatStatus {
             models,
@@ -1430,6 +1432,7 @@ async fn chat_status(ctx: tauri::State<'_, Ctx>) -> Res<ChatStatus> {
             code_groups: coxswain_core::setup::code_choices(&cfg, look.as_deref()),
             code_why: coxswain_core::setup::code_advice(&cfg, look.as_deref()).why,
             context: coxswain_core::setup::context_advice(&cfg, look.as_deref()),
+            hub_hint: coxswain_core::chat_hub::hint(&cfg),
         })
     })
     .await
@@ -1490,6 +1493,21 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
     .await?;
     let human = coxswain_core::settings::human;
     match what.as_str() {
+        // A newer version of a model named from Hugging Face, beside the one there.
+        "update" => {
+            // One download at a time: the one under way keeps its progress and its Cancel.
+            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+                return Ok(String::new());
+            }
+            let e = all.into_iter().find(|e| e.id == id).ok_or_else(|| coxswain_core::t!("models.no_such", "name" => id))?;
+            let p = Arc::new(coxswain_core::meaning::Progress::default());
+            let key = models::named_of(&e).map(|m| m.key()).unwrap_or_default();
+            *ctx.chat.lock().map_err(|e| e.to_string())? = Some((key, p.clone(), None));
+            let said = blocking(move || models::update(&e, &p)).await;
+            *ctx.chat.lock().map_err(|e| e.to_string())? = None;
+            index.unload();
+            said
+        }
         "unload" => {
             index.unload();
             Ok(coxswain_core::t!("models.unloaded", "model" => all.iter().find(|e| e.id == id).map_or(id.as_str(), |e| e.name.as_str())))
@@ -1526,12 +1544,26 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
     }
 }
 
+/// The GGUF files of the Hugging Face repository `repo` the built-in models can take, with
+/// their sizes, smallest first: Settings → Ask → *A model from Hugging Face*. Asked only when
+/// the user lists them.
+#[tauri::command]
+async fn hub_files(repo: String) -> Res<Vec<(String, u64)>> {
+    blocking(move || {
+        let name = coxswain_core::chat_hub::Name::parse(&repo)?;
+        Ok(coxswain_core::chat_hub::gguf_files(&name.repo)?.into_iter().map(|f| (format!("{}{}/{}", coxswain_core::chat::PREFIX, name.repo, f.name), f.size)).collect())
+    })
+    .await
+}
+
 /// "download" the built-in chat model `model`, then make it Ask's (the page hears
 /// `config-changed`); "cancel" the download; "remove" it, and turn Ask off if it was Ask's.
 #[tauri::command]
 async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     use std::sync::atomic::Ordering;
-    let m = coxswain_core::chat::of(&model).ok_or_else(|| format!("no built-in model {model}"))?;
+    let m = coxswain_core::chat::of(&model).ok_or_else(|| coxswain_core::chat_hub::Name::parse(&model).err().unwrap_or_else(|| format!("no built-in model {model}")))?.into_owned();
+    // Saved as the model's own key: a pasted address of a file becomes `builtin:owner/repo/file`.
+    let model = m.key();
     let use_it = move |app: &tauri::AppHandle, value: &str| -> Res<()> {
         let cfg = coxswain_core::settings::save(serde_json::json!({ "ask_model": value }).as_object().expect("an object"))?;
         *app.state::<Ctx>().cfg.write().map_err(|e| e.to_string())? = cfg;
@@ -1540,6 +1572,10 @@ async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: ta
     };
     match what.as_str() {
         "download" => {
+            // One download at a time: the one under way keeps its progress and its Cancel.
+            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+                return Ok(());
+            }
             let p = Arc::new(coxswain_core::meaning::Progress::default());
             *ctx.chat.lock().map_err(|e| e.to_string())? = Some((model.clone(), p.clone(), None));
             std::thread::spawn(move || {
@@ -1755,6 +1791,10 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
     };
     match what.as_str() {
         "download" => {
+            // One download at a time: the one under way keeps its progress and its Cancel.
+            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+                return Ok(());
+            }
             let p = Arc::new(coxswain_core::meaning::Progress::default());
             *ctx.meaning.lock().map_err(|e| e.to_string())? = Some((p.clone(), None));
             let (app, index) = (app.clone(), ctx.index.clone());
@@ -3435,7 +3475,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
-            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, disk_health, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
+            get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, hub_files, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, disk_health, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
@@ -3743,7 +3783,7 @@ mod tests {
         "drawio_thumbnail", "gpx_map", "dupes_scan", "preview_web", "dupes_progress", "dupes_cancel", "space_scan", "space_progress", "space_cancel", "space_view", "space_info",
         "space_toward", "space_gone", "space_close", "search_status", "search_level", "guide_seen", "nerd_font", "copy_text", "features", "settings_find", "open_docs",
         "manual_open", "manual_contents", "manual_page", "manual_follow", "manual_search", "manual_translator", "manual_cached", "manual_translate", "manual_translate_stop",
-        "models_list", "disk_list", "own_store", "sums_algos", "sums_verify", "work_progress", "work_stop", "transcribe_plan", "transcript", "whisper_models", "split_sizes",
+        "models_list", "hub_files", "disk_list", "own_store", "sums_algos", "sums_verify", "work_progress", "work_stop", "transcribe_plan", "transcript", "whisper_models", "split_sizes",
         "split_size", "join_plan", "remote_progress", "remote_stop", "pick_choose", "pick_save",
     ];
 
