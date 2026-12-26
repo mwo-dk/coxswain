@@ -70,7 +70,9 @@ unpacked from one part of a zipped document (`.docx`, `.xlsx`, `.epub` …), whi
 setting. Word, OpenDocument, spreadsheet
 (`.xlsx`, `.xlsm`, `.xlsb`, `.ods`) and presentation files are read as they are unpacked, never a
 whole part in memory: one with a 60 MB part takes about 10 to 20 MB to read, where it took 25 to
-95 MB. An old `.xls` is read record by record from the file, a sheet where it lies, never the
+95 MB. One piece of a part's XML (a cell's text, a note, a tag) is held to 64 MB at most, with
+[Long files](long-files.md) set to *Everything* too: past that, the part ends there.
+An old `.xls` is read record by record from the file, a sheet where it lies, never the
 whole file in memory. A web page and each chapter of a book are read as they come: a 60 MB page
 or chapter takes a few megabytes, where it took about 65 MB.
 
