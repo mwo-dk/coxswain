@@ -821,6 +821,8 @@ impl Index {
         }
         let mut buf = vec![];
         file.read_to_end(&mut buf)?;
+        // Closed before the parse: on Windows an open file cannot be replaced by `save`.
+        drop(file);
         let mut r = Reader { buf: &buf, at: 0 };
         if r.take(8)? != MAGIC {
             return Err(r.bad());
@@ -882,7 +884,8 @@ impl Index {
                 && (n.parent == NONE || (n.parent as usize) < i)
                 && if i == 0 { n.off == 0 } else { n.off > nodes[i - 1].off }
         };
-        if !nodes.iter().enumerate().all(sound) {
+        // No names without nodes: a search's hit in them would find no node.
+        if !nodes.iter().enumerate().all(sound) || (nodes.is_empty() && !names.is_empty()) {
             return Err(r.bad());
         }
         let mut lower = Vec::with_capacity(names.len());
@@ -982,9 +985,12 @@ pub struct Facts {
     /// The folders with the most entries below them, most first: a folder that is mostly one of
     /// its own folders gives way to that one.
     pub largest: Vec<(PathBuf, usize)>,
-    /// Folders holding `.nosearch`: named here, their text not read.
+    /// Folders holding `.nosearch`: named here, their text not read. `NOSEARCH_MOST` at most.
     pub nosearch: Vec<PathBuf>,
 }
+
+/// The most folders holding `.nosearch` that `Facts` names.
+const NOSEARCH_MOST: usize = 100;
 
 impl Index {
     /// The facts of the index in `path`: an error when it is no index.
@@ -1026,7 +1032,8 @@ impl Index {
             if node.parent == NONE {
                 continue;
             }
-            if ix.name(i as u32) == b".nosearch" {
+            // Each path is a walk to the root: a crafted chain of them must not cost its square.
+            if f.nosearch.len() < NOSEARCH_MOST && ix.name(i as u32) == b".nosearch" {
                 f.nosearch.extend(ix.path(node.parent));
             }
             match node.flags & DIR != 0 {
@@ -2034,23 +2041,26 @@ mod tests {
         fs::remove_dir_all(d).unwrap();
     }
 
-    /// An index file of `n` folders each in the one before, the first an archive.
-    fn chain(n: u32) -> Vec<u8> {
+    /// An index file of `n` folders named `name` (one letter or `.nosearch`), each in the one
+    /// before, the first an archive.
+    fn chain(n: u32, name: &str) -> Vec<u8> {
+        let step = name.len() as u32 + 1;
         let mut b = MAGIC.to_vec();
         for s in ["/r", ""] {
             b.extend_from_slice(&(s.len() as u32).to_le_bytes());
             b.extend_from_slice(s.as_bytes());
         }
         b.extend_from_slice(&n.to_le_bytes());
-        b.extend_from_slice(&(n * 2).to_le_bytes());
+        b.extend_from_slice(&(n * step).to_le_bytes());
         for i in 0..n {
             b.extend_from_slice(&(if i == 0 { NONE } else { i - 1 }).to_le_bytes());
-            b.extend_from_slice(&(i * 2).to_le_bytes());
-            b.extend_from_slice(&1u16.to_le_bytes());
+            b.extend_from_slice(&(i * step).to_le_bytes());
+            b.extend_from_slice(&(step as u16 - 1).to_le_bytes());
             b.extend_from_slice(&[if i == 0 { DIR | ARC } else { DIR }, 0]);
         }
         for _ in 0..n {
-            b.extend_from_slice(b"a\0");
+            b.extend_from_slice(name.as_bytes());
+            b.push(0);
         }
         b
     }
@@ -2063,15 +2073,26 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         let (short, long) = (d.join("short.bin"), d.join("long.bin"));
-        fs::write(&short, chain(20_000)).unwrap();
-        fs::write(&long, chain(160_000)).unwrap();
-        let f = Index::facts(&short).unwrap();
-        assert_eq!((f.archives, f.inside, f.folders), (1, 19_999, 19_999));
-        crate::assert_costs_at_most(
-            20,
-            || drop(Index::facts(&short).unwrap()),
-            || drop(Index::facts(&long).unwrap()),
-        );
+        // Plain names, and every one `.nosearch`, whose folders are named by their paths.
+        for name in ["a", ".nosearch"] {
+            fs::write(&short, chain(10_000, name)).unwrap();
+            fs::write(&long, chain(80_000, name)).unwrap();
+            let f = Index::facts(&short).unwrap();
+            assert_eq!((f.archives, f.inside, f.folders), (1, 9_999, 9_999));
+            assert!(f.nosearch.len() <= NOSEARCH_MOST);
+            crate::assert_costs_at_most(
+                20,
+                || drop(Index::facts(&short).unwrap()),
+                || drop(Index::facts(&long).unwrap()),
+            );
+        }
+        // Names but no node to hold them.
+        let mut empty = chain(0, "a");
+        let at = empty.len() - 4;
+        empty[at..].copy_from_slice(&4u32.to_le_bytes());
+        empty.extend_from_slice(b"abc\0");
+        fs::write(&short, &empty).unwrap();
+        assert!(Index::load(&short).is_err());
         fs::remove_dir_all(d).unwrap();
     }
 
