@@ -349,8 +349,43 @@ pub(crate) static SERVING: AtomicBool = AtomicBool::new(false);
 /// A request longer than this is nobody's: the connection is dropped, so a stray process on the
 /// machine cannot make the helper swallow memory.
 const LINE_MAX: u64 = 1 << 20;
-/// How long a connection has to say hello; an app does so at once.
+/// How long a connection has, in all, to say hello; an app does so at once. A deadline, not a
+/// wait for each read: a stranger sending a byte now and then is cut off all the same.
 const HELLO_WAIT: Duration = Duration::from_secs(5);
+/// The longest hello: a token, a version and a number.
+const HELLO_MAX: u64 = 4 << 10;
+/// Connections that have not said hello, at most: one more is closed as it comes, so another
+/// program on the machine cannot take all the helper's threads and descriptors.
+const UNGREETED_MOST: usize = 16;
+
+/// One connection that has not said hello yet, counted while it lives.
+struct Ungreeted(Arc<AtomicUsize>);
+
+impl Drop for Ungreeted {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A connection whose every read gets only what is left of the time until `until`, while that
+/// is set; then it times out without reading.
+struct Until {
+    stream: TcpStream,
+    until: Option<Instant>,
+}
+
+impl Read for Until {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(until) = self.until {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.stream.set_read_timeout(Some(left))?;
+        }
+        self.stream.read(buf)
+    }
+}
 
 /// 128 bits from the system's random source, as hex.
 fn token() -> String {
@@ -577,8 +612,23 @@ fn serve_in(
             last.clone(),
             text_roots.clone(),
         );
+        let ungreeted = Arc::new(AtomicUsize::new(0));
         std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
+            for stream in listener.incoming() {
+                let stream = match stream {
+                    Ok(stream) => stream,
+                    // Out of descriptors, mostly: some come back as connections end.
+                    Err(_) => {
+                        std::thread::sleep(Duration::from_millis(100));
+                        continue;
+                    }
+                };
+                // Enough strangers wait at the door already: this one is closed at once.
+                if ungreeted.fetch_add(1, Ordering::SeqCst) >= UNGREETED_MOST {
+                    ungreeted.fetch_sub(1, Ordering::SeqCst);
+                    continue;
+                }
+                let waiting = Ungreeted(ungreeted.clone());
                 let (index, store, roots, token, proof, clients, quit, last, counted) = (
                     index.clone(),
                     store.clone(),
@@ -590,8 +640,9 @@ fn serve_in(
                     last.clone(),
                     counted.clone(),
                 );
-                std::thread::spawn(move || {
-                    clients.fetch_add(1, Ordering::SeqCst);
+                let spawned = std::thread::Builder::new().spawn(move || {
+                    // A client from its hello on: until then it keeps no helper here.
+                    let mut waiting = Some(waiting);
                     let _ = answer(
                         ours,
                         stream,
@@ -602,10 +653,21 @@ fn serve_in(
                         &proof,
                         &quit,
                         &counted,
+                        &mut || {
+                            waiting = None;
+                            clients.fetch_add(1, Ordering::SeqCst);
+                        },
                     );
-                    clients.fetch_sub(1, Ordering::SeqCst);
-                    *last.lock().unwrap() = Instant::now();
+                    if waiting.is_none() {
+                        clients.fetch_sub(1, Ordering::SeqCst);
+                        *last.lock().unwrap() = Instant::now();
+                    }
                 });
+                // No thread to be had: the connection is closed, and its count goes with it.
+                if let Err(e) = spawned {
+                    note_once(format!("a connection was closed: no thread for it ({e})"));
+                    std::thread::sleep(Duration::from_millis(100));
+                }
             }
         });
     }
@@ -748,18 +810,28 @@ fn answer(
     proof: &str,
     quit: &AtomicBool,
     counted: &Counted,
+    greeted: &mut dyn FnMut(),
 ) -> io::Result<()> {
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(HELLO_WAIT))?;
+    #[cfg(not(test))]
+    let hello_wait = HELLO_WAIT;
+    // Scaled as a test's waits are, so a test of a connection that never says hello sees it
+    // still open whatever the machine.
+    #[cfg(test)]
+    let hello_wait = crate::test_limit(HELLO_WAIT);
     let mut out = stream.try_clone()?;
-    let mut from = BufReader::new(stream);
+    let mut from = BufReader::new(Until {
+        stream,
+        until: Some(Instant::now() + hello_wait),
+    });
     let mut said_hello = false;
     // The app's version: a reply it could not read is sent in the form it knows.
     let mut app_version = String::new();
     let mut line = String::new();
     loop {
         line.clear();
-        if (&mut from).take(LINE_MAX).read_line(&mut line)? == 0 || !line.ends_with('\n') {
+        let most = if said_hello { LINE_MAX } else { HELLO_MAX };
+        if (&mut from).take(most).read_line(&mut line)? == 0 || !line.ends_with('\n') {
             return Ok(());
         }
         let reply = match serde_json::from_str(&line).map_err(io::Error::other)? {
@@ -771,9 +843,13 @@ fn answer(
                 if !is_token(&theirs, token) {
                     return Ok(());
                 }
+                if !said_hello {
+                    greeted();
+                }
                 said_hello = true;
                 app_version.clone_from(&version);
                 // An app keeps its line open for as long as it runs.
+                from.get_mut().until = None;
                 out.set_read_timeout(None)?;
                 match greet(ours, &version, protocol) {
                     // A helper on its way out sends newcomers to the next one.
@@ -1448,13 +1524,15 @@ impl Client {
         let Some((mut line, token, proof)) = dial(dir) else {
             return Hi::Nobody;
         };
-        let reply = exchange(
+        // Whatever listens there is heard out only for a hello's length before its proof counts.
+        let reply = exchange_within(
             &mut line,
             &Request::Hello {
                 token,
                 version: self.ours.0.into(),
                 protocol: self.ours.1,
             },
+            HELLO_MAX,
         );
         // Whatever listens on the port must show the address file's second token to be heard.
         let ours = |theirs: &Option<String>| {
@@ -1601,13 +1679,21 @@ fn dial(dir: &Path) -> Option<(Line, String, Option<String>)> {
     Some(((BufReader::new(stream.try_clone().ok()?), stream), token, proof))
 }
 
-fn exchange((from, to): &mut Line, request: &Request) -> io::Result<Reply> {
+fn exchange(line: &mut Line, request: &Request) -> io::Result<Reply> {
+    exchange_within(line, request, u64::MAX)
+}
+
+/// `exchange` with an answer of at most `most` bytes: a longer one is an error.
+fn exchange_within((from, to): &mut Line, request: &Request, most: u64) -> io::Result<Reply> {
     let mut text = serde_json::to_string(request).map_err(io::Error::other)?;
     text.push('\n');
     to.write_all(text.as_bytes())?;
     let mut line = String::new();
-    if from.read_line(&mut line)? == 0 {
+    if from.take(most).read_line(&mut line)? == 0 {
         return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    if line.len() as u64 >= most && !line.ends_with('\n') {
+        return Err(io::ErrorKind::InvalidData.into());
     }
     serde_json::from_str(&line).map_err(io::Error::other)
 }
@@ -2340,6 +2426,123 @@ mod tests {
         assert!(!alone.shared());
         // The helper may still hold the store: on Windows an open file cannot be removed.
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A connection's time to say hello is a deadline: once it is gone a read times out though
+    /// bytes wait, so a stranger sending one now and then is cut off all the same (#1804).
+    #[test]
+    fn the_time_to_say_hello_is_a_deadline() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut them = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        them.write_all(b"{").unwrap();
+        let mut until = Until {
+            stream,
+            until: Some(Instant::now()),
+        };
+        let mut buf = [0u8; 8];
+        assert_eq!(until.read(&mut buf).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        until.until = None;
+        assert_eq!(until.read(&mut buf).unwrap(), 1);
+    }
+
+    /// Connections that never say hello are let in up to `UNGREETED_MOST`; one more is closed at
+    /// once, an app's that said hello no longer counts, and a place comes free as a stranger
+    /// goes (#1804).
+    #[test]
+    fn strangers_who_never_say_hello_are_let_in_only_so_many() {
+        let d = tree("strangers");
+        let dir = d.join("cache");
+        helper(&d, Duration::from_secs(30))();
+        let wait = Instant::now();
+        while dial(&dir).is_none() && wait.elapsed() < crate::test_limit(Duration::from_secs(5)) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let port: u16 = std::fs::read_to_string(dir.join("index.addr")).unwrap().lines().next().unwrap().parse().unwrap();
+        let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let hello = |line: &mut Line, token: String| {
+            exchange(
+                line,
+                &Request::Hello {
+                    token,
+                    version: VERSION.into(),
+                    protocol: PROTOCOL,
+                },
+            )
+        };
+        let mut strangers: Vec<TcpStream> =
+            (0..UNGREETED_MOST).map(|_| TcpStream::connect(at).unwrap()).collect();
+        // Taken in turn after them: closed before it is heard.
+        let (mut line, token, _) = dial(&dir).unwrap();
+        assert!(hello(&mut line, token).is_err(), "one stranger too many");
+        // One goes: its place comes free.
+        drop(strangers.pop());
+        let wait = Instant::now();
+        let mut app = loop {
+            let (mut line, token, _) = dial(&dir).unwrap();
+            if matches!(hello(&mut line, token), Ok(Reply::Hello { same: true, .. })) {
+                break line;
+            }
+            assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(5)), "never let in");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        // An app that said hello holds no place: the next one is let in at once.
+        let (mut next, token, _) = dial(&dir).unwrap();
+        assert!(matches!(hello(&mut next, token), Ok(Reply::Hello { same: true, .. })));
+        assert!(matches!(exchange(&mut app, &Request::Status), Ok(Reply::Status(_))));
+        drop(strangers);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A connection that never says hello keeps no helper: one that lingers briefly leaves while
+    /// the stranger's connection is still open (#1804).
+    #[test]
+    fn a_stranger_keeps_no_helper() {
+        let d = tree("stranger-stays");
+        let dir = d.join("cache");
+        lingering(OURS, &d, Duration::from_secs(1))();
+        let wait = Instant::now();
+        while !runs_in(&dir) && wait.elapsed() < crate::test_limit(Duration::from_secs(5)) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let wait = Instant::now();
+        let port = loop {
+            if let Some(port) = std::fs::read_to_string(dir.join("index.addr"))
+                .ok()
+                .and_then(|t| t.lines().next()?.parse::<u16>().ok())
+            {
+                break port;
+            }
+            assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(5)), "no address");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let mut stranger = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let wait = Instant::now();
+        while runs_in(&dir) {
+            assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(10)), "the helper stays");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // Gone while the stranger's line is open: not closed by its time running out.
+        stranger.set_nonblocking(true).unwrap();
+        let mut buf = [0u8; 1];
+        assert_eq!(stranger.read(&mut buf).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// An app hears out whatever answers its hello only for a hello's length (#1804).
+    #[test]
+    fn a_long_answer_to_hello_is_not_read_whole() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let to = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut them, _) = listener.accept().unwrap();
+        std::thread::spawn(move || {
+            let _ = them.write_all(&vec![b'a'; 2 << 20]);
+        });
+        let mut line = (BufReader::new(to.try_clone().unwrap()), to);
+        assert!(matches!(
+            exchange_within(&mut line, &Request::Status, HELLO_MAX),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
     }
 
     /// A helper that ended without tidying left `index.addr` behind, and something else listens
