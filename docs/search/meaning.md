@@ -14,6 +14,7 @@ until you turn it on.
 - [How to use it](#how-to-use-it)
 - [What you see](#what-you-see)
 - [How it works](#how-it-works)
+- [Another model, by name](#another-model-by-name)
 - [How words and meaning are ranked together](#how-words-and-meaning-are-ranked-together)
 - [On a Mac's GPU](#on-a-macs-gpu)
 - [Settings and config.toml](#settings-and-configtoml)
@@ -142,6 +143,43 @@ files are still to go, and *· 2 files changing* while files changed in the last
   changed first. Nothing else is read again. This happens once per store, on whichever machine
   the store is: a copied or synced cache folder is renewed where it is opened.
 
+## Another model, by name
+
+The model above is the one the search began with, and it stays the default: nothing is changed for
+you, and vectors made with it keep working. You can name another one from Hugging Face (or your
+[model mirror](models.md#where-models-come-from)) instead. Nothing about it is written into
+Coxswain: the Hub says which version is newest and each file's length and SHA-256, and the files
+say what the model is.
+
+| | |
+|---|---|
+| Which models | A BERT model for sentence vectors in the form of the e5 and bge models: `config.json` (with `"model_type": "bert"`), `tokenizer.json` and one `model.safetensors`. The number of numbers per vector comes from `config.json`. Other families (RoBERTa and its multilingual kin) and repositories whose `modules.json` has a layer after the pooling (a *Dense* layer) are refused, with the reason, because their vectors would not be the model's |
+| Pooling and prompts | From the repository's own files when it has them: `1_Pooling/config.json` (the mean of the words, or the first token) and `config_sentence_transformers.json` (what goes before a question and a passage). Without them: the mean, and the e5 and nomic names get their prefixes (`query: `, `passage: `) |
+| Checks | Before the download: the headers are read within bounds (a few megabytes), every size must be one a real model has, the tensors must lie in the file, and the memory the model would take must fit this machine's. Weights need a SHA-256 in the Hub's listing (a file kept in git has none and is refused). When the model loads, a panic in reading it is caught: the model is refused, the app goes on |
+| Where | `models/hfe--owner--repository--` and eight characters of the revision, next to the others; listed under [Built-in models](models.md) as *for search by meaning* |
+
+**Choosing it asks first.** Vectors of two models cannot be compared, so using another model makes
+every file's vectors again. That is never a side effect:
+
+- You choose it in **Settings → Finding files → Meaning → Built-in model for the vectors →
+  *A model from Hugging Face…*** (desktop app), or the same row in the terminal app's Settings
+  (**F12**), or `coxswain --meaning builtin OWNER/REPOSITORY`. Typing the name only downloads the
+  model beside the one in use; nothing is read again yet.
+- Then Settings says how many files are read again and about how long that takes on this machine,
+  and asks: **Change and re-read** or **Keep the current model**. Until you say yes, the model you
+  have keeps working, and its vectors stay.
+- The setting holds the revision (`meaning_builtin = "owner/repository@1a2b3c4d"`). A **newer
+  version** of the same repository is downloaded only when you ask (*Download a newer version*
+  under [Built-in models](models.md), or `coxswain --models update NAME`), goes into a folder of
+  its own, and changes nothing: it is used only when you choose it, which asks the same question.
+- The older versions stay on the disk until you delete them, and nothing about them is thrown
+  away by an update. When you do choose another model, the files' old vectors go as the new
+  model starts and each file gets new ones in the background, the most recently changed first;
+  search by words works all the while. Going back to an older Coxswain that has no such setting
+  makes it use the model the search began with, which reads every file again too.
+- `coxswain --meaning builtin default` (or the first entry of the list) goes back to the model the
+  search began with, which asks the same question.
+
 ## How words and meaning are ranked together
 
 A search in the files' text runs two searches: by words (every word, or, when fewer than 10
@@ -208,6 +246,7 @@ For a GPU on those, use [Ollama or another server](servers.md).
 |---|---|---|---|
 | *Turn on* / *Turn off* | `meaning` | bool | `false` |
 | *Made by* | `meaning_engine` | `"builtin"`, `"ollama"` or `"openai"` | `"builtin"` |
+| *Built-in model for the vectors* | `meaning_builtin` | string, `owner/repository@revision` | `""` (the model the search began with; [another one, by name](#another-model-by-name)) |
 | *Server*, *Model*, *API key from the environment variable* | `meaning_url`, `meaning_model`, `meaning_key_env` | strings | `""` |
 | *Use the CPU only* (on a Mac) | `meaning_device` | `"auto"` or `"cpu"` | `"auto"` |
 | *Long files* | `long_files` | `"sample"` or `"everything"` | `"sample"` ([Long files](long-files.md)) |
@@ -362,6 +401,24 @@ helper's next walk of the folders read.
 It shows the files closest to your question, above a floor. When nothing in your files is about
 it, the closest may still pass. Files with your words are under *In files*, apart from them; use
 more specific words.
+
+#### Can I use another model from Hugging Face?
+
+Yes, if it is a BERT model for sentence vectors with `model.safetensors`, `tokenizer.json` and
+`config.json` ([Another model, by name](#another-model-by-name)). In Settings → Finding files →
+Meaning, pick *Built-in model for the vectors* → *A model from Hugging Face…*, type
+`owner/repository` and press **Download and use it**. The download changes nothing; then Settings
+says how many files are read again and about how long it takes, and **Change and re-read** does it.
+**Keep the current model** leaves everything as it was. In the terminal app:
+`coxswain --meaning builtin owner/repository`, which asks the same. A model Coxswain cannot run is
+refused before the download with the reason.
+
+#### Will a newer version of my model read all my files again?
+
+No. A newer version is downloaded only when you ask (*Download a newer version*, or
+`coxswain --models update NAME`), goes beside the one in use and changes nothing: the setting
+names the revision in use. Choosing the newer one is a change of model and asks first, with the
+number of files and the time, like any other.
 
 #### Where is the model kept and how do I delete it?
 

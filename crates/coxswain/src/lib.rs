@@ -6546,7 +6546,10 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
                            or turn it off and delete the model
   --meaning ollama [MODEL] meaning read by Ollama here (bge-m3 unless named; pulled if missing)
   --meaning server URL MODEL  meaning read by a server with the OpenAI API (Lemonade, LM Studio)
-  --meaning builtin        back to the built-in model
+  --meaning builtin [default|OWNER/REPO[@REVISION]]  the built-in model: the one the search
+                           began with, or a model from Hugging Face (a BERT model with
+                           model.safetensors and tokenizer.json), downloaded first; every
+                           file's vectors are then made again, which is asked first
   --meaning cpu|auto       the built-in model on the CPU only, or on the Mac's GPU (Metal)
                            when it has one (auto, the default)
   --meaning bench [URL MODEL]  time the model on 64 passages and say what the files to go take;
@@ -6832,7 +6835,6 @@ fn meaning(what: Option<&str>, rest: &[String]) {
     use coxswain_core::meaning;
     let fail = |e: String| -> ! { fail(e, 1) };
     let save = |key: &str, value: &str| drop(Config::save_value(&["search", key], value.into()).unwrap_or_else(|e| fail(e)));
-    let download = |get: &dyn Fn(&meaning::Progress) -> std::io::Result<()>| download(get);
     // Another model for the vectors reads every file's meaning again: said, and asked, first.
     let confirm = |change: &dyn Fn(&mut coxswain_core::config::SearchConfig)| {
         let old = Config::load_search();
@@ -6876,15 +6878,28 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         }
         // Where the built-in model runs: the Mac's GPU when it can (auto), or the CPU only.
         Some(device @ ("cpu" | "auto")) => save("meaning_device", device),
+        // `builtin [default|OWNER/REPO[@REVISION]]`: the built-in model, the one the search began
+        // with, or a model from Hugging Face. A named one is downloaded first (that changes
+        // nothing), then the change is asked about, since every file's vectors are made again.
         Some("builtin") => {
-            confirm(&|c| c.meaning_engine = "builtin".into());
+            let key = match rest.first().map(String::as_str) {
+                None => Config::load_search().meaning_builtin,
+                Some("default") => String::new(),
+                Some(name) => download(&|p| coxswain_core::hub_models::embedding_key(name, p)).unwrap_or_else(|e| fail(e)),
+            };
+            confirm(&|c| (c.meaning_engine, c.meaning_builtin) = ("builtin".into(), key.clone()));
             save("meaning_engine", "builtin");
+            save("meaning_builtin", &key);
+            if !key.is_empty() {
+                println!("{}", t!("tui.meaning_named_done", "model" => key.as_str()));
+            }
             return meaning(Some("on"), &[]);
         }
         // The model is downloaded for the built-in engine; a server needs none.
         Some("on") => {
-            if !meaning::installed() && Config::load().is_ok_and(|c| c.search.meaning_engine == "builtin") {
-                download(&meaning::download).unwrap_or_else(|e| fail(e.to_string()));
+            let cfg = Config::load_search();
+            if cfg.meaning_engine == "builtin" && !meaning::installed_for(&cfg) {
+                download(&|p| meaning::download_for(&cfg, p)).unwrap_or_else(|e| fail(e.to_string()));
             }
             Config::save_value(&["search", "meaning"], true.into()).unwrap_or_else(|e| fail(e));
         }
@@ -6902,7 +6917,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         }
         Some("delete") => {
             Config::save_value(&["search", "meaning"], false.into()).unwrap_or_else(|e| fail(e));
-            meaning::remove().unwrap_or_else(|e| fail(e.to_string()));
+            meaning::remove_for(&Config::load_search()).unwrap_or_else(|e| fail(e.to_string()));
         }
         // Ask: a built-in chat model, or one on the server (Ollama on this machine when the
         // vectors are built in).
@@ -6960,7 +6975,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         }
         _ => {
             let search = Config::load_search();
-            let on = search.meaning && (search.meaning_engine != "builtin" || meaning::installed());
+            let on = search.meaning && (search.meaning_engine != "builtin" || meaning::installed_for(&search));
             println!("{}", if on { "on" } else { "off" });
             // The built-in model: on the GPU (Metal) or on the CPU, and why.
             if let Some(runs) = Client::start(&search).status().meaning_runs.filter(|_| on) {

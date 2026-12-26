@@ -6095,5 +6095,14 @@
  "tui.hub_pick": "Kuru (1–{n})? Tikai Enter atceļ.",
  "ask.hub_template": "Tērzēšanas veidni failā {file} nevar palaist: {why}. Izvēlieties citu failu vai palaidiet modeli modeļu serverī (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} vajag aptuveni {need} GB atmiņas, vairāk, nekā ir šim datoram ({have} GB). Izvēlieties mazāku failu, piemēram, kvantētu ar mazāk bitiem.",
- "ask.too_long": "Jautājums un tā avoti kopā ir {tokens} marķieri, vairāk, nekā modelis pieņem ({most}). Uzdodiet īsāku jautājumu vai ielīmējiet mazāk teksta."
+ "ask.too_long": "Jautājums un tā avoti kopā ir {tokens} marķieri, vairāk, nekā modelis pieņem ({most}). Uzdodiet īsāku jautājumu vai ielīmējiet mazāk teksta.",
+ "models.hub_bad_name": "„{name}” nenosauc modeli Hugging Face: ierakstiet {want} (der arī lapas adrese).",
+ "models.hub_refused": "Failu {file} šeit nevar izmantot: {why}.",
+ "models.updated_embed": "Jaunāka {model} versija ({revision}) ir lejupielādēta blakus izmantotajai. Nekas netiek lasīts no jauna: meklēšana paturēt versiju, ar kuru izveidoti tās vektori. Lai izmantotu jauno, nosauciet to Iestatījumos, kas vispirms pasaka, kas tiks lasīts no jauna.",
+ "settings.meaning_hub_hint": "Ierakstiet īpašnieks/krātuve BERT modelim teikumu vektoriem (tam vajag model.safetensors un tokenizer.json, kā e5 un bge modeļiem). Pirms lejupielādes no {host} neko nejautā. Faili nonāk mapē {folder} un tiek pārbaudīti pēc SHA-256. Izmantojot modeli, visu failu vektori tiek veidoti no jauna, un tas aizņem laiku: Iestatījumi pasaka, cik ilgi, pirms sākas, un līdz piekrītat, darbojas esošais modelis. Jaunāka versija tiek lejupielādēta tikai pēc pieprasījuma un izmantota tikai pēc izvēles.",
+ "settings.whisper_hub_hint": "Ierakstiet īpašnieks/krātuve/fails.bin, whisper.cpp ggml failu. No {host} neko nejautā, kamēr transkribēšana nav ieslēgta un tai nevajag modeli. Fails nonāk mapē {folder} un tiek pārbaudīts pēc galvenes un SHA-256. Jaunāka versija tiek lejupielādēta tikai pēc pieprasījuma.",
+ "settings.hub_other": "Modelis no Hugging Face…",
+ "tui.meaning_named_done": "{model} ir lejupielādēts un tagad veido vektorus.",
+ "setting.meaning_builtin": "Iebūvēts modelis vektoriem",
+ "setting.meaning_builtin.hint": "Iebūvētais modelis, kas veido vektorus: tas, ar kuru sākās meklēšana, vai viens no Hugging Face. Cits modelis katru failu lasa no jauna; Iestatījumi vispirms pasaka, cik ilgi tas aizņem, un pajautā."
 }

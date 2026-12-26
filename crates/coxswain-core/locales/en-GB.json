@@ -6012,5 +6012,14 @@
  "tui.hub_pick": "Which one (1–{n})? Enter alone cancels.",
  "ask.hub_template": "The chat template in {file} cannot be run: {why}. Pick another file, or run the model on a model server (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} needs about {need} GB of memory, more than this machine has ({have} GB). Pick a smaller file, such as one quantised to fewer bits.",
- "ask.too_long": "The question and its sources come to {tokens} tokens, more than the model takes ({most}). Ask a shorter question, or paste less."
+ "ask.too_long": "The question and its sources come to {tokens} tokens, more than the model takes ({most}). Ask a shorter question, or paste less.",
+ "models.hub_bad_name": "“{name}” does not name a model on Hugging Face: write {want} (a page's address works too).",
+ "models.hub_refused": "{file} cannot be used here: {why}.",
+ "models.updated_embed": "A newer version of {model} ({revision}) is downloaded beside the one in use. Nothing is read again: the search keeps the version its vectors were made with. To use the new one, name it in Settings, which says first what is read again.",
+ "settings.meaning_hub_hint": "Type owner/repository of a BERT model for sentence vectors (it needs model.safetensors and tokenizer.json, as the e5 and bge models have). Nothing is asked of {host} before you download. The files go into {folder}, checked against their SHA-256. Using the model makes the vectors of every file again, which takes a while: Settings says how long before it starts, and until you agree the model you have keeps working. A newer version is downloaded only when you ask, and used only when you choose it.",
+ "settings.whisper_hub_hint": "Type owner/repository/file.bin, a whisper.cpp ggml file. Nothing is asked of {host} before transcribing is on and needs the model. The file goes into {folder}, checked against its header and its SHA-256. A newer version is downloaded only when you ask.",
+ "settings.hub_other": "A model from Hugging Face…",
+ "tui.meaning_named_done": "{model} is downloaded and now makes the vectors.",
+ "setting.meaning_builtin": "Built-in model for the vectors",
+ "setting.meaning_builtin.hint": "The built-in model that makes the vectors: the one the search began with, or one from Hugging Face. Another model reads every file again; Settings says first how long that takes, and asks."
 }

@@ -38,13 +38,13 @@ One entry per folder in the cache folder's `models` folder, those in use first:
 
 | Part | Example | Says |
 |---|---|---|
-| Name | *Qwen3 14B*, *multilingual-e5-small*, *Qwen3-4B-Instruct-2507-Q4_K_M (unsloth/Qwen3-4B-Instruct-2507-GGUF)* | The model (one you named: its file and repository); a leftover by the model it was |
+| Name | *Qwen3 14B*, *multilingual-e5-small*, *BAAI/bge-small-en-v1.5@1a2b3c4d* (a model for the vectors you named), *org/whisper/ggml-small.bin*, *Qwen3-4B-Instruct-2507-Q4_K_M (unsloth/Qwen3-4B-Instruct-2507-GGUF)* | The model (one you named: its file and repository); a leftover by the model it was |
 | What it is for | *for Ask*, *for search by meaning*, *for transcripts of speech*, *an unfinished download*, *an older version*, *not one of Coxswain's models* | Leftovers are never in use |
 | Size | *8.4 GB* | On the disk, all its files |
 | In use | *in use* / *not in use* | `ask_model` names it, or search by meaning is on with the built-in model, or (*Whisper*) `[search] whisper` is on |
 | Loaded | *loaded on the CPU, about 8.4 GB of memory*, *loaded on the GPU (Metal)*, *not loaded* | Whether the search helper (or the app, without a helper) holds it now, and where |
 | Last used | *last used 2026-10-08*, *not used yet* | When it was last loaded or asked |
-| Folder | `~/.cache/coxswain/models/qwen3-14b-a04a82c4`; one you named: `hf--owner--repository--file.gguf--` and eight characters of its revision | With **Show in panel** (desktop) or **Enter** (terminal) |
+| Folder | `~/.cache/coxswain/models/qwen3-14b-a04a82c4`; one you named: `hf--owner--repository--file.gguf--` (`hfe--owner--repository--` for the vectors' model, `hfw--owner--repository--file.bin--` for Whisper) and eight characters of its revision | With **Show in panel** (desktop) or **Enter** (terminal) |
 
 The memory is about the size of the model's weights; a chat model holds a little more for the
 question it reads. A chat model is let go by itself five minutes after its last answer.
@@ -65,7 +65,7 @@ question it reads. A chat model is let go by itself five minutes after its last 
 | Show its folder | **Show in panel** | **Enter** on its row | Settings closes; the active panel opens the folder |
 | Unload now | **Unload now** | **U** on its row | The helper lets the chat model go at once: *Qwen3 14B is unloaded: its memory is free.* The next question loads it again. The embedding model stays loaded while search by meaning uses it: *It stays loaded while search by meaning uses it.* |
 | Delete | **Delete** (a second click on the one in use: *Click again to delete Qwen3 14B*) | **Delete** on its row (the one in use asks: *Qwen3 14B is in use. Delete it anyway? Enter deletes it, Esc keeps it*) | The folder goes: *Deleted Qwen3 14B: 8.4 GB freed.* A chat model is unloaded first |
-| Download a newer version (a model you named from Hugging Face) | **Download a newer version** | **N** on its row (it runs `coxswain --models update` on the plain terminal) | Asks the Hub for the file's newest revision. A newer file goes into a folder of its own and is used from then on: *A newer version of … is downloaded and used; the older one stays under Built-in models until you delete it.* The older one is listed as *an older version*. The same file: *… is the newest version already: nothing was downloaded.* Nothing is ever checked by itself ([Any model from Hugging Face](ask-builtin.md#any-model-from-hugging-face)) |
+| Download a newer version (a model you named from Hugging Face) | **Download a newer version** | **N** on its row (it runs `coxswain --models update` on the plain terminal) | Asks the Hub for the file's newest revision. A newer file goes into a folder of its own and is used from then on: *A newer version of … is downloaded and used; the older one stays under Built-in models until you delete it.* The older one is listed as *an older version*. A model for the vectors is the exception: its newer version is downloaded beside the one in use and **not** used, since using another model makes every file's vectors again; you choose it in Settings, which asks first (*A newer version of … is downloaded beside the one in use. Nothing is read again: …*) The same file: *… is the newest version already: nothing was downloaded.* Nothing is ever checked by itself ([Any model from Hugging Face](ask-builtin.md#any-model-from-hugging-face)) |
 | Delete all not in use | **Delete all not in use (size)** | **Enter** on **[ Delete all not in use (size) ]** | Every model not in use goes, leftovers included: *Deleted 2 not in use: 9.4 GB freed.* |
 
 ## Deleting the model in use

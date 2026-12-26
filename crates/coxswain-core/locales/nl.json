@@ -6001,5 +6001,14 @@
  "tui.hub_pick": "Welke (1–{n})? Enter alleen annuleert.",
  "ask.hub_template": "Het chatsjabloon in {file} kan niet worden uitgevoerd: {why}. Kies een ander bestand, of draai het model op een modelserver (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} heeft ongeveer {need} GB geheugen nodig, meer dan deze computer heeft ({have} GB). Kies een kleiner bestand, bijvoorbeeld een dat met minder bits is gekwantiseerd.",
- "ask.too_long": "De vraag en haar bronnen komen op {tokens} tokens, meer dan het model aankan ({most}). Stel een kortere vraag of plak minder tekst."
+ "ask.too_long": "De vraag en haar bronnen komen op {tokens} tokens, meer dan het model aankan ({most}). Stel een kortere vraag of plak minder tekst.",
+ "models.hub_bad_name": "“{name}” noemt geen model op Hugging Face: schrijf {want} (het adres van een pagina werkt ook).",
+ "models.hub_refused": "{file} kan hier niet worden gebruikt: {why}.",
+ "models.updated_embed": "Een nieuwere versie van {model} ({revision}) is naast de gebruikte gedownload. Er wordt niets opnieuw gelezen: het zoeken houdt de versie aan waarmee de vectoren zijn gemaakt. Om de nieuwe te gebruiken noemt u die in Instellingen, die eerst zeggen wat opnieuw wordt gelezen.",
+ "settings.meaning_hub_hint": "Typ eigenaar/repository van een BERT-model voor zinsvectoren (het heeft model.safetensors en tokenizer.json nodig, zoals de modellen e5 en bge). Er wordt niets aan {host} gevraagd voordat u downloadt. De bestanden komen in {folder}, gecontroleerd aan de hand van hun SHA-256. Met het model worden de vectoren van elk bestand opnieuw gemaakt, wat even duurt: Instellingen zeggen vooraf hoe lang, en tot u akkoord gaat blijft het huidige model werken. Een nieuwere versie wordt alleen gedownload als u erom vraagt en alleen gebruikt als u die kiest.",
+ "settings.whisper_hub_hint": "Typ eigenaar/repository/bestand.bin, een ggml-bestand voor whisper.cpp. Er wordt niets aan {host} gevraagd voordat transcriberen aan staat en het model nodig heeft. Het bestand komt in {folder}, gecontroleerd aan de hand van zijn header en zijn SHA-256. Een nieuwere versie wordt alleen gedownload als u erom vraagt.",
+ "settings.hub_other": "Een model van Hugging Face…",
+ "tui.meaning_named_done": "{model} is gedownload en maakt nu de vectoren.",
+ "setting.meaning_builtin": "Ingebouwd model voor de vectoren",
+ "setting.meaning_builtin.hint": "Het ingebouwde model dat de vectoren maakt: het model waarmee het zoeken begon, of een van Hugging Face. Een ander model leest elk bestand opnieuw; Instellingen zeggen eerst hoe lang dat duurt, en vragen het."
 }

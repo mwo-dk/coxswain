@@ -6095,5 +6095,14 @@
  "tui.hub_pick": "Lequel (1–{n}) ? Enter seul annule.",
  "ask.hub_template": "Le modèle de conversation de {file} ne peut pas être exécuté : {why}. Choisissez un autre fichier, ou exécutez le modèle sur un serveur de modèles (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} a besoin d’environ {need} Go de mémoire, plus que cette machine n’en a ({have} Go). Choisissez un fichier plus petit, par exemple quantifié sur moins de bits.",
- "ask.too_long": "La question et ses sources font {tokens} jetons, plus que ce que le modèle accepte ({most}). Posez une question plus courte ou collez moins de texte."
+ "ask.too_long": "La question et ses sources font {tokens} jetons, plus que ce que le modèle accepte ({most}). Posez une question plus courte ou collez moins de texte.",
+ "models.hub_bad_name": "« {name} » ne désigne aucun modèle sur Hugging Face : écrivez {want} (l’adresse d’une page convient aussi).",
+ "models.hub_refused": "{file} ne peut pas être utilisé ici : {why}.",
+ "models.updated_embed": "Une version plus récente de {model} ({revision}) est téléchargée à côté de celle qui sert. Rien n’est relu : la recherche garde la version avec laquelle ses vecteurs ont été faits. Pour utiliser la nouvelle, nommez-la dans les Réglages, qui disent d’abord ce qui est relu.",
+ "settings.meaning_hub_hint": "Saisissez propriétaire/dépôt d’un modèle BERT pour des vecteurs de phrases (il lui faut model.safetensors et tokenizer.json, comme aux modèles e5 et bge). Rien n’est demandé à {host} avant le téléchargement. Les fichiers vont dans {folder}, vérifiés par leur SHA-256. Utiliser le modèle refait les vecteurs de tous les fichiers, ce qui prend du temps : les Réglages disent combien avant de commencer, et tant que vous n’acceptez pas, le modèle actuel continue de servir. Une version plus récente n’est téléchargée que sur demande et n’est utilisée que si vous la choisissez.",
+ "settings.whisper_hub_hint": "Saisissez propriétaire/dépôt/fichier.bin, un fichier ggml de whisper.cpp. Rien n’est demandé à {host} avant que la transcription soit activée et ait besoin du modèle. Le fichier va dans {folder}, vérifié par son en-tête et son SHA-256. Une version plus récente n’est téléchargée que sur demande.",
+ "settings.hub_other": "Un modèle de Hugging Face…",
+ "tui.meaning_named_done": "{model} est téléchargé et fait désormais les vecteurs.",
+ "setting.meaning_builtin": "Modèle intégré pour les vecteurs",
+ "setting.meaning_builtin.hint": "Le modèle intégré qui fait les vecteurs : celui avec lequel la recherche a commencé, ou un de Hugging Face. Un autre modèle relit chaque fichier ; les Réglages disent d’abord combien de temps cela prend, et demandent."
 }

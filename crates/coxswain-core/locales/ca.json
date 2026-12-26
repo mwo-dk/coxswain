@@ -6095,5 +6095,14 @@
  "tui.hub_pick": "Quin (1–{n})? Enter sol cancel·la.",
  "ask.hub_template": "La plantilla de xat de {file} no es pot executar: {why}. Trieu un altre fitxer, o executeu el model en un servidor de models (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} necessita uns {need} GB de memòria, més dels que té aquest ordinador ({have} GB). Trieu un fitxer més petit, com ara un de quantificat amb menys bits.",
- "ask.too_long": "La pregunta i les seves fonts sumen {tokens} testimonis, més dels que admet el model ({most}). Feu una pregunta més curta o enganxeu-ne menys."
+ "ask.too_long": "La pregunta i les seves fonts sumen {tokens} testimonis, més dels que admet el model ({most}). Feu una pregunta més curta o enganxeu-ne menys.",
+ "models.hub_bad_name": "«{name}» no designa cap model a Hugging Face: escriviu {want} (l’adreça d’una pàgina també serveix).",
+ "models.hub_refused": "{file} no es pot fer servir aquí: {why}.",
+ "models.updated_embed": "S’ha baixat una versió més nova de {model} ({revision}) al costat de la que s’usa. No es torna a llegir res: la cerca conserva la versió amb què es van fer els seus vectors. Per fer servir la nova, anomeneu-la a Paràmetres, que abans diu què es torna a llegir.",
+ "settings.meaning_hub_hint": "Escriviu propietari/repositori d’un model BERT per a vectors de frases (necessita model.safetensors i tokenizer.json, com els models e5 i bge). No es demana res a {host} abans de baixar. Els fitxers van a {folder}, comprovats amb el seu SHA-256. Fer servir el model refà els vectors de tots els fitxers, cosa que triga: Paràmetres diu quant abans de començar, i fins que accepteu continua funcionant el model que teniu. Una versió més nova només es baixa quan ho demaneu i només s’usa quan la trieu.",
+ "settings.whisper_hub_hint": "Escriviu propietari/repositori/fitxer.bin, un fitxer ggml de whisper.cpp. No es demana res a {host} fins que la transcripció estigui activada i necessiti el model. El fitxer va a {folder}, comprovat amb la capçalera i el SHA-256. Una versió més nova només es baixa quan ho demaneu.",
+ "settings.hub_other": "Un model de Hugging Face…",
+ "tui.meaning_named_done": "{model} s’ha baixat i ara fa els vectors.",
+ "setting.meaning_builtin": "Model integrat per als vectors",
+ "setting.meaning_builtin.hint": "El model integrat que fa els vectors: amb el qual va començar la cerca, o un de Hugging Face. Un altre model rellegeix cada fitxer; Paràmetres diu abans quant triga, i pregunta."
 }

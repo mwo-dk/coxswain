@@ -6001,5 +6001,14 @@
  "tui.hub_pick": "Vilken (1–{n})? Enter ensamt avbryter.",
  "ask.hub_template": "Chattmallen i {file} kan inte köras: {why}. Välj en annan fil, eller kör modellen på en modellserver (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} behöver ungefär {need} GB minne, mer än den här datorn har ({have} GB). Välj en mindre fil, till exempel en som är kvantiserad till färre bitar.",
- "ask.too_long": "Frågan och dess källor blir {tokens} token, mer än modellen tar emot ({most}). Ställ en kortare fråga eller klistra in mindre."
+ "ask.too_long": "Frågan och dess källor blir {tokens} token, mer än modellen tar emot ({most}). Ställ en kortare fråga eller klistra in mindre.",
+ "models.hub_bad_name": "”{name}” anger ingen modell på Hugging Face: skriv {want} (en sidas adress går också).",
+ "models.hub_refused": "{file} kan inte användas här: {why}.",
+ "models.updated_embed": "En nyare version av {model} ({revision}) har hämtats bredvid den som används. Inget läses om: sökningen behåller den version som dess vektorer gjordes med. För att använda den nya anger du den i Inställningar, som först säger vad som läses om.",
+ "settings.meaning_hub_hint": "Skriv ägare/repositorium för en BERT-modell för meningsvektorer (den behöver model.safetensors och tokenizer.json, som e5- och bge-modellerna har). Inget frågas hos {host} innan du hämtar. Filerna läggs i {folder} och kontrolleras mot sin SHA-256. När modellen används görs vektorerna för alla filer om, vilket tar en stund: Inställningar säger hur länge innan det börjar, och tills du godkänner fungerar den modell du har. En nyare version hämtas bara när du ber om det och används bara när du väljer den.",
+ "settings.whisper_hub_hint": "Skriv ägare/repositorium/fil.bin, en ggml-fil för whisper.cpp. Inget frågas hos {host} innan transkribering är på och behöver modellen. Filen läggs i {folder} och kontrolleras mot sin header och sin SHA-256. En nyare version hämtas bara när du ber om det.",
+ "settings.hub_other": "En modell från Hugging Face …",
+ "tui.meaning_named_done": "{model} är hämtad och gör nu vektorerna.",
+ "setting.meaning_builtin": "Inbyggd modell för vektorerna",
+ "setting.meaning_builtin.hint": "Den inbyggda modell som gör vektorerna: den sökningen började med, eller en från Hugging Face. En annan modell läser om varje fil; Inställningar säger först hur lång tid det tar, och frågar."
 }

@@ -6189,5 +6189,14 @@
  "tui.hub_pick": "Który (1–{n})? Sam Enter anuluje.",
  "ask.hub_template": "Szablonu czatu w {file} nie można uruchomić: {why}. Wybierz inny plik albo uruchom model na serwerze modeli (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} potrzebuje około {need} GB pamięci, więcej, niż ma ten komputer ({have} GB). Wybierz mniejszy plik, na przykład skwantyzowany do mniejszej liczby bitów.",
- "ask.too_long": "Pytanie i jego źródła to {tokens} tokenów, więcej, niż model przyjmuje ({most}). Zadaj krótsze pytanie albo wklej mniej tekstu."
+ "ask.too_long": "Pytanie i jego źródła to {tokens} tokenów, więcej, niż model przyjmuje ({most}). Zadaj krótsze pytanie albo wklej mniej tekstu.",
+ "models.hub_bad_name": "„{name}” nie wskazuje modelu na Hugging Face: wpisz {want} (adres strony też działa).",
+ "models.hub_refused": "Pliku {file} nie można tu użyć: {why}.",
+ "models.updated_embed": "Nowsza wersja {model} ({revision}) została pobrana obok używanej. Nic nie jest czytane ponownie: wyszukiwanie zachowuje wersję, którą zrobiono jego wektory. Aby użyć nowej, wskaż ją w Ustawieniach, które najpierw powiedzą, co zostanie przeczytane ponownie.",
+ "settings.meaning_hub_hint": "Wpisz właściciel/repozytorium modelu BERT do wektorów zdań (potrzebuje model.safetensors i tokenizer.json, jak modele e5 i bge). Przed pobraniem nic nie jest pytane u {host}. Pliki trafią do {folder} i zostaną sprawdzone według SHA-256. Użycie modelu tworzy wektory wszystkich plików od nowa, co trwa: Ustawienia powiedzą ile przed startem, a dopóki się nie zgodzisz, działa dotychczasowy model. Nowsza wersja jest pobierana tylko na życzenie i używana tylko po wybraniu.",
+ "settings.whisper_hub_hint": "Wpisz właściciel/repozytorium/plik.bin, plik ggml dla whisper.cpp. Nic nie jest pytane u {host}, dopóki transkrypcja nie jest włączona i nie potrzebuje modelu. Plik trafi do {folder} i zostanie sprawdzony według nagłówka i SHA-256. Nowsza wersja jest pobierana tylko na życzenie.",
+ "settings.hub_other": "Model z Hugging Face…",
+ "tui.meaning_named_done": "{model} został pobrany i teraz tworzy wektory.",
+ "setting.meaning_builtin": "Wbudowany model do wektorów",
+ "setting.meaning_builtin.hint": "Wbudowany model tworzący wektory: ten, z którym zaczęło się wyszukiwanie, albo jeden z Hugging Face. Inny model czyta każdy plik od nowa; Ustawienia najpierw mówią, jak długo to trwa, i pytają."
 }

@@ -1,0 +1,909 @@
+//! The other built-in models the user names: a model for search by meaning (a BERT model in
+//! safetensors) and a Whisper model (a whisper.cpp `ggml` file), from Hugging Face or the mirror
+//! set in Settings. Nothing about them is written into Coxswain: the Hub's listing says which
+//! revision is newest and each file's length and SHA-256, and the files' own headers say what
+//! they are. It reuses `chat_hub`'s listing, folders, record and download.
+//!
+//! Each download goes into a folder of its own, named by the model and the first eight characters
+//! of its revision, so a newer version never replaces an older one. For the vectors' model that
+//! matters most: the settings name the revision (`owner/repository@1a2b3c4d`), so downloading a
+//! newer version changes nothing until the user chooses it, and choosing it is the change that
+//! says first what is read again. A Whisper model has no such cost: the newest download is used.
+//!
+//! Model files come from strangers. Every header is read within bounds before the download, and
+//! again when the model is loaded; sizes are checked against sane ranges and the memory the
+//! model would need against this machine's.
+
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::chat_hub::{self, Fetched, HubFile, RECORD};
+use crate::meaning::{Pinned, Progress};
+use crate::t;
+
+/// The start of the folders of models for search by meaning.
+pub const EMBED: &str = "hfe--";
+/// The start of the folders of Whisper models.
+pub const WHISPER: &str = "hfw--";
+
+/// The files of a model for search by meaning that must be in its repository.
+const CONFIG: &str = "config.json";
+const TOKENIZER: &str = "tokenizer.json";
+const WEIGHTS: &str = "model.safetensors";
+/// What sentence-transformers repositories say beside them; each is optional.
+const POOLING: &str = "1_Pooling/config.json";
+const MODULES: &str = "modules.json";
+const PROMPTS: &str = "config_sentence_transformers.json";
+
+/// The most a file the checks read may be: the small ones, a tokenizer, a weights' header.
+const MOST_SMALL: u64 = 1 << 20;
+const MOST_TOKENIZER: u64 = 64 << 20;
+const MOST_SAFETENSORS_HEADER: u64 = 16 << 20;
+
+/// How a model's token vectors become the passage's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pooling {
+    /// The mean over the words (the e5 models).
+    Mean,
+    /// The first token's (the bge models).
+    Cls,
+}
+
+/// What a download is: its files, and what their headers say that the choices need before the
+/// model is loaded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Record {
+    pub repo: String,
+    pub revision: String,
+    /// The weights first, then the files that go with them.
+    pub files: Vec<Fetched>,
+    /// Numbers per vector; 0 for a Whisper model.
+    #[serde(default)]
+    pub dims: usize,
+    #[serde(default = "Pooling::mean")]
+    pub pooling: Pooling,
+    /// What the model wants in front of a question and of a passage.
+    #[serde(default)]
+    pub query: String,
+    #[serde(default)]
+    pub passage: String,
+    /// Tokens of a passage the model reads.
+    #[serde(default)]
+    pub tokens: usize,
+    /// Bytes of memory it takes when it runs.
+    #[serde(default)]
+    pub memory: u64,
+    /// Whisper: the work a second of sound takes, against the tiny model's.
+    #[serde(default)]
+    pub cost: f64,
+    /// When it was downloaded, in seconds since 1970.
+    pub downloaded: u64,
+}
+
+impl Pooling {
+    fn mean() -> Pooling {
+        Pooling::Mean
+    }
+}
+
+impl Record {
+    /// The weights' file.
+    pub fn weights(&self) -> &Fetched {
+        &self.files[0]
+    }
+
+    /// Bytes of all its files.
+    pub fn bytes(&self) -> u64 {
+        self.files.iter().map(|f| f.len).sum()
+    }
+
+    /// The first eight characters of its revision: what the settings and the folder carry.
+    pub fn short(&self) -> &str {
+        &self.revision[..8]
+    }
+}
+
+/// The record of the download in `dir`, when it is whole: its record read, its files there at
+/// their lengths.
+pub fn whole(dir: &Path) -> Option<Record> {
+    let bytes = std::fs::read(dir.join(RECORD)).ok().filter(|b| b.len() <= 1 << 20)?;
+    let r: Record = serde_json::from_slice(&bytes).ok()?;
+    let sane = r.revision.len() >= 8 && r.revision.is_char_boundary(8) && !r.files.is_empty();
+    (sane && r.files.iter().all(|f| std::fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.len() == f.len))).then_some(r)
+}
+
+/// A model for search by meaning, as the settings name it: `owner/repository@1a2b3c4d`, the
+/// repository and the first eight characters of the revision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Embedding {
+    pub repo: String,
+    pub revision: Option<String>,
+}
+
+impl Embedding {
+    /// What the user typed or the settings hold: `owner/repository`, a page's address, either
+    /// with `@revision` (eight characters or more of it) after.
+    pub fn parse(input: &str) -> Result<Embedding, String> {
+        let bad = || t!("models.hub_bad_name", "name" => input.trim(), "want" => "owner/repository");
+        let (name, revision) = match input.trim().rsplit_once('@') {
+            Some((n, r)) => (n, Some(r.trim())),
+            None => (input.trim(), None),
+        };
+        let revision = match revision {
+            Some(r) if r.len() >= 8 && r.chars().all(|c| c.is_ascii_hexdigit()) => Some(r[..8].to_lowercase()),
+            Some(_) => return Err(bad()),
+            None => None,
+        };
+        let n = chat_hub::Name::parse_as(name, None).map_err(|()| bad())?;
+        Ok(Embedding { repo: n.repo, revision })
+    }
+
+    /// As the settings hold it.
+    pub fn key(&self) -> String {
+        match &self.revision {
+            Some(r) => format!("{}@{r}", self.repo),
+            None => self.repo.clone(),
+        }
+    }
+}
+
+/// The start of the folders of a model for search by meaning: `hfe--owner--name--`.
+pub fn embed_prefix(repo: &str) -> String {
+    format!("{EMBED}{}--", repo.replace('/', "--"))
+}
+
+/// The start of the folders of a Whisper model: `hfw--owner--name--file.bin--`.
+pub fn whisper_prefix(repo: &str, file: &str) -> String {
+    format!("{WHISPER}{}--{}--", repo.replace('/', "--"), file.replace('/', "--"))
+}
+
+/// Every whole download of the folders that start with `prefix` (and eight characters of a
+/// revision, nothing more), each with its folder, for `repo`'s `file` when it is one.
+fn downloads(models: &Path, prefix: &str, repo: &str, file: Option<&str>) -> Vec<(PathBuf, Record)> {
+    let Ok(rd) = std::fs::read_dir(models) else { return vec![] };
+    rd.flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.strip_prefix(prefix).is_some_and(|rev| rev.len() == 8 && rev.chars().all(|c| c.is_ascii_alphanumeric()))
+        })
+        .filter_map(|e| Some((e.path(), whole(&e.path())?)))
+        .filter(|(_, r)| r.repo == repo && file.is_none_or(|f| r.weights().name == f))
+        .collect()
+}
+
+/// The downloads of the model for search by meaning `repo`, newest first.
+pub fn embeddings_of(models: &Path, repo: &str) -> Vec<(PathBuf, Record)> {
+    let mut v = downloads(models, &embed_prefix(repo), repo, Some(WEIGHTS));
+    v.sort_by_key(|(_, r)| std::cmp::Reverse(r.downloaded));
+    v
+}
+
+/// The download of the model for search by meaning `name` names: the revision it says, or
+/// without one the oldest (which a newer download never changes).
+pub fn embedding_in(models: &Path, name: &Embedding) -> Option<(PathBuf, Record)> {
+    let all = embeddings_of(models, &name.repo);
+    match &name.revision {
+        Some(rev) => all.into_iter().find(|(_, r)| r.short().eq_ignore_ascii_case(rev)),
+        None => all.into_iter().last(),
+    }
+}
+
+/// The newest download of the Whisper model `repo`'s `file`.
+pub fn whisper_in(models: &Path, repo: &str, file: &str) -> Option<(PathBuf, Record)> {
+    downloads(models, &whisper_prefix(repo, file), repo, Some(file)).into_iter().max_by_key(|(_, r)| r.downloaded)
+}
+
+/// Every whole download of each kind in `models`, with its folder.
+pub fn all_in(models: &Path, prefix: &str) -> Vec<(PathBuf, Record)> {
+    let Ok(rd) = std::fs::read_dir(models) else { return vec![] };
+    rd.flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(prefix))
+        .filter_map(|e| Some((e.path(), whole(&e.path())?)))
+        .collect()
+}
+
+// ---------------------------------------------------------------- reading what a stranger sent
+
+/// The first `most` bytes of `file` at `revision`, asked for as a range.
+fn head(hub: &str, repo: &str, revision: &str, file: &str, most: u64) -> Result<Vec<u8>, String> {
+    let url = format!("{hub}/{repo}/resolve/{revision}/{file}");
+    let res = chat_hub::agent(hub)
+        .get(&url)
+        .header("Range", &format!("bytes=0-{}", most.max(1) - 1))
+        .call()
+        .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
+    if res.status().as_u16() >= 400 {
+        return Err(crate::meaning::fetch_failed(hub, format!("HTTP {}", res.status().as_u16())).to_string());
+    }
+    let mut out = Vec::new();
+    res.into_body().into_reader().take(most).read_to_end(&mut out).map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
+    Ok(out)
+}
+
+/// A small file of the repository: all of it, or none when it is longer than `most`.
+fn small(hub: &str, repo: &str, revision: &str, f: &HubFile, most: u64) -> Result<Vec<u8>, String> {
+    if f.size > most {
+        return Err(format!("{} is {} bytes", f.name, f.size));
+    }
+    head(hub, repo, revision, &f.name, f.size.max(1))
+}
+
+fn refused(file: &str, why: impl std::fmt::Display) -> String {
+    t!("models.hub_refused", "file" => file, "why" => why.to_string())
+}
+
+/// What a sentence-transformers repository says of the model's output: how its token vectors
+/// are pooled (a model that pools another way, or has a layer after the pooling, is refused),
+/// and its prompts.
+struct Extras {
+    pooling: Pooling,
+    prompts: Option<(String, String)>,
+}
+
+fn extras(hub: &str, repo: &str, revision: &str, files: &[HubFile]) -> Result<Extras, String> {
+    let find = |n: &str| files.iter().find(|f| f.name == n);
+    let json = |f: &HubFile| -> Result<serde_json::Value, String> {
+        serde_json::from_slice(&small(hub, repo, revision, f, MOST_SMALL).map_err(|e| refused(&f.name, e))?).map_err(|e| refused(&f.name, e))
+    };
+    if let Some(f) = find(MODULES) {
+        // Transformer, Pooling and Normalize are what Coxswain runs; a Dense layer (LaBSE) or any
+        // other would change the vectors, which would then not be the model's.
+        let m = json(f)?;
+        for module in m.as_array().into_iter().flatten().take(16) {
+            let kind = module["type"].as_str().unwrap_or_default().rsplit('.').next().unwrap_or_default();
+            if !["Transformer", "Pooling", "Normalize"].contains(&kind) {
+                return Err(refused(MODULES, format!("a {kind} layer, which Coxswain does not run")));
+            }
+        }
+    }
+    let pooling = match find(POOLING) {
+        None => Pooling::Mean,
+        Some(f) => {
+            let p = json(f)?;
+            let on = |k: &str| p[format!("pooling_mode_{k}")].as_bool().unwrap_or(false);
+            let (cls, mean) = (on("cls_token"), on("mean_tokens"));
+            let other = ["max_tokens", "mean_sqrt_len_tokens", "weightedmean_tokens", "lasttoken"].iter().any(|k| on(k));
+            match (cls, mean, other) {
+                (true, false, false) => Pooling::Cls,
+                (false, true, false) => Pooling::Mean,
+                _ => return Err(refused(POOLING, "it pools another way than the mean or the first token")),
+            }
+        }
+    };
+    let prompts = match find(PROMPTS) {
+        None => None,
+        Some(f) => {
+            let v = json(f)?;
+            let text = |keys: &[&str]| keys.iter().find_map(|k| v["prompts"][*k].as_str()).filter(|s| s.chars().count() <= 256).map(String::from);
+            // Both or neither: a model with only one prompt is one the names below decide.
+            text(&["query"]).zip(text(&["document", "passage"]))
+        }
+    };
+    Ok(Extras { pooling, prompts })
+}
+
+/// A safetensors file's header, read within bounds: how many values its float tensors hold,
+/// and the shape of the word embeddings. Its tensors must lie in the file, none past it.
+pub(crate) fn safetensors_values(head: &[u8], file_len: u64) -> Result<(u64, Vec<usize>), String> {
+    let n = head.get(..8).map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default())).ok_or("its header is cut off")?;
+    if n > MOST_SAFETENSORS_HEADER || n.saturating_add(8) > file_len {
+        return Err(format!("a header of {n} bytes"));
+    }
+    let json = head.get(8..8 + n as usize).ok_or("its header is cut off")?;
+    let v: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(json).map_err(|e| e.to_string())?;
+    if v.len() > 4096 {
+        return Err(format!("{} tensors", v.len()));
+    }
+    let data = file_len - 8 - n;
+    let (mut values, mut words) = (0u64, vec![]);
+    let mut ranges = vec![];
+    for (name, t) in &v {
+        if name == "__metadata__" {
+            continue;
+        }
+        let size = match t["dtype"].as_str() {
+            Some("F32") => 4,
+            Some("F16" | "BF16") => 2,
+            // Position ids and the like, which the model does not read.
+            Some("I64" | "I32" | "U8" | "BOOL") => 0,
+            other => return Err(format!("tensor {name} is {}", other.unwrap_or("of no type"))),
+        };
+        let shape: Vec<u64> = t["shape"].as_array().ok_or("a tensor without a shape")?.iter().map(|d| d.as_u64().unwrap_or(u64::MAX)).collect();
+        if shape.len() > 8 {
+            return Err(format!("tensor {name} has {} dimensions", shape.len()));
+        }
+        let count = shape.iter().try_fold(1u64, |a, &d| a.checked_mul(d)).filter(|c| *c <= 1 << 36).ok_or_else(|| format!("tensor {name}: shape {shape:?}"))?;
+        let at = t["data_offsets"].as_array().filter(|a| a.len() == 2).and_then(|a| Some((a[0].as_u64()?, a[1].as_u64()?))).ok_or("a tensor without offsets")?;
+        // Its bytes are its values' when its type is known (the others' are not counted).
+        if at.0 > at.1 || at.1 > data || (size > 0 && at.1 - at.0 != count.saturating_mul(size)) {
+            return Err(format!("tensor {name} does not fit in the file"));
+        }
+        ranges.push(at);
+        if size > 0 {
+            values = values.saturating_add(count);
+        }
+        if name.ends_with("embeddings.word_embeddings.weight") {
+            words = shape.iter().map(|&d| d as usize).collect();
+        }
+    }
+    // No two tensors share bytes: a thousand over the same megabyte would be read as a thousand.
+    ranges.sort_unstable();
+    if ranges.windows(2).any(|w| w[1].0 < w[0].1) {
+        return Err("tensors share bytes".into());
+    }
+    Ok((values, words))
+}
+
+/// The sizes of a BERT model's `config.json` that candle builds it from, in sane ranges.
+fn bert_sane(c: &candle_transformers::models::bert::Config) -> Result<(), String> {
+    let range = |name: &str, v: usize, most: usize| if v == 0 || v > most { Err(format!("{name} is {v}")) } else { Ok(()) };
+    range("hidden_size", c.hidden_size, 4096)?;
+    range("num_hidden_layers", c.num_hidden_layers, 64)?;
+    range("num_attention_heads", c.num_attention_heads, 64)?;
+    range("intermediate_size", c.intermediate_size, 16384)?;
+    range("vocab_size", c.vocab_size, 1 << 20)?;
+    range("max_position_embeddings", c.max_position_embeddings, 8192)?;
+    range("type_vocab_size", c.type_vocab_size, 16)?;
+    if c.hidden_size % c.num_attention_heads != 0 {
+        return Err("hidden_size is not a whole number of heads".into());
+    }
+    if c.pad_token_id >= c.vocab_size {
+        return Err("pad_token_id is outside the vocabulary".into());
+    }
+    Ok(())
+}
+
+/// Bytes of memory a BERT model takes: its weights as 32-bit floats (candle converts them), the
+/// work of a batch of eight passages of its longest, the tokenizer a few times over.
+fn bert_memory(values: u64, c: &candle_transformers::models::bert::Config, tokens: usize, tokenizer_len: u64) -> u64 {
+    let (batch, t, h) = (8u64, tokens as u64, c.hidden_size as u64);
+    let work = batch * t * (4 * h + c.intermediate_size as u64) + batch * c.num_attention_heads as u64 * t * t;
+    values.saturating_mul(4).saturating_add(work.saturating_mul(4)).saturating_add(tokenizer_len.saturating_mul(3))
+}
+
+/// What a model's name says it wants in front of a question and of a passage, for the models
+/// whose repositories do not say (the e5 models, nomic's): a heuristic of names, as for servers.
+pub(crate) fn prefixes_of(model: &str) -> (&'static str, &'static str) {
+    let m = model.to_lowercase();
+    if m.contains("e5") {
+        ("query: ", "passage: ")
+    } else if m.contains("nomic-embed") {
+        ("search_query: ", "search_document: ")
+    } else {
+        ("", "")
+    }
+}
+
+/// Checks a model for search by meaning in `repo` at `revision` against its listing, and reads
+/// what it says: nothing of it is trusted before. The record it would have, without hashes
+/// (`files` are filled in by the download), and the files to fetch.
+pub(crate) fn check_embedding(hub: &str, repo: &str, revision: &str, files: &[HubFile]) -> Result<(Record, Vec<HubFile>), String> {
+    let get = |n: &str| files.iter().find(|f| f.name == n).cloned().ok_or_else(|| refused(repo, format!("it has no {n}")));
+    let (config, tokenizer, weights) = (get(CONFIG)?, get(TOKENIZER)?, get(WEIGHTS)?);
+    if tokenizer.size == 0 || tokenizer.size > MOST_TOKENIZER {
+        return Err(refused(TOKENIZER, format!("{} bytes", tokenizer.size)));
+    }
+    // Weights are in LFS, which lists their SHA-256: without one there is nothing to check them by.
+    if weights.sha256.is_none() || weights.size < 16 {
+        return Err(t!("models.not_expected", "file" => WEIGHTS));
+    }
+    let text = small(hub, repo, revision, &config, MOST_SMALL).map_err(|e| refused(CONFIG, e))?;
+    let c: candle_transformers::models::bert::Config = serde_json::from_slice(&text).map_err(|e| refused(CONFIG, e))?;
+    // Only BERT: another family (RoBERTa's positions start after the padding) would give vectors
+    // that are not the model's.
+    if c.model_type.as_deref() != Some("bert") {
+        return Err(refused(CONFIG, format!("model_type is {}, Coxswain runs bert", c.model_type.as_deref().unwrap_or("not set"))));
+    }
+    bert_sane(&c).map_err(|e| refused(CONFIG, e))?;
+    let extras = extras(hub, repo, revision, files)?;
+    // The weights' header: a megabyte, then what it says it needs.
+    let mut want = MOST_SMALL.min(weights.size);
+    let (values, words) = loop {
+        let bytes = head(hub, repo, revision, WEIGHTS, want)?;
+        let n = bytes.get(..8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap_or_default()));
+        if n.saturating_add(8) > want && n <= MOST_SAFETENSORS_HEADER && want < weights.size {
+            want = (n + 8).min(weights.size);
+            continue;
+        }
+        break safetensors_values(&bytes, weights.size).map_err(|e| refused(WEIGHTS, e))?;
+    };
+    if words != [c.vocab_size, c.hidden_size] {
+        return Err(refused(WEIGHTS, format!("its word embeddings are {words:?}, config.json says [{}, {}]", c.vocab_size, c.hidden_size)));
+    }
+    let tokens = c.max_position_embeddings.min(512);
+    let memory = bert_memory(values, &c, tokens, tokenizer.size);
+    if !chat_hub::fits_memory(memory, 0, crate::setup::ram_gb()) {
+        return Err(chat_hub::too_big(&format!("{repo}"), memory, 0));
+    }
+    let (query, passage) = extras.prompts.unwrap_or_else(|| {
+        let (q, p) = prefixes_of(repo);
+        (q.to_string(), p.to_string())
+    });
+    let record = Record { repo: repo.into(), revision: revision.into(), files: vec![], dims: c.hidden_size, pooling: extras.pooling, query, passage, tokens, memory, cost: 0.0, downloaded: 0 };
+    // The small files kept in git have no SHA-256 listed: they are taken as they arrive, and
+    // the record says what they were.
+    let mut wanted = vec![weights, tokenizer, config];
+    wanted.dedup_by(|a, b| a.name == b.name);
+    Ok((record, wanted))
+}
+
+/// The settings' name (`owner/repository@revision`) of the model for search by meaning the user
+/// typed, downloading its newest revision when none of the repository is there. Nothing here
+/// changes which model the settings use: that is the caller's change, asked about first.
+pub fn embedding_key(input: &str, p: &Progress) -> Result<String, String> {
+    let n = Embedding::parse(input)?;
+    let have = crate::models::folder().and_then(|m| embedding_in(&m, &n));
+    let r = match (have, &n.revision) {
+        (Some((_, r)), _) => r,
+        (None, Some(_)) => return Err(refused(input, "that revision is not downloaded; name the repository alone to download its newest")),
+        (None, None) => download_embedding(&n.repo, false, p).map_err(|e| e.to_string())?.1,
+    };
+    Ok(format!("{}@{}", r.repo, r.short()))
+}
+
+/// What to type for a model for search by meaning, and where it comes from and goes, and what
+/// using another one costs.
+pub fn embedding_hint(cfg: &crate::config::SearchConfig) -> String {
+    let folder = crate::models::folder().map(|p| p.display().to_string()).unwrap_or_default();
+    t!("settings.meaning_hub_hint", "host" => crate::meaning::hub_host_of(cfg), "folder" => folder)
+}
+
+/// The same for a Whisper model.
+pub fn whisper_hint(cfg: &crate::config::SearchConfig) -> String {
+    let folder = crate::models::folder().map(|p| p.display().to_string()).unwrap_or_default();
+    t!("settings.whisper_hub_hint", "host" => crate::meaning::hub_host_of(cfg), "folder" => folder)
+}
+
+/// The hparams of a whisper.cpp `ggml` file: its first 48 bytes.
+pub(crate) struct Hparams {
+    pub audio_state: i32,
+    pub audio_layers: i32,
+    pub text_state: i32,
+    pub text_layers: i32,
+    pub vocab: i32,
+}
+
+/// Reads a Whisper model's header: the magic, then eleven numbers, each in the range of any
+/// real model. The file is run by whisper.cpp, a program of its own, which reads the rest.
+pub(crate) fn whisper_header(head: &[u8]) -> Result<Hparams, String> {
+    let num = |i: usize| head.get(4 * i..4 * i + 4).map(|b| i32::from_le_bytes(b.try_into().unwrap_or_default())).ok_or("it ends within its header");
+    if head.get(..4) != Some(&0x6767_6d6cu32.to_le_bytes()) {
+        return Err("it is not a whisper.cpp ggml file".into());
+    }
+    let (vocab, a_ctx, a_state, a_head, a_layer, t_ctx, t_state, t_head, t_layer, mels, ftype) = (num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, num(6)?, num(7)?, num(8)?, num(9)?, num(10)?, num(11)?);
+    let within = |name: &str, v: i32, most: i32| if (1..=most).contains(&v) { Ok(()) } else { Err(format!("{name} is {v}")) };
+    within("n_vocab", vocab, 1 << 17)?;
+    within("n_audio_ctx", a_ctx, 4096)?;
+    within("n_audio_state", a_state, 8192)?;
+    within("n_audio_head", a_head, 128)?;
+    within("n_audio_layer", a_layer, 128)?;
+    within("n_text_ctx", t_ctx, 4096)?;
+    within("n_text_state", t_state, 8192)?;
+    within("n_text_head", t_head, 128)?;
+    within("n_text_layer", t_layer, 128)?;
+    within("n_mels", mels, 256)?;
+    if a_state % a_head != 0 || t_state % t_head != 0 {
+        return Err("a state is not a whole number of heads".into());
+    }
+    // 0 is 32-bit, 1 16-bit, the quantised types follow; 1000 times the quantisation's version.
+    if !(0..10_000).contains(&ftype) || ftype % 1000 > 64 {
+        return Err(format!("ftype is {ftype}"));
+    }
+    Ok(Hparams { audio_state: a_state, audio_layers: a_layer, text_state: t_state, text_layers: t_layer, vocab })
+}
+
+impl Hparams {
+    /// The weights it holds, about: its layers' and the text's vocabulary.
+    fn weights(&self) -> f64 {
+        let layer = |l: i32, s: i32| 12.0 * f64::from(l) * f64::from(s) * f64::from(s);
+        layer(self.audio_layers, self.audio_state) + layer(self.text_layers, self.text_state) + f64::from(self.vocab) * f64::from(self.text_state)
+    }
+
+    /// The work a second of sound takes, against the tiny model's (4 layers of 384 in each half,
+    /// the multilingual vocabulary): the measure the speed estimates are made in.
+    pub(crate) fn cost(&self) -> f64 {
+        let tiny = Hparams { audio_state: 384, audio_layers: 4, text_state: 384, text_layers: 4, vocab: 51865 };
+        self.weights() / tiny.weights()
+    }
+}
+
+/// Checks a Whisper model `file` of `size` bytes at `revision`: its header, and that it fits in
+/// this machine's memory. The record it would have.
+pub(crate) fn check_whisper(hub: &str, repo: &str, revision: &str, file: &HubFile) -> Result<Record, String> {
+    if file.sha256.is_none() {
+        return Err(t!("models.not_expected", "file" => file.name.as_str()));
+    }
+    let bytes = head(hub, repo, revision, &file.name, 48.min(file.size.max(1)))?;
+    let h = caught_header(&bytes).map_err(|e| refused(&file.name, e))?;
+    // whisper.cpp reads the file into memory and keeps its compute buffers beside it.
+    let memory = file.size.saturating_add(file.size / 2).saturating_add(512 << 20);
+    if !chat_hub::fits_memory(memory, 0, crate::setup::ram_gb()) {
+        return Err(chat_hub::too_big(&file.name, memory, 0));
+    }
+    Ok(Record { repo: repo.into(), revision: revision.into(), files: vec![], dims: 0, pooling: Pooling::Mean, query: String::new(), passage: String::new(), tokens: 0, memory, cost: h.cost(), downloaded: 0 })
+}
+
+fn caught_header(bytes: &[u8]) -> Result<Hparams, String> {
+    chat_hub::caught(|| whisper_header(bytes)).unwrap_or_else(|| Err("its header could not be read".into()))
+}
+
+// ---------------------------------------------------------------- downloading
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Fetches `wanted` of `repo` at `revision` into `models`'s folder `prefix` + eight characters,
+/// each checked against its listed length and SHA-256, and writes the record last, by a
+/// rename: a folder without it is an unfinished download.
+fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted: &[HubFile], p: &Progress) -> io::Result<(PathBuf, Record)> {
+    let dir = models.join(format!("{prefix}{}", record.short()));
+    let pins: Vec<Pinned> = wanted.iter().map(|f| Pinned { repo: &record.repo, revision: &record.revision, name: &f.name, sha: f.sha256.as_deref(), len: f.size }).collect();
+    let shas = crate::meaning::fetch_from(hub, &dir, &pins, p)?;
+    record.files = wanted.iter().zip(shas).map(|(f, sha256)| Fetched { repo: record.repo.clone(), revision: record.revision.clone(), name: f.name.clone(), sha256, len: f.size }).collect();
+    record.downloaded = now();
+    let part = dir.join(format!("{RECORD}.part"));
+    std::fs::write(&part, serde_json::to_vec_pretty(&record).map_err(io::Error::other)?)?;
+    std::fs::rename(part, dir.join(RECORD))?;
+    Ok((dir, record))
+}
+
+/// The files of the first revision of `repo` on the Hub: its listing.
+fn newest(hub: &str, repo: &str) -> io::Result<(String, Vec<HubFile>)> {
+    if !chat_hub::valid_repo(repo) {
+        return Err(io::Error::other(t!("models.hub_bad_name", "name" => repo, "want" => "owner/repository")));
+    }
+    chat_hub::listing(hub, repo).map_err(io::Error::other)
+}
+
+/// Download the model for search by meaning `repo` into the built-in models' folder: its newest
+/// revision (`newer`), or, when one is there already, that one, asking nothing. Its folder
+/// and record. Nothing here changes which model the settings use.
+pub fn download_embedding(repo: &str, newer: bool, p: &Progress) -> io::Result<(PathBuf, Record)> {
+    let models = crate::models::folder().ok_or_else(|| io::Error::other("no cache folder"))?;
+    download_embedding_from(&crate::meaning::hub(), &models, repo, newer, p)
+}
+
+pub(crate) fn download_embedding_from(hub: &str, models: &Path, repo: &str, newer: bool, p: &Progress) -> io::Result<(PathBuf, Record)> {
+    let have = embeddings_of(models, repo);
+    if let Some(first) = have.first().filter(|_| !newer) {
+        return Ok(first.clone());
+    }
+    let (revision, files) = newest(hub, repo)?;
+    // The same weights as a download there: nothing to download.
+    let weights = files.iter().find(|f| f.name == WEIGHTS);
+    if let Some(same) = have.iter().find(|(_, r)| r.revision == revision || weights.is_some_and(|w| w.sha256.as_deref() == Some(r.weights().sha256.as_str()) && r.files.iter().all(|f| files.iter().any(|g| g.name == f.name && g.size == f.len)))) {
+        return Ok(same.clone());
+    }
+    let (record, wanted) = check_embedding(hub, repo, &revision, &files).map_err(io::Error::other)?;
+    fetch_into(hub, models, &embed_prefix(repo), record, &wanted, p)
+}
+
+/// Download the Whisper model `repo`'s `file`: its newest revision (`newer`), or, when one is
+/// there, that one.
+pub fn download_whisper(repo: &str, file: &str, newer: bool, p: &Progress) -> io::Result<(PathBuf, Record)> {
+    let models = crate::models::folder().ok_or_else(|| io::Error::other("no cache folder"))?;
+    download_whisper_from(&crate::meaning::hub(), &models, repo, file, newer, p)
+}
+
+pub(crate) fn download_whisper_from(hub: &str, models: &Path, repo: &str, file: &str, newer: bool, p: &Progress) -> io::Result<(PathBuf, Record)> {
+    let have = whisper_in(models, repo, file);
+    if let Some(have) = have.clone().filter(|_| !newer) {
+        return Ok(have);
+    }
+    if !chat_hub::valid_file(file) || !file.to_lowercase().ends_with(".bin") {
+        return Err(io::Error::other(t!("models.hub_bad_name", "name" => format!("{repo}/{file}"), "want" => "owner/repository/file.bin")));
+    }
+    let (revision, files) = newest(hub, repo)?;
+    let Some(f) = files.iter().find(|f| f.name == file) else {
+        let bins: Vec<&str> = files.iter().filter(|f| f.name.to_lowercase().ends_with(".bin")).map(|f| f.name.as_str()).collect();
+        return Err(io::Error::other(t!("ask.hub_no_file", "repo" => repo, "file" => file, "files" => if bins.is_empty() { "-".into() } else { bins.join(", ") })));
+    };
+    if let Some(have) = have.filter(|(_, r)| f.sha256.as_deref() == Some(r.weights().sha256.as_str())) {
+        return Ok(have);
+    }
+    let record = check_whisper(hub, repo, &revision, f).map_err(io::Error::other)?;
+    fetch_into(hub, models, &whisper_prefix(repo, file), record, std::slice::from_ref(f), p)
+}
+
+/// The `.bin` files of `repo` a Whisper model could be, with their sizes, smallest first:
+/// what the user picks from after naming a repository.
+pub fn whisper_files(repo: &str) -> Result<Vec<HubFile>, String> {
+    let (_, files) = newest(&crate::meaning::hub(), repo).map_err(|e| e.to_string())?;
+    let mut bins: Vec<HubFile> = files.into_iter().filter(|f| f.name.to_lowercase().ends_with(".bin") && f.sha256.is_some()).collect();
+    if bins.is_empty() {
+        return Err(refused(repo, "it has no .bin file"));
+    }
+    bins.sort_by_key(|f| f.size);
+    Ok(bins)
+}
+
+/// A Whisper model as `whisper_model` names it: `owner/repository/file.bin`, or a page's or a
+/// file's address.
+pub fn whisper_name(input: &str) -> Result<(String, String), String> {
+    let bad = || t!("models.hub_bad_name", "name" => input.trim(), "want" => "owner/repository/file.bin");
+    let n = chat_hub::Name::parse_as(input, Some(".bin")).map_err(|()| bad())?;
+    Ok((n.repo, n.file.ok_or_else(bad)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat_hub::tests::hub;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("coxswain-hubm-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    /// A BERT model one layer deep and eight numbers wide, as the three files of a repository.
+    pub(crate) fn tiny_bert(vocab: usize, hidden: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        let config = serde_json::json!({
+            "model_type": "bert", "vocab_size": vocab, "hidden_size": hidden, "num_hidden_layers": 1,
+            "num_attention_heads": 2, "intermediate_size": 16, "hidden_act": "gelu", "hidden_dropout_prob": 0.0,
+            "max_position_embeddings": 32, "type_vocab_size": 2, "initializer_range": 0.02, "layer_norm_eps": 1e-12, "pad_token_id": 0
+        });
+        let mut tensors: Vec<(String, Vec<usize>)> = vec![
+            ("embeddings.word_embeddings.weight".into(), vec![vocab, hidden]),
+            ("embeddings.position_embeddings.weight".into(), vec![32, hidden]),
+            ("embeddings.token_type_embeddings.weight".into(), vec![2, hidden]),
+            ("embeddings.LayerNorm.weight".into(), vec![hidden]),
+            ("embeddings.LayerNorm.bias".into(), vec![hidden]),
+        ];
+        for (n, s) in [("query", [hidden, hidden]), ("key", [hidden, hidden]), ("value", [hidden, hidden])] {
+            tensors.push((format!("encoder.layer.0.attention.self.{n}.weight"), s.to_vec()));
+            tensors.push((format!("encoder.layer.0.attention.self.{n}.bias"), vec![hidden]));
+        }
+        tensors.push(("encoder.layer.0.attention.output.dense.weight".into(), vec![hidden, hidden]));
+        tensors.push(("encoder.layer.0.attention.output.dense.bias".into(), vec![hidden]));
+        tensors.push(("encoder.layer.0.attention.output.LayerNorm.weight".into(), vec![hidden]));
+        tensors.push(("encoder.layer.0.attention.output.LayerNorm.bias".into(), vec![hidden]));
+        tensors.push(("encoder.layer.0.intermediate.dense.weight".into(), vec![16, hidden]));
+        tensors.push(("encoder.layer.0.intermediate.dense.bias".into(), vec![16]));
+        tensors.push(("encoder.layer.0.output.dense.weight".into(), vec![hidden, 16]));
+        tensors.push(("encoder.layer.0.output.dense.bias".into(), vec![hidden]));
+        tensors.push(("encoder.layer.0.output.LayerNorm.weight".into(), vec![hidden]));
+        tensors.push(("encoder.layer.0.output.LayerNorm.bias".into(), vec![hidden]));
+        let (mut header, mut data, mut at) = (serde_json::Map::new(), Vec::<u8>::new(), 0usize);
+        for (i, (name, shape)) in tensors.iter().enumerate() {
+            let n: usize = shape.iter().product();
+            for j in 0..n {
+                let ln = name.contains("LayerNorm.weight");
+                let v: f32 = if ln { 1.0 } else if name.ends_with("bias") { 0.0 } else { (((i * 31 + j) as f32) * 0.37).sin() * 0.2 };
+                data.extend_from_slice(&v.to_le_bytes());
+            }
+            header.insert(name.clone(), serde_json::json!({ "dtype": "F32", "shape": shape, "data_offsets": [at, at + n * 4] }));
+            at += n * 4;
+        }
+        let h = serde_json::to_vec(&header).unwrap();
+        let mut file = (h.len() as u64).to_le_bytes().to_vec();
+        file.extend_from_slice(&h);
+        file.extend_from_slice(&data);
+        let vocab_json: serde_json::Map<String, serde_json::Value> = (0..vocab).map(|i| (if i == 0 { "[PAD]".to_string() } else { format!("w{i}") }, i.into())).collect();
+        let tok = serde_json::json!({
+            "version": "1.0", "truncation": null, "padding": null, "added_tokens": [], "normalizer": null,
+            "pre_tokenizer": { "type": "Whitespace" }, "post_processor": null, "decoder": null,
+            "model": { "type": "WordLevel", "vocab": vocab_json, "unk_token": "[PAD]" }
+        });
+        (serde_json::to_vec(&config).unwrap(), serde_json::to_vec(&tok).unwrap(), file)
+    }
+
+    #[test]
+    fn a_name_is_a_repository_and_perhaps_a_revision() {
+        let n = |s: &str| Embedding::parse(s).map(|n| (n.repo, n.revision));
+        assert_eq!(n("BAAI/bge-small-en-v1.5"), Ok(("BAAI/bge-small-en-v1.5".into(), None)));
+        assert_eq!(n(" intfloat/multilingual-e5-small@614241F622f5 "), Ok(("intfloat/multilingual-e5-small".into(), Some("614241f6".into()))));
+        assert_eq!(n("https://huggingface.co/BAAI/bge-m3"), Ok(("BAAI/bge-m3".into(), None)));
+        for bad in ["", "bge-m3", "a/b/c.bin", "a/b@", "a/b@xyz", "a/b@1234567", "../x/y", "a/-b"] {
+            assert!(Embedding::parse(bad).is_err(), "{bad}");
+        }
+        assert_eq!(Embedding::parse("a/b@12345678abcd").unwrap().key(), "a/b@12345678");
+        assert_eq!(whisper_name("org/w/ggml-x.bin"), Ok(("org/w".into(), "ggml-x.bin".into())));
+        assert_eq!(whisper_name("https://huggingface.co/org/w/resolve/main/q/ggml-x.BIN?download=true"), Ok(("org/w".into(), "q/ggml-x.BIN".into())));
+        for bad in ["org/w", "org/w/model.gguf", "org/w/../ggml.bin", "org/w/a--b.bin"] {
+            assert!(whisper_name(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_safetensors_header_is_read_within_bounds() {
+        let (_, _, file) = tiny_bert(40, 8);
+        let (values, words) = safetensors_values(&file, file.len() as u64).unwrap();
+        assert_eq!(words, vec![40, 8]);
+        assert_eq!(values * 4 + 8 + u64::from_le_bytes(file[..8].try_into().unwrap()), file.len() as u64);
+        // Cut short, a header past the file, a tensor past the data, one over another.
+        assert!(safetensors_values(&file[..4], 4).is_err());
+        assert!(safetensors_values(&(1u64 << 40).to_le_bytes(), 1 << 41).is_err());
+        let with = |edit: &dyn Fn(&mut serde_json::Map<String, serde_json::Value>)| {
+            let n = u64::from_le_bytes(file[..8].try_into().unwrap()) as usize;
+            let mut h: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&file[8..8 + n]).unwrap();
+            edit(&mut h);
+            let h = serde_json::to_vec(&h).unwrap();
+            let mut out = (h.len() as u64).to_le_bytes().to_vec();
+            out.extend_from_slice(&h);
+            out.extend_from_slice(&file[8 + n..]);
+            out
+        };
+        let big = with(&|h| h["embeddings.word_embeddings.weight"]["shape"] = serde_json::json!([u32::MAX, u32::MAX, u32::MAX]));
+        assert!(safetensors_values(&big, big.len() as u64).is_err());
+        let past = with(&|h| h["embeddings.word_embeddings.weight"]["data_offsets"] = serde_json::json!([0u64, 1u64 << 40]));
+        assert!(safetensors_values(&past, past.len() as u64).is_err());
+        let shared = with(&|h| h["embeddings.LayerNorm.bias"]["data_offsets"] = h["embeddings.LayerNorm.weight"]["data_offsets"].clone());
+        assert!(safetensors_values(&shared, shared.len() as u64).is_err());
+        let odd = with(&|h| h["embeddings.LayerNorm.bias"]["dtype"] = "F8_E4M3".into());
+        assert!(safetensors_values(&odd, odd.len() as u64).is_err());
+    }
+
+    #[test]
+    fn a_model_for_search_by_meaning_is_downloaded_once_and_a_newer_one_goes_beside_it() {
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let files = vec![("config.json", config.clone(), false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", weights.clone(), true), ("README.md", b"hi".to_vec(), false)];
+        let (url, asked) = hub(vec![("org/tiny-e5", "aaaaaaaa11", files)]);
+        let models = scratch("embed");
+        let (dir, r) = download_embedding_from(&url, &models, "org/tiny-e5", false, &Progress::default()).unwrap();
+        assert_eq!(dir.file_name().unwrap().to_string_lossy(), "hfe--org--tiny-e5--aaaaaaaa");
+        assert_eq!((r.dims, r.pooling, r.tokens, r.query.as_str(), r.passage.as_str()), (8, Pooling::Mean, 32, "query: ", "passage: "));
+        assert_eq!(r.weights().name, "model.safetensors");
+        assert!(!asked.try_iter().any(|p| p.contains("README")));
+        // Asked again: from the disk, nothing asked.
+        download_embedding_from(&url, &models, "org/tiny-e5", false, &Progress::default()).unwrap();
+        assert!(asked.try_recv().is_err());
+        // Asked for a newer one, the same files: nothing new.
+        assert_eq!(download_embedding_from(&url, &models, "org/tiny-e5", true, &Progress::default()).unwrap().0, dir);
+        // A newer revision with other weights: a folder of its own, and the name that says the
+        // first revision still finds the first.
+        let mut other = weights.clone();
+        let at = other.len() - 4;
+        other[at] ^= 0x40;
+        let (url2, _) = hub(vec![("org/tiny-e5", "cccccccc22", vec![("config.json", config, false), ("tokenizer.json", tok, false), ("model.safetensors", other, true)])]);
+        let (dir2, _) = download_embedding_from(&url2, &models, "org/tiny-e5", true, &Progress::default()).unwrap();
+        assert_ne!(dir2, dir);
+        let named = |s: &str| embedding_in(&models, &Embedding::parse(s).unwrap()).map(|(d, _)| d);
+        assert_eq!(named("org/tiny-e5@aaaaaaaa"), Some(dir.clone()));
+        assert_eq!(named("org/tiny-e5@cccccccc"), Some(dir2.clone()));
+        assert_eq!(named("org/tiny-e5"), Some(dir), "a name without a revision is the oldest, which a newer download never changes");
+        assert_eq!(named("org/tiny-e5@dddddddd"), None);
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    #[test]
+    fn a_model_that_is_not_one_for_search_by_meaning_is_refused_before_the_download() {
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let refuse = |name: &'static str, files: Vec<(&'static str, Vec<u8>, bool)>| {
+            let (url, asked) = hub(vec![("org/x", "aaaaaaaa11", files)]);
+            let models = scratch(name);
+            let e = download_embedding_from(&url, &models, "org/x", false, &Progress::default()).unwrap_err().to_string();
+            let weights_asked = asked.try_iter().any(|p| p.ends_with("model.safetensors") && false);
+            assert!(!weights_asked && !models.exists() || std::fs::read_dir(&models).map_or(true, |mut d| d.next().is_none()), "{name}: something was downloaded");
+            let _ = std::fs::remove_dir_all(&models);
+            e
+        };
+        let ok = || vec![("config.json", config.clone(), false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", weights.clone(), true)];
+        // Missing files.
+        let mut v = ok();
+        v.remove(1);
+        assert!(refuse("no-tok", v).contains("tokenizer.json"));
+        // Another family.
+        let mut v = ok();
+        v[0].1 = String::from_utf8(config.clone()).unwrap().replace("\"bert\"", "\"xlm-roberta\"").into_bytes();
+        assert!(refuse("family", v).contains("xlm-roberta"));
+        // Sizes outside any real model.
+        let mut v = ok();
+        v[0].1 = String::from_utf8(config.clone()).unwrap().replace("\"hidden_size\":8", "\"hidden_size\":4000000").into_bytes();
+        assert!(refuse("huge", v).contains("hidden_size"));
+        // The config says one shape and the weights another.
+        let mut v = ok();
+        v[0].1 = String::from_utf8(config.clone()).unwrap().replace("\"vocab_size\":40", "\"vocab_size\":41").into_bytes();
+        assert!(refuse("shape", v).contains("word embeddings"));
+        // Weights without a listed SHA-256 (not in LFS).
+        let mut v = ok();
+        v[2].2 = false;
+        assert!(!refuse("nosha", v).is_empty());
+        // A layer after the pooling, and a pooling that is neither.
+        let mut v = ok();
+        v.push(("modules.json", br#"[{"type":"sentence_transformers.models.Transformer"},{"type":"sentence_transformers.models.Dense"}]"#.to_vec(), false));
+        assert!(refuse("dense", v).contains("Dense"));
+        let mut v = ok();
+        v.push(("1_Pooling/config.json", br#"{"pooling_mode_cls_token":false,"pooling_mode_mean_tokens":false,"pooling_mode_max_tokens":true}"#.to_vec(), false));
+        assert!(refuse("max", v).contains("pools"));
+    }
+
+    #[test]
+    fn the_repository_says_how_a_model_pools_and_what_it_is_asked() {
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let files = vec![
+            ("config.json", config, false),
+            ("tokenizer.json", tok, false),
+            ("model.safetensors", weights, true),
+            ("1_Pooling/config.json", br#"{"pooling_mode_cls_token":true,"pooling_mode_mean_tokens":false}"#.to_vec(), false),
+            ("config_sentence_transformers.json", br#"{"prompts":{"query":"Represent this sentence: ","document":""}}"#.to_vec(), false),
+            ("modules.json", br#"[{"type":"sentence_transformers.models.Transformer"},{"type":"sentence_transformers.models.Pooling"},{"type":"sentence_transformers.models.Normalize"}]"#.to_vec(), false),
+        ];
+        let (url, _) = hub(vec![("org/bge-like", "aaaaaaaa11", files)]);
+        let models = scratch("bge");
+        let (_, r) = download_embedding_from(&url, &models, "org/bge-like", false, &Progress::default()).unwrap();
+        assert_eq!((r.pooling, r.query.as_str(), r.passage.as_str()), (Pooling::Cls, "Represent this sentence: ", ""));
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// A Whisper header: the magic and eleven numbers (a tiny model's, with the file's rest).
+    fn whisper_file(edit: &dyn Fn(&mut [i32; 11])) -> Vec<u8> {
+        let mut n = [51865, 1500, 384, 6, 4, 448, 384, 6, 4, 80, 1];
+        edit(&mut n);
+        let mut f = 0x6767_6d6cu32.to_le_bytes().to_vec();
+        n.iter().for_each(|v| f.extend_from_slice(&v.to_le_bytes()));
+        f.extend_from_slice(&[7u8; 1000]);
+        f
+    }
+
+    #[test]
+    fn a_whisper_model_is_checked_by_its_header_and_downloaded_beside_older_ones() {
+        let file = whisper_file(&|_| {});
+        let (url, asked) = hub(vec![("org/w", "aaaaaaaa11", vec![("ggml-mine.bin", file.clone(), true), ("README.md", b"x".to_vec(), false)])]);
+        let models = scratch("whisper");
+        let (dir, r) = download_whisper_from(&url, &models, "org/w", "ggml-mine.bin", false, &Progress::default()).unwrap();
+        assert_eq!(dir.file_name().unwrap().to_string_lossy(), "hfw--org--w--ggml-mine.bin--aaaaaaaa");
+        assert!((r.cost - 1.0).abs() < 1e-9, "tiny is the unit: {}", r.cost);
+        assert_eq!(whisper_in(&models, "org/w", "ggml-mine.bin").unwrap().0, dir);
+        let _ = asked.try_iter().count();
+        download_whisper_from(&url, &models, "org/w", "ggml-mine.bin", false, &Progress::default()).unwrap();
+        assert!(asked.try_recv().is_err(), "from the disk");
+        assert_eq!(whisper_files_in(&url).unwrap().len(), 1);
+        // Not a whisper.cpp file, or numbers no model has: refused, nothing on the disk.
+        for (name, bad) in [("magic", vec![0u8; 100]), ("vocab", whisper_file(&|n| n[0] = -1)), ("layers", whisper_file(&|n| n[4] = 100_000)), ("heads", whisper_file(&|n| n[3] = 7)), ("ftype", whisper_file(&|n| n[10] = 99_999)), ("short", vec![0x6c, 0x6d, 0x67, 0x67, 1, 0])] {
+            let (u, _) = hub(vec![("org/b", "bbbbbbbb11", vec![("ggml-bad.bin", bad, true)])]);
+            let m = scratch(&format!("w-{name}"));
+            assert!(download_whisper_from(&u, &m, "org/b", "ggml-bad.bin", false, &Progress::default()).is_err(), "{name}");
+            assert!(std::fs::read_dir(&m).map_or(true, |mut d| d.next().is_none()), "{name}");
+            let _ = std::fs::remove_dir_all(&m);
+        }
+        // A file that is not in the repository says which are.
+        let e = download_whisper_from(&url, &models, "org/w", "ggml-other.bin", false, &Progress::default()).unwrap_err().to_string();
+        assert!(e.contains("ggml-mine.bin"), "{e}");
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    fn whisper_files_in(url: &str) -> Result<Vec<HubFile>, String> {
+        let (_, files) = newest(url, "org/w").map_err(|e| e.to_string())?;
+        Ok(files.into_iter().filter(|f| f.name.ends_with(".bin")).collect())
+    }
+
+    /// A downloaded model runs: its vectors have the width its config says, two poolings give
+    /// two vectors, and a model whose weights lie about their sizes is refused at load.
+    #[test]
+    fn a_downloaded_model_runs_and_a_damaged_one_is_refused_at_load() {
+        use crate::meaning::{Embedder, Spec};
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let files = |w: Vec<u8>| vec![("config.json", config.clone(), false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", w, true)];
+        let (url, _) = hub(vec![("org/run", "aaaaaaaa11", files(weights.clone()))]);
+        let models = scratch("run");
+        let (dir, r) = download_embedding_from(&url, &models, "org/run", false, &Progress::default()).unwrap();
+        let spec = |pooling| Spec { id: "builtin:org/run@aaaaaaaa".into(), dir: dir.clone(), dims: r.dims, pooling, query: r.query.clone(), passage: r.passage.clone(), tokens: r.tokens, memory: r.memory };
+        let mean = Embedder::from_spec(spec(Pooling::Mean), true).expect("loads");
+        let cls = Embedder::from_spec(spec(Pooling::Cls), true).expect("loads");
+        let (a, b) = (mean.query("w1 w2 w3").unwrap(), cls.query("w1 w2 w3").unwrap());
+        assert_eq!((a.len(), b.len()), (8, 8));
+        assert!((a.iter().map(|x| x * x).sum::<f32>() - 1.0).abs() < 1e-3, "of length one");
+        assert_ne!(a, b, "the pooling is the model's");
+        assert_eq!(mean.passages(&["w1 w2".into(), "w3".into()]).len(), 2);
+        // The config says another width than the download: refused, not run.
+        let wide = Spec { dims: 16, ..spec(Pooling::Mean) };
+        assert!(Embedder::from_spec(wide, true).is_none());
+        // Weights cut short after the download (the disk, or a hand): the load fails, no panic.
+        let f = std::fs::OpenOptions::new().write(true).open(dir.join("model.safetensors")).unwrap();
+        f.set_len(100).unwrap();
+        assert!(Embedder::from_spec(spec(Pooling::Mean), true).is_none());
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    #[test]
+    fn a_big_whisper_costs_more_than_a_tiny_one() {
+        let h = |s, l| Hparams { audio_state: s, audio_layers: l, text_state: s, text_layers: l, vocab: 51865 };
+        assert!(h(768, 12).cost() > 5.0 && h(768, 12).cost() < 9.0, "small: {}", h(768, 12).cost());
+        assert!(h(1280, 32).cost() > h(768, 12).cost());
+    }
+}

@@ -392,6 +392,51 @@
     hubFiles = null;
     chatAction("download", key);
   }
+  // A model for the vectors from Hugging Face, or a Whisper model: a name typed. The vectors' model
+  // is downloaded beside what is there (that changes nothing), then choosing it asks first what is
+  // read again; a Whisper model is downloaded when transcribing needs it.
+  let embedHub = $state(false);
+  let embedName = $state("");
+  let embedSaid = $state("");
+  let whisperHub = $state(false);
+  let whisperName = $state("");
+  let whisperSaid = $state("");
+  const whisperListed = $derived(!whisperHub && (!s.whisper_model || (whisperModels ?? []).some(([v]) => v === s.whisper_model)));
+  function pickWhisper(value) {
+    whisperHub = value === HUB;
+    if (whisperHub) return (whisperName = s.whisper_model.includes("/") ? s.whisper_model : "");
+    set("whisper_model", value);
+  }
+  async function useWhisper() {
+    whisperSaid = "";
+    const name = whisperName.trim();
+    // The name is checked as the model is: the core says what is wrong with it.
+    try {
+      await invoke("whisper_name", { name });
+    } catch (e) {
+      return void (whisperSaid = String(e));
+    }
+    whisperHub = false;
+    set("whisper_model", name);
+  }
+  function pickEmbed(value) {
+    embedHub = value === HUB;
+    if (embedHub) return;
+    setVectors(null, "meaning_builtin", value);
+  }
+  async function embedDownload() {
+    embedSaid = "";
+    error = "";
+    try {
+      const key = await invoke("meaning_named", { repo: embedName.trim() });
+      embedHub = false;
+      embedName = "";
+      await setVectors(null, "meaning_builtin", key);
+    } catch (e) {
+      embedSaid = String(e);
+    }
+    loadMeaning();
+  }
   const askName = (value) => (chat?.models ?? []).find((m) => m.key === value)?.name ?? value;
   function pickAsk(value) {
     askOther = value === OTHER;
@@ -464,7 +509,7 @@
   async function setVectors(el, name, value) {
     const why = await invoke("meaning_change", { name, value }).catch(() => null);
     if (!why) return set(name, value);
-    vectorsChange = { why, go: () => set(name, value), keep: () => (el.value = s[name]) };
+    vectorsChange = { why, go: () => set(name, value), keep: () => { if (el) el.value = s[name]; } };
   }
   // A pull that finished brings its model into the list.
   let pulling = false;
@@ -956,7 +1001,23 @@
             {/if}
             {@render check("search_tika")}
             {@render check("search_whisper")}
-            {#if s.search_whisper && whisperModels}{@render choice("whisper_model", whisperModels)}{/if}
+            {#if s.search_whisper && whisperModels}
+              {#snippet whisperControl()}
+                <select id="in-whisper_model" value={whisperHub || !whisperListed ? HUB : s.whisper_model} onchange={(e) => pickWhisper(e.currentTarget.value)}>
+                  {#each whisperModels as [value, label] (value)}<option {value}>{label}</option>{/each}
+                  <option value={HUB}>{t("settings.hub_other")}</option>
+                </select>
+                {#if whisperHub || !whisperListed}
+                  <div class="folder">
+                    <input id="in-whisper_hub" bind:value={whisperName} spellcheck="false" placeholder="ggerganov/whisper.cpp/ggml-small.bin" onkeydown={(e) => e.key === "Enter" && useWhisper()} />
+                    <button class="primary" disabled={!whisperName.trim()} onclick={useWhisper}>{t("common.apply")}</button>
+                  </div>
+                  <p class="hint">{meaning?.whisper_hint ?? ""}</p>
+                  {#if whisperSaid}<p class="err">{whisperSaid}</p>{/if}
+                {/if}
+              {/snippet}
+              {@render field("whisper_model", whisperControl)}
+            {/if}
             {#if index?.tools?.length}
               <div class="opt">
                 <span class="lab">{t("settings.search_tools")}</span>
@@ -1013,6 +1074,24 @@
               </select>
             {/snippet}
             {@render field("meaning_engine", engine)}
+            {#if !server}
+              {#snippet builtinModel()}
+                <select id="in-meaning_builtin" value={embedHub ? HUB : s.meaning_builtin} onchange={(e) => pickEmbed(e.currentTarget.value)}>
+                  <option value="">{t("settings.meaning_builtin", { size: size(meaning?.size ?? 0) })}</option>
+                  {#if s.meaning_builtin}<option value={s.meaning_builtin}>{s.meaning_builtin}</option>{/if}
+                  <option value={HUB}>{t("settings.hub_other")}</option>
+                </select>
+                {#if embedHub}
+                  <div class="folder">
+                    <input id="in-meaning_hub" bind:value={embedName} spellcheck="false" placeholder="BAAI/bge-small-en-v1.5" onkeydown={(e) => e.key === "Enter" && embedName.trim() && !meaning?.downloading && embedDownload()} />
+                    <button class="primary" disabled={!embedName.trim() || !!meaning?.downloading} onclick={embedDownload}>{t("settings.ask_hub_download")}</button>
+                  </div>
+                  <p class="hint">{meaning?.hub_hint ?? ""}</p>
+                  {#if embedSaid}<p class="err">{embedSaid}</p>{/if}
+                {/if}
+              {/snippet}
+              {@render field("meaning_builtin", builtinModel)}
+            {/if}
             {#if server}
               {#snippet url()}
                 <input id="in-meaning_url" value={s.meaning_url} spellcheck="false" placeholder={server === "ollama" ? "http://localhost:11434" : "http://localhost:8000/api/v1"} onchange={(e) => set("meaning_url", e.currentTarget.value.trim())} />

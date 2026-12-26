@@ -6001,5 +6001,14 @@
  "tui.hub_pick": "Kva for ei (1–{n})? Enter åleine avbryt.",
  "ask.hub_template": "Chatmalen i {file} kan ikkje køyrast: {why}. Vel ei anna fil, eller køyr modellen på ein modellserver (Ollama, LM Studio).",
  "ask.hub_too_big": "{file} treng om lag {need} GB minne, meir enn denne maskinen har ({have} GB). Vel ei mindre fil, til dømes ei som er kvantisert til færre bitar.",
- "ask.too_long": "Spørsmålet og kjeldene utgjer {tokens} token, meir enn modellen tek imot ({most}). Still eit kortare spørsmål, eller lim inn mindre."
+ "ask.too_long": "Spørsmålet og kjeldene utgjer {tokens} token, meir enn modellen tek imot ({most}). Still eit kortare spørsmål, eller lim inn mindre.",
+ "models.hub_bad_name": "«{name}» nemner ingen modell på Hugging Face: skriv {want} (adressa til ei side går òg).",
+ "models.hub_refused": "{file} kan ikkje brukast her: {why}.",
+ "models.updated_embed": "Ein nyare versjon av {model} ({revision}) er lasta ned ved sida av den som blir brukt. Ingenting blir lese på nytt: Søket held på versjonen vektorane vart laga med. For å bruke den nye må du oppgi han i Innstillingar, som fyrst seier kva som blir lese på nytt.",
+ "settings.meaning_hub_hint": "Skriv eigar/repositorium for ein BERT-modell for setningsvektorar (han treng model.safetensors og tokenizer.json, som e5- og bge-modellane har). Det blir ikkje spurt {host} om noko før du lastar ned. Filene blir lagde i {folder} og kontrollerte mot SHA-256. Når modellen blir brukt, blir vektorane for alle filer laga på nytt, noko som tek ei stund: Innstillingar seier kor lenge før det startar, og til du godtek, verkar modellen du har. Ein nyare versjon blir berre lasta ned når du bed om det, og berre brukt når du vel han.",
+ "settings.whisper_hub_hint": "Skriv eigar/repositorium/fil.bin, ei ggml-fil for whisper.cpp. Det blir ikkje spurt {host} om noko før transkribering er slått på og treng modellen. Fila blir lagd i {folder} og kontrollert mot headaren og SHA-256. Ein nyare versjon blir berre lasta ned når du bed om det.",
+ "settings.hub_other": "Ein modell frå Hugging Face …",
+ "tui.meaning_named_done": "{model} er lasta ned og lagar no vektorane.",
+ "setting.meaning_builtin": "Innebygd modell for vektorane",
+ "setting.meaning_builtin.hint": "Den innebygde modellen som lagar vektorane: den søket starta med, eller ein frå Hugging Face. Ein annan modell les kvar fil på nytt; Innstillingar seier fyrst kor lenge det tek, og spør."
 }

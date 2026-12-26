@@ -5918,5 +5918,14 @@
  "tui.hub_pick": "選哪一個（1–{n}）？只按 Enter 則取消。",
  "ask.hub_template": "{file} 中的聊天範本無法執行：{why}。請選另一個檔案，或在模型伺服器（Ollama、LM Studio）上執行該模型。",
  "ask.hub_too_big": "{file} 需要約 {need} GB 記憶體，超過這台電腦的記憶體（{have} GB）。請選擇較小的檔案，例如量化位元數較少的檔案。",
- "ask.too_long": "問題和來源共 {tokens} 個詞元，超過模型能接受的數量（{most}）。請縮短問題，或少貼上一些內容。"
+ "ask.too_long": "問題和來源共 {tokens} 個詞元，超過模型能接受的數量（{most}）。請縮短問題，或少貼上一些內容。",
+ "models.hub_bad_name": "「{name}」不是 Hugging Face 上的模型：請寫 {want}（頁面網址也可以）。",
+ "models.hub_refused": "{file} 在這裡無法使用：{why}。",
+ "models.updated_embed": "{model} 的較新版本（{revision}）已下載到正在使用的版本旁邊。不會重新讀取任何內容：搜尋保留製作其向量時所用的版本。要使用新版本，請在設定中指定，設定會先說明哪些內容會被重新讀取。",
+ "settings.meaning_hub_hint": "輸入句子向量 BERT 模型的 owner/repository（它需要 model.safetensors 和 tokenizer.json，如 e5 和 bge 模型）。下載前不會向 {host} 詢問任何內容。檔案存入 {folder}，並依 SHA-256 驗證。使用該模型會重新產生所有檔案的向量，需要一些時間：設定會在開始前說明所需時間，在您同意之前，現有模型繼續運作。較新版本只在您要求時下載，只在您選擇時使用。",
+ "settings.whisper_hub_hint": "輸入 owner/repository/file.bin，即 whisper.cpp 的 ggml 檔案。在轉寫開啟並需要模型之前，不會向 {host} 詢問任何內容。檔案存入 {folder}，並依檔頭和 SHA-256 驗證。較新版本只在您要求時下載。",
+ "settings.hub_other": "來自 Hugging Face 的模型…",
+ "tui.meaning_named_done": "{model} 已下載，現在由它產生向量。",
+ "setting.meaning_builtin": "向量使用的內建模型",
+ "setting.meaning_builtin.hint": "產生向量的內建模型：搜尋起初使用的模型，或來自 Hugging Face 的模型。換用其他模型會重新讀取每個檔案；設定會先說明所需時間並徵求同意。"
 }
