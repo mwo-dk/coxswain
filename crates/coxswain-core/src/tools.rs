@@ -332,7 +332,16 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
         return false;
     }
     // The folder's name, unquoted or through `pwd` (`tar czf x.tgz $PWD`, `$(pwd)`).
-    if !dollars_quoted_if(line, &|rest| rest.starts_with("PWD") || rest.starts_with("{PWD")) || line.contains("$(pwd") || line.contains("`pwd") {
+    if !dollars_quoted_if(line, &|rest| rest.starts_with("PWD") || rest.starts_with("{PWD")) {
+        return false;
+    }
+    // An unquoted `$(…)` or `` `…` `` that may give a name (`$(command pwd)`, `$(echo $PWD)`),
+    // or any after a `cd`.
+    let cds = commands.iter().any(|(c, _)| {
+        let words = command_words(c);
+        matches!(program_at(&words), Program::At(i) if matches!(words[i].text.as_str(), "cd" | "pushd" | "popd"))
+    });
+    if unquoted_substitutions(line).iter().any(|inner| cds || inner.contains(['$', '`']) || inner.contains("pwd")) {
         return false;
     }
     // A process substitution takes what is written like a pipe.
@@ -355,20 +364,70 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
             };
             let target = rest.trim_start_matches(['>', '|']);
             let target = if target.is_empty() { c.get(j + 1).map_or("", |n| n.text.as_str()) } else { target };
-            target != "/dev/null" && !target.starts_with('&')
+            // `2>&1`, `>&2`, `>&-` duplicate; `>&list`, `&>list` write.
+            let dup = target.strip_prefix('&').is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit() || c == '-'));
+            target != "/dev/null" && !dup
         }) || program_of(c).is_some_and(|p| p == "tee")
             || c.iter().any(|w| w.text == "--output" || w.text.starts_with("--output=") || (w.text.starts_with("-o") && !w.text.starts_with("--")))
     };
-    if let Some(k) = commands.iter().position(|(c, _)| writes(c))
-        && commands[k + 1..].iter().any(|(c, _)| !c.is_empty() && program_of(c).is_some_and(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str())))
-    {
-        return false;
+    // Anywhere on the line, before the write too (a loop runs it again): no other command
+    // that reads a file, through `<` or an argument, into a program that may run it.
+    if commands.iter().any(|(c, _)| writes(c)) {
+        let reads = |c: &[MenuWord]| {
+            let words = command_words(c);
+            let into = c.iter().any(|w| w.text.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with('<'));
+            match program_at(&words) {
+                Program::At(i) => !RUNS_NO_ARGUMENT.contains(&program(&words[i].text)) && (into || (!writes(c) && i + 1 < words.len())),
+                Program::None => false,
+                Program::Unsure => true,
+            }
+        };
+        if commands.iter().any(|(c, _)| !c.is_empty() && reads(c)) {
+            return false;
+        }
     }
     // Every `$` expansion on a line with a name counts as one (`cd %d; sh -c "$PWD"`, `read x
     // <<< %f; $x`): variables are not followed. Not inside `'…'`, where `$` is no expansion.
     let tainted = |w: &str| placeholder(w) || expands(w);
     let placeholder: &dyn Fn(&str) -> bool = &tainted;
     pipes_keep_names(&commands, placeholder) && commands.iter().all(|(c, _)| menu_command(c, placeholder))
+}
+
+/// The texts of the `$(…)` and `` `…` `` of `line` outside quotes (one that does not close
+/// runs to the end).
+fn unquoted_substitutions(line: &str) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let (mut out, mut i, mut single, mut double) = (vec![], 0, false, false);
+    while i < chars.len() {
+        match chars[i] {
+            '\\' if !single => i += 1,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' if !single && !double && chars.get(i + 1) == Some(&'(') => {
+                let (mut depth, mut j) = (1, i + 2);
+                while j < chars.len() && depth > 0 {
+                    match chars[j] {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                out.push(chars[i + 2..j.saturating_sub(usize::from(depth == 0)).max(i + 2)].iter().collect());
+                i = j;
+                continue;
+            }
+            '`' if !single && !double => {
+                let j = chars[i + 1..].iter().position(|&c| c == '`').map_or(chars.len(), |p| i + 1 + p);
+                out.push(chars[i + 1..j].iter().collect());
+                i = j + 1;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out
 }
 
 /// Whether a word's raw text holds a `$` outside `'…'`.
