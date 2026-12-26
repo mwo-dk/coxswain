@@ -161,20 +161,26 @@ is refused among a code-running program's options, or as the program such a prog
 On the BSDs, illumos, Linux and macOS a name reaches the shell as a value it only expands:
 `COXSWAIN_0='…'` is set at the start of the line, and `"${COXSWAIN_0}"` stands in the
 placeholder's place (`${COXSWAIN_0}` inside your own `"…"`). A name that starts with `-`, `+`,
-`!`, `(` or `)`, or holds a `:`, comes as `./name`, so no program reads it as an option, an
+`!`, `(`, `)`, `@`, `|`, `\`, `&` or `~`, or holds a `:`, comes as `./name`, so no program reads it as an option, an
 expression or a remote place (vim would run `+cmd`, find takes `!` as an operator, tar and scp
-take `a:b` for another machine).
+take `a:b` for another machine, 7-Zip takes `@list` for a list of names).
+
+What this guards against: a file's name making an entry run something you did not write. An
+entry that hands the file to an option that runs it (`make -f %f`, `fd -x %f`) runs that file,
+as `./%f` does: that is your entry's choice, not the name's.
 
 Coxswain then checks the whole line. A placeholder is accepted:
 
 | Where | Example |
 |---|---|
-| An argument of a program that runs none of its arguments, whole, in a word or in `"…"` (ls, cp, mv, rm, cat, less, grep, tar, zip, vim, nvim, emacs, xdg-open, open, notify-send, the sha256 tools, test, cd, lp, the terminals Coxswain knows …) | `vim %d/%f`, `notify-send "Done: "%s`, `cd "%d/My Files"` |
+| An argument of a program that runs none of its arguments, whole, in a word or in `"…"`, but not joined to an option or after one that may take code or re-reads its value (ls, cp, mv, rm, cat, less, grep, tar, zip, vim, nvim, emacs, xdg-open, open, notify-send, the sha256 tools, test, cd, lp …) | `vim %d/%f`, `notify-send "Done: "%s`, `cd "%d/My Files"`, `cp -r %f x` |
+| The folder a terminal opens in (`--working-directory`, `--workdir`, `--directory`, `--cwd`, `-cd`, `-D`) | `foot --working-directory=%d`, `kitty --directory %d` |
 | A whole argument of any other program, also an option's value, but not joined to an option or after one that may take code | `mpv %f`, `ffmpeg -i %f out.mp4`, `pandoc -o out.pdf %f`, `nohup mpv "%f" &` |
 | `git add`, `blame`, `commit`, `diff`, `log`, `mv`, `restore`, `rm`, `show`, `status`, and the message of `git commit -m` | `git diff -- %f`, `git commit -m "Update %f"` |
 | After a script given to a shell or interpreter, with no option before the script | `python3 tool.py %f`, `sh script.sh %f`, `node x.js %f` |
-| After a shell's `-c` with fixed code in `'…'`, as its positional parameters | `sh -c 'vim "$1"' _ %f`, `fish -c 'for f in $argv; echo $f; end' -- %s` |
-| A script run by its path, or `$EDITOR` / `$VISUAL` | `./%f`, `~/bin/tool %f`, `$EDITOR %f` |
+| After a shell's `-c` with fixed code in `'…'` that quotes its parameters (`"$1"`, `"$@"`; fish never splits them), as its positional parameters | `sh -c 'vim "$1"' _ %f`, `fish -c 'for f in $argv; echo $f; end' -- %s` |
+| The file itself, or a script run by its path, also behind `nohup`, `timeout`, `nice`, `sudo -u` | `./%f`, `~/bin/tool %f`, `timeout 30 %f` |
+| `$EDITOR` / `$VISUAL` | `$EDITOR %f` |
 | In a pipe, a `;`, `&&` or `\|\|` chain, a `( … )` or `{ …; }` group, or after a `$(…)` that holds no placeholder, when every command on the line is accepted | `ls %d \| sort`, `tar czf b-$(date +%F).tgz %s` |
 | A variable's value before a command: FILE, FILES, FILENAME, NAME, DIR, FOLDER, TARGET, SRC, SOURCE, DEST, INPUT, OUTPUT, IN, OUT, WINEPREFIX, or one of your own with a lower-case letter | `FILE=%f ./x.sh` |
 
@@ -182,7 +188,7 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 
 | Refused | Why |
 |---|---|
-| perl, in any form | its `-n`, `-p`, `-a`, `-F`, `<>` and `readline` open a name with an `open` that runs `cmd\|` |
+| perl, in any form, anywhere on the command (`firejail perl …` too) | its `-n`, `-p`, `-a`, `-F`, `<>` and `readline` open a name with an `open` that runs `cmd\|` |
 | a shell or interpreter with an option before its script (`python3 -X dev x.py %f`), or a name in its code (`sh -c %f`, `python3 -c %f`) | the name would be code |
 | `watch`, `ssh`, `su`, `xargs`, `at`, `batch`, `tmux`, `screen`, `script`, `flock`, `sudo -s` or `-i`, `env -S`, `find -exec` or `-execdir`, and `nohup`, `timeout` or `nice` before one | they hand their words to a shell once more |
 | `eval`, `source`, `.` | they run their words |
@@ -191,6 +197,9 @@ A placeholder is refused, and with it the whole line, when anything on the line 
 | a name inside `'…'`, inside `$(…)`, `` `…` ``, `<(…)`, `>(…)`, a here-document or a here-string, after `\`, `((`, `[[` or `case` | the shell reads it again |
 | a name after `let`, `declare`, `read`, `printf -v`, `test -v`, in a `printf` that converts numbers or in `test -eq` | bash works it out as a sum |
 | a quoted text of several words holding a name, for a program that may run it (`watch "sh %f"`, `xterm -e "vim %f"`) | it is a command line |
+| a name a terminal would run (`xterm -e %f`, `terminator -x %f`) | xterm hands it to `sh -c` |
+| a name after an option that re-reads its value: `--to-command`, `--use-compress-program`, `--pre`, `--compress-program`, `--pager`, `--rsh`, tar's `-I`, scp's `-S`, `-o ProxyCommand`, rsync's `-e`, or joined to `+` (`less +!%f`) | the value is split or handed to a shell |
+| a shell's `-c` code with an unquoted `$1` (`sh -c 'vim $1' _ %f`) | sh splits the name into words |
 | a name before a pipe into anything that names a shell (`… \| grep sh` too) | the text may be read as code |
 
 The safe form for anything refused: write a script of your own and run it as `./script.sh %f`
