@@ -166,9 +166,9 @@ option (vim would run `+cmd`). A placeholder may stand only where that value sta
 It may be:
 
 - an argument of a command, a word of its own (`vim %f`), part of one (`--file=%f`, `%d/%f`), or
-  inside double or single quotes (`vim "%f"`, `ls '%s'`), where a quoted text of several words
-  (`"Done: %f"`) goes only to a program that runs none of its arguments (`echo`, `notify-send`,
-  `grep` …);
+  inside double or single quotes (`git commit -m "Update %f"`, `ls '%s'`), where a quoted text of
+  several words (`"Done: %f"`) goes only to a program that runs none of its arguments (`echo`,
+  `notify-send`, `grep` …) or as the message of `git commit -m`;
 - a path to run (`./%f`);
 - the value of a variable before a command (`FILE=%f ./x.sh`, `WINEPREFIX=%d wine x`), when the
   variable is one of FILE, FILES, FILENAME, NAME, DIR, FOLDER, TARGET, SRC, SOURCE, DEST, INPUT,
@@ -205,7 +205,8 @@ It may not be:
 - text for a shell's stdin (`bash <<< "x %f"`, `echo "x %f" | bash`, also through `|&`, a
   subshell or `ssh`);
 - inside a quoted text of several words (`watch "sh %f"`, `tmux new "vim %f"`), unless the
-  program runs none of its arguments (`echo "Done: %f"`, `grep -e "foo %f"`);
+  program runs none of its arguments (`echo "Done: %f"`, `grep -e "foo %f"`) or it is the message
+  of `git commit -m` (with no `git -c` before `commit`, and no `-F` or `--template`);
 - a name built into a longer word after `-c`, `-e` or another such option of a program that
   might run it as a command line (`xterm -e "vim %f"`, `psql -c "… %f"`); programs known to run
   none of their arguments are exempt (`grep -e "foo %f"`, `cp -r "%f" x`, `mkdir -p "%d/new"`);
@@ -223,7 +224,6 @@ could be the program it runs, and Coxswain does not guess:
 |---|---|---|
 | `rsync -av -e ssh %s host:` | `ssh` hands its words to a shell once more | `rsync -av %s host:` (rsync uses ssh by itself) |
 | `python3 tool.py sh %f` | `sh` might be the program that runs `%f` | a script of your own: `./tool.sh %f` |
-| `git commit -m "Update %f"` | a quoted text of several words is a command line `watch`, `tmux` or `ssh` would run; Coxswain does not tell them apart | a script of your own: `./commit.sh %f` |
 | `git grep sed %f` | `sed` might be the program that runs `%f` | `grep -r sed %f` (grep runs none of its arguments) |
 
 Such an entry stays in the menu but does not run: choosing it shows on the status line
@@ -405,7 +405,7 @@ the cursor is on.
 #### Should I put quotes around %f?
 
 You need none: Coxswain quotes each name itself. Double and single quotes are fine on the BSDs,
-illumos, Linux and macOS (`vim "%f"`, `ls '%s'`): the name still goes in as
+illumos, Linux and macOS (`git commit -m "Update %f"`, `ls '%s'`): the name still goes in as
 data. On Windows no quotes around `%f` or `%s` at all: there the status line says *%f is inside
 quotes in this command…*.
 

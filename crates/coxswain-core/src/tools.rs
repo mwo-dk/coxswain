@@ -255,10 +255,23 @@ fn programs(words: &[String], k: usize) -> impl Iterator<Item = (usize, &str)> {
     }).map(|(i, w)| (i, program(w)))
 }
 
-/// Whether the quoted part that `rest` starts in (`"…"` when `double`, else `'…'`) or a later
-/// quoted part of the same word holds a blank.
-fn blank_ahead(rest: &[char], double: bool) -> bool {
-    let mut q = Some(if double { '"' } else { '\'' });
+/// Whether `cur` is the message of `git commit -m` (`words` from `git` on): text git does not
+/// run. Only `commit` right after `git` (no `-c` or `-C` before it), and no `-F`, `--file` or
+/// `--template` on the line, which would read a file instead.
+fn commit_message(words: &[String], cur: &str, line: &str) -> bool {
+    let from_file = line.split_whitespace().any(|t| {
+        let t = t.trim_matches(|c| c == '"' || c == '\'');
+        t.starts_with("--template") || t.starts_with("--file") || short_cluster(t).contains('F')
+    });
+    // `-m "…"`, `--message "…"`, or joined: `-m"…"`, `--message="…"`.
+    let message = (words.len() >= 3 && matches!(words[words.len() - 1].as_str(), "-m" | "--message")) || cur.starts_with("-m") || cur.starts_with("--message=");
+    words.len() >= 2 && words[0] == "git" && words[1] == "commit" && !from_file && message
+}
+
+/// Whether the rest of the word `rest` starts in (inside the quote `q`, if any) holds a blank
+/// in quotes or after a `\`.
+fn blank_ahead(rest: &[char], q: Option<char>) -> bool {
+    let mut q = q;
     let mut i = 0;
     while i < rest.len() {
         let c = rest[i];
@@ -268,6 +281,12 @@ fn blank_ahead(rest: &[char], double: bool) -> bool {
             Some(_) if c.is_whitespace() => return true,
             Some(_) => {}
             None if c == '"' || c == '\'' => q = Some(c),
+            None if c == '\\' => {
+                if rest.get(i + 1).is_some_and(|n| n.is_whitespace()) {
+                    return true;
+                }
+                i += 1;
+            }
             None if c.is_whitespace() || ";&|<>()".contains(c) => return false,
             None => {}
         }
@@ -712,9 +731,9 @@ pub fn places(line: &str) -> Vec<Place> {
         let unread = lost || comment || escaped || (i > 0 && chars[i - 1] == '$');
         // A quoted text of several words is a command line some programs read again (`watch
         // "sh %f"`, `tmux new "vim %f"`): only a program that runs none of its arguments gets one.
-        let text_of_words = q != Q::No
-            && command.is_some_and(|k| !RUNS_NO_ARGUMENT.contains(&program(&words[k])))
-            && (w.text.contains(char::is_whitespace) || blank_ahead(&chars[i..], q == Q::Double));
+        // The whole word counts: a blank from quotes or a `\` before it or after it.
+        let text_of_words = command.is_some_and(|k| !RUNS_NO_ARGUMENT.contains(&program(&words[k])) && !commit_message(&words[k..], &w.text, line))
+            && (w.text.contains(char::is_whitespace) || blank_ahead(&chars[i..], match q { Q::No => None, Q::Single => Some('\''), Q::Double => Some('"') }));
         let place = if unread || text_of_words || (!path_to_run && !value && refused(&words, command, &w.text, q != Q::No)) {
             Place::Refused
         } else {
@@ -1857,7 +1876,18 @@ mod tests {
             ("vim @", Plain),
             ("vim -- @", Plain),
             ("vim \"@\"", Double),
-            ("git commit -m \"Update @\"", Refused),
+            ("git commit -m \"Update @\"", Double),
+            ("git commit --message=\"Update @\"", Double),
+            // Joined to `-m` it reads like an option cluster with `e`: refused.
+            ("git commit -m\"Update @\"", Refused),
+            ("git commit -a -m \"Update @\"", Double),
+            ("git -c core.editor=x commit -m \"@ x\"", Refused),
+            ("git commit -F x -m \"x @\"", Refused),
+            ("git commit --template=x -m \"x @\"", Refused),
+            ("git commit -m \"x @\" -F x", Refused),
+            ("git commit -aF x -m \"x @\"", Refused),
+            ("git log -m \"x @\"", Refused),
+            ("git commit -m x \"y @\"", Refused),
             ("zip -r out.zip @ && echo done", Plain),
             ("convert --file=@.pdf", Plain),
             ("python3 tool.py --out=@", Plain),
@@ -2025,6 +2055,13 @@ mod tests {
             ("grep -e \"foo @\" file", Double),
             ("notify-send \"Done: @\"", Double),
             ("ls '@ x'", Single),
+            ("watch \"sh \"@", Refused),
+            ("watch 'sh '@", Refused),
+            ("watch sh\\ @", Refused),
+            ("timeout 5 @\" sh\"", Refused),
+            ("timeout 5 @\\ sh", Refused),
+            ("echo \"x \"@", Plain),
+            ("echo x\\ @", Plain),
             ("sudo \"$X y\" -c @", Refused),
             ("cd watch && ls @", Plain),
             ("FILE=@ ./x.sh", Plain),
