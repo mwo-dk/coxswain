@@ -359,10 +359,10 @@ fn names_stay_data(line: &str, placeholder: &dyn Fn(&str) -> bool, splits: bool)
         }) || program_of(c).is_some_and(|p| p == "tee")
             || c.iter().any(|w| w.text == "--output" || w.text.starts_with("--output=") || (w.text.starts_with("-o") && !w.text.starts_with("--")))
     };
-    if let Some(k) = commands.iter().position(|(c, _)| writes(c)) {
-        if commands[k + 1..].iter().any(|(c, _)| !c.is_empty() && program_of(c).is_some_and(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str()))) {
-            return false;
-        }
+    if let Some(k) = commands.iter().position(|(c, _)| writes(c))
+        && commands[k + 1..].iter().any(|(c, _)| !c.is_empty() && program_of(c).is_some_and(|p| !RUNS_NO_ARGUMENT.contains(&p.as_str())))
+    {
+        return false;
     }
     // Every `$` expansion on a line with a name counts as one (`cd %d; sh -c "$PWD"`, `read x
     // <<< %f; $x`): variables are not followed. Not inside `'…'`, where `$` is no expansion.
