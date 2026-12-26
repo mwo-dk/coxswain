@@ -993,6 +993,10 @@ impl Where {
 /// a change saved goes into Undo (`undo`: its label).
 #[tauri::command]
 pub async fn preview_decide(id: u64, save: bool, nonce: u64, place: Option<Where>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Value> {
+    // A picker only chooses: Save is refused, Discard (which writes nothing) is not.
+    if save && ctx.pick.is_some() {
+        return Err(coxswain_core::t!("pick.refused"));
+    }
     let o = get(id)?;
     let (mut v, record) = crate::blocking(move || Ok(o.lock().unwrap_or_else(|e| e.into_inner()).decide(save, nonce, &place.map(Where::into_place).unwrap_or(place::Place::Beside), Instant::now()))).await?;
     if let Some(r) = record.filter(|r| !r.is_empty()) {

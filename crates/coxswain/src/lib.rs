@@ -5778,6 +5778,11 @@ impl App {
                         _ => self.dialog = back.map(|b| *b),
                     }
                 }
+                // A picker runs no program: the viewer stays, the status line says why.
+                viewer::Outcome::Pager(_) if self.pick.is_some() => {
+                    self.status = Some(t!("pick.refused"));
+                    self.dialog = Some(Dialog::View { v, back });
+                }
                 // Shown from inside an archive: the pager gets a copy.
                 viewer::Outcome::Pager(file) if !file.exists() && coxswain_core::archive::split(&file).is_some() => {
                     match coxswain_core::archive::peek(&file) {

@@ -2474,7 +2474,7 @@ const PICK_REFUSES: &[&str] = &[
     "save_session", "save_favorites", "repo_edit", "git_switch", "git_new_branch", "git_tool", "remote_run", "bin_restore", "bin_delete", "bin_empty",
     "chess_engine_set", "chess_engine_test", "chess_engine_config", "ebook_run", "searchable_run", "viruses_run", "viruses_act", "media_run", "export_run", "sums_make", "split_file", "join_parts", "transcribe",
     "save_settings", "set_preview_tool", "disk_clear", "models_action", "index_action", "meaning_action", "chat_action", "index_service", "meaning_pull", "pull_image", "image_update", "remove_image", "clear_preview_cache", "suggest_translation",
-    "preview_decide", "preview_with", "bin_close_way", "bin_finder", "find_read_too", "plugin_install", "plugin_remove", "plugin_trust", "plugin_choose", "plugin_part", "plugin_text",
+    "preview_with", "bin_close_way", "bin_finder", "find_read_too", "plugin_install", "plugin_remove", "plugin_trust", "plugin_choose", "plugin_part", "plugin_text",
 ];
 
 /// The password of the locked archive `path` is in (or is), kept in memory for this run.
@@ -3721,6 +3721,7 @@ mod tests {
     /// memory (a hint counted, a tab's marks), and change no file, start no program on one and
     /// write no setting. `open_path` opens only web and mail links in pick mode.
     const PICK_ALLOWS: &[&str] = &[
+        "preview_decide",
         "get_config", "action_menu", "hint", "enter_on", "hint_once", "action_ran", "hints_reset", "notices", "dismiss_notice", "show_tip_again", "find_away", "hit_place",
         "changes", "read_changes", "set_title", "quit_asking", "quit_cancelled", "index_status", "meaning_status", "chat_status", "meaning_models", "tab_list", "tab_rows",
         "tab_sort", "tab_find", "tab_quick", "tab_mark", "tab_pick", "tab_drop", "tab_reset", "dir_summary", "zfs_facts", "disk_health", "bsd_places", "clouds", "git_status",
@@ -3745,6 +3746,16 @@ mod tests {
         "models_list", "disk_list", "own_store", "sums_algos", "sums_verify", "work_progress", "work_stop", "transcribe_plan", "transcript", "whisper_models", "split_sizes",
         "split_size", "join_plan", "remote_progress", "remote_stop", "pick_choose", "pick_save",
     ];
+
+    #[test]
+    fn a_picker_opens_only_web_and_mail_links() {
+        for yes in ["https://x", "HTTP://x", "mailto:a@b"] {
+            assert!(is_link(Path::new(yes)), "{yes}");
+        }
+        for no in ["/tmp/https://x", "file:///etc/passwd", "ftp://x", "relative.txt", " https://x"] {
+            assert!(!is_link(Path::new(no)), "{no}");
+        }
+    }
 
     /// Every command the page can call is either refused in pick mode or named here as one that
     /// changes nothing, so a new command cannot slip through by being forgotten; and every name

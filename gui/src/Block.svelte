@@ -889,7 +889,7 @@
            or waveform instead. -->
       {#if /^(audio|video)\//.test(b.mime)}
         {#if ui.cfg?.media_missing}
-          <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path })}>{t("preview.media_open")}</button>{/if}</p>
+          <p class="more">{ui.cfg.media_missing}{#if b.path} <button class="link" onclick={() => invoke("open_path", { path: b.path }).catch((err) => (ui.status = String(err)))}>{t("preview.media_open")}</button>{/if}</p>
         {:else if !b.path}<p class="more">{t("preview.media_not_here")}</p>
         {:else}<Media video={b.mime.startsWith("video/")} url={convertFileSrc(b.path)} size={b.end - b.start} path={b.path} poster={b.poster ? convertFileSrc(b.poster) : undefined} label={b.alt} onerror={() => ctx.send({ unplayable: b.id })} />
         {/if}
