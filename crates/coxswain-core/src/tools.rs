@@ -216,12 +216,14 @@ const EDITOR_CODE_OPTIONS: &[&str] = &[
 ];
 
 /// The name of a program as the lists above have it: `/usr/bin/python3.12` is `python`, and a
-/// word that starts with `$` (`$SHELL`, `$EDITOR`, `$(…)`) is `$`: which program it is cannot be told.
+/// word whose base name holds a `$` (`$SHELL`, `/bin/$X`, `python$V`) is `$`: which program it
+/// is cannot be told.
 fn program(word: &str) -> &str {
-    if word.starts_with('$') {
+    let base = word.rsplit('/').next().unwrap_or(word);
+    // `$X`, `/bin/$X`, `python$V`: which program cannot be told (`$HOME/bin/python3` can).
+    if base.contains('$') {
         return "$";
     }
-    let base = word.rsplit('/').next().unwrap_or(word);
     let name = base.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
     if SHELLS.contains(&name) || RUNS_CODE.contains(&name) { name } else { base }
 }
@@ -242,7 +244,9 @@ fn programs(words: &[String], k: usize) -> impl Iterator<Item = (usize, &str)> {
     let plain = RUNS_NO_ARGUMENT.contains(&program(&words[k]));
     words.iter().enumerate().skip(k).filter(move |(i, w)| {
         let p = program(w);
-        *i == k || (!plain && (SHELLS.contains(&p) || RUNS_CODE.contains(&p) || RESHELLS.contains(&p)))
+        // A later word with a blank in it is text (`fish -c 'for f in $argv; …'`), not a program.
+        let text = p == "$" && w.contains(char::is_whitespace);
+        *i == k || (!plain && !text && (SHELLS.contains(&p) || RUNS_CODE.contains(&p) || RESHELLS.contains(&p)))
     }).map(|(i, w)| (i, program(w)))
 }
 
@@ -612,7 +616,8 @@ pub fn places(line: &str) -> Vec<Place> {
     let mut command: Option<usize> = None;
     let mut w = Word::default();
     // The `(` and `{` of the subshells and groups the line is in.
-    let mut groups: Vec<(char, usize)> = Vec::new();
+    // Each open group: its sign, the pipeline start before it, whether its stdin is a pipe.
+    let mut groups: Vec<(char, usize, bool)> = Vec::new();
     // The first `case`: its patterns end in `)`, which this reader cannot follow.
     let case_at = {
         let mut at = None;
@@ -768,23 +773,28 @@ pub fn places(line: &str) -> Vec<Place> {
                     herestring = false;
                     // `a | b`: b's stdin is a's output (not `||`).
                     piped = c == '|' && n1 != Some('|') && (i < 2 || chars[i - 2] != '|');
-                    if !piped {
+                    // Inside a group whose stdin is a pipe every command may read it.
+                    if let Some(&(_, from, _)) = groups.iter().find(|g| g.2).filter(|_| !piped) {
+                        (piped, pipe_start) = (true, from);
+                    } else if !piped {
                         pipe_start = at.len();
                     }
                 }
                 // A subshell or a group, where a command starts: read like the line.
-                '(' if !w.open && command.is_none() && words.is_empty() && n1 != Some('(') => groups.push(('(', pipe_start)),
-                '{' if !w.open && command.is_none() && words.is_empty() && n1.is_some_and(char::is_whitespace) => groups.push(('{', pipe_start)),
+                '(' if !w.open && command.is_none() && words.is_empty() && n1 != Some('(') => groups.push(('(', pipe_start, piped)),
+                '{' if !w.open && command.is_none() && words.is_empty() && n1.is_some_and(char::is_whitespace) => groups.push(('{', pipe_start, piped)),
                 // The group is one command of its pipeline: a pipe after it reaches back to it.
                 ')' if groups.last().is_some_and(|g| g.0 == '(') => {
                     w.end(&mut words, &mut command);
-                    let (_, from) = groups.pop().unwrap_or_default();
+                    let (_, from, _) = groups.pop().unwrap_or_default();
                     finish(&mut at, &mut start, &mut assigned, pipe_start, piped, herestring, &words, command);
-                    (words, command, piped, herestring, pipe_start) = (vec![")".into()], Some(0), false, false, from);
+                    let outer = groups.iter().any(|g| g.2);
+                    (words, command, piped, herestring, pipe_start) = (vec![")".into()], Some(0), outer, false, from);
                 }
                 '}' if !w.open && command.is_none() && groups.last().is_some_and(|g| g.0 == '{') => {
-                    let (_, from) = groups.pop().unwrap_or_default();
-                    (words, command, piped, herestring, pipe_start) = (vec!["}".into()], Some(0), false, false, from);
+                    let (_, from, _) = groups.pop().unwrap_or_default();
+                    let outer = groups.iter().any(|g| g.2);
+                    (words, command, piped, herestring, pipe_start) = (vec!["}".into()], Some(0), outer, false, from);
                 }
                 '<' | '>' => {
                     if c == '<' && n1 == Some('<') && n2 != Some('<') {
@@ -1954,6 +1964,19 @@ mod tests {
             ("echo \"echo @\" | python3 - x", Refused),
             ("echo \"echo @\" | ssh host", Refused),
             ("echo \"echo @\" | ${SHELL:-sh}", Refused),
+            ("echo \"x @\" | (cd y; sh)", Refused),
+            ("echo \"x @\" | { cd y; sh; }", Refused),
+            ("echo \"x @\" | (cd y; (sh))", Refused),
+            ("echo \"x @\" | (cd y; cat) | sort", Double),
+            ("/bin/$X -c @", Refused),
+            ("python$V -c @", Refused),
+            ("echo \"x @\" | /bin/$X", Refused),
+            ("$HOME/bin/python3 -c @", Refused),
+            ("$HOME/bin/python3 tool.py @", Plain),
+            ("$HOME/bin/python3 @", Refused),
+            ("$EDITOR @", Plain),
+            ("$VISUAL @", Plain),
+            ("\"/opt/a $X\" -c @", Refused),
             ("cd watch && ls @", Plain),
             ("FILE=@ ./x.sh", Plain),
             ("WINEPREFIX=@ wine x", Plain),
