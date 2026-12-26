@@ -353,6 +353,7 @@
  "archive.format_tar_zst": "tar.zst: ràpid i petit, sense contrasenya",
  "archive.format_zip": "Zip: s'obre a tot arreu, una contrasenya bloqueja el contingut",
  "archive.header_too_big": "La llista de continguts d'aquest 7z es descomprimeix en {mb} MB, més que els {max} MB que obre Coxswain: pot estar fet per omplir la memòria",
+ "archive.too_much_memory": "Descomprimir això necessita més dels {max} MB de memòria que li dona Coxswain: pot estar fet per omplir la memòria",
  "archive.inside_tip": "Sou dins d'un arxiu: F5 copia fora, F6 mou fora, F8 treu; el que hi copieu s'hi afegeix",
  "archive.locked_again": "Aquesta contrasenya no l'ha obert. Torneu-ho a provar:",
  "archive.locked_label": "La contrasenya (es manté en memòria mentre l'app és oberta, mai no es desa):",

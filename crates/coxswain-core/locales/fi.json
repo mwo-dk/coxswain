@@ -349,6 +349,7 @@
  "archive.format_tar_zst": "tar.zst: nopea ja pieni, ei salasanaa",
  "archive.format_zip": "Zip: aukeaa kaikkialla, salasana lukitsee sisällön",
  "archive.header_too_big": "Tämän 7z:n sisällysluettelo purkautuu {mb} MB:ksi, enemmän kuin Coxswainin avaamat {max} MB: se voi olla tehty täyttämään muistin",
+ "archive.too_much_memory": "Purkaminen vaatii enemmän kuin Coxswainin antamat {max} MB muistia: se voi olla tehty täyttämään muistin",
  "archive.inside_tip": "Olet arkiston sisällä: F5 kopioi ulos, F6 siirtää ulos, F8 poistaa; sisään kopioidut lisätään",
  "archive.locked_again": "Salasana ei avannut sitä. Yritä uudelleen:",
  "archive.locked_label": "Sen salasana (pidetään muistissa sovelluksen ajan, ei koskaan tallenneta):",

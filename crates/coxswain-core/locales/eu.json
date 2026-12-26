@@ -349,6 +349,7 @@
  "archive.format_tar_zst": "tar.zst: azkarra eta txikia, pasahitzik gabe",
  "archive.format_zip": "Zip: edonon irekitzen da, pasahitz batek edukia blokeatzen du",
  "archive.header_too_big": "7z honen eduki-zerrenda {mb} MB-ra deskonprimitzen da, Coxswain-ek irekitzen dituen {max} MB baino gehiago: memoria betetzeko egina egon daiteke",
+ "archive.too_much_memory": "Hau deskonprimitzeko Coxswain-ek ematen dituen {max} MB memoria baino gehiago behar dira: memoria betetzeko egina egon daiteke",
  "archive.inside_tip": "Artxibo baten barruan zaude: F5ek kanpora kopiatzen du, F6k kanpora mugitzen, F8k kentzen; barrura kopiatutakoa gehitzen da",
  "archive.locked_again": "Pasahitz horrek ez du ireki. Saiatu berriro:",
  "archive.locked_label": "Bere pasahitza (memorian gordetzen da aplikazioa irekita dagoen bitartean, inoiz ez diskoan):",

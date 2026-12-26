@@ -349,6 +349,7 @@
  "archive.format_tar_zst": "tar.zst: kiire ja väike, parooli pole",
  "archive.format_zip": "Zip: avaneb kõikjal, parool lukustab sisu",
  "archive.header_too_big": "Selle 7z sisukord pakib lahti {mb} MB-ks, rohkem kui {max} MB, mida Coxswain avab: see võib olla tehtud mälu täitmiseks",
+ "archive.too_much_memory": "Lahtipakkimine vajab rohkem kui {max} MB mälu, mille Coxswain annab: see võib olla tehtud mälu täitmiseks",
  "archive.inside_tip": "Oled arhiivis: F5 kopeerib välja, F6 teisaldab välja, F8 eemaldab; sisse kopeeritu lisatakse",
  "archive.locked_again": "See parool ei avanud seda. Proovi uuesti:",
  "archive.locked_label": "Selle parool (hoitakse mälus, kuni rakendus töötab, ei salvestata kunagi):",

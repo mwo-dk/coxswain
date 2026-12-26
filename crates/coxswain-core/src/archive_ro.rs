@@ -289,20 +289,20 @@ fn unpacked<R: Read>(
     let mut payload: Box<dyn Read> = match magic {
         [0x1f, 0x8b, ..] => Box::new(flate2::read::MultiGzDecoder::new(r)),
         [b'B', b'Z', b'h', ..] => Box::new(bzip2::read::MultiBzDecoder::new(r)),
-        [0xfd, b'7', b'z', b'X', b'Z', 0] => Box::new(lzma_rust2::XzReader::new(r, true)),
+        [0xfd, b'7', b'z', b'X', b'Z', 0] => crate::archive::xz(r, true),
         [0x28, 0xb5, 0x2f, 0xfd, ..] => Box::new(crate::tar_index::Zst::new(BufReader::new(r), None)),
         // Plain lzma ("lzma alone", RPM before 2010): properties byte 0x5d, as `lzma` writes it
         // by default. Its dictionary is capped, so a header cannot ask for gigabytes.
-        [0x5d, ..] => Box::new(lzma_rust2::LzmaReader::new_mem_limit(r, LZMA_MEMORY_KB, None)?),
+        [0x5d, ..] => Box::new(
+            lzma_rust2::LzmaReader::new_mem_limit(r, crate::archive::UNPACK_MEMORY_KB, None)
+                .map_err(crate::archive::too_much_memory)?,
+        ),
         [b'0', b'7', b'0', b'7', ..] => Box::new(r),
         [0xc7, 0x71, ..] | [0x71, 0xc7, ..] => Box::new(r),
         _ => return Err(bad("a payload packed in a way Coxswain does not read")),
     };
     cpio(&mut payload, read_past, wanted, f)
 }
-
-/// The most memory (KiB) a plain lzma stream may ask for.
-const LZMA_MEMORY_KB: u32 = 256 << 10;
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -520,6 +520,44 @@ pub(crate) mod tests {
             check(gz(&binary(files, big)), Format::CpioPacked);
         }
         assert!(read_all(b"nothing known".to_vec(), Format::CpioPacked).is_err());
+    }
+
+    /// An xz whose block header asks for a 4 GiB dictionary (an `xz -9` asks 64 MiB) is
+    /// refused before it is unpacked, in words, not grown into as its output comes (#1815).
+    #[test]
+    fn an_xz_asking_for_too_much_memory_is_refused() {
+        let cpio = newc(&[("./a.txt", b"some text")]);
+        let mut w = lzma_rust2::XzWriter::new(vec![], lzma_rust2::XzOptions::with_preset(0)).unwrap();
+        w.write_all(&cpio).unwrap();
+        let mut xz = w.finish().unwrap();
+        assert!(read_all(xz.clone(), Format::CpioPacked).is_ok());
+        // The block header after the 12-byte stream header: its size, flags, the sizes the
+        // flags say are there, then the LZMA2 filter (0x21) with its one dictionary byte.
+        let len = (xz[12] as usize + 1) * 4;
+        let flags = xz[13];
+        let mut at = 14;
+        let mut varint = |at: &mut usize| {
+            while xz[*at] & 0x80 != 0 {
+                *at += 1;
+            }
+            *at += 1;
+        };
+        for bit in [0x40, 0x80] {
+            if flags & bit != 0 {
+                varint(&mut at);
+            }
+        }
+        assert_eq!(&xz[at..at + 2], &[0x21, 0x01], "the LZMA2 filter");
+        xz[at + 2] = 40;
+        let mut crc = flate2::Crc::new();
+        crc.update(&xz[12..12 + len - 4]);
+        xz[12 + len - 4..12 + len].copy_from_slice(&crc.sum().to_le_bytes());
+        let e = read_all(xz.clone(), Format::CpioPacked).err().expect("refused");
+        assert_eq!(e.kind(), io::ErrorKind::OutOfMemory, "{e}");
+        assert_eq!(e.to_string(), crate::t!("archive.too_much_memory", "max" => 256));
+        // The same for a tar.xz, read through the same reader.
+        let e = io::copy(&mut crate::archive::xz(Cursor::new(xz), true), &mut io::sink()).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::OutOfMemory);
     }
 
     #[test]

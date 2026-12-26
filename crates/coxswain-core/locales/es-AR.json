@@ -353,6 +353,7 @@
  "archive.format_tar_zst": "tar.zst: rápido y chico, sin contraseña",
  "archive.format_zip": "Zip: se abre en todos lados, una contraseña bloquea el contenido",
  "archive.header_too_big": "La lista de contenidos de este 7z se descomprime en {mb} MB, más que los {max} MB que abre Coxswain: puede estar hecho para llenar la memoria",
+ "archive.too_much_memory": "Descomprimir esto necesita más de los {max} MB de memoria que le da Coxswain: puede estar hecho para llenar la memoria",
  "archive.inside_tip": "Estás dentro de un archivo: F5 copia afuera, F6 mueve afuera, F8 saca; lo que copies adentro se agrega",
  "archive.locked_again": "Esa contraseña no lo abrió. Probá de nuevo:",
  "archive.locked_label": "Su contraseña (se guarda en memoria mientras la app está abierta, nunca en disco):",
