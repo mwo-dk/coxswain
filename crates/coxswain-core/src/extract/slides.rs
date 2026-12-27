@@ -103,15 +103,7 @@ pub fn text(path: &Path, max: u64) -> Option<String> {
 pub fn per_slide(path: &Path, max: u64) -> Option<Vec<String>> {
     let mut zip = super::open_zip(path, max)?;
     let mut room = MAX_ENTRY;
-    let mut slides: Vec<(u64, String)> = zip
-        .file_names()
-        .filter_map(Result::ok)
-        .filter_map(|name| {
-            let file = name.strip_prefix("ppt/slides/")?.strip_suffix(".xml")?;
-            Some((file.chars().filter(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0), name.to_string()))
-        })
-        .collect();
-    slides.sort();
+    let slides = slide_parts(&mut zip);
     let mut out = vec![];
     for (_, name) in &slides {
         let mut text = super::Text::new();
@@ -162,28 +154,27 @@ pub(super) fn read_into(path: &Path, max: u64, mut room: u64, out: &mut super::T
     Some(())
 }
 
+/// The parts in the folder of the slides, by the number in their names (none: 0), then by name.
+fn slide_parts(zip: &mut Zip) -> Vec<(u64, String)> {
+    let mut slides: Vec<(u64, String)> = zip
+        .file_names()
+        .filter_map(Result::ok)
+        .filter_map(|name| {
+            let file = name.strip_prefix("ppt/slides/")?.strip_suffix(".xml")?;
+            Some((file.chars().filter(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0), name.to_string()))
+        })
+        .collect();
+    slides.sort();
+    slides
+}
+
 /// The slides in the order of their numbers, each followed by what belongs to it. Every part
 /// in the folder of the slides is one, whatever its name; one without a number comes first.
 // ponytail: the order the slides are shown in is written in `ppt/presentation.xml`, and is the
 // order of their numbers only when the program that moved a slide gave the parts new names.
 // The words found are the same either way; read the order from there if it comes to matter.
 fn powerpoint(out: &mut super::Text, zip: &mut Zip, room: &mut u64) {
-    let mut slides: Vec<(u64, String)> = zip
-        .file_names()
-        .filter_map(Result::ok)
-        .filter_map(|name| {
-            let file = name.strip_prefix("ppt/slides/")?.strip_suffix(".xml")?;
-            Some((
-                file.chars()
-                    .filter(char::is_ascii_digit)
-                    .collect::<String>()
-                    .parse()
-                    .unwrap_or(0),
-                name.to_string(),
-            ))
-        })
-        .collect();
-    slides.sort();
+    let slides = slide_parts(zip);
     // A slide, its chart, and the text boxes on that chart: two steps from the slide.
     let _ = slides
         .iter()
