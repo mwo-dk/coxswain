@@ -139,11 +139,13 @@
   // `hg status` touches), or Jujutsu's operation heads (any jj command), so
   // the status and the last-commit column follow.
   const allTabs = () => ui.panes.flatMap((p) => p.tabs);
+  let watchSeq = 0;
   const gitDirs = (t) => (t.git ? [`${t.git.root}${ui.cfg.sep}.git`, [t.git.root, ".hg", "store"].join(ui.cfg.sep), [t.git.root, ".jj", "repo", "op_heads", "heads"].join(ui.cfg.sep)] : []);
   $effect(() => {
     if (!ready) return;
     // The bin's own folders too, so its row and a tab showing it follow what goes in.
-    invoke("watch_dirs", { dirs: watchList(allTabs(), gitDirs, ui.bin?.watch ?? []) }).catch((e) => (ui.status = String(e)));
+    // Numbered: the app watches the newest call's folders, whichever reaches it first.
+    invoke("watch_dirs", { dirs: watchList(allTabs(), gitDirs, ui.bin?.watch ?? []), seq: ++watchSeq }).catch((e) => (ui.status = String(e)));
   });
   // Settings saved behind the page's back (the built-in model's download turned meaning on).
   listen("config-changed", async () => {

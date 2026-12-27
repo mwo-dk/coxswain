@@ -2633,9 +2633,13 @@ async fn archive_unpack_beside(beside: coxswain_core::archive::Beside, ctx: taur
         return Err("nothing to unpack".into());
     }
     let folder = beside.folder.clone();
-    blocking(move || std::fs::create_dir_all(&folder).map_err(|e| e.to_string())).await?;
-    let paths = beside.missing();
-    job(&ctx, Op::Copy, paths, beside.folder.clone(), None).await
+    // The folder made, and which files are not there whole yet: the disk.
+    let paths = blocking(move || {
+        std::fs::create_dir_all(&beside.folder).map_err(|e| e.to_string())?;
+        Ok(beside.missing())
+    })
+    .await?;
+    job(&ctx, Op::Copy, paths, folder, None).await
 }
 
 /// A new archive at `dest` (.zip, .7z, .tar, .tar.gz, ..., by its name) with `paths` in it,
@@ -2882,11 +2886,13 @@ fn held_keys(_: &tauri::Window) -> (bool, bool) {
 
 /// Watch exactly these folders (not their subfolders).
 #[tauri::command]
-async fn watch_dirs(dirs: Vec<PathBuf>, app: tauri::AppHandle) -> Res<()> {
+async fn watch_dirs(dirs: Vec<PathBuf>, seq: u64, app: tauri::AppHandle) -> Res<()> {
     // `is_dir` and a watch for each folder: the disk. Only the newest call's folders are
-    // watched: an older one that comes to the lock after it changes nothing.
+    // watched, by the page's number (calls may start in any order here): an older one that
+    // comes to the lock after it changes nothing.
     static NEWEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = NEWEST.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let n = seq;
+    NEWEST.fetch_max(n, std::sync::atomic::Ordering::SeqCst);
     blocking(move || {
         let ctx = app.state::<Ctx>();
         let mut watched = ctx.watched.lock().map_err(|e| e.to_string())?;
@@ -3891,7 +3897,7 @@ mod tests {
         "dupes_cancel", "space_progress", "space_cancel", "remote_progress", "remote_stop", "replace_progress", "replace_stop", "viruses_progress", "viruses_stop",
         "work_progress", "work_stop", "page_scripts_running",
         // The open compare and folder compare, held in memory.
-        "compare_close", "compare_state", "compare_take", "compare_undo", "folders_close", "folders_diff_only", "folders_state",
+        "compare_close", "compare_state", "compare_undo", "folders_close", "folders_diff_only", "folders_state",
         // Words, settings and texts built in or already loaded.
         "inside_forget", "chess_looks", "chess_memory", "action_menu", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
         "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",

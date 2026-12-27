@@ -75,13 +75,12 @@ numbers measured on synthetic data, so you know what to expect and can measure a
   sizes, duplicates, previews made by tools, the text of a preview, a folder's properties,
   opening a compare, the folders watched, a check of a sync, a virus scan's moves, the parts
   of a join) goes to blocking threads of its own, so a slow or hung share (NFS, sshfs, a cloud
-  mount) freezes neither the window nor the runtime's few workers. A test names the few
-  commands that stay on the window's thread, each one that only reads memory, so a new one
-  that reads the disk cannot slip in.
-- **Marking is by row.** A change of marks (Insert, a range, all, a pattern) looks only at the
-  rows it changes and keeps the count; the marks follow their entries when the folder is
-  sorted again. In a compare of folders, each listing's states are looked up for its folder,
-  not searched for in the whole compared tree.
+  mount) does not freeze the window. A test names the few commands that stay on the window's
+  thread, each one that only reads memory, so a new one that reads the disk cannot slip in.
+- **Marking is by row.** A change of marks (Insert, a range, all, a pattern) sets the rows'
+  marks and makes a path only for the marked entries, not for every entry of the folder; the
+  marks follow their entries when the folder is sorted again. In a compare of folders, each
+  listing's states are looked up for its folder, not searched for in the whole compared tree.
 - **Each tab keeps its scroll position**; switching tabs brings the list back where it was.
 - **Tabs in the background are read when shown.** A session's tabs are read as each one becomes
   the tab on show, not all at start, and a folder that changes while its tab is in the background is

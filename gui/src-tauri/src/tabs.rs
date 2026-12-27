@@ -159,8 +159,9 @@ impl List {
     }
 
     fn marked(&self) -> impl Iterator<Item = &Entry> {
-        let any = self.n_marked > 0;
-        self.entries.iter().zip(&self.marked).filter(move |(_, m)| any && **m).map(|(e, _)| e)
+        // None marked: not a row looked at.
+        let rows = if self.n_marked > 0 { self.entries.len() } else { 0 };
+        self.entries.iter().zip(&self.marked).take(rows).filter(|(_, m)| **m).map(|(e, _)| e)
     }
 
     /// The paths of the marked entries, to find them again in another order or listing.
@@ -177,7 +178,7 @@ impl List {
     /// The marked entries, copied: their counts are made (`Pending::done`) once the tabs' lock
     /// is let go, as a single marked file's first bytes are read.
     fn marks(&self) -> Pending {
-        // One pass over the rows per change of marks, a path made only for the marked ones:
+        // A pass over the rows' marks per change, a path made only for the marked ones:
         // `Subject::of` needs them all.
         Pending(self.marked().map(|e| full(&self.dir, e)).collect())
     }
