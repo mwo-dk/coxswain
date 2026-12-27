@@ -311,7 +311,7 @@ impl<'a> Ranked<'a> {
     /// A hit's fused score: its weighted reciprocal rank in each list it is in.
     fn score(&self, w: Weights, h: &Hit) -> f32 {
         let by_words = self.words.get(h.path.as_path()).map_or(0.0, |&r| {
-            if r < self.every { w.words } else { w.some } / (w.k + r as f32 + 1.0)
+            (if r < self.every { w.words } else { w.some }) / (w.k + r as f32 + 1.0)
         });
         by_words
             + self
