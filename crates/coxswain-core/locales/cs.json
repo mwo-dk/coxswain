@@ -400,6 +400,8 @@
  },
  "ask.helper_none": "vestavěný chatovací model běží jen v pomocníkovi hledání, který se nespustil: zeptejte se znovu za chvíli",
  "ask.helper_odd_reply": "pomocník hledání odpověděl něco jiného",
+ "ask.helper_outdated": "Coxswain byl aktualizován na {version}: restartujte ho, abyste se mohli ptát vestavěného chatovacího modelu",
+ "ask.helper_slow": "pomocník hledání deset minut neodpověděl: možná je zaneprázdněn jinou odpovědí; zeptejte se později znovu",
  "ask.helper_stopped": "pomocník hledání během odpovědi skončil: zeptejte se znovu a spustí se znovu",
  "ask.poor_cpu": "{model} tu běží na procesoru: asi {seconds} s do prvního slova.",
  "ask.poor_cpu_unknown": "{model} tu běží na procesoru, pomalu.",

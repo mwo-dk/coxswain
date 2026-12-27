@@ -1345,11 +1345,20 @@ impl Client {
     /// this app's process.
     fn in_helper(&self, request: &Request, piece: &mut dyn FnMut(&str) -> bool) -> Result<(), String> {
         let Some((mut from, mut to)) = self.connect() else {
-            return Err(crate::t!("ask.helper_none"));
+            // A newer helper this app cannot talk to: only a restart brings one it can.
+            return Err(match self.outdated.get() {
+                Some(v) => crate::t!("ask.helper_outdated", "version" => v.as_str()),
+                None => crate::t!("ask.helper_none"),
+            });
         };
         let mut text = serde_json::to_string(request).map_err(|e| e.to_string())?;
         text.push('\n');
-        let stopped = |_| crate::t!("ask.helper_stopped");
+        // A helper silent past the read's time limit is there but busy (another window's long
+        // answer holds the model): said as such, not as one that stopped.
+        let stopped = |e: io::Error| match e.kind() {
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => crate::t!("ask.helper_slow"),
+            _ => crate::t!("ask.helper_stopped"),
+        };
         // Pieces come at least between parts of the prompt, seconds apart on a slow CPU.
         to.set_read_timeout(Some(Duration::from_secs(600)))
             .map_err(stopped)?;
@@ -2043,7 +2052,8 @@ mod tests {
     /// A helper as `serve_in` is to an app, for one app's line: it holds the lock, says hello
     /// and takes one built-in question. `die`: it sends a piece of the answer and ends, as a
     /// helper that candle brought down; else it answers in full. No model is loaded.
-    fn questioned_helper(dir: &Path, die: bool) {
+    fn questioned_helper(dir: &Path, die: bool) -> std::sync::mpsc::Receiver<Request> {
+        let (seen, request) = std::sync::mpsc::channel();
         let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
         lock.try_lock().unwrap();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -2060,17 +2070,21 @@ mod tests {
             send(&mut out, &Reply::Hello { same: true, newer: None, proof: Some(proof) }).unwrap();
             line.clear();
             from.read_line(&mut line).unwrap();
-            assert!(matches!(serde_json::from_str(&line).unwrap(), Request::Ask { .. }), "{line}");
+            let asked: Request = serde_json::from_str(&line).unwrap();
+            assert!(matches!(asked, Request::Ask { .. } | Request::Instruct { .. }), "{line}");
+            let _ = seen.send(asked);
             send(&mut out, &Reply::Piece { text: "The rocket ".into() }).unwrap();
             if !die {
                 send(&mut out, &Reply::Piece { text: "is Kestrel.".into() }).unwrap();
                 send(&mut out, &Reply::Answered { error: None }).unwrap();
             }
-            // Gone as a process that ended is: its address, its line and its lock.
+            // Gone as a process that ended is: its address, its lock and its line, the line last,
+            // so an app that sees it end finds the lock free.
             let _ = std::fs::remove_file(&addr);
-            let _ = out.shutdown(std::net::Shutdown::Both);
             drop(lock);
+            let _ = out.shutdown(std::net::Shutdown::Both);
         });
+        request
     }
 
     /// The built-in chat model is never asked in the app (#1872): a helper that ends half-way
@@ -2115,6 +2129,47 @@ mod tests {
         let none = Client::with(None, &search, |_| {});
         let (done, _) = ask(&none);
         assert_eq!(done, Err(crate::t!("ask.helper_none")));
+        assert_eq!(crate::chat::loaded(), None, "the model loaded in the app");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A question about code goes to the built-in model for code, in the helper, even with a
+    /// server as Ask's model; the guide's translation with a built-in model goes there as
+    /// `Instruct` (#1872).
+    #[test]
+    fn code_questions_and_the_guide_go_to_the_helper_with_their_model() {
+        let d = tree("instruct");
+        let dir = d.join("cache");
+        let code = crate::chat::MODELS[1].key();
+        let search = SearchConfig { ask_model: "qwen3:8b".into(), ask_code_model: code.clone(), ..config(&d) };
+        let seen = Arc::new(Mutex::new(vec![]));
+        let c = {
+            let (seen, dir) = (seen.clone(), dir.clone());
+            Client::with(Some(dir.clone()), &search, move |n| {
+                if n == 0 {
+                    seen.lock().unwrap().push(questioned_helper(&dir, false));
+                }
+            })
+        };
+        let asked = || seen.lock().unwrap().remove(0).recv_timeout(crate::test_limit(Duration::from_secs(10))).unwrap();
+        let sources = [(PathBuf::from("src/main.rs"), "fn main() { launch(); }".to_string())];
+        let mut said = String::new();
+        c.answer(&search, &[], "What does main do?", &sources, |t| {
+            said.push_str(t);
+            true
+        })
+        .unwrap();
+        assert_eq!(said, "The rocket is Kestrel.");
+        assert!(matches!(asked(), Request::Ask { model, .. } if model == code));
+        let builtin = SearchConfig { ask_model: crate::chat::MODELS[0].key(), ..search.clone() };
+        said.clear();
+        c.instruct(&builtin, "Translate", "Hello", |t| {
+            said.push_str(t);
+            true
+        })
+        .unwrap();
+        assert_eq!(said, "The rocket is Kestrel.");
+        assert!(matches!(asked(), Request::Instruct { model, system, user, .. } if model == builtin.ask_model && system == "Translate" && user == "Hello"));
         assert_eq!(crate::chat::loaded(), None, "the model loaded in the app");
         let _ = std::fs::remove_dir_all(&d);
     }

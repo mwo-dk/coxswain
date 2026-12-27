@@ -400,6 +400,8 @@
  },
  "ask.helper_none": "el modelo de chat integrado solo se ejecuta en el asistente de búsqueda, que no se inició: preguntá de nuevo en un momento",
  "ask.helper_odd_reply": "el asistente de búsqueda respondió otra cosa",
+ "ask.helper_outdated": "Coxswain se actualizó a {version}: reinicialo para preguntarle al modelo de chat integrado",
+ "ask.helper_slow": "el asistente de búsqueda no respondió en diez minutos: quizá esté ocupado con otra respuesta; preguntá de nuevo más tarde",
  "ask.helper_stopped": "el asistente de búsqueda se detuvo durante la respuesta: preguntá de nuevo y vuelve a iniciarse",
  "ask.poor_cpu": "{model} corre acá en el procesador: unos {seconds} s hasta la primera palabra.",
  "ask.poor_cpu_unknown": "{model} corre acá en el procesador, despacio.",

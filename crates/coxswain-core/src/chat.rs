@@ -527,8 +527,8 @@ impl Model {
         }
     }
 
-    /// Delete the model, a named one's every version; it is let go of first, here and in the
-    /// helper.
+    /// Delete the model, a named one's every version; it is let go of first in the helper, the
+    /// one place it runs.
     pub fn remove(&self, helper: &crate::helper::Client) -> io::Result<()> {
         helper.unload();
         match &self.source {

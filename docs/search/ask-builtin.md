@@ -176,6 +176,10 @@ The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen
   it starts anew*, and the next question starts a new helper. When no helper can be started at
   all, Ask says *the built-in chat model runs only in the search helper, which did not start: ask
   again in a moment*, and the app goes on without it ([why a helper may not start](helper.md)).
+  After an update, while a newer helper runs that this app cannot talk to, it says *Coxswain
+  was updated to … : restart it to ask the built-in chat model*. A helper busy with another
+  window's long answer that sends nothing for ten minutes: *the search helper gave no answer for
+  ten minutes: it may be busy with another answer; ask again later*.
 - **Let go when idle.** Five minutes after the last answer the model is dropped and its memory
   freed; the next question loads it again (a second or two from disk).
 - **On a Mac** it runs on the GPU through Metal. If the GPU cannot load it, or fails before the
@@ -519,7 +523,8 @@ model file made it fail, or the machine ran out of memory. Your window stays ope
 far stays on screen. Ask again (**Ctrl+Enter** in the desktop app, **Alt+Enter** in the terminal app)
 and a new helper starts and answers.
 When it happens with one model file every time, try another file of that model, or another
-model. Why it ended is in `helper.log` in the cache folder ([the helper's log](helper.md)).
+model. Why it ended may be in `helper.log` in the cache folder (a process the system ends for
+want of memory leaves no line there) ([the helper's log](helper.md)).
 
 #### How do I free the memory or the disk?
 

@@ -1474,7 +1474,7 @@ pub fn ask(
     // The built-in model runs in the search helper alone (`helper::Client::answer`), never in
     // an app: a model file that brought candle down would take the app with it (#1872).
     if crate::chat::of(&cfg.ask_model).is_some() {
-        return Err(crate::t!("ask.helper_none"));
+        return Err("a built-in chat model answers in the search helper alone: ask it through helper::Client".into());
     }
     if cfg.ask_model.is_empty() {
         return Err("no chat model is set for Ask".into());
@@ -1527,7 +1527,7 @@ pub fn instruct(
 ) -> Result<(), String> {
     // In the search helper alone, as `ask`'s (`helper::Client::instruct`).
     if crate::chat::of(&cfg.ask_model).is_some() {
-        return Err(crate::t!("ask.helper_none"));
+        return Err("a built-in chat model answers in the search helper alone: ask it through helper::Client".into());
     }
     if cfg.ask_model.is_empty() {
         return Err("no chat model is set for Ask".into());
