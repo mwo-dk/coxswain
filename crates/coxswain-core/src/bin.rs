@@ -539,7 +539,7 @@ pub(crate) mod fd {
             not(target_os = "solaris")
         ))]
         if crate::tools::flatpak().is_none() {
-            dirs.extend(disk_candidates(bin_tops(crate::machine::mount_table(), answers).into_iter()));
+            dirs.extend(disk_candidates(bin_tops(crate::machine::mount_table()).into_iter()));
         }
         #[cfg(all(
             not(any(test, feature = "test-home")),
@@ -646,75 +646,16 @@ pub(crate) mod fd {
     }
 
     /// The tops of the disks in the mount `table` that may hold a bin: never the kernel's own
-    /// file systems (no file of the user's is there, so no put made one, and an automounter's
-    /// trigger would mount what it serves when asked); a network or FUSE one only while
-    /// `answers` says it does, as a hard NFS or SMB mount whose server is gone hangs every look.
+    /// file systems, which hold no file of the user's (`/proc`, `/sys`, cgroups) or would mount
+    /// what an automounter serves when looked into. The put looks for its disk's top among the
+    /// same (`fs::put_bin`), so no put goes into a bin this list leaves out.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
-    pub(crate) fn bin_tops(table: Vec<(PathBuf, String)>, answers: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
-        use crate::machine::{MountKind, mount_kind};
+    pub(crate) fn bin_tops(table: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
         table
             .into_iter()
-            .filter(|(top, fstype)| match mount_kind(fstype) {
-                MountKind::Kernel => false,
-                MountKind::Remote => answers(top),
-                MountKind::Local => true,
-            })
+            .filter(|(_, fstype)| !crate::machine::kernel_fs(fstype))
             .map(|(top, _)| top)
             .collect()
-    }
-
-    /// How long a network disk may take to answer before its bin is left out of the list.
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
-    const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
-    /// How long an answer is believed: a disk that answered is not asked again meanwhile, and
-    /// one that did not is left out meanwhile.
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
-    const ANSWER_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
-
-    #[cfg(test)]
-    thread_local! {
-        /// The network disks asked on this thread.
-        pub(crate) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
-
-    /// Whether the network disk mounted at `top` answers: looked at on a thread of its own, at
-    /// most `ANSWER_WAIT` waited for. One whose look hangs (its server gone) is left out until
-    /// that look comes back; the answer is kept for `ANSWER_KEPT`.
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
-    pub(crate) fn answers(top: &Path) -> bool {
-        use std::time::Instant;
-        /// Per disk: when it was asked, and its answer (`None` while the look has not come back).
-        type Answers = HashMap<PathBuf, (Instant, Option<bool>)>;
-        static ANSWERS: Mutex<Option<Answers>> = Mutex::new(None);
-        let lock = || ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
-        {
-            let mut all = lock();
-            let all = all.get_or_insert_default();
-            match all.get(top) {
-                Some((_, None)) => return false,
-                Some((at, Some(ok))) if at.elapsed() < ANSWER_KEPT => return *ok,
-                _ => {}
-            }
-            all.insert(top.to_path_buf(), (Instant::now(), None));
-        }
-        #[cfg(test)]
-        ASKED.set(ASKED.get() + 1);
-        let (tx, rx) = std::sync::mpsc::channel();
-        let asked = top.to_path_buf();
-        let looked = std::thread::Builder::new().name("coxswain-bin-disk".into()).spawn(move || {
-            let ok = fs::symlink_metadata(&asked).is_ok();
-            lock().get_or_insert_default().insert(asked, (Instant::now(), Some(ok)));
-            let _ = tx.send(ok);
-        });
-        if looked.is_err() {
-            lock().get_or_insert_default().remove(top);
-            return false;
-        }
-        rx.recv_timeout(ANSWER_WAIT).unwrap_or(false)
     }
 
     /// The bins' `info` folders: what changes when something goes in or comes out.
@@ -2784,31 +2725,17 @@ mod tests {
         }
     }
 
-    /// The disks whose bins are looked at: never the kernel's own file systems or an
-    /// automounter's trigger, and a network or FUSE one only when it answers. A network disk is
-    /// asked once a minute, not at every listing.
+    /// The disks whose bins are looked at, and where a put looks for its disk's top: never the
+    /// kernel's own file systems or an automounter's trigger; every disk that can hold a file
+    /// (`/dev`'s devtmpfs, tmpfs, a network share) stays.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn bins_are_looked_for_on_disks_not_on_the_kernels_file_systems() {
-        let table: Vec<(PathBuf, String)> = [("/", "ext4"), ("/proc", "proc"), ("/sys/fs/cgroup", "cgroup2"), ("/net", "autofs"), ("/mnt/nas", "nfs4"), ("/mnt/drive", "fuse.rclone"), ("/media/usb", "vfat"), ("/tmp", "tmpfs"), ("/mnt/test", "")]
+        let table: Vec<(PathBuf, String)> = [("/", "ext4"), ("/proc", "proc"), ("/sys/fs/cgroup", "cgroup2"), ("/net", "autofs"), ("/dev", "devtmpfs"), ("/mnt/nas", "nfs4"), ("/mnt/drive", "fuse.rclone"), ("/media/usb", "vfat"), ("/tmp", "tmpfs"), ("/mnt/test", "")]
             .iter()
             .map(|(p, t)| (PathBuf::from(p), t.to_string()))
             .collect();
-        let asked = std::cell::RefCell::new(vec![]);
-        let tops = bin_tops(table, |p| {
-            asked.borrow_mut().push(p.to_path_buf());
-            p == Path::new("/mnt/drive")
-        });
-        assert_eq!(tops, ["/", "/mnt/drive", "/media/usb", "/tmp", "/mnt/test"].map(PathBuf::from));
-        assert_eq!(*asked.borrow(), ["/mnt/nas", "/mnt/drive"].map(PathBuf::from), "only the network ones are asked");
-
-        let d = crate::fs::Scratch::named("bin-answers");
-        let gone = d.join("gone");
-        ASKED.set(0);
-        assert!(answers(&d));
-        assert!(!answers(&gone), "no such folder");
-        assert!(answers(&d) && !answers(&gone), "the answers kept");
-        assert_eq!(ASKED.get(), 2, "each asked once");
+        assert_eq!(bin_tops(table), ["/", "/dev", "/mnt/nas", "/mnt/drive", "/media/usb", "/tmp", "/mnt/test"].map(PathBuf::from));
     }
 
     /// An info file named `..`, `.` or nothing names `files` or the bin itself: never an item.

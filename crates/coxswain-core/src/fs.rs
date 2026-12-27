@@ -2558,7 +2558,9 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     if dev_home && home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
         return Some(home);
     }
-    let top = disk_top(&path, dev, &crate::machine::mount_points(), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
+    // Among the tops the bins are listed at (`bin::fd::bin_tops`), so nothing goes into a bin no
+    // list shows.
+    let top = disk_top(&path, dev, &crate::bin::fd::bin_tops(crate::machine::mount_table()), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
     // SAFETY: getuid cannot fail.
     disk_bin(&top, unsafe { libc::getuid() }, dev)
 }
@@ -2834,6 +2836,7 @@ pub(crate) fn real_place(path: &Path) -> Option<PathBuf> {
 /// itself; as it is when its folder cannot be resolved. Each folder resolved once in
 /// `folders`, for a caller that resolves many paths. The one way a bin's place is resolved: the
 /// put's (`real_place`) and undo's (`undo::comparable`).
+#[cfg_attr(not(any(windows, all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))), allow(dead_code))]
 pub(crate) fn resolved_in(path: &Path, folders: &mut std::collections::HashMap<PathBuf, Option<PathBuf>>) -> PathBuf {
     let folder = path.parent().and_then(|d| folders.entry(d.to_path_buf()).or_insert_with(|| fs::canonicalize(d).ok()).clone());
     match (folder, path.file_name()) {
@@ -5176,6 +5179,23 @@ mod tests {
     }
 
     use super::*;
+
+    /// Every free name is made one way, the names the old copies of it gave.
+    #[test]
+    fn numbered_names_split_at_the_last_dot() {
+        let n = |name: &str, whole| numbered(name.as_ref(), whole).next().unwrap().to_string_lossy().into_owned();
+        for (name, want) in [("a.txt", "a (2).txt"), ("a.tar.gz", "a.tar (2).gz"), (".bashrc", ".bashrc (2)"), ("a.", "a (2)."), ("a.b.", "a.b (2)."), ("..foo", ". (2).foo"), ("noext", "noext (2)")] {
+            assert_eq!(n(name, false), want, "{name}");
+        }
+        assert_eq!(n("photos.2024", true), "photos.2024 (2)", "a folder's whole name");
+        assert_eq!(name_candidates("a.txt").take(3).collect::<Vec<_>>(), ["a.txt", "a (2).txt", "a (3).txt"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::{OsStrExt, OsStringExt};
+            let odd = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+            assert_eq!(numbered(odd, false).next().unwrap().into_vec(), b"caf\xe9 (2).txt");
+        }
+    }
 
     /// A link to nothing (or to itself) is never a program: Enter would try to run it.
     #[cfg(unix)]

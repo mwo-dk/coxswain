@@ -710,14 +710,8 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Every mount point, the kernel's own file systems too, as a put looks for its disk's top
-/// (`fs::put_bin`), read once in `mounts_once`.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-pub(crate) fn mount_points() -> Vec<PathBuf> {
-    mount_table().into_iter().map(|(p, _)| p).collect()
-}
-
-/// `mount_points`, each with its file system's type ("" where a test's table names none).
+/// Every mount point, the kernel's own file systems too, with its file system's type ("" where
+/// a test's table names none), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_table() -> Vec<(PathBuf, String)> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
@@ -732,31 +726,16 @@ pub(crate) fn mount_table() -> Vec<(PathBuf, String)> {
     m
 }
 
-/// What a file system of type `fstype` is to the bins: the kernel's own (proc, sysfs, cgroup,
-/// an automounter's trigger), which never holds a user's file, so no bin; one reached over the
-/// network or through a user-space program (NFS, SMB, FUSE: rclone, sshfs), whose server may
-/// be gone, so asked with a time limit; or a disk here.
+/// Whether a file system of type `fstype` is the kernel's own, where no user's file can be put
+/// (proc, sysfs, cgroups, pseudo-terminals) or a look would mount what an automounter serves:
+/// no bin is looked for there. Only types that hold no file a user could delete: `/dev`'s
+/// devtmpfs, tmpfs, bpf and hugetlbfs take files, so they are not among them.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MountKind {
-    Kernel,
-    Remote,
-    Local,
-}
-
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-pub(crate) fn mount_kind(fstype: &str) -> MountKind {
+pub(crate) fn kernel_fs(fstype: &str) -> bool {
     const KERNEL: &[&str] = &[
-        "proc", "procfs", "sysfs", "cgroup", "cgroup2", "devpts", "devtmpfs", "devfs", "securityfs", "debugfs", "tracefs", "bpf", "pstore", "mqueue", "hugetlbfs", "configfs", "fusectl", "binfmt_misc", "autofs", "efivarfs", "nsfs", "rpc_pipefs", "selinuxfs", "linprocfs", "linsysfs", "fdescfs", "kernfs", "ptyfs",
+        "proc", "procfs", "sysfs", "cgroup", "cgroup2", "devpts", "securityfs", "debugfs", "tracefs", "pstore", "mqueue", "configfs", "fusectl", "binfmt_misc", "autofs", "nsfs", "rpc_pipefs", "nfsd", "selinuxfs", "linprocfs", "linsysfs", "fdescfs", "kernfs", "ptyfs",
     ];
-    const REMOTE: &[&str] = &["cifs", "smb3", "smbfs", "9p", "afs", "ceph", "glusterfs", "davfs", "ncpfs", "sshfs", "lustre", "gfs2", "ocfs2"];
-    if KERNEL.contains(&fstype) {
-        MountKind::Kernel
-    } else if REMOTE.contains(&fstype) || fstype.starts_with("nfs") || fstype.starts_with("fuse") {
-        MountKind::Remote
-    } else {
-        MountKind::Local
-    }
+    KERNEL.contains(&fstype)
 }
 
 /// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
@@ -1316,7 +1295,7 @@ mod tests {
         // The sidebar's list (getmntinfo) first: a mount made between the two is in both.
         #[cfg(not(target_os = "linux"))]
         let shown = mounted();
-        let points = mount_points();
+        let points: Vec<PathBuf> = mount_table().into_iter().map(|(p, _)| p).collect();
         assert!(points.iter().any(|p| p == Path::new("/")), "{points:?}");
         #[cfg(not(target_os = "linux"))]
         assert!(shown.iter().all(|m| m.device.is_empty() || points.contains(&m.mount)), "{points:?}");

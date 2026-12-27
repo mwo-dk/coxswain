@@ -160,8 +160,13 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
     let item = LISTED.with_borrow_mut(|kept| -> io::Result<Option<Found>> {
         Ok(match kept {
             // In an undo (`Listing`): the bins listed once for all its items.
+            // Not among them: listed afresh once, as its folder may resolve otherwise now (made
+            // again by an item restored before it, under a link).
             Some(listed) => match listed {
-                Some(l) => l.take(&want, since),
+                Some(l) => match l.take(&want, since) {
+                    None => listed.insert(Listed::now()?).take(&want, since),
+                    found => found,
+                },
                 None => listed.insert(Listed::now()?).take(&want, since),
             },
             None => Listed::now()?.take(&want, since),

@@ -165,23 +165,15 @@ system's bin in your file manager, or install Coxswain another way ([Install](..
 #### A USB stick's deleted files are not listed.
 
 Each disk keeps its own bin at its top, the folder it is mounted at (`.Trash-1000` on a stick).
-It is listed while the disk is mounted. On FreeBSD, the other BSDs and Linux, files deleted on
+It is listed while the disk is mounted. The kernel's own file systems (`/proc`, `/sys`, cgroups)
+and an automounter's folders are never looked at: no file of yours can be put there, and a look
+would mount what the automounter serves. On FreeBSD, the other BSDs and Linux, files deleted on
 a disk without a bin of yours went to the bin in your home folder, so look there; elsewhere they were deleted for good
 (see [Delete](delete.md#why-did-f8-on-a-shared-disk-put-my-files-in-the-home-bin)).
 
 An item whose note in the bin's `info` folder is not a plain file (a pipe, a link to a device)
 or is larger than 64 KB is not listed either: such a note is no bin's, and reading it would
 make the listing wait or fill memory. The item stays in the disk's `files` folder.
-
-#### A network share's deleted files are not listed.
-
-On FreeBSD, the other BSDs and Linux, a network share or a disk served by a program (NFS, SMB,
-sshfs, rclone and other FUSE disks) is asked first whether it answers, on a thread of its own,
-for up to 0.3 seconds. One that does not (its server is gone or asleep) is left out of the bin
-for a minute, so the bin's row, the panel and the go-to list never hang on it; its items are
-listed again once it answers. The kernel's own file systems (`/proc`, `/sys`, cgroups) and an
-automounter's folders are never looked at: they hold no bin, and a look would mount what the
-automounter serves.
 
 #### Why is a disk's bin left out?
 
