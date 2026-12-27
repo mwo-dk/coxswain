@@ -4740,13 +4740,17 @@ mod tests {
             if std::os::unix::fs::chown(&file, None, Some(other)).is_ok() && std::os::unix::fs::chown(&dir, None, Some(other)).is_ok() {
                 std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o664)).unwrap();
                 std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o770)).unwrap();
+                // Into a folder of the user's own group, whose group the BSDs give what is made in it.
+                let into = d.join("into");
+                std::fs::create_dir(&into).unwrap();
+                std::os::unix::fs::chown(&into, None, Some(mine)).unwrap();
                 super::CHOWN_SHOWS_NONE.set(true);
                 let mut log = super::Moved::default();
-                let r = super::move_across(&file, &d.join("moved.txt"), &mut log).and_then(|()| super::move_across(&dir, &d.join("moved"), &mut log));
+                let r = super::move_across(&file, &into.join("moved.txt"), &mut log).and_then(|()| super::move_across(&dir, &into.join("moved"), &mut log));
                 super::CHOWN_SHOWS_NONE.set(false);
                 r.unwrap();
-                assert_ne!(std::fs::metadata(d.join("moved.txt")).unwrap().gid(), other);
-                assert_eq!([mode(&d.join("moved.txt")), mode(&d.join("moved")) & !0o2000], [0o644, 0o700]);
+                assert_ne!(std::fs::metadata(into.join("moved.txt")).unwrap().gid(), other);
+                assert_eq!([mode(&into.join("moved.txt")), mode(&into.join("moved")) & !0o2000], [0o644, 0o700]);
             }
         } else {
             eprintln!("no second group here: the group part skipped");
