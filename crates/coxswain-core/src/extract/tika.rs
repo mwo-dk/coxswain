@@ -43,6 +43,11 @@ pub const READER: &str = "1";
 const IDLE: u64 = 300;
 /// How long one file may take.
 const TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a quick question to the runtime may take (whether the server runs, removing it):
+/// one stuck on a stale lock would hold every file's thread, and `start` its lock, for ever.
+const ASK_RUNTIME: Duration = if cfg!(test) { Duration::from_secs(5) } else { crate::tools::ASK_RUNTIME };
+/// How long `run -d` may take to give the server's container (the image is there: no pull).
+const RUN: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 60 });
 /// How long the server may take to start: Java and Tika's parsers load.
 const START: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 90 });
 /// After a server that would not start, how long no file is given to Tika before it is tried
@@ -255,13 +260,11 @@ fn running(t: &Tika) -> bool {
         .lock()
         .unwrap()
         .is_some_and(|l| l.elapsed() < Duration::from_secs(IDLE - 60));
-    fresh
-        || crate::tools::command(&t.rt)
-            .args(["container", "inspect", "--format", "{{.State.Running}}", &t.name])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
+    fresh || {
+        let mut c = crate::tools::command(&t.rt);
+        c.args(["container", "inspect", "--format", "{{.State.Running}}", &t.name]);
+        crate::tools::capture_aside(c, ASK_RUNTIME, 4096).is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "true")
+    }
 }
 
 /// The server in the background, and its watch: it stops itself after `IDLE` seconds without
@@ -312,17 +315,13 @@ fn start(t: &Tika) -> Result<(), String> {
         return Err(format!("started {MOST_STARTS} times within a minute"));
     }
     // One left from a helper that ended, stopping or broken: gone first.
-    let _ = crate::tools::command(&t.rt)
-        .args(["rm", "-f", &t.name])
-        .stdin(Stdio::null())
-        .output();
+    remove(t);
     // A rootless podman with no memory or process controller delegated cannot bound them: the
     // server then runs without those two, Java's own -Xmx still holding. Asked once, apart.
-    let out = crate::tools::command(&t.rt)
-        .args(run_args(t, crate::images::bounds_work(&t.rt, &t.image)))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
+    let mut c = crate::tools::command(&t.rt);
+    c.args(run_args(t, crate::images::bounds_work(&t.rt, &t.image)));
+    // A runtime that cannot be run, or hangs, is a failed start too: backed off like one.
+    let out = crate::tools::capture_aside(c, RUN, 64 << 10).map_err(|e| failed(format!("would not start: {e}")))?;
     if !out.status.success() {
         return Err(failed(format!("would not start: {}", String::from_utf8_lossy(&out.stderr).trim())));
     }
@@ -353,12 +352,14 @@ fn may_start(starts: &mut Vec<Instant>, now: Instant) -> bool {
 
 fn kill(t: &Tika) {
     *LAST.lock().unwrap() = None;
-    let _ = crate::tools::command(&t.rt)
-        .args(["rm", "-f", &t.name])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    remove(t);
+}
+
+/// `rm -f` of the server's container, within `ASK_RUNTIME`.
+fn remove(t: &Tika) {
+    let mut c = crate::tools::command(&t.rt);
+    c.args(["rm", "-f", &t.name]);
+    let _ = crate::tools::capture_aside(c, ASK_RUNTIME, 4096);
 }
 
 /// The HTTP request for `bytes`: the text of the file, as plain text. Its name is not sent,
@@ -513,10 +514,14 @@ mod tests {
         assert!(may_start(&mut starts, now + Duration::from_secs(61)), "the minute gone by");
     }
 
+    /// The tests that use the back-off and the starts of the minute, one at a time.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
     #[test]
     #[cfg(unix)]
     fn tika_that_will_not_start_fails_once_and_backs_off() {
         use std::os::unix::fs::PermissionsExt;
+        let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let rt = |p: &str| crate::tools::which(p).unwrap();
         // A runtime that "runs" every command, noting it, and answers nothing: a server that
         // never comes up.
@@ -544,6 +549,50 @@ mod tests {
         let refusing = Tika { rt: rt("false"), ..silent };
         assert!(start(&refusing).unwrap_err().starts_with("would not start"));
         assert!(backing_off());
+        *FAILED.lock().unwrap() = None;
+        *FAILED_AT.lock().unwrap() = None;
+    }
+
+    /// A runtime stuck on a stale lock: whether the server runs, removing it and starting it
+    /// each end within their limits, the start a failure backed off like any other, and a
+    /// second start waiting for the first is not held up for good either.
+    #[test]
+    #[cfg(unix)]
+    fn tika_with_a_hung_runtime_is_not_held_up() {
+        use std::os::unix::fs::PermissionsExt;
+        let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("coxswain-tika-hung-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (fake, log) = (dir.join("runtime"), dir.join("log"));
+        // Notes each call and never answers; only the memory bounds probe ends (`bounds_work`).
+        std::fs::write(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\ncase \"$*\" in *--memory=64m*) exit 0 ;; esac\nexec sleep 3600\n", log.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let hung = std::sync::Arc::new(Tika { rt: fake.clone(), image: "img".into(), name: "n".into() });
+        let (done, ended) = std::sync::mpsc::channel();
+        for job in 0..4 {
+            let (hung, done) = (hung.clone(), done.clone());
+            std::thread::spawn(move || {
+                let said = match job {
+                    0 => format!("running {}", running(&hung)),
+                    1 => {
+                        kill(&hung);
+                        "killed".into()
+                    }
+                    _ => format!("start {:?}", start(&hung)),
+                };
+                done.send(said).unwrap();
+            });
+        }
+        let mut said: Vec<String> = (0..4).map(|_| ended.recv_timeout(crate::test_limit(Duration::from_secs(60))).expect("a runtime call held up")).collect();
+        said.sort();
+        assert_eq!(said[..2], ["killed".to_string(), "running false".to_string()]);
+        // One start tried and failed; the other found it backing off, and was not started.
+        assert!(said[2..].iter().all(|s| s.starts_with("start Err(\"would not start: ")), "{said:?}");
+        assert!(backing_off());
+        let calls = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(calls.lines().filter(|l| *l == "run").count(), 2, "one bounds probe and one server: {calls}");
+        assert!(calls.lines().any(|l| l == "container"), "{calls}");
+        std::fs::remove_dir_all(&dir).unwrap();
         *FAILED.lock().unwrap() = None;
         *FAILED_AT.lock().unwrap() = None;
     }
