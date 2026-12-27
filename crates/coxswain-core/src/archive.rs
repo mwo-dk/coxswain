@@ -7233,10 +7233,11 @@ pub(crate) mod tests {
         ALONE.with(std::cell::Cell::get)
     }
 
-    /// How many files named one of `names` there are in the cache's folders `subs` of copies of
+    /// How many files named one of `names` there are in this run's folders `subs` of copies of
     /// archives inside archives (`nested`, `search-nested`), and their bytes. Other tests make
-    /// and remove copies there at the same time, under names of their own, so a test counts
-    /// only its own archives' copies, never the whole folder (#1884).
+    /// and remove copies there at the same time, so a test counts only its own archives'
+    /// copies, never the whole folder (#1884): their names must be used by no other test of
+    /// the binary. Earlier runs' folders (one killed may have left copies) are not looked at.
     pub(crate) fn copies_named(subs: &[&str], names: &[&str]) -> (usize, u64) {
         fn walk(p: &Path, names: &[&str], found: &mut (usize, u64)) {
             for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
@@ -7251,7 +7252,7 @@ pub(crate) mod tests {
         let mut found = (0, 0);
         if let Some(f) = crate::helper::folder() {
             for sub in subs {
-                walk(&f.join(sub), names, &mut found);
+                walk(&f.join(sub).join(crate::spill::run()), names, &mut found);
             }
         }
         found
