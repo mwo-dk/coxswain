@@ -3856,6 +3856,10 @@ impl App {
             }
         };
         self.long_files_plan = None;
+        // Something else opened meanwhile: the menu is not put over it.
+        if self.dialog.is_some() {
+            return;
+        }
         let items = choices
             .into_iter()
             .enumerate()

@@ -48,17 +48,18 @@ fn below(dir: &str) -> (String, String) {
 }
 
 /// The paths below the folder `dir` as a walk writes them (`dir` joined with a name), as the
-/// range between two strings, both out: `dir` and a separator after it unless it ends in one
-/// (a root set as `C:/x/` has `C:/x/y`), and that with its last character one up.
+/// range between two strings, both out: what `join` puts before the name (a root set as `C:/x/`
+/// has `C:/x/y`, one set as `C:/x` has `C:/x\y`, a drive alone `C:` has `C:y`), and that with
+/// its last character one up.
 fn under(dir: &str) -> (String, String) {
-    let from = if dir.ends_with(std::path::is_separator) {
-        dir.to_string()
-    } else {
-        format!("{dir}{}", std::path::MAIN_SEPARATOR)
+    let joined = Path::new(dir).join("x");
+    let from = match joined.to_str() {
+        Some(j) if j.len() > 1 => j[..j.len() - 1].to_string(),
+        _ => format!("{dir}{}", std::path::MAIN_SEPARATOR),
     };
     let mut to = from.clone();
     let last = to.pop().unwrap_or(std::path::MAIN_SEPARATOR);
-    to.push(char::from(last as u8 + 1));
+    to.push(char::from_u32(last as u32 + 1).unwrap_or(char::MAX));
     (from, to)
 }
 
@@ -1730,10 +1731,19 @@ impl Store {
                 let path: String = r.get(0)?;
                 // Every path in the range starts with `from`: the folder and its separator.
                 let rest = path.get(from.len()..).unwrap_or_default();
-                if let Some(i) = rest.find(std::path::MAIN_SEPARATOR) {
+                // Any separator: a row another root wrote (`C:/x/y/f` beside `C:/x\y\f`) is
+                // below a folder too, never a file of this one.
+                if let Some((i, sep)) = rest.char_indices().find(|(_, c)| std::path::is_separator(*c)) {
+                    let next = |head: &str| format!("{head}{}", char::from_u32(sep as u32 + 1).unwrap_or(char::MAX));
+                    if i == 0 {
+                        // A path with an empty part (`/r//f`, from a root set so): no folder
+                        // of this listing; passed over with all that share it.
+                        lower = next(&from);
+                        continue 'range;
+                    }
                     // A folder's rows: the next row looked at is the first after them.
                     let sub = format!("{from}{}", &rest[..i]);
-                    lower = under(&sub).1;
+                    lower = next(&sub);
                     dirs.insert(sub);
                     continue 'range;
                 }
@@ -1774,7 +1784,9 @@ impl Store {
             }
             Ok(())
         };
-        // Below a folder no longer walked into: all but what a root inside it walked.
+        // Below a folder no longer walked into: all but what a root inside it walked (a root
+        // that is the folder itself among them: one that went since `place` keeps its rows
+        // till the next scan, which finds it gone).
         for dir in &found.gone_dirs {
             let (from, to) = under(dir);
             let inner: Vec<(String, String)> = roots
@@ -1783,11 +1795,14 @@ impl Store {
                 .map(|r| under(r))
                 .collect();
             let walked = |p: &str| inner.iter().any(|(f, t)| p > f.as_str() && p < t.as_str());
-            rows_in(&from, Some(&to), &|p| p == from || p == to || walked(p))?;
+            rows_in(&from, Some(&to), &|p| p == from || p == to || walked(p) || held(kept, p))?;
         }
         // Outside every root: the ranges between them (a root's rows are those strictly
-        // between its `below`), from the first path to the last.
+        // between its `under`), from the first path to the last; commits and what `kept` holds
+        // are left out of the ranges too, never read.
         let mut ranges: Vec<(String, String)> = roots.iter().map(|r| under(r)).collect();
+        ranges.push(("git:".into(), "git;".into()));
+        ranges.extend(kept.iter().cloned());
         ranges.sort();
         let mut merged: Vec<(String, String)> = vec![];
         for (from, to) in ranges {
@@ -1802,6 +1817,7 @@ impl Store {
             lo = to;
         }
         rows_in(&lo, None, &|_| false)?;
+        // A row at exactly a range's ends (a kept folder's own path) is judged here.
         gone.retain(|p| !p.starts_with("git:") && !held(kept, p));
         gone.sort();
         gone.dedup();
@@ -2013,10 +2029,20 @@ impl Store {
     }
 
     /// How many files are still to be read.
+    #[cfg(test)]
     fn unread_count(&self) -> rusqlite::Result<usize> {
+        self.unread_count_here(&[])
+    }
+
+    /// `unread_count`, leaving out the files in `away` (as `unread_here` takes them).
+    fn unread_count_here(&self, away: &[(String, String)]) -> rusqlite::Result<usize> {
+        let outside: String = (0..away.len())
+            .map(|i| format!(" AND NOT (path > ?{} AND path < ?{})", 1 + 2 * i, 2 + 2 * i))
+            .collect();
+        let args: Vec<&dyn rusqlite::ToSql> = away.iter().flat_map(|(f, t)| [f as &dyn rusqlite::ToSql, t]).collect();
         self.db.lock().unwrap().query_row(
-            "SELECT count(*) FROM files WHERE has_text IS NULL",
-            [],
+            &format!("SELECT count(*) FROM files WHERE has_text IS NULL{outside}"),
+            &args[..],
             |r| Ok(r.get::<_, i64>(0)? as usize),
         )
     }
@@ -2721,7 +2747,8 @@ impl Store {
                 break;
             }
             if crate::dupes::settled(*modified) && !hashed.iter().any(|h| &h.0 == path) {
-                failed.extend(key(path).map(|p| (p, *size, *modified)));
+                // The row's own path, as `to_hash` reads it.
+                failed.extend(path.to_str().map(|p| (p.to_string(), *size, *modified)));
             }
         }
     }
@@ -2756,7 +2783,7 @@ impl Store {
         let rows: Vec<(String, u64, u64, bool)> = {
             let db = self.db.lock().unwrap();
             let mut q = db.prepare(
-                "SELECT h.path, h.size, h.modified, f.id IS NOT NULL FROM hashes h LEFT JOIN files f ON f.path = h.path
+                "SELECT h.path, h.size, h.modified, f.cloud IS NOT NULL FROM hashes h LEFT JOIN files f ON f.path = h.path
                  WHERE f.id IS NULL OR f.size IS NOT h.size OR f.modified IS NOT h.modified OR f.cloud IS NOT NULL",
             )?;
             let rows = q.query_map([], |r| {
@@ -2775,11 +2802,11 @@ impl Store {
         // So do those of files gone back to the cloud, which are not read again.
         let stale: Vec<String> = rows
             .into_iter()
-            .filter(|(path, size, modified, known)| {
+            .filter(|(path, size, modified, in_cloud)| {
                 #[cfg(test)]
                 self.rows_read.fetch_add(1, Ordering::Relaxed);
                 !held(&kept, path)
-                    && (*known
+                    && (*in_cloud
                         || crate::cloud::keep_out(Path::new(path))
                         || Path::new(path).ancestors().any(crate::fs::protected)
                         || std::fs::metadata(path)
@@ -4018,9 +4045,10 @@ fn walk(
         let (mut known, mut known_dirs) = match dir.to_str().filter(|_| compare).map(|d| store.children(d)) {
             None => Default::default(),
             Some(Ok(k)) => k,
+            // Nothing below it compared, changed or gone: it is held as one not listed.
             Some(Err(_)) => {
                 found.unlisted.extend(dir.to_str().map(String::from));
-                Default::default()
+                continue;
             }
         };
         for entry in entries {
@@ -5280,9 +5308,11 @@ thread_local! {
 /// Read the text of the files waiting for it: those on disk, then those inside archives, one
 /// archive at a time and in one pass through it. `true` when stopped.
 fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Result<bool> {
+    let away_at: Vec<(String, String)> = store.offline.lock().unwrap().iter().map(|o| below(&o.at)).collect();
+    // What waits for its disk is not counted: it is not read now.
     store
         .pending
-        .store(store.unread_count()?, Ordering::Relaxed);
+        .store(store.unread_count_here(&away_at)?, Ordering::Relaxed);
     let done = |n: usize| {
         store.pending.fetch_sub(n, Ordering::Relaxed);
         stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed)
@@ -5293,7 +5323,6 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
     let mut after = 0;
     // A file that is not there now (its disk unplugged, or it went since the scan) is not read
     // as one without text: it keeps what it had, and waits for its disk or for the next scan.
-    let away_at: Vec<(String, String)> = store.offline.lock().unwrap().iter().map(|o| below(&o.at)).collect();
     let away = |p: &str| away_at.iter().any(|(from, to)| p > from.as_str() && p < to.as_str());
     // What plugins read not known this scan (`run::scan_started`): what they may take waits.
     #[cfg(feature = "plugins")]
@@ -5863,6 +5892,8 @@ pub fn refresh(
         false,
         cfg.archives.then_some(&roots[..]),
     )?;
+    // What waits for the mains may have come or gone with it: asked again.
+    store.mains_wait.store(false, Ordering::Relaxed);
     walked_now(store, began);
     read(store, cfg, stop).map(|_| ())
 }
@@ -5912,6 +5943,7 @@ pub fn measure(
         false,
         cfg.archives.then(|| roots(cfg)).as_deref(),
     )?;
+    store.mains_wait.store(false, Ordering::Relaxed);
     walked_now(store, began);
     read(store, cfg, stop).map(|_| ())
 }
@@ -6361,6 +6393,41 @@ mod tests {
         assert_eq!(files(), 401 - 1 - 20 - 1);
         assert_eq!(store.search("nebula", None, 10).total, 0, "left out");
         assert_eq!(store.search("comet", None, 1000).total, 379);
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Roots that overlap, one set with a separator at its end, one with an empty part, one
+    /// inside a folder left out: a second scan reads nothing again and drops no row (#1820).
+    #[test]
+    fn overlapping_roots_keep_their_rows() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-overlap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let root = d.join("root");
+        for sub in ["a", "b", "logs"] {
+            std::fs::create_dir_all(root.join(sub)).unwrap();
+            std::fs::write(root.join(sub).join("f.txt"), format!("quasar {sub}\n")).unwrap();
+        }
+        std::fs::write(root.join("top.txt"), b"quasar top\n").unwrap();
+        let text = root.to_str().unwrap();
+        let sep = std::path::MAIN_SEPARATOR;
+        let cfg = SearchConfig {
+            text_roots: vec![root.clone(), PathBuf::from(format!("{text}{sep}a{sep}")), PathBuf::from(format!("{text}{sep}{sep}b")), root.join("logs")],
+            text_exclude: vec!["logs".into()],
+            ..SearchConfig::default()
+        };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let state = || -> (i64, i64) {
+            store.db.lock().unwrap().query_row("SELECT count(*), count(*) FILTER (WHERE has_text IS NULL) FROM files", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        scan(&store, &cfg, &go).unwrap();
+        let first = state();
+        assert_eq!(first.1, 0);
+        for _ in 0..2 {
+            scan(&store, &cfg, &go).unwrap();
+            assert_eq!(state(), first, "nothing dropped, nothing read again");
+        }
+        assert!(store.search("quasar", None, 10).total >= 4, "every file, the root in a folder left out too");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
