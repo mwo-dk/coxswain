@@ -707,8 +707,10 @@ fn name_for(state: &mut AppState, gpu: &str) -> bool {
     true
 }
 
-/// Dismissed search and meaning errors kept, the newest: each why has an id of its own.
-const ERRORS_KEPT: usize = 4;
+/// Dismissed search and meaning errors kept, the last dismissed: each why has an id of its own.
+/// A count, not whether each is still live: the helper's status comes after the start, and an
+/// error dismissed for good would come back at each start before it.
+const ERRORS_KEPT: usize = 8;
 
 /// Remember a notice as seen, and the version in use. Ids that carry changing text do not pile
 /// up in state.json: a newer build of an image replaces the older one's, and only the newest
@@ -784,7 +786,7 @@ mod tests {
             dismiss(&mut st, &format!("error:disk full {i}"));
         }
         let errors: Vec<_> = st.notices_dismissed.iter().filter(|d| d.starts_with("error:")).cloned().collect();
-        assert_eq!(errors, (16..20).map(|i| format!("error:disk full {i}")).collect::<Vec<_>>());
+        assert_eq!(errors, (12..20).map(|i| format!("error:disk full {i}")).collect::<Vec<_>>());
         assert!(st.notices_dismissed.contains(&image_id("docker.io/a/b:1", "3")) && st.notices_dismissed.contains(&image_id("docker.io/a/b:1@sha256:x", "9")));
         assert_eq!(st.notices_dismissed.iter().filter(|d| d.starts_with("image-newer:")).count(), 2, "{:?}", st.notices_dismissed);
         st.notices_dismissed.extend(["sync-aside:a".to_string(), "sync-aside:b".to_string()]);

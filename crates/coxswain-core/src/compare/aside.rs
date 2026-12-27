@@ -123,9 +123,11 @@ fn bin(p: &Path) -> bool {
 /// At start: the folder aside of each run that ended, to the bin (or kept where the bin cannot
 /// take it), and the notices of those already dismissed forgotten, in state.json too.
 pub fn sweep() {
-    let Some(d) = dir().filter(|d| d.is_dir()) else { return };
+    let Some(d) = dir() else { return };
     let dismissed = crate::state::AppState::load().notices_dismissed;
-    if let Some(live) = sweep_in(&d, bin, &dismissed) {
+    // No folder (the cache cleared): no record left, so no such notice can come back.
+    let live = if d.is_dir() { sweep_in(&d, bin, &dismissed) } else { Some(vec![]) };
+    if let Some(live) = live {
         let _ = crate::state::AppState::edit_if(|st| ((), crate::notices::forget_gone(&mut st.notices_dismissed, "sync-aside:", &live)));
     }
 }

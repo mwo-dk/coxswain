@@ -32,8 +32,9 @@ pub const OFFICE: &[&str] = &[
 /// Pages of a scanned PDF read, at most.
 const MAX_PAGES: u32 = 30;
 const TIMEOUT: Duration = Duration::from_secs(120);
-/// Time a scanned PDF gets in all, its pictures made and every page read.
-const PDF_TIMEOUT: Duration = Duration::from_secs(300);
+/// Time a scanned PDF gets in all, its pictures made and every page read: half a minute a page
+/// on a slow machine. A PDF of noise stops sooner, at its first page that takes `TIMEOUT`.
+const PDF_TIMEOUT: Duration = Duration::from_secs(900);
 
 /// Which of `PROGRAMS` are installed, looked for now: one installed while the helper runs is
 /// used from the next scan, a few stats per file read.
@@ -409,7 +410,7 @@ mod tests {
             if read.get() == 3 { Page::TimedOut } else { Page::Words("a page of words".into()) }
         });
         assert_eq!((read.get(), text.len()), (3, 2));
-        // Each page takes 100 s of a file's 300: three are started, each given what is left.
+        // Each page takes 100 s of a file's 900: nine are started, each given what is left.
         let (spent, limits) = (std::cell::Cell::new(Duration::ZERO), std::cell::RefCell::new(vec![]));
         let text = read_pages(&pages, || PDF_TIMEOUT.saturating_sub(spent.get()), |_, limit| {
             limits.borrow_mut().push(limit);
@@ -417,7 +418,7 @@ mod tests {
             Page::NoWords
         });
         assert!(text.is_empty());
-        assert_eq!(*limits.borrow(), [TIMEOUT, TIMEOUT, Duration::from_secs(100)]);
+        assert_eq!(*limits.borrow(), [[TIMEOUT; 8].as_slice(), &[Duration::from_secs(100)]].concat());
     }
 
     /// A converting LibreOffice runs no macro and fetches no link, also once a profile it

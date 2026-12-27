@@ -1827,30 +1827,21 @@ fn signatures(text: &str, path: &str, most: usize) -> Vec<String> {
     out
 }
 
-/// Entries the project map lists at most, and folders it opens: a folder of photos or data in
-/// the project costs no more than this, however large.
+/// Entries the project map lists at most: a folder of photos or data in the project costs no
+/// more than this, however large (and each folder opened is an entry listed).
 const MAP_ENTRIES: usize = 20_000;
-const MAP_FOLDERS: usize = 2_000;
 
 /// The code and project files under `dir`, with how deep each is, the nearest the top first:
-/// at most `most_files`, listing at most `most_entries` entries in at most `most_folders`
-/// folders; and the entries listed.
-fn map_files(
-    dir: &Path,
-    skip: &[String],
-    most_files: usize,
-    most_entries: usize,
-    most_folders: usize,
-) -> (Vec<(usize, String)>, usize) {
+/// at most `most_files`, listing at most `most_entries` entries; and the entries listed.
+fn map_files(dir: &Path, skip: &[String], most_files: usize, most_entries: usize) -> (Vec<(usize, String)>, usize) {
     let mut files: Vec<(usize, String)> = vec![];
-    let (mut listed, mut opened) = (0usize, 0usize);
+    let mut listed = 0usize;
     // Folder by folder from the top, so a large one deep down is listed last, if at all.
     let mut queue = std::collections::VecDeque::from([(dir.to_path_buf(), 0)]);
     while let Some((d, depth)) = queue.pop_front() {
-        if files.len() >= most_files || listed >= most_entries || opened >= most_folders {
+        if files.len() >= most_files || listed >= most_entries {
             break;
         }
-        opened += 1;
         let mut entries: Vec<_> = std::fs::read_dir(&d)
             .into_iter()
             .flatten()
@@ -1895,7 +1886,7 @@ pub fn map(dir: &Path, room: usize, skip: &[String]) -> String {
     if !is_project(dir) {
         return String::new();
     }
-    let (mut files, _) = map_files(dir, skip, 4000, MAP_ENTRIES, MAP_FOLDERS);
+    let (mut files, _) = map_files(dir, skip, 4000, MAP_ENTRIES);
     files.sort();
     let mut read = 0usize;
     let mut text_of = |rel: &str| -> String {
@@ -2442,10 +2433,10 @@ mod tests {
         assert!(map(&d.join("src"), 10_000, &[]).is_empty(), "no project");
         std::fs::remove_dir_all(d).unwrap();
     }
-    /// A folder of photos in a project, or a long chain of folders, is listed only as far as
-    /// the map's caps: the entries listed are counted.
+    /// A folder of photos in a project is listed only as far as the map's cap, the top first:
+    /// the entries listed are counted.
     #[test]
-    fn the_map_lists_no_more_than_its_caps_however_large_a_folder() {
+    fn the_map_lists_no_more_than_its_cap_however_large_a_folder() {
         let d = std::env::temp_dir().join(format!("coxswain-code-map-caps-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("photos")).unwrap();
@@ -2454,17 +2445,9 @@ mod tests {
         for i in 0..500 {
             std::fs::write(d.join(format!("photos/{i}.jpg")), "").unwrap();
         }
-        let (files, listed) = map_files(&d, &[], 4000, 100, 1000);
+        let (files, listed) = map_files(&d, &[], 4000, 100);
         assert!(listed <= 100, "{listed}");
         assert!(files.iter().any(|(_, f)| f == "main.rs"), "the top is listed first: {files:?}");
-        let mut deep = d.join("chain");
-        for _ in 0..60 {
-            deep = deep.join("d");
-        }
-        std::fs::create_dir_all(&deep).unwrap();
-        std::fs::remove_dir_all(d.join("photos")).unwrap();
-        let (_, listed) = map_files(&d, &[], 4000, 100_000, 10);
-        assert!(listed <= 3 + 10, "ten folders opened at most: {listed}");
         std::fs::remove_dir_all(d).unwrap();
     }
 

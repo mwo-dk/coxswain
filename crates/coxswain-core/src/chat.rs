@@ -696,8 +696,9 @@ fn prompt(
         fmt.write(&system, earlier, question, quiet)
     };
     // Dropping the first `k` (the turns, oldest first, then the sources, last first, one kept)
-    // only ever shortens it: the fewest that fit are found by halving, so the whole prompt is
-    // built and counted a few times, not once for each turn and source dropped.
+    // only ever shortens it (a model's own template could, in theory, not; what is found then
+    // still fits, or is all that can go): the fewest that fit are found by halving, so the
+    // whole prompt is built and counted a few times, not once for each turn and source dropped.
     let most = earlier.len() + sources.len().saturating_sub(1);
     let at = |k: usize| build(&earlier[k.min(earlier.len())..], &sources[..sources.len() - k.saturating_sub(earlier.len())]);
     let full = at(0)?;

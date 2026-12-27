@@ -648,6 +648,7 @@ fn tips_silenced(ctx: tauri::State<Ctx>) -> Res<Vec<(String, String)>> {
 
 #[tauri::command(async)]
 fn hints_reset(ctx: tauri::State<Ctx>) -> Res<()> {
+    coxswain_core::menu::forget();
     ctx.edit(|st| st.hints_shown.clear())
 }
 

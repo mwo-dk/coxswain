@@ -483,16 +483,21 @@ thread_local! {
 /// when another app wrote it (a reset of the hints), or half a minute went by; its time is
 /// looked at once a second at most, not at each hint.
 fn counted<T>(f: impl Fn(&mut BTreeMap<String, u32>) -> (T, bool)) -> T {
-    use std::time::{Duration, Instant};
     let mut known = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(k) = known.as_mut().filter(|k| k.looked.elapsed() >= Duration::from_secs(1)) {
-        k.looked = Instant::now();
+    counted_in(&mut known, std::time::Instant::now(), f)
+}
+
+/// `counted` with the counts `known`, at `now`.
+fn counted_in<T>(known: &mut Option<Shown>, now: std::time::Instant, f: impl Fn(&mut BTreeMap<String, u32>) -> (T, bool)) -> T {
+    use std::time::Duration;
+    let since = |then: std::time::Instant| now.saturating_duration_since(then);
+    if let Some(k) = known.as_mut().filter(|k| since(k.looked) >= Duration::from_secs(1)) {
+        k.looked = now;
         if stamp() != k.stamp {
             *known = None;
         }
     }
-    if known.as_ref().is_none_or(|k| k.read.elapsed() >= Duration::from_secs(30)) {
-        let now = Instant::now();
+    if known.as_ref().is_none_or(|k| since(k.read) >= Duration::from_secs(30)) {
         let stamp = stamp();
         let counts = crate::state::AppState::load().hints_shown;
         *known = Some(Shown { stamp, read: now, looked: now, counts });
@@ -508,9 +513,14 @@ fn counted<T>(f: impl Fn(&mut BTreeMap<String, u32>) -> (T, bool)) -> T {
         let (out, changed) = f(&mut st.hints_shown);
         ((out, st.hints_shown.clone()), changed)
     });
-    let now = Instant::now();
     *known = Some(Shown { stamp: stamp(), read: now, looked: now, counts });
     out
+}
+
+/// The counts in memory forgotten: an app that cleared `hints_shown` itself (a reset) has
+/// them read again at the next hint.
+pub fn forget() {
+    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// `hint_in`, with the counts kept in state.json, written only when one changed.
@@ -557,7 +567,9 @@ pub fn first_time(id: &str) -> bool {
     counted(|shown| {
         let n = shown.entry(id.to_string()).or_default();
         let due = *n == 0;
-        *n = 1;
+        if due {
+            *n = 1;
+        }
         (due, due)
     })
 }
@@ -624,7 +636,7 @@ pub fn ran(a: Action, via_menu: bool, can_show: bool, cfg: &Config) -> Option<St
 /// Every hint shows again (`coxswain --hints reset`, Settings → Behaviour), and what was run is
 /// forgotten. An app that keeps the state in memory clears its `hints_shown` instead and saves that.
 pub fn reset() -> std::io::Result<()> {
-    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    forget();
     crate::state::AppState::edit(|st| st.hints_shown.clear()).1
 }
 
@@ -836,19 +848,20 @@ mod tests {
     }
 
     /// A hint asked for at each move of the cursor, with nothing to count, looks at state.json's
-    /// time once a second at most, not each time: the looks are counted.
+    /// time once a second at most, not each time: the looks are counted, at a time given.
     #[test]
     fn a_hint_with_nothing_to_count_does_not_look_at_state_json_each_time() {
-        let id = format!("test-said-once-{}", std::process::id());
-        let _ = first_time(&id);
-        let before = STAMPS.with(|n| n.get());
+        let (mut known, t0) = (None, std::time::Instant::now());
+        let nothing = |_: &mut BTreeMap<String, u32>| ((), false);
+        counted_in(&mut known, t0, nothing);
+        let looks = || STAMPS.with(|n| n.get());
+        let before = looks();
         for _ in 0..1000 {
-            // Another test may write state.json meanwhile: then it is said once more.
-            let _ = first_time(&id);
+            counted_in(&mut known, t0, nothing);
         }
-        let looks = STAMPS.with(|n| n.get()) - before;
-        // A second or two may pass on a slow machine: a look for each, and a read after 30.
-        assert!(looks <= 1000 / 50, "{looks} looks for 1,000 hints");
+        assert_eq!(looks() - before, 0, "none within the second");
+        counted_in(&mut known, t0 + std::time::Duration::from_secs(1), nothing);
+        assert_eq!(looks() - before, 1, "one a second later");
     }
 
     #[test]

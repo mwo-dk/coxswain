@@ -744,7 +744,7 @@ mod tests {
             let rows = c.rows(view, from, 100);
             let opens = OPENS.with(|n| n.get()) - before;
             assert_eq!(rows.len(), 100);
-            assert!(opens <= 4, "{opens} opens in {view:?}");
+            assert_eq!(opens, 2, "one open a side in {view:?}");
             let first = rows[0].left.as_ref().or(rows[0].right.as_ref()).unwrap();
             assert_eq!(first.no, 1401, "{view:?}");
             if view == View::Split {
@@ -753,7 +753,9 @@ mod tests {
         }
         // One under the other, across the old lines' end into the new ones'.
         let from = c.firsts[View::Inline as usize][1] + 990;
+        let before = OPENS.with(|n| n.get());
         let rows = c.rows(View::Inline, from, 20);
+        assert_eq!(OPENS.with(|n| n.get()) - before, 4, "the old lines' and the new ones', a side each");
         assert_eq!(rows[9].left.as_ref().unwrap().text, "old 1999");
         assert_eq!(rows[10].right.as_ref().unwrap().text, "new 1000");
         let _ = std::fs::remove_dir_all(d);
