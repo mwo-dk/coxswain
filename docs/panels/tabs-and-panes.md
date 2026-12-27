@@ -45,7 +45,7 @@ closes the tab* (with your key for `close_tab`). F1's mouse line says it too.
 
 | Key | Mouse | Does |
 |---|---|---|
-| **Alt+Left** | The `←` button left of the path bar (desktop app) | Back to the folder before, in this tab |
+| **Alt+Left** | The `←` button left of the path bar (desktop app; the terminal app has the keys only) | Back to the folder before, in this tab |
 | **Alt+Right** | The `→` button (desktop app) | Forward again |
 | **Backspace** | The `↑` button (desktop app) | Up to the parent folder (this is a step in the history too) |
 

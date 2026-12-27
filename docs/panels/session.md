@@ -62,10 +62,11 @@ or run `coxswain --paths`.
 
 ## In the terminal app
 
-It keeps no session: every start opens the folders you name, or the current folder in both
+It keeps no session but its tabs: every start opens the folders you name, or the current folder in both
 panels, with `show_hidden` from the config. A terminal app is started from a shell in a folder,
-so that folder is the natural place to begin. Its tabs are kept, while a panel has more than
-one: at the next start they come back around the folder you start it in. A kept tab of that
+so that folder is the natural place to begin. Its tabs are kept in `state.json` under
+`terminal_tabs`, while a panel has more than one (their folders and sort orders, not the
+cursor, the marks or the history): at the next start they come back around the folder you start it in. A kept tab of that
 folder is shown; otherwise the tab that was shown takes that folder, with its sort order, and
 the other tabs come back as they were. Tabs whose folder is gone are left out. With one tab
 in each panel nothing is kept and a start is as it always was. Two terminal apps running at

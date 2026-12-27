@@ -79,8 +79,8 @@ Show the hints again* (desktop app) or `coxswain --hints reset`.
 | **Alt+.** | Yes | Yes | Hidden files on or off |
 | **Alt+F1** / **Alt+F2** | Types a path in the left / right pane | A list *Left panel* / *Right panel*: *Type a path…*, the drives, the clouds, the [bin](../files/bin.md) … | Go to a folder |
 | **Ctrl+O** | One pane or two | Hides the panels and shows the last command's output; any key brings them back ([more](../commands/command-line.md#the-output-flashed-by-in-the-terminal-app-where-is-it)) | Panels |
-| **Ctrl+T**, **Ctrl+W**, **Ctrl+Tab** | Yes | – | New, close, next tab |
-| **Alt+Left** / **Alt+Right** | Yes | – | Back / forward |
+| **Ctrl+T**, **Ctrl+W**, **Ctrl+Tab** | Yes | Yes (**Alt+PageDown** for the next tab; a tab line once a panel has two) | New, close, next tab |
+| **Alt+Left** / **Alt+Right** | Yes | Yes | Back / forward |
 | **Alt+V** | Yes | – | Details, columns, thumbnails |
 | **Ctrl+G** | Yes | Yes | The git history of the file or folder under the cursor |
 | **Alt+A** | Yes | Yes | In a git history: every branch's commits and their graph, or this branch's again |
