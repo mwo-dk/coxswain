@@ -175,7 +175,8 @@ file’s name to a program that reads it as code* and shows the exact command, n
 **Enter** or **Run** (**y** in the terminal app) runs it; **Esc**, **Cancel** (**n**) leaves
 it. It asks every time, because the names change: look at them before you run it. In an entry
 that asks, `%f` comes as `./name` where it starts a word, so a name is never taken for a program
-on your PATH (inside a word, `small_%f`, it stays as it is).
+on your PATH. Inside a plain word (`small_%f`) it stays as it is; after `=`, joined to an option
+(`-o%f`, `--input=%f`) or with a `:` or `=` in the name, it keeps `./`.
 
 An entry runs at once only when it is written in plain words that Coxswain reads in full, and
 each name goes to a program on a short list, with only the options known to run nothing. The

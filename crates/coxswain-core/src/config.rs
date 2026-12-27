@@ -1586,9 +1586,14 @@ impl UserCommand {
                 // A name that starts like an option or an operator is no option to the program,
                 // and one run as the program is no program of the same name on PATH.
                 // (With a `:` a name may be a host or a protocol: `tar xf host:x`, `mpv http:…`; with a `=`, an awk variable.)
-                // Inside a word it is none of those, and `./` would land in its middle.
-                if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) || name.contains([':', '=']) {
-                    (line.var(&format!(".{}{name}", std::path::MAIN_SEPARATOR)), line.var(&name))
+                // Inside a plain word (`small_%f`) it starts no option and is no program, and `./`
+                // would land in its middle; a `:` or `=` still makes the word a host or a variable.
+                let dotted = format!(".{}{name}", std::path::MAIN_SEPARATOR);
+                if name.contains([':', '=']) {
+                    let q = line.var(&dotted);
+                    (q.clone(), q)
+                } else if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) {
+                    (line.var(&dotted), line.var(&name))
                 } else {
                     let q = line.var(&name);
                     (q.clone(), q)
@@ -1597,9 +1602,15 @@ impl UserCommand {
             .unwrap_or_default();
         let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.var(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") };
         let sel_in = if selected.is_empty() { file_in.clone() } else { sel.clone() };
-        // Whether the placeholder at `i` starts its word: nothing but quotes between it and a
-        // blank, an operator or the start of the line (`"a""%f"` is inside the word `a…`).
-        let starts = |i: usize| self.command[..i].trim_end_matches(['"', '\'']).chars().next_back().is_none_or(|c| c.is_whitespace() || ";|&<>()".contains(c));
+        // Whether the placeholder at `i` stands inside a plain word (`small_%f`, `"a""%f"`),
+        // where `./` would land in the middle: its word holds something before it, and is no
+        // option and no value (`-o%f`, `--input=%f`, `if=%f`, `host:%f`), where the name would
+        // be read on its own, so it keeps `./` there.
+        let inside = |i: usize| {
+            let head = &self.command[..i];
+            let word: String = head[head.rfind(|c: char| c.is_whitespace() || ";|&<>()".contains(c)).map_or(0, |k| k + 1)..].chars().filter(|c| !matches!(c, '"' | '\'')).collect();
+            !word.is_empty() && !word.starts_with(['-', '+']) && !word.contains(['=', ':'])
+        };
         let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(&dir.to_string_lossy()) };
         // Inside the template's own `"…"` they are closed before a value and opened again after
         // it, so the value keeps its own quotes (`"Update ""${COXSWAIN_0}"""`).
@@ -1615,9 +1626,9 @@ impl UserCommand {
                 ('%', Some('s')) if file.is_none() && selected.is_empty() => return Err(crate::t!("usermenu.needs_file")),
                 // cmd.exe: in quotes `%PATH%` would expand; on Windows `%d` is `.`.
                 ('%', Some(p @ ('f' | 'd' | 's'))) if cfg!(windows) && q != crate::tools::Quoted::No && p != 'd' => return Err(crate::t!("usermenu.quoted", "placeholder" => format!("%{p}"))),
-                ('%', Some('f')) => out += &word(if starts(i) { &file_q } else { &file_in }),
+                ('%', Some('f')) => out += &word(if inside(i) { &file_in } else { &file_q }),
                 ('%', Some('d')) => out += &word(&dir_q),
-                ('%', Some('s')) => out += &word(if starts(i) { &sel } else { &sel_in }),
+                ('%', Some('s')) => out += &word(if inside(i) { &sel_in } else { &sel }),
                 ('%', Some('%')) => out.push('%'),
                 _ => {
                     out.push(c);
@@ -3248,8 +3259,15 @@ mod tests {
         assert_eq!(run("printf '%%s\\n' \"[%f]\"", code, &[]), format!("[{code}]\n"));
         // `./` only where the name starts its word: inside one it would land in the middle.
         assert_eq!(run("printf '%%s\\n' small_%f", "-x", &[]), "small_-x\n");
+        assert_eq!(run("printf '%%s\\n' small_%f", "a:b", &[]), "small_./a:b\n");
         assert_eq!(run("printf '%%s\\n' \"a\"\"%f\"", "-x", &[]), "a-x\n");
         assert_eq!(run("printf '%%s\\n' %f \"%f\" >/dev/null;printf '%%s\\n' %f", "-x", &[]), "./-x\n");
+        // After `=`, joined to an option or after a `:`, the name is read on its own: `./` stays.
+        for (template, out) in [("printf '%%s\\n' if=%f", "if="), ("printf '%%s\\n' --input=%f", "--input="), ("printf '%%s\\n' -o%f", "-o"), ("printf '%%s\\n' \"if=\"%f", "if="), ("printf '%%s\\n' x:%f", "x:")] {
+            for name in ["-x", "a:b", "--evil", "a=b"] {
+                assert_eq!(run(template, name, &[]), format!("{out}./{name}\n"), "{template} with {name}");
+            }
+        }
         assert_eq!(run("printf '%%s\\n' \"[%s]\"", code, &[a.clone()]), format!("[{}]\n", a.display()));
         // Quotes this reader once lost track of: the name still stays one word (Fable, #1816).
         for template in ["printf '[%%s]\\n' ${v:-\"}\"} %f #\"", "printf '[%%s]\\n' \"a>('\"')\" '\"' %f #\"", "printf '[%%s]\\n' \\$'a\\''\"' %f #\""] {
