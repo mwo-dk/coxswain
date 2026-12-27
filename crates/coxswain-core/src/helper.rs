@@ -1597,8 +1597,9 @@ impl Client {
         let Ok(mut line) = self.line.try_lock() else {
             return starting(known);
         };
+        // Without a cache folder there is no helper to wait for: the app's own index answers here.
         let unconnected = |line: &Option<Line>| {
-            line.is_none() && !self.on_own() || self.restart_wanted.load(Ordering::SeqCst)
+            line.is_none() && !self.on_own() && self.dir.is_some() || self.restart_wanted.load(Ordering::SeqCst)
         };
         if unconnected(&line) {
             drop(line);
