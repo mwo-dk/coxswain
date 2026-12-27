@@ -382,7 +382,6 @@
         // A Polyglot opening book: its moves on a board (the games preview), unless the source is asked for.
         if (k === "text" && !src && !moduleOff("chess") && /\.bin$/i.test(cur.name) && (await invoke("chess_is_book", { path: cur.path }))) {
           if (e?.path !== cur.path) return;
-          ui.book = cur.path;
           sniffed = { path: cur.path, kind: "chess" };
           return;
         }
@@ -403,7 +402,6 @@
         }
         // A DhtmlXQ xiangqi game (`chess::sniff`): on its board, unless the source is asked for.
         if (!bin && k === "text" && !src && !moduleOff("chess") && looksLikeDhtml(cur.name, s)) {
-          ui.book = cur.path;
           sniffed = { path: cur.path, kind: "chess" };
           return;
         }

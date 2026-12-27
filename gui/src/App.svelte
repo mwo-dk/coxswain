@@ -893,7 +893,8 @@
     const last = hintSubject && shown ? [hintSubject, shown] : null;
     invoke("hint", { subject: s, cursor, last }).then(
       ([h, counted]) => key === hintFor && ((hint = h), (hintSubject = counted)),
-      () => {},
+      // Asked again at the next change, not left with the old hint for good.
+      () => key === hintFor && (hintFor = null),
     );
   });
 

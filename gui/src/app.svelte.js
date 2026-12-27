@@ -82,9 +82,6 @@ export const ui = $state({
   /** A game to show on the board when its games file is previewed (a Find hit): { path, index },
    *  or { path, hit } with the hit's snippet (an SGF file: the session looks for its game). */
   chessAt: null,
-  /** The last file the preview found to be games by its bytes (a Polyglot book, a DhtmlXQ
-   *  xiangqi game), for the action menu. */
-  book: "",
   /** Settings → What's new: the notices not dismissed, and the versions not read. */
   news: { notices: [], unread: [] },
   /** The feature tip on the status line (`tips.js`). */

@@ -108,8 +108,9 @@ impl Subject {
     /// Disk images (`.img`, `.vhd`) are known by their first bytes; a single file's are read for
     /// chess too (a Polyglot `.bin` book: the menu offers Open games on one), so the marked file
     /// counts as the one under the cursor does, in both apps.
+    /// A file only in the cloud is not read for chess: that would download it unasked.
     pub fn of(list: &[&crate::fs::Entry]) -> Subject {
-        let sniff = list.len() == 1;
+        let sniff = list.len() == 1 && !crate::cloud::unasked(&list[0].path);
         let files: Vec<&std::path::Path> = list.iter().filter(|e| !e.is_dir).map(|e| e.path.as_path()).collect();
         let count = |f: &dyn Fn(&std::path::Path) -> bool| files.iter().filter(|p| f(p)).count();
         Subject {
