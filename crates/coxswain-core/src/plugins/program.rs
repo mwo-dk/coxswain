@@ -42,7 +42,8 @@ pub const MEMORY: u64 = 1 << 30;
 #[cfg(unix)]
 const HANDLES: u64 = 64;
 /// A program's main stack on Linux, its soft and hard limit, as most systems set its soft one:
-/// stack memory is not data, so `RLIMIT_DATA` does not count it (#1826).
+/// stack memory is not data, so `RLIMIT_DATA` does not count it (#1826). A trusted program is
+/// held to it too, and cannot raise it.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const STACK: u64 = 8 << 20;
 /// One answer at most, as JSON: a 32 MiB tile written as numbers fits.
@@ -1139,7 +1140,8 @@ mod tests {
         // in a container with less to spare, or one that refuses to overcommit, nothing to prove.
         let room = |path: &str, key: &str| std::fs::read_to_string(path).ok()?.lines().find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()).map(|k| k << 10);
         let group = std::fs::read_to_string("/proc/self/cgroup").ok().and_then(|c| c.lines().find_map(|l| l.strip_prefix("0::").map(str::to_string)));
-        let cap = group.and_then(|g| std::fs::read_to_string(format!("/sys/fs/cgroup{g}/memory.max")).ok()).and_then(|m| m.trim().parse::<u64>().ok());
+        let read = |g: &str, f: &str| std::fs::read_to_string(format!("/sys/fs/cgroup{g}/{f}")).ok().and_then(|m| m.trim().parse::<u64>().ok());
+        let cap = group.and_then(|g| Some(read(&g, "memory.max")?.saturating_sub(read(&g, "memory.current").unwrap_or(0))));
         let strict = std::fs::read_to_string("/proc/sys/vm/overcommit_memory").is_ok_and(|v| v.trim() == "2");
         let free = room("/proc/meminfo", "MemAvailable:").unwrap_or(0).min(cap.unwrap_or(u64::MAX));
         if strict || free < 3 << 30 {
