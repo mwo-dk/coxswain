@@ -6194,7 +6194,6 @@
  "backgammon.unread": "Przeczytano do akcji {n}: reszty nie da się rozegrać tak, jak zapisano",
  "backgammon.result": "Zapisany wynik różni się od wyniku na planszy",
  "backgammon.too_long": "Czytane są tylko pierwsze {n} akcje",
- "backgammon.capped": "Czytane jest tylko pierwsze {mb} MB pliku",
  "backgammon.declined": "podwojenie odrzucone",
  "backgammon.resigned": "poddanie, {grade}",
  "feature.backgammon.title": "Mecze backgammona",

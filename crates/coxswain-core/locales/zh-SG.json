@@ -5923,7 +5923,6 @@
  "backgammon.unread": "读到第 {n} 步：其余无法按所写的下",
  "backgammon.result": "所写结果与棋盘不符",
  "backgammon.too_long": "只读取前 {n} 步",
- "backgammon.capped": "只读取文件的前 {mb} MB",
  "backgammon.declined": "拒绝加倍",
  "backgammon.resigned": "认输，{grade}",
  "feature.backgammon.title": "双陆棋比赛",

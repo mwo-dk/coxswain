@@ -6006,7 +6006,6 @@
  "backgammon.unread": "Gelezen tot actie {n}: de rest kan niet worden gespeeld zoals geschreven",
  "backgammon.result": "Het geschreven resultaat wijkt af van het bord",
  "backgammon.too_long": "Alleen de eerste {n} acties worden gelezen",
- "backgammon.capped": "Alleen de eerste {mb} MB van het bestand worden gelezen",
  "backgammon.declined": "verdubbeling geweigerd",
  "backgammon.resigned": "opgegeven, {grade}",
  "feature.backgammon.title": "Backgammonmatches",

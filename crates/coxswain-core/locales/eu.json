@@ -6006,7 +6006,6 @@
  "backgammon.unread": "{n}. ekintzara arte irakurria: gainerakoa ezin da idatzita dagoen bezala jokatu",
  "backgammon.result": "Idatzitako emaitza ez da taulakoa",
  "backgammon.too_long": "Lehen {n} ekintzak bakarrik irakurtzen dira",
- "backgammon.capped": "Fitxategiaren lehen {mb} MBak bakarrik irakurtzen dira",
  "backgammon.declined": "bikoizketa ukatua",
  "backgammon.resigned": "amore emanda, {grade}",
  "feature.backgammon.title": "Backgammon partida-multzoak",

@@ -50,7 +50,7 @@ A file of one game opens on its board at once; a file of several opens on the ta
 | **Moves** | How many actions the game has: rolls, doubles, takes and drops |
 
 The line under the view says how many games there are and the match length (*3-point match*, or
-*Money game*). **Enter** on a row opens that game (desktop app: a double-click too).
+*Money game*); for a file of more than 10,000 games it adds *the first 10,000 games only*. **Enter** on a row opens that game (desktop app: a double-click too).
 
 ## A game on the board
 
@@ -114,8 +114,8 @@ of backgammon games the store has already read keeps its text until the file cha
 
 A `.mat` file is shown as a match only when its text is one: MATLAB's binary `.mat` files and
 Octave's text ones are shown as before. An `.sgf` file is shown as backgammon when its first game
-says `GM[6]`; any other is a [Go game](go.md). Coxswain reads the first 16 MB of a match file,
-up to 10,000 games and 10,000 actions a game.
+says `GM[6]`; any other is a [Go game](go.md). Coxswain reads a match file of any length as it
+streams by, up to its first 10,000 games and 10,000 actions a game.
 
 Variants (Nackgammon, Hypergammon), beavers and other games are not plain backgammon as the
 rules play it: the table's line says so. eXtreme Gammon's `.xg` files are a closed binary format
@@ -143,6 +143,12 @@ before, as text or bytes.
 
 Each player counts the points from their own end, and the files write each move in its mover's
 numbering. The board is numbered as White counts, so Black's *13/11* is White's 12 to 14.
+
+#### Does it read a very long match?
+
+Yes, to its end, however many megabytes it has: the file is read as it streams by, one game at
+a time, and lists its first 10,000 games. A file with more says *the first 10,000 games only* on
+the line under the table; Find reads the same games.
 
 #### Why does a game stop before its end?
 

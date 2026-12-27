@@ -5999,7 +5999,6 @@
  "backgammon.unread": "تا کنش {n} خوانده شد: بقیه را نمی‌توان همان‌طور که نوشته شده بازی کرد",
  "backgammon.result": "نتیجهٔ نوشته‌شده با نتیجهٔ صفحه فرق دارد",
  "backgammon.too_long": "فقط {n} کنش نخست خوانده می‌شود",
- "backgammon.capped": "فقط {mb} مگابایت نخست فایل خوانده می‌شود",
  "backgammon.declined": "دوبل رد شد",
  "backgammon.resigned": "تسلیم، {grade}",
  "feature.backgammon.title": "مسابقه‌های تخته‌نرد",

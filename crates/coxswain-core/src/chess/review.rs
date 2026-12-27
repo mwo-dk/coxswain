@@ -291,9 +291,9 @@ fn run(program: &Program, chess: &ChessConfig, game: &Game, plies: &[u32], share
 pub fn annotated_pgn(game: &Game, r: &Review) -> String {
     let mut out = String::new();
     for (k, v) in game.tags.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("Annotator")) {
-        out.push_str(&format!("[{k} \"{}\"]\n", v.replace('\\', "\\\\").replace('"', "\\\"")));
+        out.push_str(&format!("[{k} \"{}\"]\n", pgn::tag_value(v)));
     }
-    out.push_str(&format!("[Annotator \"{}\"]\n\n", r.engine.replace('\\', "\\\\").replace('"', "\\\"")));
+    out.push_str(&format!("[Annotator \"{}\"]\n\n", pgn::tag_value(&r.engine)));
     let by_node: std::collections::HashMap<u32, &Ply> = r.plies.iter().map(|p| (p.node, p)).collect();
     let comment = |t: &str| format!("{{{}}}", t.replace('}', ")"));
     let mut words: Vec<String> = vec![];

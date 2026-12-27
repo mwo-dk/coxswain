@@ -426,9 +426,9 @@ dependencies = [
 
 [[package]]
 name = "bragd-boards"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "59c01aa12c3206026f6f8951d61d4b89de262e6336ab0aec08025dc10e778c14"
+checksum = "b625199160476a93d7f6937e77b39306f65f9eb4130606ef70f88b9cda4116b0"
 dependencies = [
  "bragd-gamefiles",
  "rules-chess",
@@ -440,9 +440,9 @@ dependencies = [
 
 [[package]]
 name = "bragd-gamefiles"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "256ea08b7e927c9ae69e92c6e6e0c8d53334ae51406a472345833ee361fba243"
+checksum = "db38606e70ef5f6bd7cc4b429c89b087328272d7759af4e645e2aed7e14e20d0"
 dependencies = [
  "blake3",
  "encoding_rs",

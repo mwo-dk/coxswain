@@ -6006,7 +6006,6 @@
  "backgammon.unread": "Lesen til handling {n}: resten kan ikkje spelast som skrive",
  "backgammon.result": "Resultatet som er skrive, er ikkje brettet sitt",
  "backgammon.too_long": "Berre dei første {n} handlingane blir lesne",
- "backgammon.capped": "Berre dei første {mb} MB av fila blir lesne",
  "backgammon.declined": "dobling avslått",
  "backgammon.resigned": "gav opp, {grade}",
  "feature.backgammon.title": "Backgammon-matchar",

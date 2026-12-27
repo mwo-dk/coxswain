@@ -6017,7 +6017,6 @@
  "backgammon.unread": "Read up to action {n}: the rest cannot be played as written",
  "backgammon.result": "The result written differs from the board's",
  "backgammon.too_long": "Only the first {n} actions are read",
- "backgammon.capped": "Only the first {mb} MB of the file are read",
  "backgammon.declined": "double declined",
  "backgammon.resigned": "resigned, {grade}",
  "feature.backgammon.title": "Backgammon matches",

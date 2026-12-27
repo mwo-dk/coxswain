@@ -6100,7 +6100,6 @@
  "backgammon.unread": "Lu jusqu'à l'action {n} : la suite ne peut pas être jouée telle qu'écrite",
  "backgammon.result": "Le résultat écrit diffère de celui du plateau",
  "backgammon.too_long": "Seules les {n} premières actions sont lues",
- "backgammon.capped": "Seuls les {mb} premiers Mo du fichier sont lus",
  "backgammon.declined": "double refusé",
  "backgammon.resigned": "abandon, {grade}",
  "feature.backgammon.title": "Matchs de backgammon",

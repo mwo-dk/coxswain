@@ -6100,7 +6100,6 @@
  "backgammon.unread": "Letto fino all'azione {n}: il resto non si può giocare come scritto",
  "backgammon.result": "Il risultato scritto differisce da quello della tavola",
  "backgammon.too_long": "Si leggono solo le prime {n} azioni",
- "backgammon.capped": "Si leggono solo i primi {mb} MB del file",
  "backgammon.declined": "raddoppio rifiutato",
  "backgammon.resigned": "abbandono, {grade}",
  "feature.backgammon.title": "Match di backgammon",
