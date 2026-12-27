@@ -863,7 +863,7 @@ fn copy_out_or_in(
         return crate::history::copy_out(&at, dst).inspect(|to| *made = Some(to.clone()));
     }
     if let Some((archive, inner)) = into_archive(dst) {
-        let (to, entry, _scratch) = into_archive_entry(src, dst, &archive, &inner, password, whole)?;
+        let (to, entry, _scratch) = into_archive_entry(src, dst, &archive, &inner, password, whole, None)?;
         crate::archive::add(&archive, &[entry], password)?;
         return Ok(to);
     }
@@ -891,6 +891,7 @@ fn into_archive_entry(
     inner: &str,
     password: Option<&str>,
     whole: bool,
+    ready: Option<PathBuf>,
 ) -> io::Result<(PathBuf, (String, PathBuf), Option<Scratch>)> {
     if crate::archive::read_only(archive) {
         return Err(crate::disk_image::read_only());
@@ -926,6 +927,9 @@ fn into_archive_entry(
     } else {
         (dst.to_path_buf(), inner.to_string())
     };
+    if let Some(from) = ready {
+        return Ok((to, (inner, from), None));
+    }
     match out_of_archive(src) {
         Some((a, i)) => {
             let scratch = Scratch::new()?;
@@ -949,9 +953,28 @@ pub(crate) fn copy_into_archive_each(
     writable(dst)?;
     let (archive, inner) = into_archive(dst).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not inside an archive"))?;
     let (mut each, mut entries, mut _scratch) = (vec![], vec![], vec![]);
+    // Files of one folder of another archive: out of it in one pass, not each from its start
+    // (`archive::one_pass`); what that pass did not bring out comes out on its own below.
+    let (mut ready, mut pass) = (std::collections::HashMap::new(), None);
+    if srcs.len() > 1
+        && srcs.iter().all(|s| out_of_archive(s).is_some())
+        && let Ok(out) = Scratch::new()
+        && let Some((a, names)) = crate::archive::one_pass(srcs, &out.0)
+    {
+        let (wrote, r) = crate::archive::copy_out_files(&a, &names, &out.0, password);
+        if let Err(e) = r
+            && crate::stop::is(&e)
+        {
+            return Err(e);
+        }
+        ready.extend(wrote);
+        pass = Some(out.0.clone());
+        _scratch.push(out);
+    }
     for src in srcs {
         crate::stop::check()?;
-        match into_archive_entry(src, dst, &archive, &inner, password, whole) {
+        let got = pass.as_ref().zip(src.file_name()).and_then(|(out, name): (&PathBuf, _)| ready.get(&out.join(name)).cloned());
+        match into_archive_entry(src, dst, &archive, &inner, password, whole, got) {
             Ok((to, entry, scratch)) => {
                 each.push(Ok(to));
                 entries.push(entry);
@@ -977,6 +1000,33 @@ pub(crate) fn move_out_of_archive(src: &Path, dst: &Path, password: Option<&str>
     let to = copy_out_or_in(src, dst, password, true, &mut None)?;
     sync_tree(&to);
     Ok(to)
+}
+
+/// What `src` holds, to tell whether it changed: each path in it (itself too) with its size
+/// and modified time, in order.
+pub(crate) fn tree_stamp(src: &Path) -> Vec<(PathBuf, u64, Option<std::time::SystemTime>)> {
+    fn walk(p: &Path, out: &mut Vec<(PathBuf, u64, Option<std::time::SystemTime>)>) {
+        let Ok(m) = fs::symlink_metadata(p) else { return };
+        out.push((p.to_path_buf(), m.len(), m.modified().ok()));
+        if m.is_dir() {
+            let mut kids: Vec<PathBuf> = fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            kids.sort();
+            kids.iter().for_each(|k| walk(k, out));
+        }
+    }
+    let mut out = vec![];
+    walk(src, &mut out);
+    out
+}
+
+/// `src` deleted from the disk once it went into an archive, unless it changed since `before`
+/// (`tree_stamp`, taken before it was packed): a file added to a folder meanwhile was never
+/// packed, and would be lost.
+pub(crate) fn delete_moved_in(src: &Path, before: &[(PathBuf, u64, Option<std::time::SystemTime>)]) -> io::Result<()> {
+    if tree_stamp(src) != before {
+        return Err(io::Error::other(format!("{} changed while it was moved into the archive; it was left on the disk", src.display())));
+    }
+    delete(src)
 }
 
 /// `src`, which is on the disk, refused for a move into an archive when anything in it cannot
@@ -2328,8 +2378,9 @@ pub(crate) fn rename_locked_logged(
         }
         (None, Some(_)) => {
             packable(src)?;
+            let before = tree_stamp(src);
             let to = copy_out_or_in(src, dst, password, true, &mut None)?;
-            delete(src)?;
+            delete_moved_in(src, &before)?;
             Ok(to)
         }
         (None, None) => rename_logged(src, dst, log),

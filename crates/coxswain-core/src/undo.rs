@@ -966,8 +966,10 @@ fn run_items(
         };
     }
     let mut failed = vec![];
-    // Files of one folder of a 7z or a compressed tar: unpacked in one pass, not each from the
-    // archive's start (a game database unpacked beside its archive).
+    // The items still to do, one at a time, and how many were done before them.
+    let (mut rest, mut base) = (items.to_vec(), 0);
+    // Files of one folder of an archive: unpacked in one pass, not each from the archive's start
+    // (a game database unpacked beside its archive, #1821).
     if op == Op::Copy
         && cfs::writable(dst).is_ok()
         && let Some((archive, names)) = crate::archive::one_pass(items, dst)
@@ -986,12 +988,20 @@ fn run_items(
                 failed.push((p.clone(), io::Error::new(e.kind(), e.to_string())));
             }
         }
-        return match r {
-            Err(e) if crate::stop::is(&e) => Ran { failed: vec![], rec, stopped: stopped(done) },
-            Err(_) if crate::stop::asked() => Ran { failed, rec, stopped: stopped(done) },
-            _ => Ran { failed, rec, stopped: None },
-        };
+        match r {
+            Err(e) if crate::stop::is(&e) => return Ran { failed: vec![], rec, stopped: stopped(done) },
+            Err(_) if crate::stop::asked() => return Ran { failed, rec, stopped: stopped(done) },
+            Ok(()) => return Ran { failed, rec, stopped: None },
+            // Failed on one entry (locked, broken): the rest that did not come out go one at a
+            // time, so each healthy file still comes out and the bad one says why.
+            Err(_) => {
+                rest = items.iter().filter(|p| !by.contains_key(cfs::target(p, dst).as_path())).cloned().collect();
+                base = done;
+                failed.clear();
+            }
+        }
     }
+    let items = &rest[..];
     // Items whose job writes one archive: written once for them all, not once each (#1821).
     if let Some(each) = in_one_archive(op, items, dst, password, &mut at) {
         let (mut done, mut stop) = (0, false);
@@ -1003,12 +1013,13 @@ fn run_items(
                 None => {}
             }
         }
-        let stopped = (stop || crate::stop::asked()).then(|| stopped_line(op, done, items.len()));
+        // Stopped only when it left one undone: Stop pressed after the last is done is late.
+        let stopped = (stop || done + failed.len() < items.len()).then(|| stopped_line(op, base + done, base + items.len()));
         return Ran { failed, rec, stopped };
     }
     for (i, p) in items.iter().enumerate() {
         if crate::stop::asked() {
-            return Ran { stopped: stopped(i - failed.len()), failed, rec };
+            return Ran { stopped: stopped(base + i - failed.len()), failed, rec };
         }
         at(i);
         let r = match op {
@@ -1017,11 +1028,11 @@ fn run_items(
         };
         match r {
             Err(e) if crate::stop::is(&e) => {
-                return Ran { stopped: stopped(i - failed.len()), failed, rec };
+                return Ran { stopped: stopped(base + i - failed.len()), failed, rec };
             }
             // Failed for a cause of its own while Stop was pressed: both are said.
             Err(e) if crate::stop::asked() => {
-                let done = i - failed.len();
+                let done = base + i - failed.len();
                 failed.push((p.clone(), e));
                 return Ran { stopped: stopped(done), failed, rec };
             }
@@ -1080,10 +1091,13 @@ fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>,
     let into = || cfs::into_archive(dst);
     let mut each: Each = (0..n).map(|_| None).collect();
     let all = (0..n).collect::<Vec<_>>();
-    at(0);
+    // Into a folder of the archive (or its top): each source under its own name. Into a new name,
+    // each goes as a copy one at a time takes it (the first takes the name, the next go into it).
+    let into_folder = || into().filter(|(a, inner)| crate::archive::is_folder(a, inner).unwrap_or(false));
     match op {
         Op::Trash | Op::Forever => {
             let (a, names) = one()?;
+            at(0);
             let mut idx = vec![];
             for i in 0..n {
                 match cfs::writable(&items[i]) {
@@ -1097,7 +1111,8 @@ fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>,
             }
         }
         Op::Copy => {
-            into()?;
+            into_folder()?;
+            at(0);
             match cfs::copy_into_archive_each(items, dst, password, false) {
                 Ok(rs) => each = rs.into_iter().map(|r| Some(r.map(drop))).collect(),
                 Err(e) => spread(&mut each, &all, Err(e)),
@@ -1111,10 +1126,23 @@ fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>,
                 }
                 // Out of it first, each whole, on the disk or into the other archive.
                 if into().is_some() {
-                    match cfs::copy_into_archive_each(items, dst, password, true) {
-                        Ok(rs) => each = rs.into_iter().map(|r| Some(r.map(drop))).collect(),
+                    into_folder()?;
+                    at(0);
+                    // Each must be one that may be taken out of its archive, as a move of it alone
+                    // asks first: never copied into the other when it cannot then be taken out.
+                    let mut idx = vec![];
+                    for (i, p) in items.iter().enumerate() {
+                        // A disk image, a mailbox, a nested archive, the bin: refused here.
+                        match cfs::writable(p) {
+                            Ok(()) => idx.push(i),
+                            Err(e) => each[i] = Some(Err(e)),
+                        }
+                    }
+                    let srcs: Vec<PathBuf> = idx.iter().map(|&i| items[i].clone()).collect();
+                    match cfs::copy_into_archive_each(&srcs, dst, password, true) {
+                        Ok(rs) => idx.iter().zip(rs).for_each(|(&i, r)| each[i] = Some(r.map(drop))),
                         Err(e) => {
-                            spread(&mut each, &all, Err(e));
+                            spread(&mut each, &idx, Err(e));
                             return Some(each);
                         }
                     }
@@ -1144,14 +1172,20 @@ fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>,
             None => {
                 // From the disk into an archive; never the archive itself (a new case of its
                 // name is a rename, `rename_locked`).
-                let (a, _) = into()?;
+                let (a, _) = into_folder()?;
                 if items.iter().any(|p| cfs::out_of_archive(p).is_some() || cfs::same_file(p, &a)) {
                     return None;
                 }
+                at(0);
                 let mut idx = vec![];
+                // What each held before it was packed: one that changed meanwhile stays.
+                let mut before = HashMap::new();
                 for (i, p) in items.iter().enumerate() {
                     match cfs::movable_into_archive(p) {
-                        Ok(()) => idx.push(i),
+                        Ok(()) => {
+                            idx.push(i);
+                            before.insert(i, cfs::tree_stamp(p));
+                        }
                         Err(e) => each[i] = Some(Err(e)),
                     }
                 }
@@ -1160,7 +1194,7 @@ fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>,
                     // Each that went in whole is deleted from the disk.
                     Ok(rs) => {
                         for (&i, r) in idx.iter().zip(rs) {
-                            each[i] = Some(r.and_then(|_| cfs::delete(&items[i])));
+                            each[i] = Some(r.and_then(|_| cfs::delete_moved_in(&items[i], &before[&i])));
                         }
                     }
                     Err(e) => spread(&mut each, &idx, Err(e)),
@@ -3545,20 +3579,148 @@ mod tests {
         for (n, p) in names.iter().zip(&items) {
             fs::write(p, n).unwrap();
         }
-        for kind in ["zip", "7z", "tar", "tar.gz", "tar.zst"] {
-            let a = d.join(format!("a.{kind}"));
-            crate::archive::create(&a, &items).unwrap();
-            let out = d.join(format!("out-{kind}"));
+        for (kind, sub) in [("zip", false), ("7z", false), ("tar", false), ("tar.gz", false), ("tar.bz2", false), ("tar.xz", false), ("tar.zst", false), ("zip", true), ("tar.gz", true)] {
+            let a = d.join(format!("a-{sub}.{kind}"));
+            // At the top, or in a folder of the archive.
+            if sub { crate::archive::create(&a, std::slice::from_ref(&src)).unwrap() } else { crate::archive::create(&a, &items).unwrap() }
+            let at = if sub { a.join("src") } else { a.clone() };
+            let out = d.join(format!("out-{kind}-{sub}"));
             fs::create_dir(&out).unwrap();
-            let picked: Vec<PathBuf> = names[1..7].iter().map(|n| a.join(n)).collect();
+            let picked: Vec<PathBuf> = names[1..7].iter().map(|n| at.join(n)).collect();
             crate::archive::PASSES.set(0);
             let r = super::run(Op::Copy, &picked, &out, None, &Arc::default(), |_| {});
             assert!(r.failed.is_empty(), "{kind}: {:?}", r.failed);
-            assert_eq!(crate::archive::PASSES.get(), 1, "{kind}: passes through the archive");
+            assert_eq!(crate::archive::PASSES.get(), 1, "{kind} {sub}: passes through the archive");
             let mut got: Vec<String> = fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
             got.sort();
             assert_eq!(got, names[1..7], "{kind}");
             assert_eq!(r.rec.items.len(), 6, "{kind}: undo has each");
         }
+    }
+
+    /// A move out of an archive that cannot be written (a mailbox) into another is refused for
+    /// each item before anything is copied: the other archive is not written (#1821 review).
+    #[test]
+    fn a_move_out_of_a_read_only_archive_into_another_writes_neither() {
+        let d = tmp("move-read-only");
+        let mbox = d.join("mail.mbox");
+        fs::write(&mbox, "From a@example.org Mon Jan  1 00:00:00 2024\nSubject: one\n\nfirst\n\nFrom b@example.org Tue Jan  2 00:00:00 2024\nSubject: two\n\nsecond\n").unwrap();
+        let messages: Vec<PathBuf> = inside(&mbox).into_iter().map(|n| mbox.join(n)).collect();
+        assert_eq!(messages.len(), 2);
+        fs::write(d.join("x.txt"), "x").unwrap();
+        let zip = d.join("b.zip");
+        crate::archive::create(&zip, &[d.join("x.txt")]).unwrap();
+        let was = fs::read(&zip).unwrap();
+        let (r, n) = rewrites(|| super::run(Op::Move, &messages, &zip, None, &Arc::default(), |_| {}));
+        assert_eq!(n, 0, "nothing written");
+        assert_eq!(r.failed.len(), 2, "{:?}", r.failed);
+        assert_eq!(fs::read(&zip).unwrap(), was);
+        assert_eq!(inside(&mbox).len(), 2);
+    }
+
+    /// One source that cannot be read fails alone: the others still go into the archive, and
+    /// the job says which one failed and why (#1821 review).
+    #[cfg(unix)]
+    #[test]
+    fn one_unreadable_source_fails_alone_in_a_copy_into_an_archive() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("copy-in-unreadable");
+        let items: Vec<PathBuf> = ["a.txt", "b.txt", "c.txt"].iter().map(|n| d.join(n)).collect();
+        for p in &items {
+            fs::write(p, "x").unwrap();
+        }
+        fs::set_permissions(&items[1], fs::Permissions::from_mode(0o000)).unwrap();
+        // As root every file can be read: nothing to prove.
+        if fs::read(&items[1]).is_ok() {
+            return;
+        }
+        for kind in ["zip", "tar.gz", "7z"] {
+            fs::write(d.join("seed.txt"), "s").unwrap();
+            let a = d.join(format!("a.{kind}"));
+            crate::archive::create(&a, &[d.join("seed.txt")]).unwrap();
+            let r = super::run(Op::Copy, &items, &a, None, &Arc::default(), |_| {});
+            assert_eq!(r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), [items[1].clone()], "{kind}");
+            assert_eq!(inside(&a), ["a.txt", "c.txt", "seed.txt"], "{kind}");
+        }
+        fs::set_permissions(&items[1], fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    /// Several files out of a zip, one locked and no password given: the others still come out,
+    /// the locked one alone fails (#1821 review).
+    #[test]
+    fn a_locked_file_among_many_copied_out_fails_alone() {
+        use std::io::Write as _;
+        let d = tmp("copy-out-locked");
+        let zip = d.join("mixed.zip");
+        let mut z = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            let o = zip::write::SimpleFileOptions::default();
+            let o = if name == "b.txt" { o.with_aes_encryption(zip::AesMode::Aes256, "hunter2") } else { o };
+            z.start_file(name, o).unwrap();
+            z.write_all(name.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        let out = d.join("out");
+        fs::create_dir(&out).unwrap();
+        let items: Vec<PathBuf> = ["a.txt", "b.txt", "c.txt", "d.txt"].iter().map(|n| zip.join(n)).collect();
+        let r = super::run(Op::Copy, &items, &out, None, &Arc::default(), |_| {});
+        assert_eq!(r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), [items[1].clone()]);
+        assert!(r.stopped.is_none());
+        for n in ["a.txt", "c.txt", "d.txt"] {
+            assert_eq!(fs::read_to_string(out.join(n)).unwrap(), n);
+        }
+        assert!(!out.join("b.txt").exists());
+    }
+
+    /// Stop at any look during a delete of many items from one archive: the archive is as it was
+    /// or without them all, never half written, and the job says which (#1821 review).
+    #[test]
+    fn a_stopped_delete_from_one_archive_leaves_it_whole() {
+        let d = tmp("stop-batch-delete");
+        let names: Vec<String> = (0..6).map(|i| format!("f{i}.txt")).collect();
+        let items: Vec<PathBuf> = names.iter().map(|n| d.join(n)).collect();
+        for (n, p) in names.iter().zip(&items) {
+            fs::write(p, n.repeat(20_000)).unwrap();
+        }
+        for kind in ["zip", "tar.xz"] {
+            let a = d.join(format!("a.{kind}"));
+            each_stop(|k| {
+                let _ = fs::remove_file(&a);
+                crate::archive::create(&a, &items).unwrap();
+                let gone: Vec<PathBuf> = names[..5].iter().map(|n| a.join(n)).collect();
+                let r = stopped_at(k, Op::Forever, &gone, Path::new(""));
+                assert!(r.failed.is_empty(), "{kind} {k}: {:?}", r.failed);
+                let left = inside(&a);
+                if r.stopped.is_some() {
+                    assert_eq!(left, names, "{kind} {k}: stopped, as it was");
+                } else {
+                    assert_eq!(left, ["f5.txt"], "{kind} {k}: done");
+                }
+                r.stopped.is_some()
+            });
+        }
+    }
+
+    /// A folder that changes while it is moved into an archive (a file added after it was
+    /// packed) stays on the disk, said so; the rest of the move is done (#1821 review).
+    #[test]
+    fn a_folder_changed_while_it_is_moved_in_stays() {
+        let d = tmp("move-in-changed");
+        let dir = d.join("dir");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "a").unwrap();
+        fs::write(d.join("b.txt"), "b").unwrap();
+        fs::write(d.join("seed.txt"), "s").unwrap();
+        let zip = d.join("a.zip");
+        crate::archive::create(&zip, &[d.join("seed.txt")]).unwrap();
+        let late = dir.join("late.txt");
+        let at = late.clone();
+        crate::archive::BEFORE_PUTTING.set(Some(Box::new(move || fs::write(&at, "late").unwrap())));
+        let r = super::run(Op::Move, &[dir.clone(), d.join("b.txt")], &zip, None, &Arc::default(), |_| {});
+        crate::archive::BEFORE_PUTTING.set(None);
+        assert_eq!(r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), [dir.clone()]);
+        assert_eq!(fs::read_to_string(&late).unwrap(), "late", "the file added meanwhile is kept");
+        assert!(!d.join("b.txt").exists());
+        assert_eq!(inside(&zip), ["b.txt", "dir", "dir/a.txt", "seed.txt"]);
     }
 }

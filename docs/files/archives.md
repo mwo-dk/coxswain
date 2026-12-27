@@ -158,7 +158,14 @@ date, so it is never shown for the archive as it is now.
 
 Copying **from one archive into another** goes through a folder of its own in the cache
 (`scratch/<run>-<n>`, [Where things are kept](../reference/where-things-are-kept.md)), which is
-removed afterwards, or at the next start when the app was ended half way.
+removed afterwards, or at the next start when the app was ended half way. Many marked files go
+into the other archive in one writing of it, so that folder holds all of them at once, and the
+cache's disk needs room for them as well; files of one folder come out of the first archive in
+one pass through it.
+
+A folder moved into an archive is deleted from the disk only if nothing in it changed while it was
+packed: a file added to it meanwhile was never packed, so the folder stays, with *… changed while
+it was moved into the archive; it was left on the disk*.
 
 Free space needed: room for the new archive next to the old one. When the disk has less free space than the archive and what goes into it, the pack
 dialog, and the copy and move dialogs into an archive, say so before you start (*Space may be

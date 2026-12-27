@@ -114,9 +114,16 @@ fn in_slot<S: 'static, R>(last: &'static std::thread::LocalKey<S>, f: impl FnOnc
     last.with(f)
 }
 
+/// Bytes of a kept list held in memory at most (its file's size; a huge list is read each time,
+/// as before, rather than held for the rest of the run).
+const HELD_LIST: u64 = 16 << 20;
+/// Bytes of a points file held at most: its windows are kept packed, and unpacked when read.
+const HELD_POINTS: u64 = 4 << 20;
+
 /// What the kept file `file` holds, read by `read` unless it is the last one read and has not
-/// changed since; `read`'s bytes counted in `work`.
-fn held<T>(last: &std::sync::Mutex<Last<T>>, file: &Path, work: &crate::work::Work, read: impl FnOnce(&Path) -> Option<T>) -> Option<std::sync::Arc<T>> {
+/// changed since; `read`'s bytes counted in `work`. Held only when the file has `most` bytes
+/// or fewer.
+fn held<T>(last: &std::sync::Mutex<Last<T>>, file: &Path, most: u64, work: &crate::work::Work, read: impl FnOnce(&Path) -> Option<T>) -> Option<std::sync::Arc<T>> {
     let m = std::fs::metadata(file).ok()?;
     let at = (file.to_path_buf(), m.len(), m.modified().ok()?);
     {
@@ -128,7 +135,8 @@ fn held<T>(last: &std::sync::Mutex<Last<T>>, file: &Path, work: &crate::work::Wo
     let all = std::sync::Arc::new(read(file)?);
     work.read(m.len());
     let mut l = last.lock().unwrap_or_else(|e| e.into_inner());
-    (l.at, l.held) = (Some(at), Some(all.clone()));
+    // Too large to hold: the one held before goes too, so nothing large stays for the run.
+    (l.at, l.held) = if m.len() <= most { (Some(at), Some(all.clone())) } else { (None, None) };
     Some(all)
 }
 
@@ -138,7 +146,7 @@ pub(crate) fn load(archive: &Path, work: &crate::work::Work) -> Option<std::sync
     // Only of an archive that can be read now: what a user may no longer read is not told.
     File::open(archive).ok()?;
     let file = file_for(archive)?;
-    in_slot(&LAST_LIST, |l| held(l, &file, work, |f| load_json(f)))
+    in_slot(&LAST_LIST, |l| held(l, &file, HELD_LIST, work, |f| load_json(f)))
 }
 
 /// What a write cut short (`.tmp`, `.seek-tmp`) left in `dir`, a day old: removed, so the count
@@ -1132,7 +1140,7 @@ pub(crate) fn save_points_to(to: &Path, all: &[Point]) {
 /// The kept restart points of `archive`, in order, if they can be read whole.
 fn load_points(archive: &Path) -> Option<std::sync::Arc<Vec<Point>>> {
     let file = points_file(archive)?;
-    in_slot(&LAST_POINTS, |l| held(l, &file, &crate::work::Work::default(), load_points_from))
+    in_slot(&LAST_POINTS, |l| held(l, &file, HELD_POINTS, &crate::work::Work::default(), load_points_from))
 }
 
 /// The restart points kept at `from` (a `.seek` file), in order, if they can be read whole.

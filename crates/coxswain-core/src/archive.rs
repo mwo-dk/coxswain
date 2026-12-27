@@ -1687,15 +1687,24 @@ enum Packer {
 
 /// The tar's way into the zstd compressor, and the thread that compresses it into the file.
 struct ZstPipe {
-    w: Option<io::PipeWriter>,
+    w: Option<io::BufWriter<io::PipeWriter>>,
     job: Option<std::thread::JoinHandle<io::Result<()>>>,
 }
 
 impl ZstPipe {
-    /// The end of the tar: the compressor reads to it and stops; its error, if any.
+    /// The end of the tar: the compressor reads to it and stops; its error, if any, before
+    /// one of the pipe's.
     fn end(&mut self) -> io::Result<()> {
-        drop(self.w.take());
-        self.job.take().map_or(Ok(()), |j| j.join().unwrap_or_else(|_| Err(io::Error::other("zstd compression failed"))))
+        let flushed = self.w.take().map_or(Ok(()), |mut w| w.flush());
+        let done = self.job.take().map_or(Ok(()), |j| j.join().unwrap_or_else(|_| Err(io::Error::other("zstd compression failed"))));
+        done.and(flushed)
+    }
+
+    /// `buf` into the pipe. A compressor that ended (failed) closes it: its own error is said,
+    /// not the broken pipe.
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let w = self.w.as_mut().ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        w.write(buf).or_else(|e| Err(self.end().err().unwrap_or(e)))
     }
 }
 
@@ -1722,7 +1731,7 @@ impl Packer {
                     zstd_into(&mut r, &mut w)?;
                     w.inner.flush()
                 })?;
-                Packer::Zst(ZstPipe { w: Some(w), job: Some(job) })
+                Packer::Zst(ZstPipe { w: Some(io::BufWriter::with_capacity(256 << 10, w)), job: Some(job) })
             }
         })
     }
@@ -1748,7 +1757,7 @@ impl Write for Packer {
             Packer::Gz(w) => w.write(buf),
             Packer::Bz2(w) => w.write(buf),
             Packer::Xz(w) => w.write(buf),
-            Packer::Zst(p) => p.w.as_mut().ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?.write(buf),
+            Packer::Zst(p) => p.write(buf),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -4947,7 +4956,8 @@ fn copy_entries(
         // One file, not locked: found in the directory as it is gone through, and unpacked from
         // its place, without building the whole directory (`zip_dir`).
         let mut file = BufReader::new(Joined::open(archive)?);
-        let one = match (!inner.is_empty()).then(|| crate::zip_dir::find(&mut file, inner, listed_twice(archive, &|n| n == inner)?)) {
+        // Not for a list of files (`only`): `inner` is then their folder, never one file.
+        let one = match (!inner.is_empty() && how.only.is_none()).then(|| crate::zip_dir::find(&mut file, inner, listed_twice(archive, &|n| n == inner)?)) {
             Some(Ok(c)) => c.filter(|c| !c.encrypted()),
             Some(Err(e)) if !crate::zip_dir::is_unsure(&e) => return Err(e),
             _ => None,
@@ -5375,6 +5385,7 @@ fn tar_files_named(archive: &Path, k: Kind, wanted: &dyn Fn(&str) -> bool, work:
 
 /// What goes into an archive being written: a file from disk, or a folder with its own time
 /// (none: a folder made in the archive, dated now).
+#[derive(Clone)]
 enum New {
     File(PathBuf),
     Dir(Option<std::time::SystemTime>),
@@ -5502,7 +5513,8 @@ fn rewrite(
     names: Option<&dyn Fn(&Items) -> io::Result<()>>,
 ) -> io::Result<()> {
     let k = kind(archive).ok_or_else(|| not_archive(archive))?;
-    if matches!(k, Kind::Disk | Kind::Mbox | Kind::Ro(_)) || in_parts(archive) || split_zip(archive) {
+    // As `read_only` says: a container image is a tar written by its own rules, never anew.
+    if matches!(k, Kind::Disk | Kind::Mbox | Kind::Image | Kind::Ro(_)) || in_parts(archive) || split_zip(archive) {
         return Err(crate::disk_image::read_only());
     }
     #[cfg(test)]
@@ -6004,7 +6016,7 @@ thread_local! {
 #[cfg(test)]
 thread_local! {
     /// A test's other change, made after the archive is written anew and before it is put in place.
-    static BEFORE_PUTTING: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    pub(crate) static BEFORE_PUTTING: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
@@ -6116,13 +6128,17 @@ pub fn add(archive: &Path, into: &[(String, PathBuf)], password: Option<&str>) -
 
 /// `add`, each source on its own, all in one writing of the archive (#1821): one whose name
 /// the archive has, or an earlier source's, is refused alone and the rest go in. Each source's
-/// answer, in order; `Err` when the archive could not be written, which none went into.
+/// answer, in order; `Err` when the archive could not be written, which none went into. When
+/// that one writing fails for one source's sake (a file that cannot be read), each is added
+/// alone, so the others still go in and that one says why.
 pub fn add_each(archive: &Path, into: &[(String, PathBuf)], password: Option<&str>) -> io::Result<Vec<io::Result<()>>> {
     if into.iter().any(|(name, _)| nested(archive, name, false)) {
         return Err(nested_read_only());
     }
     let mut taken: std::collections::HashSet<String> = items(archive)?.iter().map(|it| it.name.to_string()).collect();
-    let (mut each, mut new) = (vec![], vec![]);
+    let mut each = vec![];
+    // The sources taken, by their place in `each`, with the entries each adds.
+    let mut taken_in: Vec<(usize, Vec<(String, New)>)> = vec![];
     for src in into {
         let entries = match entries_of(std::slice::from_ref(src)) {
             Ok(entries) => entries,
@@ -6136,22 +6152,42 @@ pub fn add_each(archive: &Path, into: &[(String, PathBuf)], password: Option<&st
             continue;
         }
         // A folder there already, or made by an earlier source, is not written twice.
-        new.extend(entries.into_iter().filter(|(name, _)| taken.insert(name.clone())));
+        taken_in.push((each.len(), entries.into_iter().filter(|(name, _)| taken.insert(name.clone())).collect()));
         each.push(Ok(()));
     }
-    if new.is_empty() {
-        return Ok(each);
-    }
-    // Again once no other program writes it, as `add` checks.
-    let check = |have: &Items| {
-        let have: std::collections::HashSet<&str> = have.iter().map(|it| it.name).collect();
-        match new.iter().find(|(name, n)| !matches!(n, New::Dir(_)) && have.contains(name.as_str())) {
-            Some((name, _)) => Err(already_in(name, archive)),
-            None => Ok(()),
+    let write = |new: &[(String, New)]| -> io::Result<()> {
+        if new.is_empty() {
+            return Ok(());
         }
+        // Again once no other program writes it, as `add` checks.
+        let check = |have: &Items| {
+            let have: std::collections::HashSet<&str> = have.iter().map(|it| it.name).collect();
+            match new.iter().find(|(name, n)| !matches!(n, New::Dir(_)) && have.contains(name.as_str())) {
+                Some((name, _)) => Err(already_in(name, archive)),
+                None => Ok(()),
+            }
+        };
+        rewrite(archive, &|name| Some(name.to_string()), new, password, false, Some(&check))
     };
-    rewrite(archive, &|name| Some(name.to_string()), &new, password, false, Some(&check))?;
-    Ok(each)
+    let all: Vec<(String, New)> = taken_in.iter().flat_map(|(_, e)| e.iter().cloned()).collect();
+    match write(&all) {
+        Ok(()) => Ok(each),
+        Err(e) if taken_in.len() < 2 || crate::stop::is(&e) || e.kind() == io::ErrorKind::AlreadyExists || !archive.exists() => Err(e),
+        Err(_) => {
+            // One at a time: a folder an earlier one made is there by then (`rewrite` leaves
+            // it out), so each adds what it would have alone.
+            let mut stopped = false;
+            for (i, entries) in &taken_in {
+                // Stopped: this one and those after it are not added; each says so.
+                let r = if stopped { Err(crate::stop::check().err().unwrap_or_else(|| io::Error::other(crate::t!("stop.stopped")))) } else { crate::stop::check().and_then(|()| write(entries)) };
+                if let Err(e) = r {
+                    stopped |= crate::stop::is(&e);
+                    each[*i] = Err(e);
+                }
+            }
+            Ok(each)
+        }
+    }
 }
 
 /// A new, empty folder inside the archive.
@@ -6488,7 +6524,7 @@ fn beside_past(path: &Path, most: u64) -> Option<Beside> {
     Some(Beside { archive, files, folder, open, bytes, sizes })
 }
 
-/// Several files of one folder of an archive (`paths`, any kind but a disk image), copied into
+/// Several files of one folder of an archive (`paths`, any kind but a disk image or a mailbox), copied into
 /// the folder `dest`, none there yet: the archive and their names in it, for `copy_out_files`
 /// to unpack them in one pass, not each from the archive's start or by a walk of a zip's
 /// directory (#1821). `None` for any other copy, which goes a file at a time.
@@ -6506,8 +6542,9 @@ pub fn one_pass(paths: &[PathBuf], dest: &Path) -> Option<(PathBuf, Vec<String>)
         match &mut out {
             None => {
                 // Every kind that copies out a list of its files in one pass; a disk image goes
-                // through 7-Zip a file at a time.
-                if !archive.is_file() || matches!(kind(&archive), None | Some(Kind::Disk)) || nested(&archive, &inner, false) {
+                // through 7-Zip a file at a time, and a mailbox's messages each on their own (its
+                // pass skips a message it cannot write, which a copy must not).
+                if !archive.is_file() || matches!(kind(&archive), None | Some(Kind::Disk | Kind::Mbox)) || nested(&archive, &inner, false) {
                     return None;
                 }
                 out = Some((archive, vec![inner]));
