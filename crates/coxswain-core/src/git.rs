@@ -166,7 +166,7 @@ pub(crate) fn readable(dir: &Path) -> bool {
             },
             Ok(_) => return false,
             // A bare repository, as git finds one.
-            Err(_) if a.join("HEAD").exists() && a.join("objects").is_dir() && a.join("refs").is_dir() => {
+            Err(_) if has_head(a) && a.join("objects").is_dir() && a.join("refs").is_dir() => {
                 (None, a.to_path_buf())
             }
             Err(_) => continue,
@@ -189,6 +189,15 @@ pub(crate) fn readable(dir: &Path) -> bool {
             && config_readable(&git_dir.join("config.worktree"), base, 0);
     }
     true
+}
+
+/// A bare repository's `HEAD`: a file, or, as jj makes it, a symlink to `refs/…` (git takes one
+/// by its target alone, so it dangles while the branch has no commit). A link to anywhere else
+/// that does not exist is no `HEAD`. A link that reaches something (`refs/../../x` too) is
+/// only ever looked at with a `stat` (`waits`), never opened.
+fn has_head(dir: &Path) -> bool {
+    let head = dir.join("HEAD");
+    head.exists() || std::fs::read_link(&head).is_ok_and(|t| t.as_os_str().as_encoded_bytes().starts_with(b"refs/"))
 }
 
 /// There, and neither a file nor a folder (which git refuses at once): a FIFO, a device. On
@@ -873,6 +882,35 @@ mod tests {
         std::fs::write(&config, &plain).unwrap();
         fifo(&d.join(".gitignore"));
         assert!(!readable(&d) && !status(&d), "a .gitignore that is a FIFO");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A bare store whose `HEAD` is a symlink into `refs/` (a jj store; dangling while the
+    /// branch has no commit) is a repository, so a FIFO its config includes is found. A link
+    /// to anywhere else makes no repository.
+    #[cfg(unix)]
+    #[test]
+    fn a_bare_store_with_a_symlinked_head_is_checked() {
+        let d = std::env::temp_dir().join(format!("cox-symhead-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let store = d.join("store");
+        std::fs::create_dir_all(store.join("objects")).unwrap();
+        std::fs::create_dir_all(store.join("refs/heads")).unwrap();
+        std::os::unix::fs::symlink("refs/heads/main", store.join("HEAD")).unwrap();
+        assert!(readable(&store), "a plain store");
+        let c = std::ffi::CString::new(d.join("pipe").as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        std::fs::write(store.join("config"), format!("[include]\n\tpath = {}\n", d.join("pipe").display())).unwrap();
+        assert!(!readable(&store), "a FIFO included by a store with a symlinked HEAD");
+        // A link out of the store is not a HEAD: no repository, nothing there is looked at.
+        std::fs::remove_file(store.join("HEAD")).unwrap();
+        std::os::unix::fs::symlink(d.join("elsewhere"), store.join("HEAD")).unwrap();
+        assert!(readable(&store), "a link outside the store is no repository");
+        // A link that climbs out of refs/ to a FIFO is looked at with a stat only: refused, no hang.
+        std::fs::remove_file(store.join("HEAD")).unwrap();
+        std::os::unix::fs::symlink("refs/../../pipe", store.join("HEAD")).unwrap();
+        assert!(!readable(&store), "a link out of refs/ to a FIFO");
         std::fs::remove_dir_all(d).unwrap();
     }
 
