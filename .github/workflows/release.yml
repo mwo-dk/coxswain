@@ -1214,8 +1214,8 @@ jobs:
       # Each artifact holds exactly the files packaging/release-assets.sh gives its job, so no job
       # can hand on another job's file, and the bytes that job's `sums` output names: another job
       # replacing it through the artifact API (with matching names and its own .sha256) fails here.
-      # A job's outputs are its own; that is why each build is a job of its own, not a matrix leg,
-      # whose legs share one outputs map. A signed artifact replaces only its own Mac's two files.
+      # A job's outputs are its own; that is why each build is a job of its own (a one-leg matrix at
+      # most, as freebsd and unix-*), never a second leg, as legs share one outputs map. A signed artifact replaces only its own Mac's two files.
       - name: Upload to the draft
         env:
           SIGNED: ${{ needs.macos-sign.outputs.signed }}

@@ -151,7 +151,11 @@ jobs:
           if-no-files-found: ignore
 
       - name: Pack the archive as a release does
-        run: sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-openbsd out dist packaging/openbsd/coxswain_index
+        # The desktop archive is packed too (its layout checked), then dropped: nothing here installs
+        # it, and the debug build in it would go to the machine and back with dist/.
+        run: |
+          sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-openbsd out dist packaging/openbsd/coxswain_index
+          rm -f dist/coxswain-desktop-*
 
       - name: Install it as a user does, and the search helper from boot
         shell: vmsh {0}
