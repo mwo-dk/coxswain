@@ -1128,6 +1128,7 @@
  "err.move_into_itself": "Kansiota ei voi siirtää itsensä sisään",
  "err.epub_no_rootfile": "Tässä EPUB-kirjassa ei ole juuritiedostoa",
  "err.exists": "{path} on jo olemassa",
+ "err.changed_while_moved": "{path} muuttui, kun sitä siirrettiin arkistoon; se jätettiin levylle",
  "err.special_file": "{path} on putki, pistoke tai laite, jota ei kopioida",
  "err.not_packable": "{path} on linkki, putki tai laite, jonka arkisto jättää pois, joten mitään ei siirretty",
  "err.tar_unsafe": "Tätä tar-tiedostoa ei voi avata turvallisesti: siinä olevan tiedoston koot tai harvan tiedoston kartta eivät täsmää, joten muut ohjelmat voisivat lukea sen toisin",

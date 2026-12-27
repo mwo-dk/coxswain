@@ -1128,6 +1128,7 @@
  "err.move_into_itself": "Karpeta bat ezin da bere barrura eraman",
  "err.epub_no_rootfile": "EPUB liburu honek ez du erro-fitxategirik",
  "err.exists": "{path} badago jada",
+ "err.changed_while_moved": "{path} aldatu egin da artxibora eramaten ari zela; diskoan utzi da",
  "err.special_file": "{path} hodi, socket edo gailu bat da, eta ez da kopiatzen",
  "err.not_packable": "{path} esteka, hodi edo gailu bat da, eta artxiboak kanpoan uzten du; beraz, ez da ezer mugitu",
  "err.tar_unsafe": "Tar hau ezin da modu seguruan ireki: barruko fitxategi batek bat ez datozen tamainak edo mapa barreiatua ditu, eta beste programa batzuek beste modu batean irakur dezakete",

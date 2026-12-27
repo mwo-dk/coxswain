@@ -967,7 +967,7 @@ fn run_items(
     }
     let mut failed = vec![];
     // The items still to do, one at a time, and how many were done before them.
-    let (mut rest, mut base) = (items.to_vec(), 0);
+    let (mut rest, mut base, mut place): (Vec<PathBuf>, usize, Vec<usize>) = (items.to_vec(), 0, (0..items.len()).collect());
     // Files of one folder of an archive: unpacked in one pass, not each from the archive's start
     // (a game database unpacked beside its archive, #1821).
     if op == Op::Copy
@@ -992,10 +992,12 @@ fn run_items(
             Err(e) if crate::stop::is(&e) => return Ran { failed: vec![], rec, stopped: stopped(done) },
             Err(_) if crate::stop::asked() => return Ran { failed, rec, stopped: stopped(done) },
             Ok(()) => return Ran { failed, rec, stopped: None },
-            // Failed on one entry (locked, broken): the rest that did not come out go one at a
-            // time, so each healthy file still comes out and the bad one says why.
+            // Failed on one entry (locked, broken) of an archive whose entries are read apart:
+            // the rest that did not come out go one at a time, so each healthy file still comes
+            // out and the bad one says why. A broken stream would break again for each.
+            Err(_) if !crate::archive::entries_apart(&archive) => return Ran { failed, rec, stopped: None },
             Err(_) => {
-                rest = items.iter().filter(|p| !by.contains_key(cfs::target(p, dst).as_path())).cloned().collect();
+                (rest, place) = items.iter().enumerate().filter(|(_, p)| !by.contains_key(cfs::target(p, dst).as_path())).map(|(i, p)| (p.clone(), i)).unzip();
                 base = done;
                 failed.clear();
             }
@@ -1021,7 +1023,7 @@ fn run_items(
         if crate::stop::asked() {
             return Ran { stopped: stopped(base + i - failed.len()), failed, rec };
         }
-        at(i);
+        at(place[i]);
         let r = match op {
             Op::Forever => cfs::delete_locked(p, password),
             _ => rec.run(p, dst, password),
@@ -3722,5 +3724,44 @@ mod tests {
         assert_eq!(fs::read_to_string(&late).unwrap(), "late", "the file added meanwhile is kept");
         assert!(!d.join("b.txt").exists());
         assert_eq!(inside(&zip), ["b.txt", "dir", "dir/a.txt", "seed.txt"]);
+        // A move of it alone: the same.
+        let one = d.join("one");
+        fs::create_dir(&one).unwrap();
+        fs::write(one.join("a.txt"), "a").unwrap();
+        let at = one.join("late.txt");
+        crate::archive::BEFORE_PUTTING.set(Some(Box::new(move || fs::write(&at, "late").unwrap())));
+        let r = super::run(Op::Move, std::slice::from_ref(&one), &zip, None, &Arc::default(), |_| {});
+        crate::archive::BEFORE_PUTTING.set(None);
+        assert_eq!(r.failed.len(), 1);
+        assert_eq!(fs::read_to_string(one.join("late.txt")).unwrap(), "late");
+    }
+
+    /// Files copied out of a solid 7z whose stream breaks: the pass fails once for them, and
+    /// no file is then unpacked again from the start, to break again (#1821 review).
+    #[test]
+    fn a_broken_stream_fails_its_files_once() {
+        let d = tmp("broken-stream");
+        let src = d.join("src");
+        fs::create_dir(&src).unwrap();
+        let items: Vec<PathBuf> = (0..6).map(|i| src.join(format!("f{i}.bin"))).collect();
+        for (i, p) in items.iter().enumerate() {
+            // Bytes that do not pack: the break lands among the files, not after them.
+            let bytes: Vec<u8> = (0..200_000u32).map(|j| (j.wrapping_mul(2_654_435_761).wrapping_add(i as u32 * 7919) >> 13) as u8).collect();
+            fs::write(p, bytes).unwrap();
+        }
+        // Its list is at its end, read whole: only the packed stream breaks.
+        let a = d.join("a.7z");
+        crate::archive::create(&a, &items).unwrap();
+        let mut raw = fs::read(&a).unwrap();
+        let mid = raw.len() / 3;
+        raw[mid..mid + 64].iter_mut().for_each(|b| *b ^= 0x5a);
+        fs::write(&a, raw).unwrap();
+        let out = d.join("out");
+        fs::create_dir(&out).unwrap();
+        let picked: Vec<PathBuf> = (0..6).map(|i| a.join(format!("f{i}.bin"))).collect();
+        crate::archive::PASSES.set(0);
+        let r = super::run(Op::Copy, &picked, &out, None, &Arc::default(), |_| {});
+        assert_eq!(crate::archive::PASSES.get(), 1, "one pass, no retries");
+        assert!(!r.failed.is_empty() && r.failed.len() + r.rec.items.len() == 6, "{:?}", r.failed);
     }
 }

@@ -1089,6 +1089,7 @@
  "err.move_into_itself": "폴더를 그 폴더 안으로 이동할 수 없습니다",
  "err.epub_no_rootfile": "이 EPUB 책에는 루트 파일이 없습니다",
  "err.exists": "{path}이(가) 이미 있습니다",
+ "err.changed_while_moved": "{path}이(가) 아카이브로 옮기는 동안 바뀌어 디스크에 그대로 두었습니다",
  "err.special_file": "{path}은(는) 파이프, 소켓 또는 장치이므로 복사되지 않습니다",
  "err.not_packable": "{path}은(는) 링크, 파이프 또는 장치이므로 압축 파일에 들어가지 않아 아무것도 이동하지 않았습니다",
  "err.tar_unsafe": "이 tar는 안전하게 열 수 없습니다. 안에 있는 파일의 크기나 스파스 맵이 서로 맞지 않아 다른 프로그램은 다르게 읽을 수 있습니다",

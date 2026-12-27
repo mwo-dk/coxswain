@@ -1167,6 +1167,7 @@
  "err.move_into_itself": "Aplanko negalima perkelti į jį patį",
  "err.epub_no_rootfile": "Šioje EPUB knygoje nėra šakninio failo",
  "err.exists": "{path} jau yra",
+ "err.changed_while_moved": "{path} pasikeitė perkeliant į archyvą; jis paliktas diske",
  "err.special_file": "{path} yra kanalas, lizdas arba įrenginys, kuris nekopijuojamas",
  "err.not_packable": "{path} yra nuoroda, kanalas arba įrenginys, kurį archyvas praleidžia, todėl niekas nebuvo perkelta",
  "err.tar_unsafe": "Šio tar negalima saugiai atverti: jame esančio failo dydžiai arba retojo failo žemėlapis nesutampa, todėl kitos programos jį galėtų perskaityti kitaip",

@@ -6170,20 +6170,36 @@ pub fn add_each(archive: &Path, into: &[(String, PathBuf)], password: Option<&st
         rewrite(archive, &|name| Some(name.to_string()), new, password, false, Some(&check))
     };
     let all: Vec<(String, New)> = taken_in.iter().flat_map(|(_, e)| e.iter().cloned()).collect();
+    let e = match write(&all) {
+        Ok(()) => return Ok(each),
+        Err(e) => e,
+    };
+    if taken_in.len() < 2 || crate::stop::is(&e) {
+        return Err(e);
+    }
+    // Failed for one source's sake (a file that cannot be read)? Those fail alone, found by
+    // opening their files, and the rest are written in one more try. Failed for the archive's
+    // or the disk's (full, read-only): said once for all, never tried once per source.
+    let (mut rest, tried) = (vec![], taken_in.len());
+    for (i, entries) in taken_in {
+        match entries.iter().find_map(|(_, n)| match n {
+            New::File(p) => File::open(p).err(),
+            New::Dir(_) => None,
+        }) {
+            Some(bad) => each[i] = Err(bad),
+            None => rest.push((i, entries)),
+        }
+    }
+    if rest.len() == tried {
+        return Err(e);
+    }
+    let all: Vec<(String, New)> = rest.iter().flat_map(|(_, e)| e.iter().cloned()).collect();
     match write(&all) {
         Ok(()) => Ok(each),
-        Err(e) if taken_in.len() < 2 || crate::stop::is(&e) || e.kind() == io::ErrorKind::AlreadyExists || !archive.exists() => Err(e),
-        Err(_) => {
-            // One at a time: a folder an earlier one made is there by then (`rewrite` leaves
-            // it out), so each adds what it would have alone.
-            let mut stopped = false;
-            for (i, entries) in &taken_in {
-                // Stopped: this one and those after it are not added; each says so.
-                let r = if stopped { Err(crate::stop::check().err().unwrap_or_else(|| io::Error::other(crate::t!("stop.stopped")))) } else { crate::stop::check().and_then(|()| write(entries)) };
-                if let Err(e) = r {
-                    stopped |= crate::stop::is(&e);
-                    each[*i] = Err(e);
-                }
+        Err(e) if crate::stop::is(&e) => Err(e),
+        Err(e) => {
+            for (i, _) in &rest {
+                each[*i] = Err(io::Error::new(e.kind(), e.to_string()));
             }
             Ok(each)
         }
@@ -6522,6 +6538,13 @@ fn beside_past(path: &Path, most: u64) -> Option<Beside> {
     let open = folder.join(&name);
     let (files, sizes) = files.into_iter().unzip();
     Some(Beside { archive, files, folder, open, bytes, sizes })
+}
+
+/// Whether `archive`'s entries are read apart from each other (a zip, a plain tar, a container
+/// image), so one that cannot be read leaves the others readable; in a solid 7z or a compressed
+/// stream a break ends everything after it.
+pub fn entries_apart(archive: &Path) -> bool {
+    matches!(kind(archive), Some(Kind::Zip | Kind::Tar(Pack::None) | Kind::Image))
 }
 
 /// Several files of one folder of an archive (`paths`, any kind but a disk image or a mailbox), copied into

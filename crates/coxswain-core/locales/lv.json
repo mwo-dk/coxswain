@@ -1167,6 +1167,7 @@
  "err.move_into_itself": "Mapi nevar pārvietot pašā sevī",
  "err.epub_no_rootfile": "Šai EPUB grāmatai nav saknes faila",
  "err.exists": "{path} jau ir",
+ "err.changed_while_moved": "{path} mainījās, kamēr to pārvietoja arhīvā; tas atstāts diskā",
  "err.special_file": "{path} ir kanāls, ligzda vai ierīce, ko nekopē",
  "err.not_packable": "{path} ir saite, kanāls vai ierīce, ko arhīvs izlaiž, tāpēc nekas netika pārvietots",
  "err.tar_unsafe": "Šo tar nevar droši atvērt: tajā esoša faila izmēri vai retinātā faila karte nesaskan, tāpēc citas programmas to varētu nolasīt citādi",

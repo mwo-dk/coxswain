@@ -952,20 +952,27 @@ pub(crate) fn copy_into_archive_each(
 ) -> io::Result<Vec<io::Result<PathBuf>>> {
     writable(dst)?;
     let (archive, inner) = into_archive(dst).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not inside an archive"))?;
+    // Refused at once, before anything is copied out for it.
+    if crate::archive::read_only(&archive) {
+        return Err(crate::disk_image::read_only());
+    }
     let (mut each, mut entries, mut _scratch) = (vec![], vec![], vec![]);
     // Files of one folder of another archive: out of it in one pass, not each from its start
     // (`archive::one_pass`); what that pass did not bring out comes out on its own below.
     let (mut ready, mut pass) = (std::collections::HashMap::new(), None);
+    let mut failed_pass: Option<io::Error> = None;
     if srcs.len() > 1
         && srcs.iter().all(|s| out_of_archive(s).is_some())
         && let Ok(out) = Scratch::new()
         && let Some((a, names)) = crate::archive::one_pass(srcs, &out.0)
     {
         let (wrote, r) = crate::archive::copy_out_files(&a, &names, &out.0, password);
-        if let Err(e) = r
-            && crate::stop::is(&e)
-        {
-            return Err(e);
+        match r {
+            Err(e) if crate::stop::is(&e) => return Err(e),
+            // A stream that broke (a solid 7z, a compressed tar) breaks again for each file
+            // read from its start: what did not come out fails with it, said once each.
+            Err(e) if !crate::archive::entries_apart(&a) => failed_pass = Some(e),
+            _ => {}
         }
         ready.extend(wrote);
         pass = Some(out.0.clone());
@@ -974,6 +981,10 @@ pub(crate) fn copy_into_archive_each(
     for src in srcs {
         crate::stop::check()?;
         let got = pass.as_ref().zip(src.file_name()).and_then(|(out, name): (&PathBuf, _)| ready.get(&out.join(name)).cloned());
+        if let (None, Some(e)) = (&got, &failed_pass) {
+            each.push(Err(io::Error::new(e.kind(), e.to_string())));
+            continue;
+        }
         match into_archive_entry(src, dst, &archive, &inner, password, whole, got) {
             Ok((to, entry, scratch)) => {
                 each.push(Ok(to));
@@ -1024,7 +1035,7 @@ pub(crate) fn tree_stamp(src: &Path) -> Vec<(PathBuf, u64, Option<std::time::Sys
 /// packed, and would be lost.
 pub(crate) fn delete_moved_in(src: &Path, before: &[(PathBuf, u64, Option<std::time::SystemTime>)]) -> io::Result<()> {
     if tree_stamp(src) != before {
-        return Err(io::Error::other(format!("{} changed while it was moved into the archive; it was left on the disk", src.display())));
+        return Err(io::Error::other(crate::t!("err.changed_while_moved", "path" => src.display())));
     }
     delete(src)
 }

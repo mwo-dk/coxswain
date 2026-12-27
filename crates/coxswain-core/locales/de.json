@@ -1128,6 +1128,7 @@
  "err.move_into_itself": "Ein Ordner kann nicht in sich selbst verschoben werden",
  "err.epub_no_rootfile": "Dieses EPUB-Buch hat keine Stammdatei",
  "err.exists": "{path} existiert bereits",
+ "err.changed_while_moved": "{path} hat sich geändert, während es ins Archiv verschoben wurde; es bleibt auf dem Datenträger",
  "err.special_file": "{path} ist eine Pipe, ein Socket oder ein Gerät, das nicht kopiert wird",
  "err.not_packable": "{path} ist ein Link, eine Pipe oder ein Gerät, das ein Archiv auslässt, daher wurde nichts verschoben",
  "err.tar_unsafe": "Dieses tar lässt sich nicht sicher öffnen: Eine Datei darin hat Größen oder eine Sparse-Karte, die nicht zusammenpassen, sodass andere Programme sie anders lesen könnten",

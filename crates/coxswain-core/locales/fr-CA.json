@@ -75,6 +75,7 @@
  "editor.ask_close": "Enregistrer les modifications de {name}? y enregistrer · n les abandonner · Esc revenir à l’édition",
  "editor.ask_close_gui": "Enregistrer les modifications de {name}?",
  "editor.too_big": "Trop gros pour être modifié ici ({size}; 16 Mo au plus) : la visionneuse le lit, votre propre éditeur le modifie.",
+ "err.changed_while_moved": "{path} a changé pendant son déplacement dans l'archive; il est resté sur le disque",
  "err.not_email": "Ce n’est pas un courriel",
  "error.counted_copy": {
   "many": "{done} sur {all} copiés; {n} n’ont pas pu être copiés",
