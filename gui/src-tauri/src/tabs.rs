@@ -25,7 +25,11 @@ struct List {
     dir: PathBuf,
     /// As `fs::list_lean` gives them: most without a path, which `Entry::path_in(dir)` gives back.
     entries: Vec<Entry>,
-    marked: HashSet<PathBuf>,
+    /// Which entries are marked, by their row: a change of marks looks at the rows it changes
+    /// and never makes a path. As long as `entries`.
+    marked: Vec<bool>,
+    /// How many are marked.
+    n_marked: usize,
     /// The kept list of the archive `dir` is in (`archive::hold`): a large one goes once no
     /// tab lists a folder of it.
     _hold: Option<coxswain_core::archive::Hold>,
@@ -82,6 +86,11 @@ pub struct Rows {
 struct Pending(Vec<Entry>);
 
 impl Pending {
+    /// `done` on a blocking thread: a disk image or a single file is known by its first bytes.
+    async fn count(self) -> Res<Marks> {
+        crate::blocking(move || Ok(self.done())).await
+    }
+
     fn done(self) -> Marks {
         let list: Vec<&Entry> = self.0.iter().collect();
         Marks {
@@ -133,7 +142,7 @@ impl List {
     fn rows(&self, from: usize, to: usize, ctx: &Ctx) -> Rows {
         let (from, to) = clamp(from, to, self.entries.len());
         let part = &self.entries[from..to];
-        let marked: Vec<bool> = part.iter().map(|e| self.marked.contains(&*e.path_in(&self.dir))).collect();
+        let marked = self.marked[from..to].to_vec();
         let st = ctx.state.lock().unwrap_or_else(|e| e.into_inner());
         let cfg = ctx.cfg();
         let plain = cfg.plain_glyphs().then(|| cfg.glyphs());
@@ -150,14 +159,27 @@ impl List {
     }
 
     fn marked(&self) -> impl Iterator<Item = &Entry> {
-        self.entries.iter().filter(|e| !self.marked.is_empty() && self.marked.contains(&*e.path_in(&self.dir)))
+        // None marked: not a row looked at.
+        let rows = if self.n_marked > 0 { self.entries.len() } else { 0 };
+        self.entries.iter().zip(&self.marked).take(rows).filter(|(_, m)| **m).map(|(e, _)| e)
+    }
+
+    /// The paths of the marked entries, to find them again in another order or listing.
+    fn marked_paths(&self) -> HashSet<PathBuf> {
+        self.marked().map(|e| e.path_in(&self.dir).into_owned()).collect()
+    }
+
+    /// The entries whose paths are in `paths` marked, all others not.
+    fn mark_paths(&mut self, paths: &HashSet<PathBuf>) {
+        self.marked = if paths.is_empty() { vec![false; self.entries.len()] } else { self.entries.iter().map(|e| !e.is_parent() && paths.contains(&*e.path_in(&self.dir))).collect() };
+        self.n_marked = self.marked.iter().filter(|m| **m).count();
     }
 
     /// The marked entries, copied: their counts are made (`Pending::done`) once the tabs' lock
     /// is let go, as a single marked file's first bytes are read.
     fn marks(&self) -> Pending {
-        // ponytail: one pass over the listing per change of marks; kept counts if a million
-        // marked entries make Insert slow.
+        // A pass over the rows' marks per change, a path made only for the marked ones:
+        // `Subject::of` needs them all.
         Pending(self.marked().map(|e| full(&self.dir, e)).collect())
     }
 
@@ -174,6 +196,15 @@ impl List {
     }
 
     fn sort(&mut self, sort: SortKey, reverse: bool, measured: &HashMap<PathBuf, u64>) {
+        // The marks follow their entries to their new rows.
+        let marked = if self.n_marked > 0 { self.marked_paths() } else { HashSet::new() };
+        self.sort_entries(sort, reverse, measured);
+        if !marked.is_empty() {
+            self.mark_paths(&marked);
+        }
+    }
+
+    fn sort_entries(&mut self, sort: SortKey, reverse: bool, measured: &HashMap<PathBuf, u64>) {
         coxswain_core::fs::sort_in(&self.dir, &mut self.entries, sort, reverse, measured);
         if sort == SortKey::Commit
             && let Some(lasts) = history::last_changes_cached(&self.dir)
@@ -194,42 +225,70 @@ impl List {
         Ok(())
     }
 
+    /// Row `i` marked or not, the count kept.
+    fn set(&mut self, i: usize, on: bool) {
+        if let Some(m) = self.marked.get_mut(i)
+            && *m != on
+        {
+            *m = on;
+            if on { self.n_marked += 1 } else { self.n_marked -= 1 }
+        }
+    }
+
     fn mark(&mut self, op: MarkOp) {
-        let dir = &self.dir;
-        let toggle = |marked: &mut HashSet<PathBuf>, e: &Entry| {
-            let p = e.path_in(dir);
-            if !marked.remove(&*p) {
-                marked.insert(p.into_owned());
-            }
-        };
-        let real = |e: &&Entry| !e.is_parent();
+        let real = |e: &Entry| !e.is_parent();
         match op {
             MarkOp::Toggle(i) => {
-                if let Some(e) = self.entries.get(i).filter(real) {
-                    toggle(&mut self.marked, e);
+                if self.entries.get(i).is_some_and(real) {
+                    self.set(i, !self.marked[i]);
                 }
             }
-            MarkOp::Range(a, b) => self.marked.extend(self.entries.iter().take(b.saturating_add(1)).skip(a).filter(real).map(|e| e.path_in(dir).into_owned())),
-            // As in a file explorer: everything in the folder, files and folders, but `..`.
-            MarkOp::All => self.marked.extend(self.entries.iter().filter(real).map(|e| e.path_in(dir).into_owned())),
-            MarkOp::None => self.marked.clear(),
-            MarkOp::Paths(paths) => {
-                let here: HashSet<Cow<Path>> = self.entries.iter().filter(real).map(|e| e.path_in(dir)).collect();
-                let add: Vec<PathBuf> = paths.into_iter().filter(|p| here.contains(p.as_path())).collect();
-                self.marked.extend(add);
+            MarkOp::Range(a, b) => {
+                for i in a..b.saturating_add(1).min(self.entries.len()) {
+                    if real(&self.entries[i]) {
+                        self.set(i, true);
+                    }
+                }
             }
-            MarkOp::Invert => self.entries.iter().filter(|e| !e.is_dir).for_each(|e| toggle(&mut self.marked, e)),
+            // As in a file explorer: everything in the folder, files and folders, but `..`.
+            MarkOp::All => {
+                for i in 0..self.entries.len() {
+                    if real(&self.entries[i]) {
+                        self.set(i, true);
+                    }
+                }
+            }
+            MarkOp::None => {
+                self.marked.iter_mut().for_each(|m| *m = false);
+                self.n_marked = 0;
+            }
+            MarkOp::Paths(paths) => {
+                let paths: HashSet<PathBuf> = paths.into_iter().collect();
+                for i in 0..self.entries.len() {
+                    let e = &self.entries[i];
+                    if real(e) && paths.contains(&*e.path_in(&self.dir)) {
+                        self.set(i, true);
+                    }
+                }
+            }
+            MarkOp::Invert => {
+                for i in 0..self.entries.len() {
+                    if !self.entries[i].is_dir {
+                        self.set(i, !self.marked[i]);
+                    }
+                }
+            }
             MarkOp::Glob { patterns, on } => {
                 // By letters, not bytes: `?` is one "æ" or "日", as in the terminal app.
                 let pats: Vec<Vec<char>> = patterns.split([' ', ';', ',']).filter(|s| !s.is_empty()).map(|s| s.to_lowercase().chars().collect()).collect();
-                for e in self.entries.iter().filter(|e| !e.is_dir) {
+                for i in 0..self.entries.len() {
+                    let e = &self.entries[i];
+                    if e.is_dir {
+                        continue;
+                    }
                     let name: Vec<char> = e.name.to_lowercase().chars().collect();
                     if pats.iter().any(|g| coxswain_core::index::glob(g, &name)) {
-                        if on {
-                            self.marked.insert(e.path_in(dir).into_owned());
-                        } else {
-                            self.marked.remove(&*e.path_in(dir));
-                        }
+                        self.set(i, on);
                     }
                 }
             }
@@ -274,26 +333,27 @@ pub async fn tab_list(
 ) -> Res<TabListing> {
     let (mut entries, meta) = read_listing(dir, show_hidden, sort, reverse, &ctx).await?;
     crate::compare::hide_same(&meta.dir, &mut entries);
-    let mut all = tabs.lock();
-    let mut marked = HashSet::new();
-    if let Some(old) = all.get_mut(&tab) {
-        if old.generation > generation {
-            return Err(STALE.into());
+    let (mut answer, marks) = {
+        let mut all = tabs.lock();
+        let mut marked = HashSet::new();
+        if let Some(old) = all.get(&tab) {
+            if old.generation > generation {
+                return Err(STALE.into());
+            }
+            if old.dir == meta.dir {
+                marked = old.marked_paths();
+            }
         }
-        if old.dir == meta.dir {
-            marked = std::mem::take(&mut old.marked);
-        }
-    }
-    let alive: HashSet<Cow<Path>> = if marked.is_empty() { HashSet::new() } else { entries.iter().map(|e| e.path_in(&meta.dir)).collect() };
-    marked.retain(|p| alive.contains(p.as_path()));
-    let list = List { generation, _hold: coxswain_core::archive::hold(&meta.dir), dir: meta.dir.clone(), entries, marked };
-    let total = list.entries.len();
-    let cursor = focus.and_then(|f| list.find(&f)).unwrap_or(cursor.min(total.saturating_sub(1)));
-    let marks = list.marks();
-    let mut answer = TabListing { total, up: list.up(), oci: list.oci(), cursor, rows: list.around(cursor, span, &ctx), marks: Marks::default(), meta: Some(meta) };
-    all.insert(tab, list);
-    drop(all);
-    answer.marks = marks.done();
+        let mut list = List { generation, _hold: coxswain_core::archive::hold(&meta.dir), dir: meta.dir.clone(), marked: vec![], n_marked: 0, entries };
+        list.mark_paths(&marked);
+        let total = list.entries.len();
+        let cursor = focus.and_then(|f| list.find(&f)).unwrap_or(cursor.min(total.saturating_sub(1)));
+        let marks = list.marks();
+        let answer = TabListing { total, up: list.up(), oci: list.oci(), cursor, rows: list.around(cursor, span, &ctx), marks: Marks::default(), meta: Some(meta) };
+        all.insert(tab, list);
+        (answer, marks)
+    };
+    answer.marks = marks.count().await?;
     Ok(answer)
 }
 
@@ -305,16 +365,16 @@ pub fn tab_rows(tab: u64, generation: u64, from: usize, to: usize, ctx: tauri::S
 
 /// Sort the tab's listing again, as number `generation`, the cursor kept on the entry at
 /// `cursor`; by size, folders by their `measured` sizes (`fs::sort_in`).
-#[tauri::command(async)]
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub fn tab_sort(tab: u64, generation: u64, sort: SortKey, reverse: bool, measured: HashMap<PathBuf, u64>, cursor: usize, span: usize, ctx: tauri::State<Ctx>, tabs: tauri::State<Tabs>) -> Res<TabListing> {
+pub async fn tab_sort(tab: u64, generation: u64, sort: SortKey, reverse: bool, measured: HashMap<PathBuf, u64>, cursor: usize, span: usize, ctx: tauri::State<'_, Ctx>, tabs: tauri::State<'_, Tabs>) -> Res<TabListing> {
     let (mut answer, marks) = tabs.with(tab, |l| {
         let at = l.entries.get(cursor).map(|e| e.path_in(&l.dir).into_owned());
         l.sort_as(generation, sort, reverse, &measured)?;
         let cursor = at.and_then(|p| l.entries.iter().position(|e| e.path_in(&l.dir) == p.as_path())).unwrap_or(0);
         Ok::<_, String>((TabListing { meta: None, total: l.entries.len(), up: l.up(), oci: l.oci(), cursor, rows: l.around(cursor, span, &ctx), marks: Marks::default() }, l.marks()))
     })??;
-    answer.marks = marks.done();
+    answer.marks = marks.count().await?;
     Ok(answer)
 }
 
@@ -332,8 +392,8 @@ pub fn tab_quick(tab: u64, query: String, tabs: tauri::State<Tabs>) -> Res<Optio
 
 /// Change the marks of the tab's listing number `generation` (rows are by number: another
 /// listing would have other entries there); what is marked now.
-#[tauri::command(async)]
-pub fn tab_mark(tab: u64, generation: u64, op: MarkOp, tabs: tauri::State<Tabs>) -> Res<Marks> {
+#[tauri::command]
+pub async fn tab_mark(tab: u64, generation: u64, op: MarkOp, tabs: tauri::State<'_, Tabs>) -> Res<Marks> {
     let marks = tabs.with(tab, |l| {
         if l.generation != generation {
             return Err(STALE.to_string());
@@ -341,7 +401,7 @@ pub fn tab_mark(tab: u64, generation: u64, op: MarkOp, tabs: tauri::State<Tabs>)
         l.mark(op);
         Ok(l.marks())
     })??;
-    Ok(marks.done())
+    marks.count().await
 }
 
 #[derive(Serialize)]
@@ -382,11 +442,12 @@ mod tests {
 
     fn list(names: &[(&str, bool)]) -> List {
         let dir = PathBuf::from("/d");
-        let entries = names
+        let entries: Vec<Entry> = names
             .iter()
             .map(|&(name, is_dir)| Entry { name: name.into(), path: if name == ".." { "/".into() } else { PathBuf::new() }, is_dir, is_symlink: false, is_exec: false, hidden: false, size: 10, modified: 0, created: 0, online: false, referenced: 0, origin: PathBuf::new() })
             .collect();
-        List { generation: 1, dir, entries, marked: HashSet::new(), _hold: None }
+        let n = entries.len();
+        List { generation: 1, dir, entries, marked: vec![false; n], n_marked: 0, _hold: None }
     }
 
     #[test]
@@ -437,8 +498,12 @@ mod tests {
         assert_eq!(l.find("b"), Some(1));
         let a = PathBuf::from("/d").join("a");
         assert_eq!(l.find(&a.to_string_lossy()), Some(2), "by path, with the system's separator");
+        l.mark(MarkOp::Toggle(1));
         l.sort(SortKey::Name, false, &HashMap::new());
         assert_eq!(l.find("a"), Some(1), "`..` stays first");
+        let names: Vec<_> = l.marked().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["b"], "a mark moves with its entry");
+        assert_eq!(l.marked, [false, false, true]);
     }
 
     #[test]
