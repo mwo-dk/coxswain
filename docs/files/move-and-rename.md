@@ -101,9 +101,11 @@ folder the move made on the other disk is yours alone (`700`) while its files go
 so when the move fails or is stopped, so undo can empty and remove it; it gets its original's
 permissions, and as root its owner and group, once everything in it is over; a file gets its
 owner, group and extended attributes while it is still closed to everyone else, before it has
-its name. A file or folder whose group or ACL the other disk or your rights do not take gives its
-group no more than others get, so it is never open to more people than its original. A link
-gets its owner (run as root) on FreeBSD, Linux and macOS; on NetBSD, OpenBSD and illumos it is
+its name. A file or folder whose group the other disk or your rights do not take gives its group
+no more than others get (`664` becomes `644`), and one whose ACL does not come over (on the BSDs
+and illumos an ACL is not carried) is its owner's alone (`600`, `700`), so it is never open to
+more people than its original. A link gets its owner (run as root) and group on FreeBSD, Linux
+and macOS, and its extended attributes on macOS only; on NetBSD, OpenBSD and illumos it is
 yours. On a disk that shows another owner for a folder just made, the folder stays yours alone
 (`700`). When root's move of
 another user's folder stops half way, that user cannot open the folder it left until it is undone
