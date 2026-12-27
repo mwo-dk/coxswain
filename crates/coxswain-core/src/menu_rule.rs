@@ -899,6 +899,8 @@ mod tests {
 
     /// The dialog shows every character of a name: a line break, an escape or a direction mark
     /// cannot hide what follows.
+    /// (Unix: only there does an entry ask, and Windows quotes with `"`.)
+    #[cfg(unix)]
     #[test]
     fn the_shown_command_hides_nothing() {
         // `vim %f` with the name in its variable.
