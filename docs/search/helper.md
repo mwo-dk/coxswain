@@ -65,15 +65,21 @@ Nothing of its own while it works. Signs of it:
   [name index](names.md), reads [text](text.md), makes [vectors](meaning.md), and keeps
   [folder sizes](../panels/folder-sizes.md) and the hashes for [Duplicates](../files/duplicates.md),
   and [transcribes](transcripts.md) the recordings you choose.
-- **Private.** The apps talk to it over a local connection (a loopback TCP port). Its port and
-  two random tokens are in a file only you can read (`index.addr` in the cache folder): a
-  connection without the first token is dropped, and the helper answers with the second, so an
-  app never takes another program on that port for its helper. A connection has 5 seconds in
-  all to bring the token, and at most 16 may wait at once without it: for one more, the one
-  waiting longest is closed. An app brings the token at once, so another program can neither use
-  up the helper's files nor keep an app out by holding connections open. An app dials only while a helper
-  holds `index.lock` beside it, and a helper removes the `index.addr` a helper that was killed left
-  behind as it starts.
+- **Private.** The apps talk to it over a Unix socket, `index.sock` in the cache folder, which
+  only you can open (on Windows a named pipe that only your user may connect to, and no other
+  machine). The system itself checks who connects: each side asks it for the other's user and
+  hangs up on any other. On top of that, two random tokens are in a file only you can read
+  (`index.addr` beside it, with the socket's or pipe's name): a connection without the first
+  token is dropped, and the helper answers with the second, so an app never takes another
+  program for its helper. A connection has 5 seconds in all to bring the token, and at most 16
+  may wait at once without it: for one more, the one waiting longest is closed. An app brings
+  the token at once, and gives up on an answer to its hello that has not come whole within
+  2 seconds. An app dials only while a helper holds `index.lock` beside it, and a helper removes
+  the `index.addr` and `index.sock` a helper that was killed left behind as it starts. Before
+  3.3.0 the helper listened on a loopback TCP port, which every user of the machine could reach.
+- **Mixed versions across that change.** A 3.3.0 app that finds a helper of before 3.3.0 still
+  running (on TCP) asks it to leave, and starts its own. An app of before 3.3.0 cannot reach a
+  newer helper: it searches names by itself, as with no helper, until it is updated.
 - **Versions.** A helper steps down only for a newer app. An older app, still open after an
   update, uses the newer helper when both speak the same protocol (a number in the hello that
   changes only when the requests and replies do). When they do not, the old app leaves the helper
@@ -167,14 +173,17 @@ window is open. Otherwise reading happens only while an app runs and ten minutes
 
 #### Can another user on the machine search my files through it?
 
-No. The port is on loopback only, and a connection must bring the token, which is in a file only
-you can read. A program that connects without it is dropped after 5 seconds at most, and when
-16 such connections wait, the oldest is closed for a new one, so none can use up the helper's
-files, keep it running, or keep your apps out by holding connections open. The helper cannot tell which user a loopback
-connection comes from; the token is what keeps other users out. The other way round, a program of theirs that listens on the port cannot pose as
-your helper: an app dials only while your helper runs, and takes only an answer that brings the
-second token from that file. Before 2.37.1 an app dialled the port of an address a killed helper
-had left behind, whatever listened there.
+No. The helper listens on a Unix socket in your cache folder, which no other user can open, and
+it asks the system which user each connection comes from and hangs up on any other; on Windows
+its named pipe lets in your user alone and no other machine. A connection must also bring the
+token, which is in a file only you can read. A program of yours that connects without it is
+dropped after 5 seconds at most, and when 16 such connections wait, the oldest is closed for a
+new one, so none can use up the helper's files, keep it running, or keep your apps out by
+holding connections open. The other way round, a program of theirs cannot pose as your helper:
+an app dials only while your helper runs, only the socket in your folder (or the pipe named in
+your file), checks that it runs as you, and takes only an answer that brings the second token
+from that file. Before 3.3.0 the helper listened on a loopback TCP port: any user could connect,
+and only the token kept them out.
 
 #### Two windows are open. Are my files read twice?
 
