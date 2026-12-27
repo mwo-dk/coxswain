@@ -4,6 +4,7 @@ name: Termux
 # checkout with termux-packages' own builder for aarch64, then installed and started in a
 # Termux image on an ARM runner. Nightly when master changed, and in every release; pull
 # requests only when the Cargo files, the platform files it builds or the recipe change.
+# The Termux image (termux/termux-docker) is pinned by digest; tools/images-pin.py moves it.
 on:
   workflow_call: # from release.yml (a release or rehearsal; a master push touching the paths below) and nightly.yml
   pull_request:
@@ -84,7 +85,7 @@ jobs:
       - name: Install and start in Termux
         run: |
           chmod -R a+rX debs
-          docker run --rm --privileged -v "$PWD/debs:/debs:ro" termux/termux-docker:aarch64 bash -c '
+          docker run --rm --privileged -v "$PWD/debs:/debs:ro" termux/termux-docker:aarch64@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32 bash -c '
             set -e
             dpkg -i /debs/coxswain*.deb
             coxswain --version
@@ -114,7 +115,7 @@ jobs:
       - run: mkdir -p target && chmod -R a+rwX target
       - name: Build and test in Termux
         run: |
-          docker run --rm -e COXSWAIN_SLOW_CI=1 -v "$PWD:/src:ro" -v "$PWD/target:/target" termux/termux-docker:aarch64 bash -c '
+          docker run --rm -e COXSWAIN_SLOW_CI=1 -v "$PWD:/src:ro" -v "$PWD/target:/target" termux/termux-docker:aarch64@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32 bash -c '
             set -e
             export CARGO_TARGET_DIR=/target CARGO_HOME=/target/cargo-home
             # A mirror answers an error now and then (429 Too Many Requests from one, for hours):
