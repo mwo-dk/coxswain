@@ -1672,7 +1672,7 @@ impl App {
         let index = &self.index;
         let why = coxswain_core::meaning::change_notice(&self.cfg.search, &new.search, st.meaning_done, st.meaning_passages)
             // What is kept of long files: what the change reads, adds or frees, first.
-            .or_else(|| coxswain_core::long_files::change_notice(&self.cfg.search, &new.search, st.meaning_ms_per_passage, |r| index.long_files_cost(r)));
+            .or_else(|| coxswain_core::long_files::change_notice(&self.cfg.search, &new.search, st.meaning_ms_per_passage, |r| index.long_files_cost(r, None)));
         let (old, now) = (&self.cfg.search, &new.search);
         if why.is_none() && (old.history, old.commit_changes, &old.commit_changes_in) != (now.history, now.commit_changes, &now.commit_changes_in) {
             // The changes of commits: their room and time said first, or what turning them off
