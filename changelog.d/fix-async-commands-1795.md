@@ -1,0 +1,1 @@
+| **A slow or hung network share no longer freezes the desktop app.** Opening a compare, watching the folders shown, checking a sync, acting on a virus scan, planning a join and looking for chess engines all read the disk off the window's thread now, and marking in a big folder no longer walks the whole listing. | [Performance](reference/performance.md#the-desktop-app) |

@@ -27,13 +27,16 @@ fn with<T>(f: impl FnOnce(&mut Done) -> T) -> Res<Option<T>> {
 
 /// Start comparing `left` with `right` (the reading before, if any, stops).
 #[tauri::command]
-pub fn compare_open(left: PathBuf, right: PathBuf, options: Options) -> Res<Kind> {
-    crate::here(&left)?;
-    crate::here(&right)?;
-    let s = Session::open(&left, &right, options);
-    let kind = s.kind;
-    *open() = Some(s);
-    Ok(kind)
+pub async fn compare_open(left: PathBuf, right: PathBuf, options: Options) -> Res<Kind> {
+    crate::blocking(move || {
+        crate::here(&left)?;
+        crate::here(&right)?;
+        let s = Session::open(&left, &right, options);
+        let kind = s.kind;
+        *open() = Some(s);
+        Ok(kind)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -142,11 +145,14 @@ pub(crate) fn folders() -> Res<std::sync::Arc<Folders>> {
 
 /// Start comparing the folder `left` with `right` (one before stops).
 #[tauri::command]
-pub fn folders_open(left: PathBuf, right: PathBuf, mode: Mode) -> Res<()> {
-    crate::here(&left)?;
-    crate::here(&right)?;
-    *FOLDERS.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(Folders::open(&left, &right, mode)));
-    Ok(())
+pub async fn folders_open(left: PathBuf, right: PathBuf, mode: Mode) -> Res<()> {
+    crate::blocking(move || {
+        crate::here(&left)?;
+        crate::here(&right)?;
+        *FOLDERS.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(Folders::open(&left, &right, mode)));
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -177,9 +183,9 @@ pub fn hide_same(dir: &std::path::Path, entries: &mut Vec<coxswain_core::fs::Ent
 /// The entries of `dir` that side `side` has and the other lacks or has older or different
 /// (`State::ahead`): what *Mark the differences* marks there.
 #[tauri::command]
-pub fn folders_ahead(dir: PathBuf, side: usize) -> Res<Vec<PathBuf>> {
+pub async fn folders_ahead(dir: PathBuf, side: usize) -> Res<Vec<PathBuf>> {
     let side = side.min(1);
-    Ok(folders_states(dir.clone(), side)?.into_iter().filter(|(_, s)| s.ahead(side)).map(|(n, _)| dir.join(n)).collect())
+    Ok(states_in(&dir, side)?.into_iter().filter(|(_, s)| s.ahead(side)).map(|(n, _)| dir.join(n)).collect())
 }
 
 #[derive(Serialize)]
@@ -202,14 +208,14 @@ pub fn folders_state() -> Res<FoldersState> {
 
 /// How each entry of `dir` stands, as side `side` sees it (`State::glyph`): name → state.
 #[tauri::command]
-pub fn folders_states(dir: PathBuf, side: usize) -> Res<std::collections::HashMap<String, FileState>> {
+pub async fn folders_states(dir: PathBuf, side: usize) -> Res<std::collections::HashMap<String, FileState>> {
+    states_in(&dir, side)
+}
+
+/// The entries of `dir` by name, as the compare found them: only that folder's, looked up, not
+/// a walk of the whole tree under the lock the comparing thread writes through.
+fn states_in(dir: &std::path::Path, side: usize) -> Res<std::collections::HashMap<String, FileState>> {
     let f = folders()?;
-    let Some(rel) = f.rel(side.min(1), &dir) else { return Ok(Default::default()) };
-    let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
-    let found = f.found();
-    Ok(found
-        .states
-        .iter()
-        .filter_map(|(k, s)| k.strip_prefix(&prefix).filter(|n| !n.contains('/')).map(|n| (n.to_string(), *s)))
-        .collect())
+    let Some(rel) = f.rel(side.min(1), dir) else { return Ok(Default::default()) };
+    Ok(f.found().in_folder(&rel))
 }
