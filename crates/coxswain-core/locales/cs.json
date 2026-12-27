@@ -335,6 +335,8 @@
  },
  "app.reading_properties": "Načítají se vlastnosti…",
  "app.running": "Spouští se {what}…",
+ "run.cut": "oříznuto na {size}: příkaz vypisoval víc a byl ukončen",
+ "run.stopped": "Zastaveno",
  "app.scripts": "Skripty",
  "app.theme": "Motiv: {name}",
  "app.unmark_files": "Odznačit soubory",

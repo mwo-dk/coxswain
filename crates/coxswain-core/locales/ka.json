@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "თვისებები იკითხება…",
  "app.running": "გაშვებულია: {what}…",
+ "run.cut": "მოიჭრა {size}-ზე: ბრძანება მეტს ბეჭდავდა და დასრულდა",
+ "run.stopped": "გაჩერდა",
  "app.scripts": "სკრიპტები",
  "app.theme": "თემა: {name}",
  "app.unmark_files": "ფაილების მონიშვნის მოხსნა",

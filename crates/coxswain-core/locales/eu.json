@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Propietateak irakurtzen…",
  "app.running": "Exekutatzen: {what}…",
+ "run.cut": "{size}-(e)an moztua: aginduak gehiago idazten zuen eta amaitu da",
+ "run.stopped": "Geldituta",
  "app.scripts": "Scriptak",
  "app.theme": "Gaia: {name}",
  "app.unmark_files": "Desmarkatu fitxategiak",

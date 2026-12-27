@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Läser egenskaper…",
  "app.running": "Kör {what}…",
+ "run.cut": "avklippt vid {size}: kommandot skrev mer och avslutades",
+ "run.stopped": "Stoppad",
  "app.scripts": "Skript",
  "app.theme": "Tema: {name}",
  "app.unmark_files": "Avmarkera filer",

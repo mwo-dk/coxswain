@@ -327,6 +327,8 @@
  },
  "app.reading_properties": "속성을 읽는 중…",
  "app.running": "{what} 실행 중…",
+ "run.cut": "{size}에서 잘림: 명령이 더 출력하고 있어 종료했습니다",
+ "run.stopped": "중지됨",
  "app.scripts": "스크립트",
  "app.theme": "테마: {name}",
  "app.unmark_files": "파일 선택 해제",

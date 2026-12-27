@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Luetaan ominaisuuksia…",
  "app.running": "Suoritetaan: {what}…",
+ "run.cut": "katkaistu kohdassa {size}: komento tulosti enemmän ja lopetettiin",
+ "run.stopped": "Pysäytetty",
  "app.scripts": "Komentosarjat",
  "app.theme": "Teema: {name}",
  "app.unmark_files": "Poista tiedostojen merkintä",

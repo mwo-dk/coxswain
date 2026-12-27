@@ -41,6 +41,8 @@ export const ui = $state({
   work: null,
   /** Fetch or Pull under way (`remote`): the action, the tool's last line, Stop asked. */
   remote: null,
+  /** Commands from the command line or F2 running: how many, and the newest's name. */
+  running: null,
   /** The file operation under way (copy, move, delete, extract, pack), for its progress bar:
    *  the item it is on of how many, its name, how many wait behind it, and whether Stop was
    *  pressed. */

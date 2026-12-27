@@ -335,6 +335,8 @@
  },
  "app.reading_properties": "Skaitomos ypatybės…",
  "app.running": "Vykdoma: {what}…",
+ "run.cut": "nukirpta ties {size}: komanda rašė daugiau ir buvo nutraukta",
+ "run.stopped": "Sustabdyta",
  "app.scripts": "Scenarijai",
  "app.theme": "Tema: {name}",
  "app.unmark_files": "Atžymėti failus",

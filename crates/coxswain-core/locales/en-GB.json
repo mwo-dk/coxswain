@@ -301,6 +301,8 @@
  },
  "app.reading_properties": "Reading properties…",
  "app.running": "Running {what}…",
+ "run.cut": "cut at {size}: the command printed more and was ended",
+ "run.stopped": "Stopped",
  "app.scripts": "Scripts",
  "app.theme": "Theme: {name}",
  "app.unmark_files": "Unmark files",

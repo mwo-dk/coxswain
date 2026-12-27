@@ -335,6 +335,8 @@
  },
  "app.reading_properties": "S'estan llegint les propietats…",
  "app.running": "S'està executant {what}…",
+ "run.cut": "tallat a {size}: l'ordre n'escrivia més i s'ha aturat",
+ "run.stopped": "Aturat",
  "app.scripts": "Scripts",
  "app.theme": "Tema: {name}",
  "app.unmark_files": "Desmarca fitxers",

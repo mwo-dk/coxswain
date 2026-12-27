@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Հատկությունները կարդացվում են…",
  "app.running": "Աշխատում է՝ {what}…",
+ "run.cut": "կտրվեց {size}-ում. հրամանը ավելին էր տպում և ավարտվեց",
+ "run.stopped": "Կանգնեցվեց",
  "app.scripts": "Սկրիպտներ",
  "app.theme": "Թեմա՝ {name}",
  "app.unmark_files": "Հանել ֆայլերի նշումը",

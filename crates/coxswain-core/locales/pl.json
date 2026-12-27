@@ -339,6 +339,8 @@
  },
  "app.reading_properties": "Odczytywanie właściwości…",
  "app.running": "Uruchamianie {what}…",
+ "run.cut": "obcięto przy {size}: polecenie wypisywało więcej i zostało zakończone",
+ "run.stopped": "Zatrzymano",
  "app.scripts": "Skrypty",
  "app.theme": "Motyw: {name}",
  "app.unmark_files": "Odznacz pliki",
