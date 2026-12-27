@@ -704,7 +704,7 @@ mod imp {
     }
 
     /// The creation date `born` of the file that the new file `f` is written to take the place
-    /// of, given to `f` where the system lets one be set (#1906): macOS by `fsetattrlist`;
+    /// of, given to `f` where the system lets one be set (#1906): macOS by its creation time;
     /// FreeBSD and NetBSD by giving it first as the time of last write, which they also take as
     /// the birth time when it is older, then the real time of last write again. Elsewhere (Linux,
     /// OpenBSD, illumos, where `born` is none or cannot be set), and on a disk that keeps no
@@ -712,12 +712,10 @@ mod imp {
     pub fn give_birth(f: &std::fs::File, born: Option<(i64, u32)>) {
         let Some((secs, nanos)) = born else { return };
         #[cfg(target_os = "macos")]
-        {
-            let mut list = libc::attrlist { bitmapcount: libc::ATTR_BIT_MAP_COUNT, reserved: 0, commonattr: libc::ATTR_CMN_CRTIME, volattr: 0, dirattr: 0, fileattr: 0, forkattr: 0 };
-            let mut ts = libc::timespec { tv_sec: secs as libc::time_t, tv_nsec: nanos as libc::c_long };
-            // SAFETY: an open file, the list naming one time, and that time as the buffer, which
-            // both outlive the call.
-            unsafe { libc::fsetattrlist(f.as_raw_fd(), (&raw mut list).cast(), (&raw mut ts).cast(), std::mem::size_of::<libc::timespec>(), 0) };
+        if let Ok(secs) = u64::try_from(secs) {
+            use std::os::macos::fs::FileTimesExt;
+            let then = std::time::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
+            let _ = f.set_times(std::fs::FileTimes::new().set_created(then));
         }
         #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
         {
@@ -2027,7 +2025,7 @@ mod tests {
     #[test]
     fn a_file_written_anew_keeps_its_creation_date() {
         use std::os::unix::fs::MetadataExt;
-        let d = crate::fs::Scratch::named("pinned-born");
+        let d = crate::fs::Scratch::named("pinned-keeps-born");
         let a = d.join("a");
         std::fs::write(&a, "before").unwrap();
         let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
