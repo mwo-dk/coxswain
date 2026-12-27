@@ -389,12 +389,16 @@
   }
 
   /** `ask` (a command's invoke) with the status bar saying `what` runs, and Stop (Esc). */
+  const runs = [];
   async function running(what, ask) {
-    ui.running = { what, n: (ui.running?.n ?? 0) + 1 };
+    runs.push(what);
+    ui.running = { what };
     try {
       return await ask;
     } finally {
-      ui.running = ui.running.n > 1 ? { ...ui.running, n: ui.running.n - 1 } : null;
+      runs.splice(runs.indexOf(what), 1);
+      // The newest still running is named.
+      ui.running = runs.length ? { what: runs[runs.length - 1] } : null;
     }
   }
   const stopRun = () => invoke("run_stop");
@@ -913,8 +917,9 @@
       if (dialogs.handleKey(e, k)) e.preventDefault();
       return;
     }
-    // Esc while a command from the command line or F2 runs: it is ended.
-    if (k === "Esc" && ui.running) {
+    // Esc while a command from the command line or F2 runs: it is ended, unless Esc leaves a
+    // field or clears what is typed in the command line first.
+    if (k === "Esc" && ui.running && !ui.cmd && !e.target.closest?.("textarea, input:not(.cmd)")) {
       e.preventDefault();
       return stopRun();
     }
