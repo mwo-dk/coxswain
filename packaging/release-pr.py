@@ -250,8 +250,10 @@ def main() -> int:
 
     for f in frags:
         f.unlink()
-    subprocess.run(["cargo", "update", "--workspace", "--quiet"], check=True)
-    subprocess.run(["cargo", "update", "--workspace", "--quiet", "--manifest-path", "plugins/Cargo.toml"], check=True)
+    # cargo needs no GitHub token: the release pull request's (release-pr.yml) stays with gh.
+    plain = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    subprocess.run(["cargo", "update", "--workspace", "--quiet"], check=True, env=plain)
+    subprocess.run(["cargo", "update", "--workspace", "--quiet", "--manifest-path", "plugins/Cargo.toml"], check=True, env=plain)
     return 0
 
 

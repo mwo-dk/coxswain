@@ -30,8 +30,8 @@ jobs:
     env:
       REPO: ${{ github.repository }}
     steps:
-      # The token goes to the two steps that use it, never to the job: the toolchain action,
-      # rustup and cargo do not see it.
+      # The token goes to the two steps that use it, never to the job: the toolchain action and
+      # rustup do not see it, and release-pr.py runs cargo without it.
       - name: The token
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
