@@ -133,14 +133,11 @@ pub(super) fn read_plain(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     if !f.metadata().map_err(cannot)?.is_file() {
         return Err(t!("plugin.not_plain", "path" => shown));
     }
-    let mut bytes = Vec::new();
-    f.take(max as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(cannot)?;
-    if bytes.len() > max {
-        return Err(too_large());
-    }
-    Ok(bytes)
+    // Grown past `max` since the check above: refused as too large.
+    crate::fs::read_capped(f, max as u64).map_err(|e| match e.kind() {
+        std::io::ErrorKind::InvalidData => too_large(),
+        _ => cannot(e),
+    })
 }
 
 /// Opens a file to read without blocking on a pipe or a device (its type is checked on the

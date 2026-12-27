@@ -228,10 +228,12 @@ fn names_device(p: &Path) -> bool {
     }
 }
 
-/// A small file of the repository, read only when it is a plain file.
+/// The most a small file of the repository (`.git`, `commondir`, a config) is read to.
+const MOST_PLAIN: u64 = 1 << 20;
+
+/// A small file of the repository, read only when it is a plain file of at most `MOST_PLAIN`.
 fn read_plain(p: &Path) -> Option<String> {
-    let mut b = vec![];
-    std::io::Read::read_to_end(&mut crate::fs::open_regular(p).ok()?, &mut b).ok()?;
+    let b = crate::fs::read_small_bytes(p, MOST_PLAIN).ok()?;
     Some(String::from_utf8_lossy(&b).into_owned())
 }
 
