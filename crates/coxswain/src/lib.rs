@@ -860,6 +860,9 @@ enum Run {
     ShowOutput,
 }
 
+/// A tab line as drawn: its row, and each tab's columns and number among the side's tabs.
+pub type TabHits = Option<(Rect, Vec<(u16, u16, usize)>)>;
+
 pub struct App {
     pub cfg: Config,
     keymap: HashMap<Key, Action>,
@@ -870,7 +873,7 @@ pub struct App {
     pub tabs: [coxswain_core::panel_tabs::Strip<Option<Panel>>; 2],
     /// The tab lines drawn last (a side with more than one tab): the row, and each tab's
     /// columns, for mouse hits.
-    pub tab_hits: [Option<(Rect, Vec<(u16, u16)>)>; 2],
+    pub tab_hits: [TabHits; 2],
     pub active: usize,
     pub cmdline: String,
     pub dialog: Option<Dialog>,
@@ -1214,6 +1217,8 @@ fn searcher(index: Arc<Client>) -> (mpsc::Sender<FindJob>, mpsc::Receiver<(u64, 
 enum LineKey {
     Run,
     Erase,
+    /// Ctrl+W: the last word, as in a shell (never Close tab while a command is typed).
+    EraseWord,
     Clear,
     Type(char),
     /// An editing key the line cannot use (it edits at its end only): swallowed, so Delete
@@ -1227,6 +1232,7 @@ fn line_key(key: Key, plain: Option<char>) -> Option<LineKey> {
     Some(match (key.code, plain) {
         (KeyCode::Enter, _) if bare => LineKey::Run,
         (KeyCode::Backspace, _) if bare => LineKey::Erase,
+        (KeyCode::Char('w'), _) if key.ctrl && !key.alt && !key.shift => LineKey::EraseWord,
         (KeyCode::Esc, _) => LineKey::Clear,
         (KeyCode::Delete | KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End, _) if bare => LineKey::Keep,
         (_, Some(c)) => LineKey::Type(c),
@@ -1486,6 +1492,10 @@ impl App {
                 panel.sizes.retain(|folder, _| !p.starts_with(folder));
                 stale[side] |= panel.sizes.len() < had;
             }
+            // The tabs not shown too: measured again as they are shown.
+            for hidden in self.tabs.iter_mut().flat_map(|t| t.tabs.iter_mut().flatten()) {
+                hidden.sizes.retain(|folder, _| !p.starts_with(folder));
+            }
         }
         stale
     }
@@ -1670,12 +1680,17 @@ impl App {
     }
 
     /// Another tab shown on `side`: listed again (the cursor where it was in it), its git and
-    /// sizes read, and the tabs saved.
-    fn tab_shown(&mut self, side: usize, select: Option<String>) {
+    /// sizes read afresh (what changed while it was hidden is not in its own), and, when `save`,
+    /// the tabs saved: a change to which tabs there are or their order. Only showing another
+    /// writes nothing until the app quits, so stepping through tabs never waits for state.json.
+    fn tab_shown(&mut self, side: usize, select: Option<String>, save: bool) {
+        self.panels[side].sizes.clear();
         self.load(side, select);
         self.refresh_git(&[side]);
         self.measure(side);
-        self.save_tabs();
+        if save {
+            self.save_tabs();
+        }
     }
 
     /// New, close, next, previous, move: on the active panel's tabs (`panel_tabs::Strip`).
@@ -1704,21 +1719,21 @@ impl App {
                 self.park(side);
                 self.tabs[side].open(Some(Panel::blank(dir)));
                 self.unpark(side);
-                self.tab_shown(side, name);
+                self.tab_shown(side, name, true);
             }
             Action::CloseTab => {
                 self.park(side);
                 let active = self.tabs[side].active;
                 drop(self.tabs[side].close(active));
                 self.unpark(side);
-                self.tab_shown(side, None);
+                self.tab_shown(side, None, true);
             }
             Action::NextTab | Action::PrevTab => {
                 self.park(side);
                 let moved = self.tabs[side].step(if a == Action::NextTab { 1 } else { -1 });
                 self.unpark(side);
                 if moved {
-                    self.tab_shown(side, None);
+                    self.tab_shown(side, None, false);
                 }
             }
             Action::MoveTabOther => {
@@ -1726,13 +1741,13 @@ impl App {
                 self.park(side);
                 let tab = self.tabs[side].take_active().flatten();
                 self.unpark(side);
-                self.tab_shown(side, None);
+                self.tab_shown(side, None, false);
                 if let Some(tab) = tab {
                     self.park(other);
                     self.tabs[other].open(Some(tab));
                     self.unpark(other);
                     self.active = other;
-                    self.tab_shown(other, None);
+                    self.tab_shown(other, None, true);
                 }
             }
             _ => {}
@@ -1749,7 +1764,7 @@ impl App {
         self.park(side);
         self.tabs[side].select(i);
         self.unpark(side);
-        self.tab_shown(side, None);
+        self.tab_shown(side, None, false);
     }
 
     /// Compare folders ended, when it runs: the panels it compares are no longer both shown.
@@ -1798,8 +1813,8 @@ impl App {
             if kept.tabs.len() < 2 {
                 continue;
             }
+            let Some(shown) = kept.tabs.get(kept.active) else { continue };
             let p = &mut self.panels[side];
-            let shown = &kept.tabs[kept.active];
             if (p.sort, p.reverse) != (shown.sort, shown.reverse) {
                 (p.sort, p.reverse) = (shown.sort, shown.reverse);
                 p.resort();
@@ -1926,6 +1941,10 @@ impl App {
                     self.run_cmdline()
                 }
                 LineKey::Erase => drop(self.cmdline.pop()),
+                LineKey::EraseWord => {
+                    let kept = self.cmdline.trim_end().rfind(char::is_whitespace).map_or(0, |i| i + 1);
+                    self.cmdline.truncate(kept);
+                }
                 LineKey::Clear => self.cmdline.clear(),
                 LineKey::Type(c) => self.cmdline.push(c),
                 LineKey::Keep => {}
@@ -5086,7 +5105,8 @@ impl App {
                 if let Some((archive, _)) = coxswain_core::archive::split(&dir) {
                     coxswain_core::archive::remember(&archive, &value);
                 }
-                self.cd(side, dir);
+                // The step into it was taken when it was asked for: none more (`go`).
+                self.go(side, dir);
                 self.asked_again();
             }
             Prompt::Rename(_) if value.trim().is_empty() => {}
@@ -6175,7 +6195,7 @@ impl App {
         if self.dialog.is_none()
             && let Some((side, i)) = (0..2).find_map(|side| {
                 let (row, spans) = self.tab_hits[side].as_ref()?;
-                row.contains((m.column, m.row).into()).then(|| (side, spans.iter().position(|&(a, b)| (a..b).contains(&m.column))))
+                row.contains((m.column, m.row).into()).then(|| (side, spans.iter().find(|&&(a, b, _)| (a..b).contains(&m.column)).map(|&(.., i)| i)))
             })
         {
             match (m.kind, i) {
@@ -7756,6 +7776,15 @@ mod tests {
         // Round from the last to the first.
         app.act(Action::NextTab);
         assert_eq!(app.tabs[0].active, 0);
+        // While a command is typed, Ctrl+W takes its last word, never the tab.
+        app.cmdline = "ls -l some ".into();
+        app.key_now(Key::new(KeyCode::Char('w'), true, false, false));
+        assert_eq!((app.cmdline.as_str(), app.tabs[0].len()), ("ls -l ", 2));
+        app.cmdline.clear();
+        app.key_now(Key::new(KeyCode::Char('w'), true, false, false));
+        assert_eq!(app.tabs[0].len(), 1);
+        // The terminal app names the keys terminals pass on.
+        assert_eq!(app.key_label(Action::NextTab), "Alt+PageDown");
     }
 
     /// Moving: along the tab line, to the other panel (shown there, with the focus), and a

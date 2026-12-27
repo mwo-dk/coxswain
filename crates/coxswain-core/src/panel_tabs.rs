@@ -98,6 +98,7 @@ impl History {
     /// The tab went from `from` to another folder: a step back to it, and no forward steps
     /// any more, as in a web browser.
     pub fn went(&mut self, from: &Path) {
+        self.forward.clear();
         if self.back.last().is_some_and(|b| b == from) {
             return;
         }
@@ -105,7 +106,6 @@ impl History {
         if self.back.len() > HISTORY_MAX {
             self.back.remove(0);
         }
-        self.forward.clear();
     }
 
     /// Where Back goes from `now`, which Forward then returns to.
@@ -156,41 +156,24 @@ impl Saved {
     }
 
     /// Side `side`'s tabs at a start in `start`: the tabs kept come back, and the one shown is
-    /// the one of `start` (which takes the place of the one shown before, when none was of it),
-    /// so the app starts where it is started, as it does without tabs. Tabs whose folder is
-    /// gone, or doubles another, are left out. `start`'s own order comes from its tab, when it
-    /// had one.
+    /// the first of `start` (which takes the place of the one shown before, with its order,
+    /// when none was of it), so the app starts where it is started, as it does without tabs.
+    /// Nothing is read from the disk: a tab whose folder is gone shows the folder above it once
+    /// it is shown, as a panel does.
     pub fn side(&self, side: usize, start: &Path) -> SavedSide {
-        let start_tab = |sort, reverse| SavedTab { dir: start.to_path_buf(), sort, reverse };
-        let Some(kept) = self.sides.get(side) else {
-            return SavedSide { tabs: vec![start_tab(SortKey::Name, false)], active: 0 };
+        let Some(kept) = self.sides.get(side).filter(|k| !k.tabs.is_empty()) else {
+            return SavedSide { tabs: vec![SavedTab { dir: start.to_path_buf(), sort: SortKey::Name, reverse: false }], active: 0 };
         };
-        let mut tabs: Vec<SavedTab> = Vec::new();
-        let mut active = None;
-        for (i, t) in kept.tabs.iter().enumerate() {
-            let shown = i == kept.active.min(kept.tabs.len().saturating_sub(1));
-            if t.dir == start {
-                active = Some(tabs.len());
-            } else if shown && !kept.tabs.iter().any(|o| o.dir == start) {
-                // The start folder in the place of the tab shown, with its order.
-                active = Some(tabs.len());
-                tabs.push(SavedTab { dir: start.to_path_buf(), ..t.clone() });
-                continue;
-            } else if !t.dir.is_dir() {
-                continue;
-            }
-            if tabs.iter().any(|o| o.dir == t.dir) {
-                continue;
-            }
-            tabs.push(t.clone());
-        }
-        match active {
-            Some(a) => SavedSide { tabs, active: a },
+        let mut tabs = kept.tabs.clone();
+        let active = match tabs.iter().position(|t| t.dir == start) {
+            Some(i) => i,
             None => {
-                tabs.push(start_tab(SortKey::Name, false));
-                SavedSide { active: tabs.len() - 1, tabs }
+                let shown = kept.active.min(tabs.len() - 1);
+                tabs[shown].dir = start.to_path_buf();
+                shown
             }
-        }
+        };
+        SavedSide { tabs, active }
     }
 }
 
@@ -309,32 +292,30 @@ mod tests {
 
     #[test]
     fn a_start_comes_back_around_the_folder_started_in() {
-        let root = std::env::temp_dir().join(format!("coxswain-tabs-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        let [a, b, c, start] = ["a", "b", "c", "start"].map(|n| {
-            let p = root.join(n);
-            std::fs::create_dir(&p).unwrap();
-            p
-        });
+        let p = |n: &str| PathBuf::from(format!("/k/{n}"));
+        let (a, b, c, start) = (p("a"), p("b"), p("c"), p("start"));
+        let dirs = |s: &SavedSide| s.tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>();
         let saved = Saved {
             sides: vec![SavedSide { tabs: vec![tab(&a), SavedTab { sort: SortKey::Size, ..tab(&b) }, tab(&c)], active: 1 }],
         };
         // A folder not among them takes the place of the tab shown, with its order.
         let s = saved.side(0, &start);
-        assert_eq!(s.tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>(), vec![a.clone(), start.clone(), c.clone()]);
+        assert_eq!(dirs(&s), vec![a.clone(), start.clone(), c.clone()]);
         assert_eq!((s.active, s.tabs[1].sort), (1, SortKey::Size));
         // A folder among them: that tab is shown, the others stay.
         let s = saved.side(0, &c);
         assert_eq!((s.tabs.len(), s.active), (3, 2));
-        // A folder gone is left out; a side never kept is the start folder alone.
-        std::fs::remove_dir(&a).unwrap();
-        assert_eq!(saved.side(0, &c).tabs.len(), 2);
+        // A side never kept is the start folder alone.
         assert_eq!(saved.side(1, &start), SavedSide { tabs: vec![tab(&start)], active: 0 });
-        // A kept side that says nothing of a tab shown past its end still starts in `start`.
-        let odd = Saved { sides: vec![SavedSide { tabs: vec![tab(&b)], active: 9 }] };
+        // A kept side whose shown tab is past its end, or empty, still starts in `start`.
+        let odd = Saved { sides: vec![SavedSide { tabs: vec![tab(&b)], active: 9 }, SavedSide::default()] };
         let s = odd.side(0, &start);
         assert_eq!(s.tabs[s.active].dir, start);
-        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(odd.side(1, &start).tabs, vec![tab(&start)]);
+        // Two tabs of the start folder (Ctrl+T makes them): both kept, the first shown.
+        for (tabs, first) in [(vec![tab(&a), tab(&b), tab(&a)], 0), (vec![tab(&b), tab(&a), tab(&a)], 1), (vec![tab(&a), tab(&a), tab(&b)], 0)] {
+            let s = Saved { sides: vec![SavedSide { tabs: tabs.clone(), active: 2 }] }.side(0, &a);
+            assert_eq!((dirs(&s), s.active), (tabs.iter().map(|t| t.dir.clone()).collect(), first));
+        }
     }
 }

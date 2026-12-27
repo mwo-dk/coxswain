@@ -552,9 +552,9 @@ scene("tui-tabs.png", keys=["wait:1", "C-t", "type:cd src", "Enter", "wait:0.5",
 # ---- GIFs: the first frame is saved beside as <name>.png
 scene("copy.gif", args=["/home/demo/Documents", "/home/demo/Backups"], record=5.5, setup=keep("Backups"),
       pre=["Down*12"], keys=["wait:0.5", "IC", "IC", "IC", "wait:0.5", "F5", "wait:1", "Enter", "wait:1.5"], size=(100, 22))
-scene("panels-tabs-terminal.gif", record=7.5, size=(100, 22),
-      keys=["wait:0.6", "C-t", "wait:0.7", "type:cd src", "Enter", "wait:0.8", "M-PPage", "wait:0.8", "M-NPage", "wait:0.8",
-            "M-S-PPage", "wait:0.9", "C-w", "wait:1"])
+scene("panels-tabs-terminal.gif", record=6.6, size=(100, 22),
+      keys=["wait:0.5", "C-t", "wait:0.6", "type:cd src", "Enter", "wait:0.6", "M-PPage", "wait:0.6", "M-NPage", "wait:0.6",
+            "M-S-PPage", "wait:0.7", "C-w", "wait:0.8"])
 scene("branches.gif", args=["/home/demo/projects/rocket", "/home/demo/projects/website"], record=6.5,
       keys=["wait:0.5", "M-b", "Down", "wait:0.5", "Enter", "wait:0.5", "Down", "Enter", "wait:1"], size=(100, 19))
 

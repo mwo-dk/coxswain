@@ -2319,9 +2319,12 @@ fn problem(key: &str, said: &str) -> String {
     }
 }
 
-/// Most terminals never pass on Ctrl with a punctuation mark (Ctrl+,): the terminal app shows
-/// another key of the action when it has one.
+/// Most terminals never pass on Ctrl with a punctuation mark (Ctrl+,), and send Ctrl+Tab as a
+/// plain Tab: the terminal app shows another key of the action when it has one.
 fn delivered(key: &str) -> bool {
+    if key.eq_ignore_ascii_case("ctrl+tab") || key.eq_ignore_ascii_case("ctrl+shift+tab") {
+        return false;
+    }
     let rest = key.get(..5).filter(|p| p.eq_ignore_ascii_case("ctrl+")).map(|_| &key[5..]);
     !rest.is_some_and(|r| r.chars().count() == 1 && r.chars().all(|c| c.is_ascii_punctuation()))
 }

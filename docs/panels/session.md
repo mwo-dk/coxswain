@@ -68,7 +68,8 @@ so that folder is the natural place to begin. Its tabs are kept in `state.json` 
 `terminal_tabs`, while a panel has more than one (their folders and sort orders, not the
 cursor, the marks or the history): at the next start they come back around the folder you start it in. A kept tab of that
 folder is shown; otherwise the tab that was shown takes that folder, with its sort order, and
-the other tabs come back as they were. Tabs whose folder is gone are left out. With one tab
+the other tabs come back as they were. A tab whose folder is gone shows the folder above it
+when you go to it. With one tab
 in each panel nothing is kept and a start is as it always was. Two terminal apps running at
 once: the one that quits last wins. It does read and
 write `state.json` for the notices, the hints, the tips and the versions read, so a notice shown in one app is not

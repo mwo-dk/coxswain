@@ -227,7 +227,10 @@ fn tab_line(f: &mut Frame, app: &mut App, side: usize, area: Rect) -> Rect {
     let mut spans = vec![];
     let mut hits = vec![];
     let mut x = area.x;
-    for (i, d) in dirs.iter().enumerate() {
+    // More than fit: the line starts late enough for the one shown to be on it.
+    let room = (usize::from(area.width) + 1) / (share + 1);
+    let first = (active + 1).saturating_sub(room.max(1));
+    for (i, d) in dirs.iter().enumerate().skip(first) {
         let label = format!(" {} {} ", i + 1, tab_name(d));
         let w = label.width().min(share);
         if usize::from(x - area.x) + w > usize::from(area.width) {
@@ -236,7 +239,7 @@ fn tab_line(f: &mut Frame, app: &mut App, side: usize, area: Rect) -> Rect {
         let text = if label.width() > w { format!("{} ", fit(label.trim_end(), w - 1).trim_end()) } else { label };
         let text = fit(&text, w);
         spans.push(Span::styled(text, if i == active { on } else { off }));
-        hits.push((x, x + w as u16));
+        hits.push((x, x + w as u16, i));
         x += w as u16;
         if i + 1 < n && x < area.x + area.width {
             spans.push(Span::styled("│", border));

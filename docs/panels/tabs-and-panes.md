@@ -107,6 +107,8 @@ The same tabs, keys and history, in a terminal's own way:
 - Most terminals send **Ctrl+Tab** as a plain **Tab** (which goes to the other panel), so use
   **Alt+PageDown** and **Alt+PageUp** there. A click on a tab shows it, a middle click closes
   it, and the wheel over the tab line steps through the tabs.
+- While a command is typed on the command line, **Ctrl+W** erases its last word, as in a
+  shell; it closes the tab only when the line is empty.
 - A tab not shown is read again when it is shown: the cursor comes back on the entry it was on.
 - Tabs come back after a restart, around the folder you start it in: a kept tab of that folder
   is shown, otherwise the tab that was shown takes that folder (its order kept) and the other
