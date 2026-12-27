@@ -1704,7 +1704,7 @@ impl ZstPipe {
     /// not the broken pipe.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let w = self.w.as_mut().ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
-        w.write(buf).or_else(|e| Err(self.end().err().unwrap_or(e)))
+        w.write(buf).map_err(|e| self.end().err().unwrap_or(e))
     }
 }
 
@@ -6183,7 +6183,8 @@ pub fn add_each(archive: &Path, into: &[(String, PathBuf)], password: Option<&st
     let (mut rest, tried) = (vec![], taken_in.len());
     for (i, entries) in taken_in {
         match entries.iter().find_map(|(_, n)| match n {
-            New::File(p) => File::open(p).err(),
+            // Named by the file, which may be deep in a folder that was the source.
+            New::File(p) => File::open(p).err().map(|e| io::Error::new(e.kind(), format!("{}: {e}", p.display()))),
             New::Dir(_) => None,
         }) {
             Some(bad) => each[i] = Err(bad),

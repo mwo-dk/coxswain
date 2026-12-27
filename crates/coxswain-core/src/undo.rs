@@ -3720,7 +3720,7 @@ mod tests {
         crate::archive::BEFORE_PUTTING.set(Some(Box::new(move || fs::write(&at, "late").unwrap())));
         let r = super::run(Op::Move, &[dir.clone(), d.join("b.txt")], &zip, None, &Arc::default(), |_| {});
         crate::archive::BEFORE_PUTTING.set(None);
-        assert_eq!(r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), [dir.clone()]);
+        assert_eq!(r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), std::slice::from_ref(&dir));
         assert_eq!(fs::read_to_string(&late).unwrap(), "late", "the file added meanwhile is kept");
         assert!(!d.join("b.txt").exists());
         assert_eq!(inside(&zip), ["b.txt", "dir", "dir/a.txt", "seed.txt"]);

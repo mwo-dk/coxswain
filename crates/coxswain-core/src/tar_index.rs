@@ -146,7 +146,7 @@ pub(crate) fn load(archive: &Path, work: &crate::work::Work) -> Option<std::sync
     // Only of an archive that can be read now: what a user may no longer read is not told.
     File::open(archive).ok()?;
     let file = file_for(archive)?;
-    in_slot(&LAST_LIST, |l| held(l, &file, HELD_LIST, work, |f| load_json(f)))
+    in_slot(&LAST_LIST, |l| held(l, &file, HELD_LIST, work, load_json))
 }
 
 /// What a write cut short (`.tmp`, `.seek-tmp`) left in `dir`, a day old: removed, so the count
