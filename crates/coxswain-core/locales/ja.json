@@ -327,6 +327,8 @@
  },
  "app.reading_properties": "プロパティを読み込み中…",
  "app.running": "{what} を実行中…",
+ "run.cut": "{size} で打ち切り: コマンドはさらに出力していたため終了しました",
+ "run.stopped": "停止しました",
  "app.scripts": "スクリプト",
  "app.theme": "テーマ: {name}",
  "app.unmark_files": "ファイルのマーク解除",

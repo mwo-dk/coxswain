@@ -335,6 +335,8 @@
  },
  "app.reading_properties": "Lettura delle proprietà…",
  "app.running": "Esecuzione di {what}…",
+ "run.cut": "tagliato a {size}: il comando scriveva altro ed è stato terminato",
+ "run.stopped": "Interrotto",
  "app.scripts": "Script",
  "app.theme": "Tema: {name}",
  "app.unmark_files": "Togli contrassegno ai file",

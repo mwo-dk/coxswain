@@ -339,6 +339,8 @@
  },
  "app.reading_properties": "Читання властивостей…",
  "app.running": "Виконується {what}…",
+ "run.cut": "обрізано на {size}: команда виводила більше й була завершена",
+ "run.stopped": "Зупинено",
  "app.scripts": "Скрипти",
  "app.theme": "Тема: {name}",
  "app.unmark_files": "Зняти позначку з файлів",

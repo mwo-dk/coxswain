@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Ανάγνωση ιδιοτήτων…",
  "app.running": "Εκτέλεση {what}…",
+ "run.cut": "κόπηκε στα {size}: η εντολή έγραφε κι άλλο και τερματίστηκε",
+ "run.stopped": "Διακόπηκε",
  "app.scripts": "Σενάρια",
  "app.theme": "Θέμα: {name}",
  "app.unmark_files": "Αποεπισήμανση αρχείων",

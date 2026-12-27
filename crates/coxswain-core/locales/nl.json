@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Eigenschappen lezen…",
  "app.running": "{what} uitvoeren…",
+ "run.cut": "afgekapt bij {size}: de opdracht schreef meer en is beëindigd",
+ "run.stopped": "Gestopt",
  "app.scripts": "Scripts",
  "app.theme": "Thema: {name}",
  "app.unmark_files": "Bestanden demarkeren",

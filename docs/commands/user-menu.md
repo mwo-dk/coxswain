@@ -230,7 +230,7 @@ too (Windows 10 and later): `command = "tar -czf ..\\folder.tar.gz ."`.
 - **Running:** the same as a line typed on the [command line](command-line.md#what-you-see). In the
   terminal app the panels step aside, the terminal shows `folder> command` and its output, and
   with `wait = true` it ends with `-- press Enter --`. In the desktop app the status line says
-  *Running git status…* and the preview pane then shows the output under the label and *Command output*.
+  *Running git status… · Esc stops* (**Esc** or **Stop** ends it) and the preview pane then shows the output under the label and *Command output*.
   An entry without `wait` that prints nothing (*Open a terminal here*) shows no output.
 - **Add your own command…:** the terminal app steps aside for the editor and comes back when it
   closes; the desktop app starts the editor in its own window.

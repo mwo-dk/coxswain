@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Eigenschaften werden gelesen …",
  "app.running": "{what} wird ausgeführt …",
+ "run.cut": "bei {size} abgeschnitten: der Befehl gab mehr aus und wurde beendet",
+ "run.stopped": "Angehalten",
  "app.scripts": "Skripte",
  "app.theme": "Design: {name}",
  "app.unmark_files": "Dateien entmarkieren",

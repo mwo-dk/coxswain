@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Atribuutide lugemine…",
  "app.running": "Käivitamine: {what}…",
+ "run.cut": "lõigatud {size} juures: käsk kirjutas rohkem ja lõpetati",
+ "run.stopped": "Peatatud",
  "app.scripts": "Skriptid",
  "app.theme": "Kujundus: {name}",
  "app.unmark_files": "Eemalda failide märgistus",

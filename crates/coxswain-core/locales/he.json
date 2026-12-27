@@ -335,6 +335,8 @@
  },
  "app.reading_properties": "קריאת מאפיינים…",
  "app.running": "מריץ את {what}…",
+ "run.cut": "נחתך ב־{size}: הפקודה הדפיסה עוד והופסקה",
+ "run.stopped": "נעצר",
  "app.scripts": "סקריפטים",
  "app.theme": "ערכת נושא: {name}",
  "app.unmark_files": "ביטול סימון קבצים",

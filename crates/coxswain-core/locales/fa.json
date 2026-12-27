@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "در حال خواندن ویژگی‌ها…",
  "app.running": "در حال اجرای {what}…",
+ "run.cut": "در {size} بریده شد: فرمان بیشتر می‌نوشت و پایان داده شد",
+ "run.stopped": "متوقف شد",
  "app.scripts": "اسکریپت‌ها",
  "app.theme": "پوسته: {name}",
  "app.unmark_files": "برداشتن علامت فایل‌ها",

@@ -335,6 +335,8 @@
  },
  "app.reading_properties": "Nolasa rekvizītus…",
  "app.running": "Palaiž: {what}…",
+ "run.cut": "apgriezts pie {size}: komanda izvadīja vairāk un tika pārtraukta",
+ "run.stopped": "Apturēts",
  "app.scripts": "Skripti",
  "app.theme": "Motīvs: {name}",
  "app.unmark_files": "Noņemt failu atzīmes",

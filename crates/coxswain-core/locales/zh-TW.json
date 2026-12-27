@@ -298,6 +298,8 @@
  },
  "app.reading_properties": "正在讀取內容…",
  "app.running": "正在執行 {what}…",
+ "run.cut": "已在 {size} 處截斷：指令仍在輸出，已被結束",
+ "run.stopped": "已停止",
  "app.scripts": "指令碼",
  "app.theme": "主題：{name}",
  "app.unmark_files": "取消標記檔案",

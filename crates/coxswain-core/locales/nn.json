@@ -331,6 +331,8 @@
  },
  "app.reading_properties": "Les eigenskapar…",
  "app.running": "Køyrer {what}…",
+ "run.cut": "kutta ved {size}: kommandoen skreiv meir og vart avslutta",
+ "run.stopped": "Stoppa",
  "app.scripts": "Skript",
  "app.theme": "Tema: {name}",
  "app.unmark_files": "Fjern merking av filer",
