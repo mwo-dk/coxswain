@@ -181,12 +181,36 @@ form.
 | `xargs`, `at`, `sed`, `awk` and the other names above even as text (`grep at %f`, `grep sed %f`) | every word counts as a possible program, so nothing in front of one hides it | `grep '[a]t' %f`, `grep '[s]ed' %f` |
 | On a command whose program is named by a variable, a substitution or a pattern (`$X %f`, `/bin/s* %f`) | which program runs cannot be told | the program's own name |
 | A terminal's one word after `-e` (`xterm -e %f`, `xterm -e "vim %f"`) | the terminal hands that word to a shell | `xterm -e vim %f` |
+| Written into a pipe to a program that reads what comes in as code, or as names that may be options: a shell or an interpreter with no script of its own (`echo %f \| sh`, `echo %f \| python3`), `xargs`, `sqlite3`, `psql`, `mysql`, `m4`, `bc`, `ed`, `tar -T` or `--files-from` (`ls %d \| tar -T - -cf x.tar`), or a loop or group after the pipe (`echo %f \| while read f; do …`); every command of the pipe before that program counts | the program reads the name, or a name in the folder, as code or as an option (a file named `--to-command=…` makes tar run it) | `tar -cf x.tar %s`, `find %d -print0 \| xargs -0 …` in a script, or `\| sh script.sh` |
+| The value of an option that runs it or reads it as code: `man -P`, `rg --pre` and `--hostname-bin`, `sort --compress-program`, tar's `-I`, `-F`, `--to-command`, `--use-compress-program`, `--info-script`, `--new-volume-script`, `--rsh-command`, `--rmt-command` and `--checkpoint-action` (also `-I` or `-F` in a cluster, `tar xIf`), `zip -TT`, `bat --pager`, `scp -S` and `-o`, `rsync -e`, `--rsh` and `--rsync-path`, `git -c`, `-x`, `--exec` and `--extcmd`, `entr -s`, `nix-shell --run`, `psql -c`, `mysql -e`, `sqlite3 -cmd`, `R -e`, `julia -e`; Vim's `-c`, `--cmd`, `--remote-send`, `--remote-expr` and a `+command` (`vim "+e %f"`, also `less +…`); Emacs's `--eval`, `--execute`, `--funcall` and `-f`, emacsclient's `-e` and every word after it; a long option counts shortened too (`emacs --eva %f`, `man --pag %f`) | the program runs the name or reads it as code | the name as a plain argument: `vim %f`, `emacs %f`, `vim +10 %f` |
+| In sqlite3's SQL after the database (`sqlite3 x.db %f`), after `python3 -m timeit`, and on a `make` command but after `-f`, `-C` or `-I` (`make %f`, `make FILE=%f`) | sqlite3 and timeit run it; make hands its targets and variables to the shell in its rules | `sqlite3 %f`, `make -f %f`, `make -C %d` |
+| In a variable: set before a command or on its own (`FILE=%f make`, `x=%f; sh -c "$x"`, `LESSOPEN=%f less x`), with `env NAME=%f`, or with `export` | the shell or the program reads the variable again where it is used | the name as an argument: `./script.sh %f` |
+| Anywhere on a command of `tmux`, `screen`, `sg` or `gxargs`, and `gfind -exec` | they run what they are given through a shell | a script: `./script.sh %f` |
+
+`. %f` and `source %f` read the file into the line's own shell, as you asked; the name comes as
+`./name`, so no file of that name on your PATH is read instead.
 
 Fixed code after `sh -c '…'`, with the names after it, is fine: `sh -c 'vim "$1"' _ %f` hands
 the name to the code as `$1`. The safe form for anything else is a script of your own, run as
 `./script.sh %f`. `%%` may stand anywhere (`printf '%%s\n' %f`). On Windows an entry with a
 placeholder inside its own `"…"` does not run (cmd.exe would expand a `%PATH%` in the name
 there), except `%d`, which is `.`.
+
+**An entry trusts the folder it runs in, as running its command there by hand would.** The rules
+above cover the names Coxswain puts in for `%f`, `%d` and `%s`. They cannot cover what the shell
+or a program finds in the folder by itself:
+
+- **Names the folder lists itself.** A pattern (`tar czf x.tgz *`, `rm *`), a substitution
+  (`for f in $(ls)`) or a program that reads a listing (`ls | tar -T -`) gets the folder's names
+  as the shell or that program sees them, and a file named `--checkpoint-action=exec=…` or
+  `-rf` is then an option. Coxswain refuses a placeholder written into such a pipe (above), but
+  not a line without one. Write `./*` for the folder's files (`tar czf x.tgz ./*`), put `--`
+  before the names where the program takes it, and use `find . -print0 | xargs -0 …` in a
+  script for a listing.
+- **What the folder configures.** A tool run in the folder (`git -C %d …`, `make`, an editor, a
+  build tool) runs what the folder sets up: git runs the repository's hooks and its configured
+  filters, `make` reads its makefile, an editor its modelines. No file name is involved, and no
+  rule can tell. Run such an entry only in folders you trust, as you would the tool by hand.
 
 ## Ready-made entries to copy
 
@@ -369,9 +393,10 @@ be read as code*, with the safe form. Write `git diff -- %f`, not `git diff -- '
 #### Why does my entry say a name would be read as code?
 
 The placeholder stands where the shell, or a program the entry names, would run the name: inside
-`'…'`, `$(…)` or a here-document, as code for `sh -c`, `eval` or an interpreter, or on a command
-of `xargs`, `watch`, `ssh`, `su`, `sudo -s`, `find -exec`, `env -S`, `at`, `batch`, `parallel` or a
-terminal's `-e`. A file named `$(touch x)` would run `touch x` there. Hand the name to the program
+`'…'`, `$(…)` or a here-document, as code for `sh -c`, `eval` or an interpreter, on a command
+of `xargs`, `watch`, `ssh`, `su`, `sudo -s`, `find -exec`, `env -S`, `at`, `batch`, `parallel`,
+`tmux` or a terminal's `-e`, in a pipe to `sh` or `tar -T`, as the value of an option that runs
+it (`man -P`, `vim -c`, `emacs --eval`), or in a variable (`FILE=%f make`). A file named `$(touch x)` would run `touch x` there. Hand the name to the program
 as an argument (`vim %f`), to fixed code as `sh -c 'vim "$1"' _ %f`, or write a script and run it
 as `./script.sh %f`. See the table under [Your own entries](#your-own-entries).
 
