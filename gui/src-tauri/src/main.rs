@@ -237,7 +237,8 @@ struct UiConfig {
 }
 
 /// The part of `UiConfig` no setting changes, nor the language: tables, endings, where things
-/// are, and what is installed (looked up along PATH). Sent once; the page keeps it.
+/// are, and whether video and sound can play here (looked up only when `get_config` is asked). Sent
+/// once; the page keeps it.
 #[derive(Serialize)]
 struct UiFixed {
     /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
@@ -342,7 +343,7 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
     // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::now();
-    ui_from(&cfg, ctx.pick.as_ref(), language_was, || UiFixed {
+    ui_from(&cfg, ctx.pick.as_ref(), coxswain_core::i18n::language(), language_was, || UiFixed {
         builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
         start: ctx.start.clone(),
         duplicates: ctx.duplicates.clone(),
@@ -382,9 +383,9 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
     })
 }
 
-/// The page's config from `cfg`; `fixed` makes what stays as it is, asked for only in the whole
-/// config (no `language_was`).
-fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language_was: Option<&str>, fixed: impl FnOnce() -> UiFixed) -> Res<UiConfig> {
+/// The page's config from `cfg` in `language`; `fixed` makes what stays as it is, asked for only
+/// in the whole config (no `language_was`).
+fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language: &'static str, language_was: Option<&str>, fixed: impl FnOnce() -> UiFixed) -> Res<UiConfig> {
     let server_url = coxswain_core::settings::server_url(&cfg.search);
     let themes = cfg
         .themes
@@ -394,7 +395,6 @@ fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language_w
             (name.clone(), slots)
         })
         .collect();
-    let language = coxswain_core::i18n::language();
     Ok(UiConfig {
         keymap: cfg.keymap()?.into_iter().map(|(k, a)| (k.to_string(), a.name())).collect(),
         scripts_dir: coxswain_core::user_menu::scripts_dir(),
@@ -4076,7 +4076,7 @@ mod tests {
         let cfg = Config::default();
         let language = coxswain_core::i18n::language();
         let catalogue = serde_json::to_vec(&coxswain_core::i18n::catalogue(language)).unwrap().len();
-        let change = serde_json::to_vec(&ui_from(&cfg, None, Some(language), || unreachable!("asked only for the whole config")).unwrap()).unwrap();
+        let change = serde_json::to_vec(&ui_from(&cfg, None, language, Some(language), || unreachable!("asked only for the whole config")).unwrap()).unwrap();
         let change_text = String::from_utf8_lossy(&change);
         assert!(!change_text.contains("\"strings\"") && !change_text.contains("\"viewer_rules\""), "no texts, nothing fixed");
         assert!(change.len() * 4 < catalogue, "a change is {} bytes, the catalogue {catalogue}", change.len());
