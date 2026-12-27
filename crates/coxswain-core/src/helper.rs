@@ -107,6 +107,14 @@ enum Request {
         question: String,
         sources: Vec<(PathBuf, String)>,
     },
+    /// The built-in chat model does `system`'s task on `user`'s text (the guide translated):
+    /// the result comes in pieces, as an answer does.
+    Instruct {
+        model: String,
+        cpu: bool,
+        system: String,
+        user: String,
+    },
     /// Let the built-in chat model go now, freeing its memory.
     Unload,
     /// Transcribe these files (folders: the files with speech in them), in the background.
@@ -1034,6 +1042,20 @@ fn answer(
                 }
                 Reply::Answered { error: done.err() }
             }
+            Request::Instruct { model, cpu, system, user } => {
+                let mut gone = false;
+                let done = match crate::chat::of(&model) {
+                    Some(m) => crate::chat::instruct(&m, cpu, &system, &user, |text| {
+                        gone = send(&mut out, &Reply::Piece { text: text.into() }).is_err();
+                        !gone
+                    }),
+                    None => Err(format!("no built-in model {model}")),
+                };
+                if gone {
+                    return Ok(());
+                }
+                Reply::Answered { error: done.err() }
+            }
             Request::Status => Reply::Status({
                 let Costly {
                     texts,
@@ -1266,10 +1288,10 @@ impl Client {
         }
     }
 
-    /// Ask's answer, piece by piece to `piece` (false stops it). The built-in model answers in
-    /// the helper, on a line of its own, so that every app shares one copy of it in memory and
-    /// the app's other questions go on meanwhile; here when there is no helper. A server's
-    /// model is asked from here.
+    /// Ask's answer, piece by piece to `piece` (false stops it). The built-in model answers only
+    /// in the helper, on a line of its own, so that every app shares one copy of it in memory,
+    /// the app's other questions go on meanwhile, and a model file that brings its process down
+    /// takes the helper with it, never the app (#1872). A server's model is asked from here.
     pub fn answer(
         &self,
         cfg: &SearchConfig,
@@ -1280,35 +1302,69 @@ impl Client {
     ) -> Result<(), String> {
         // Both apps show what the model says as it is: never an escape a terminal obeys.
         let mut piece = |text: &str| piece(&crate::meaning::printable(text));
-        let line = (crate::chat::of(&cfg.ask_model).is_some() && !self.on_own())
-            .then(|| self.connect())
-            .flatten();
-        let Some((mut from, mut to)) = line else {
+        // A question about code goes to the model for code, when one is set.
+        let model = crate::ask::code_model(cfg, question, sources).unwrap_or_else(|| cfg.ask_model.clone());
+        if crate::chat::of(&model).is_none() {
             return crate::meaning::ask(cfg, earlier, question, sources, piece);
-        };
+        }
         let ask = Request::Ask {
-            model: cfg.ask_model.clone(),
+            model,
             cpu: cfg.meaning_device == "cpu",
             think: cfg.ask_think,
             earlier: earlier.to_vec(),
             question: question.into(),
             sources: sources.to_vec(),
         };
-        let mut text = serde_json::to_string(&ask).map_err(|e| e.to_string())?;
+        self.in_helper(&ask, &mut piece)
+    }
+
+    /// `system`'s task done on `user`'s text by Ask's chat model, piece by piece to `piece`
+    /// (false stops it): the built-in one in the helper alone, as `answer`; a server's from here.
+    pub fn instruct(
+        &self,
+        cfg: &SearchConfig,
+        system: &str,
+        user: &str,
+        mut piece: impl FnMut(&str) -> bool,
+    ) -> Result<(), String> {
+        if crate::chat::of(&cfg.ask_model).is_none() {
+            return crate::meaning::instruct(cfg, system, user, piece);
+        }
+        let instruct = Request::Instruct {
+            model: cfg.ask_model.clone(),
+            cpu: cfg.meaning_device == "cpu",
+            system: system.into(),
+            user: user.into(),
+        };
+        self.in_helper(&instruct, &mut piece)
+    }
+
+    /// `request` to the built-in chat model in the helper, on a line of its own, its pieces to
+    /// `piece`. With no helper to be had, or one that stops half-way, the user is told so; the
+    /// next question dials again, which starts a helper when none runs (`connect`). Never in
+    /// this app's process.
+    fn in_helper(&self, request: &Request, piece: &mut dyn FnMut(&str) -> bool) -> Result<(), String> {
+        let Some((mut from, mut to)) = self.connect() else {
+            return Err(crate::t!("ask.helper_none"));
+        };
+        let mut text = serde_json::to_string(request).map_err(|e| e.to_string())?;
         text.push('\n');
+        let stopped = |_| crate::t!("ask.helper_stopped");
         // Pieces come at least between parts of the prompt, seconds apart on a slow CPU.
         to.set_read_timeout(Some(Duration::from_secs(600)))
-            .map_err(|e| e.to_string())?;
-        to.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+            .map_err(stopped)?;
+        to.write_all(text.as_bytes()).map_err(stopped)?;
         loop {
             let mut line = String::new();
-            if from.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+            if from.read_line(&mut line).map_err(stopped)? == 0 {
                 return Err(crate::t!("ask.helper_stopped"));
             }
-            match serde_json::from_str(&line).map_err(|e| e.to_string())? {
-                Reply::Piece { text } if piece(&text) => {}
-                Reply::Piece { .. } => return Ok(()),
-                Reply::Answered { error } => return error.map_or(Ok(()), Err),
+            match serde_json::from_str(&line) {
+                Ok(Reply::Piece { text }) if piece(&text) => {}
+                Ok(Reply::Piece { .. }) => return Ok(()),
+                Ok(Reply::Answered { error }) => return error.map_or(Ok(()), Err),
+                // A line cut short by the helper's end reads as no reply at all.
+                Err(_) if !line.ends_with('\n') => return Err(crate::t!("ask.helper_stopped")),
                 _ => return Err(crate::t!("ask.helper_odd_reply")),
             }
         }
@@ -1387,18 +1443,16 @@ impl Client {
         self.ask(&Request::Forget);
     }
 
-    /// The built-in chat model is let go, in the helper and in this app.
+    /// The built-in chat model is let go in the helper, the one place it runs.
     pub fn unload(&self) {
-        crate::chat::unload();
         self.ask(&Request::Unload);
     }
 
-    /// What is loaded of the built-in models: in the helper, else in this app.
+    /// What is loaded of the built-in models, in the helper.
     pub fn loaded(&self) -> crate::models::Loaded {
         let st = self.status();
-        let mine = crate::chat::loaded().map(|(id, metal)| (id.to_string(), metal));
         crate::models::Loaded {
-            chat: st.chat_loaded.or(mine),
+            chat: st.chat_loaded,
             meaning: st.meaning_runs,
         }
     }
@@ -1984,6 +2038,85 @@ mod tests {
         .unwrap();
         eprintln!("{answer}\n-- {pieces} pieces in {:.1?}", start.elapsed());
         assert!(answer.contains("40") && pieces > 3, "{answer}");
+    }
+
+    /// A helper as `serve_in` is to an app, for one app's line: it holds the lock, says hello
+    /// and takes one built-in question. `die`: it sends a piece of the answer and ends, as a
+    /// helper that candle brought down; else it answers in full. No model is loaded.
+    fn questioned_helper(dir: &Path, die: bool) {
+        let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
+        lock.try_lock().unwrap();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let (token, proof) = (token(), token());
+        let addr = dir.join("index.addr");
+        std::fs::write(&addr, format!("{}\n{token}\n{proof}\n", listener.local_addr().unwrap().port())).unwrap();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut out = stream.try_clone().unwrap();
+            let mut from = BufReader::new(stream);
+            let mut line = String::new();
+            from.read_line(&mut line).unwrap();
+            assert!(matches!(serde_json::from_str(&line).unwrap(), Request::Hello { .. }), "{line}");
+            send(&mut out, &Reply::Hello { same: true, newer: None, proof: Some(proof) }).unwrap();
+            line.clear();
+            from.read_line(&mut line).unwrap();
+            assert!(matches!(serde_json::from_str(&line).unwrap(), Request::Ask { .. }), "{line}");
+            send(&mut out, &Reply::Piece { text: "The rocket ".into() }).unwrap();
+            if !die {
+                send(&mut out, &Reply::Piece { text: "is Kestrel.".into() }).unwrap();
+                send(&mut out, &Reply::Answered { error: None }).unwrap();
+            }
+            // Gone as a process that ended is: its address, its line and its lock.
+            let _ = std::fs::remove_file(&addr);
+            let _ = out.shutdown(std::net::Shutdown::Both);
+            drop(lock);
+        });
+    }
+
+    /// The built-in chat model is never asked in the app (#1872): a helper that ends half-way
+    /// through an answer is reported, the next question starts a helper again and is
+    /// answered, and with no helper to be had Ask says so instead of loading the model here.
+    #[test]
+    fn a_helper_that_dies_in_an_answer_is_reported_and_started_again() {
+        let d = tree("dies");
+        let dir = d.join("cache");
+        let search = SearchConfig { ask_model: crate::chat::MODELS[0].key(), ..config(&d) };
+        let sources = [(PathBuf::from("plan.md"), "The rocket is called Kestrel.".to_string())];
+        let starts = Arc::new(AtomicUsize::new(0));
+        let c = {
+            let (starts, dir) = (starts.clone(), dir.clone());
+            // The first helper dies in its answer; the one started after it answers.
+            Client::with(Some(dir.clone()), &search, move |n| {
+                if n == 0 {
+                    let died = starts.fetch_add(1, Ordering::SeqCst) == 0;
+                    questioned_helper(&dir, died);
+                }
+            })
+        };
+        let ask = |c: &Client| {
+            let mut said = String::new();
+            let done = c.answer(&search, &[], "What is the rocket called?", &sources, |t| {
+                said.push_str(t);
+                true
+            });
+            (done, said)
+        };
+        let (done, said) = ask(&c);
+        assert_eq!(done, Err(crate::t!("ask.helper_stopped")), "{said}");
+        assert_eq!(said, "The rocket ");
+        // The dead helper's lock goes with it; the next question starts another.
+        let (done, said) = ask(&c);
+        assert_eq!(done, Ok(()));
+        assert_eq!(said, "The rocket is Kestrel.");
+        assert_eq!(starts.load(Ordering::SeqCst), 2);
+        assert_eq!(crate::chat::loaded(), None, "the model loaded in the app");
+
+        // No helper to be had: said, and nothing runs here.
+        let none = Client::with(None, &search, |_| {});
+        let (done, _) = ask(&none);
+        assert_eq!(done, Err(crate::t!("ask.helper_none")));
+        assert_eq!(crate::chat::loaded(), None, "the model loaded in the app");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// The program the helper runs, written again or put in its place by an update, or gone, is

@@ -42,7 +42,7 @@ One entry per folder in the cache folder's `models` folder, those in use first:
 | What it is for | *for Ask*, *for search by meaning*, *for transcripts of speech*, *an unfinished download*, *an older version*, *not one of Coxswain's models* | Leftovers are never in use |
 | Size | *8.4 GB* | On the disk, all its files |
 | In use | *in use* / *not in use* | `ask_model` names it, or search by meaning is on with the built-in model, or (*Whisper*) `[search] whisper` is on |
-| Loaded | *loaded on the CPU, about 8.4 GB of memory*, *loaded on the GPU (Metal)*, *not loaded* | Whether the search helper (or the app, without a helper) holds it now, and where |
+| Loaded | *loaded on the CPU, about 8.4 GB of memory*, *loaded on the GPU (Metal)*, *not loaded* | Whether the search helper holds it now, and where |
 | Last used | *last used 2026-10-08*, *not used yet* | When it was last loaded or asked |
 | Folder | `~/.cache/coxswain/models/qwen3-14b-a04a82c4`; one you named: `hf--owner--repository--file.gguf--` (`hfe--owner--repository--` for the vectors' model, `hfw--owner--repository--file.bin--` for Whisper) and eight characters of its revision | With **Show in panel** (desktop) or **Enter** (terminal) |
 

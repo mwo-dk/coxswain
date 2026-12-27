@@ -584,9 +584,11 @@ pub fn model(cfg: &crate::config::SearchConfig) -> Option<String> {
 /// The page `path` translated into `lang` by Ask's chat model, section by section: a section's
 /// number and its text so far to `shown` as it grows ("" only asks whether to go on); it returns
 /// false to stop (then nothing is kept). Every section's translation when done. Kept once whole
-/// (`cached`). The caller has asked the user when the model is not on this machine.
+/// (`cached`). The caller has asked the user when the model is not on this machine. A built-in
+/// model translates in the search `helper`, as it answers there.
 pub fn translate(
     cfg: &crate::config::SearchConfig,
+    helper: &crate::helper::Client,
     path: &str,
     lang: &str,
     shown: impl FnMut(usize, &str) -> bool,
@@ -597,7 +599,7 @@ pub fn translate(
     let system = instructions(&name);
     let english = sections(path);
     let english: Vec<&str> = english.iter().map(|s| s.text).collect();
-    let Some(done) = by_section(&english, |piece, word| crate::meaning::instruct(cfg, &system, piece, word), shown)? else {
+    let Some(done) = by_section(&english, |piece, word| helper.instruct(cfg, &system, piece, word), shown)? else {
         return Ok(None);
     };
     if let (Some(dir), Some(at)) = (guide_cache(), cached_at(path, lang, &model)) {

@@ -392,8 +392,9 @@
   "one": "{n} utdrag",
   "other": "{n} utdrag"
  },
+ "ask.helper_none": "den innebygde chatmodellen kjører bare i søkehjelperen, som ikke startet: spør igjen om et øyeblikk",
  "ask.helper_odd_reply": "søkehjelperen svarte noe annet",
- "ask.helper_stopped": "søkehjelperen stoppet",
+ "ask.helper_stopped": "søkehjelperen stoppet under svaret: spør igjen, så starter den på nytt",
  "ask.poor_cpu": "{model} kjører på prosessoren her: omtrent {seconds} s til første ord.",
  "ask.poor_cpu_unknown": "{model} kjører på prosessoren her, sakte.",
  "ask.poor_none": "En modellserver på et grafikkort svarer langt raskere: Sett opp… finner en.",
