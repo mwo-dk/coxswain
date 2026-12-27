@@ -1144,9 +1144,16 @@ impl MadeDir {
     fn keep_and_set(&self, src: &Path) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         let (f, m) = self.open()?;
-        // The original's attributes read through its own handle, not followed.
-        let from = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(src).ok();
-        let cut = keep_on(&self.meta, src, from.as_ref(), Onto::Handle(&f));
+        use std::os::unix::fs::MetadataExt;
+        // The original's attributes read through its own handle, not followed, and only while it
+        // is the folder moved: another user's folder put at its name gives nothing.
+        let from = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+            .open(src)
+            .ok()
+            .filter(|from| from.metadata().is_ok_and(|n| (n.dev(), n.ino()) == (self.meta.dev(), self.meta.ino())));
+        let cut = keep_on(&self.meta, from.as_ref(), Onto::Handle(&f));
         self.give(&f, &m, Some(0o7777), cut)
     }
 
@@ -1536,7 +1543,7 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::
         // A move's owner, group and extended attributes, while it is still this user's alone
         // and has no name but its passing one.
         #[cfg(unix)]
-        let cut = if moving { keep_on(meta, src, Some(&from), Onto::Handle(&out)) } else { Cut::Nothing };
+        let cut = if moving { keep_on(meta, Some(&from), Onto::Handle(&out)) } else { Cut::Nothing };
         // The original's date, through the copy's own handle, never by its name; where the
         // disk refuses one (some shares), the copy stands undated, as before.
         if let Ok(t) = meta.modified() {
@@ -1559,11 +1566,13 @@ fn file_mode(meta: &fs::Metadata, cut: Cut) -> u32 {
     cut_mode(std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777, cut)
 }
 
-/// `mode` with its group's bits cut to what others get: for a copy whose group did not come over
-/// (`keep_on`), whose group bits would otherwise open it to another group.
+/// `mode` with its group's and others' bits both cut to what both got: for a copy whose group did
+/// not come over (`keep_on`). Its group bits would otherwise open it to another group, and others'
+/// bits above the group's to the original's group, which its mode kept out (`0705`).
 #[cfg(unix)]
 fn narrowed(mode: u32) -> u32 {
-    mode & !0o070 | mode & 0o070 & (mode & 0o007) << 3
+    let both = mode & (mode >> 3) & 0o007;
+    mode & !0o077 | both << 3 | both
 }
 
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
@@ -1604,7 +1613,7 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool) -> io
         out.set_len(end)?;
         // A move's owner, group and extended attributes, as `copy_whole` gives them.
         #[cfg(unix)]
-        let cut = if moving { keep_on(meta, src, Some(&from), Onto::Handle(&out)) } else { Cut::Nothing };
+        let cut = if moving { keep_on(meta, Some(&from), Onto::Handle(&out)) } else { Cut::Nothing };
         if moving {
             sync_file(&out)?;
         }
@@ -2044,8 +2053,8 @@ thread_local! {
 /// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
 /// `onto`: its owner and group (only root may give a file away; a user keeps a group they are
 /// in), then its extended attributes (ACLs and labels among them), each where the disk and the
-/// user's rights allow. Read from `from`, the original's open handle, when there is one, else
-/// from `src` itself, a link not followed. The owner first: a change of owner takes set-user and
+/// user's rights allow. Read from `from`, the original's open handle; without one (a link, or a
+/// folder no longer the one moved) none, and its mode is cut to its owner's. The owner first: a change of owner takes set-user and
 /// set-group bits and a file's capabilities away, and an ACL set while the copy still had this
 /// user's group would give that group the original's group's rights. A file's or folder's mode
 /// is set after this by the caller, which a copy gets while it is still this user's alone
@@ -2058,7 +2067,7 @@ thread_local! {
 /// carried (FreeBSD, NetBSD and illumos keep ACLs outside extended attributes; a disk refuses
 /// it). So the copy is never wider than its original. Nothing for a link.
 #[cfg(unix)]
-fn keep_on(meta: &fs::Metadata, src: &Path, from: Option<&fs::File>, onto: Onto) -> Cut {
+fn keep_on(meta: &fs::Metadata, from: Option<&fs::File>, onto: Onto) -> Cut {
     use std::os::unix::fs::MetadataExt;
     REFUSED.with_borrow_mut(|kept| {
         let mut once = Refused::default();
@@ -2089,15 +2098,12 @@ fn keep_on(meta: &fs::Metadata, src: &Path, from: Option<&fs::File>, onto: Onto)
             }
         }
         let Onto::Handle(f) = onto else { return Cut::Nothing };
+        let Some(from) = from else { return Cut::ToOwner };
         let grouped = f.metadata().is_ok_and(|now| now.gid() == meta.gid());
         // An ACL set on a copy of another group would give that group the original's group's
         // rights at once: only once the group came over.
-        let acl_came = !refused.list.contains(&meta.dev()) && give_attributes(refused, meta, &copy, src, from, f, grouped);
-        use std::os::fd::AsRawFd;
-        let has_acl = match from {
-            Some(from) => acl_fd(from.as_raw_fd()),
-            None => acl(src),
-        };
+        let acl_came = !refused.list.contains(&meta.dev()) && give_attributes(refused, meta, &copy, from, f, grouped);
+        let has_acl = has_acl(from);
         if has_acl && !acl_came {
             Cut::ToOwner
         } else if !grouped {
@@ -2113,7 +2119,7 @@ fn keep_on(meta: &fs::Metadata, src: &Path, from: Option<&fs::File>, onto: Onto)
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Cut {
     Nothing,
-    /// Its group did not: the group gets no more than others (`narrowed`).
+    /// Its group did not: group and others get only what both got (`narrowed`).
     Group,
     /// Its original's ACL did not, which may have kept a group or a user out by a deny entry
     /// the bits cannot show: its owner's bits alone.
@@ -2130,18 +2136,31 @@ fn cut_mode(mode: u32, cut: Cut) -> u32 {
     }
 }
 
-/// `keep_on`'s extended attributes of the original (`meta`), read from `from` (else `src`, not
-/// followed) and set through the copy's handle `onto` (`copy` its metadata); what the disks
-/// refuse noted in `refused`. Linux's ACLs (`system.posix_acl_*`) only when `acl` (the group
-/// came over). Whether its ACL (`system.posix_acl_access`) was set.
+/// Whether the original open as `from` has an ACL beyond its mode; not knowing counts as one.
+/// On Linux asked of the handle itself, which needs no /proc.
 #[cfg(unix)]
-fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metadata, src: &Path, from: Option<&fs::File>, onto: &fs::File, acl: bool) -> bool {
+fn has_acl(from: &fs::File) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use xattr::FileExt;
+        match from.get_xattr("system.posix_acl_access") {
+            Ok(v) => v.is_some(),
+            Err(e) => !unsupported(&e),
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    acl_fd(std::os::fd::AsRawFd::as_raw_fd(from))
+}
+
+/// `keep_on`'s extended attributes of the original (`meta`), read from its handle `from` and set
+/// through the copy's handle `onto` (`copy` its metadata); what the disks refuse noted in
+/// `refused`. ACLs (`system.posix_acl_*`, an NFSv4 client's `system.nfs4_acl`, `system.richacl`)
+/// only when `acl` (the group came over). Whether its POSIX ACL (`system.posix_acl_access`) was set.
+#[cfg(unix)]
+fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metadata, from: &fs::File, onto: &fs::File, acl: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
     use xattr::FileExt;
-    let names = match from {
-        Some(f) => f.list_xattr(),
-        None => xattr::list(src),
-    };
+    let names = from.list_xattr();
     let mut acl_set = false;
     match names {
         Err(e) if unsupported(&e) => {
@@ -2150,7 +2169,7 @@ fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metada
         Err(_) => {}
         Ok(names) => {
             for n in names {
-                let is_acl = n.as_encoded_bytes().starts_with(b"system.posix_acl_");
+                let is_acl = n.as_encoded_bytes().starts_with(b"system.posix_acl_") || n == "system.nfs4_acl" || n == "system.richacl";
                 if is_acl && !acl {
                     continue;
                 }
@@ -2158,11 +2177,7 @@ fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metada
                 if refused.set.contains(&space) {
                     continue;
                 }
-                let value = match from {
-                    Some(f) => f.get_xattr(&n),
-                    None => xattr::get(src, &n),
-                };
-                let Ok(Some(v)) = value else { continue };
+                let Ok(Some(v)) = from.get_xattr(&n) else { continue };
                 match onto.set_xattr(&n, &v) {
                     Ok(()) => acl_set |= n == "system.posix_acl_access",
                     Err(e) if unsupported(&e) => {
@@ -2195,11 +2210,11 @@ fn link_chown(_: &fs::File, _: Option<u32>, _: Option<u32>) -> io::Result<()> {
 /// What a rename keeps of a link a move made at `to` (`meta` its original's): given through a
 /// handle on the link itself, opened without following it and found to be a link, never by its
 /// name, which another user may have swapped meanwhile for a second name of another file. Its
-/// owner and group on Linux, Android and FreeBSD (`O_PATH`), those and its extended attributes
-/// on macOS (`O_SYMLINK`). Elsewhere (NetBSD, OpenBSD, illumos) no handle reaches a link: it
-/// keeps the owner the move gave it.
+/// owner and group on Linux, Android and FreeBSD (`O_PATH`) and macOS (`O_SYMLINK`); no extended
+/// attributes. Elsewhere (NetBSD, OpenBSD, illumos) no handle reaches a link: it keeps the owner
+/// the move gave it.
 #[cfg(unix)]
-fn keep_link(meta: &fs::Metadata, src: &Path, to: &Path) {
+fn keep_link(meta: &fs::Metadata, to: &Path) {
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_vendor = "apple"))]
     use std::os::unix::fs::OpenOptionsExt;
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
@@ -2208,12 +2223,12 @@ fn keep_link(meta: &fs::Metadata, src: &Path, to: &Path) {
     #[cfg(target_vendor = "apple")]
     let (flags, link) = (libc::O_SYMLINK | libc::O_NONBLOCK, false);
     #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_vendor = "apple")))]
-    let _ = (meta, src, to);
+    let _ = (meta, to);
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_vendor = "apple"))]
     if let Ok(f) = fs::OpenOptions::new().read(true).custom_flags(flags | libc::O_CLOEXEC).open(to)
         && f.metadata().is_ok_and(|m| m.file_type().is_symlink())
     {
-        let _ = keep_on(meta, src, None, if link { Onto::Link(&f) } else { Onto::Handle(&f) });
+        let _ = keep_on(meta, None, if link { Onto::Link(&f) } else { Onto::Handle(&f) });
     }
 }
 
@@ -2280,7 +2295,7 @@ fn move_file(src: &Path, to: &Path, before: &fs::Metadata) -> io::Result<()> {
     // through its copy's handle before it was named (`copy_file`).
     #[cfg(unix)]
     if made.is_none() {
-        keep_link(before, src, to);
+        keep_link(before, to);
     }
     let checked = (|| {
         let (now, copy) = (fs::symlink_metadata(src)?, fs::symlink_metadata(to)?);
@@ -4763,6 +4778,8 @@ mod tests {
     #[test]
     fn a_copy_whose_group_or_acl_did_not_come_over_is_no_wider() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // Group and others get what both got: others above the group (`0705`) kept the group out.
+        assert_eq!([0o664, 0o640, 0o750, 0o705, 0o1775].map(super::narrowed), [0o644, 0o600, 0o700, 0o700, 0o1755]);
         let d = super::Scratch::named("move-narrowed");
         let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777;
         // SAFETY: getegid and geteuid cannot fail.
@@ -5374,7 +5391,8 @@ mod tests {
         let (a, b) = (d.join("a"), d.join("b"));
         std::fs::write(&a, "x").unwrap();
         std::fs::write(&b, "x").unwrap();
-        let keep = |p: &Path| super::keep_on(&root, Path::new("/"), None, super::Onto::Handle(&std::fs::File::open(p).unwrap()));
+        let from = std::fs::File::open("/").unwrap();
+        let keep = |p: &Path| super::keep_on(&root, Some(&from), super::Onto::Handle(&std::fs::File::open(p).unwrap()));
         super::CHOWNS.set(0);
         super::refusals_once(|| {
             keep(&a);
