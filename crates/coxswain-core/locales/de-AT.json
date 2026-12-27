@@ -27,6 +27,7 @@
  "blame.tip": "Commit, Autor und Datum vor jeder Zeile ({key})",
  "blame.button": "Wer änderte",
  "blame.stop": "Anhalten",
+ "compare.stop": "Anhalten",
  "blame.click_hint": "Auf den Commit einer Zeile klicken für den Verlauf ihrer Funktion",
  "blame.history_tip": "Die Commits, die die Funktion am Cursor oder die gewählten Zeilen geändert haben",
  "blame.cut_gui": "Nur der Anfang der Datei wird gezeigt",
