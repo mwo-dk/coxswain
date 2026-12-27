@@ -1649,6 +1649,8 @@ mod tests {
         };
         assert_eq!(run(&mut s, r#"SELECT sum(total) FROM "my orders""#).unwrap().rows, [["29.5"]]);
         assert_eq!(run(&mut s, r#"DELETE FROM "my orders""#).unwrap_err(), crate::t!("sql.only_select"));
+        // The preview's own connection closed first: Windows keeps an open file.
+        drop(s);
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
         if crate::sql::BUILT {
             let p = temp("sql.xlsx");
@@ -1657,6 +1659,7 @@ mod tests {
             assert_eq!(run(&mut s, "SELECT Post FROM data LIMIT 1").unwrap().rows, [["Café München"]]);
             s.event(Event::Press("header", None)).unwrap();
             assert_eq!(run(&mut s, "SELECT A FROM data LIMIT 1").unwrap().rows, [["Post"]], "named A, B, C as the preview now shows");
+            drop(s);
             std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
         }
     }
