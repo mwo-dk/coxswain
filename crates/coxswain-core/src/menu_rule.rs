@@ -13,9 +13,9 @@
 //!    or `\` inside; redirections to a word. A name reaches a program only as one of its words
 //!    or through a pipe. Anything outside that grammar (a `$`, a substitution, a loop, a
 //!    function, a here-document, a group, a comment) asks, and so does a name given to a
-//!    program known to run what it is given, or written into a pipe to a program not known to
-//!    take its input as data. Every list here only decides between running at once and asking
-//!    first: a gap in one asks, or runs only what the user wrote.
+//!    program that is not on the short list of those known to take names as files or data,
+//!    written into a pipe to one not known to take its input as data, or written into a file
+//!    that a later command may read. Unknown means ask: a gap in a list asks, it never runs.
 
 /// One word of a command: its text without quotes, placeholders as `%f`, `%s`, `%d`.
 #[derive(Default)]
@@ -31,6 +31,8 @@ struct Command {
     words: Vec<Word>,
     /// Its output goes into the next command (`|`).
     piped: bool,
+    /// It redirects its output into a file (`> x`, `>> x`; not `/dev/null` or a descriptor).
+    writes: bool,
 }
 
 /// The commands of `line`, or none when it is outside the grammar.
@@ -40,6 +42,8 @@ fn lex(line: &str) -> Option<Vec<Command>> {
     let mut words: Vec<Word> = vec![];
     let mut word = Word::default();
     let (mut started, mut target, mut quoted) = (false, false, false);
+    // The current target is an output's; the command writes a file.
+    let (mut output, mut writes) = (false, false);
     // How the last command ended: `;` or `&` may end the line, `|`, `&&` and `||` may not.
     let mut open = false;
     let mut k = 0;
@@ -50,7 +54,9 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             if started {
                 let w = std::mem::take(&mut word);
                 if std::mem::take(&mut target) {
-                    // A redirection's target is no word of the command.
+                    // A redirection's target is no word of the command; an output's into a file
+                    // is noted.
+                    writes |= std::mem::take(&mut output) && (w.held || w.text != "/dev/null");
                 } else {
                     words.push(w);
                 }
@@ -65,7 +71,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             if target || words.is_empty() {
                 return None;
             }
-            commands.push(Command { words: std::mem::take(&mut words), piped: $piped });
+            commands.push(Command { words: std::mem::take(&mut words), piped: $piped, writes: std::mem::take(&mut writes) });
             open = $open;
         };
     }
@@ -195,6 +201,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
                     }
                 }
                 target = true;
+                output = c == '>';
             }
             '$' | '`' | '\\' | '(' | ')' | '{' | '}' | '#' => return None,
             _ if c.is_control() => return None,
@@ -220,7 +227,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             return None;
         }
     } else {
-        commands.push(Command { words, piped: false });
+        commands.push(Command { words, piped: false, writes });
     }
     Some(commands)
 }
@@ -231,12 +238,18 @@ pub fn at_once(line: &str) -> bool {
     let Some(commands) = lex(line) else { return false };
     // A name goes into this command's input, through a pipe.
     let mut fed = false;
-    for c in &commands {
+    for (i, c) in commands.iter().enumerate() {
         let held = c.words.iter().any(|w| w.held);
         if held && !takes_names(&c.words) {
             return false;
         }
         if fed && !reads_data(&c.words) {
+            return false;
+        }
+        // A name written into a file a later command may read (`echo %f > x; sh x`): `tee`
+        // writes what comes in to its files.
+        let tee = program_at(&c.words).is_some_and(|p| kind(&base(&c.words[p].text)) == "tee");
+        if (held || fed) && (c.writes || tee) && i + 1 < commands.len() {
             return false;
         }
         fed = c.piped && (fed || held);
@@ -277,7 +290,7 @@ const COMMAND_READERS: &[&str] = &[
 /// Terminals: what follows their `-e` (or the like) runs.
 const TERMINALS: &[&str] = &[
     "xterm", "uxterm", "rxvt", "urxvt", "gnome-terminal", "mate-terminal", "xfce4-terminal", "lxterminal", "terminator", "x-terminal-emulator", "konsole", "alacritty", "kitty",
-    "foot", "footclient", "wezterm", "st", "tilix", "sakura", "qterminal", "terminology", "ghostty", "cool-retro-term",
+    "foot", "footclient", "wezterm", "st", "tilix", "sakura", "qterminal", "terminology", "ghostty", "cool-retro-term", "ptyxis", "kgx",
 ];
 
 /// Programs that take what comes in through a pipe as data alone.
@@ -292,6 +305,14 @@ const PIPE_DATA: &[&str] = &[
 const DATA_WORDS: &[&str] = &[
     "ls", "echo", "printf", "cp", "mv", "rm", "mkdir", "rmdir", "touch", "ln", "chmod", "chown", "chgrp", "stat", "file", "du", "df", "realpath", "readlink", "basename", "dirname",
     "diff", "cmp", "sha256", "digest", "xdg-open", "gio", "cd", "true", "false", "notify-send",
+];
+
+/// Programs that open the files they are given, and run nothing a name says: editors, viewers,
+/// players, archivers (their options that run something are in `VALUE_RUNS`).
+const OPENERS: &[&str] = &[
+    "vim", "nvim", "vi", "gvim", "view", "vimdiff", "nano", "micro", "kak", "hx", "helix", "emacs", "emacsclient", "code", "codium", "subl", "gedit", "gnome-text-editor", "kate",
+    "kwrite", "mousepad", "xed", "pluma", "geany", "mpv", "vlc", "mplayer", "feh", "sxiv", "nsxiv", "imv", "eog", "evince", "okular", "zathura", "mupdf", "gimp", "inkscape", "krita",
+    "xdg-open", "open", "gio", "zip", "unzip", "7z", "7za", "gunzip", "unxz", "unzstd", "man", "scid", "tar", "gtar", "bsdtar",
 ];
 
 /// What reads the pipe when named as a file.
@@ -311,8 +332,8 @@ const VALUE_RUNS: &[(&[&str], &[&str])] = &[
     (&["scp"], &["-S", "-o", "-F"]),
     (&["rsync"], &["-e", "--rsh", "--rsync-path"]),
     (&["fzf"], &["--preview", "--bind", "--with-shell"]),
-    (&["vim", "nvim", "vi", "gvim", "view", "vimdiff", "nvi", "rvim", "gview"], &["-c", "--cmd", "-S", "--remote-send", "--remote-expr", "-u", "-U"]),
-    (&["emacs", "xemacs"], &["--eval", "--execute", "-eval", "-execute", "--funcall", "-funcall", "-f", "-l", "--load", "-load"]),
+    (&["vim", "nvim", "vi", "gvim", "view", "vimdiff", "nvi", "rvim", "gview"], &["-c", "--cmd", "-S", "-s", "-l", "-w", "-W", "--remote-send", "--remote-expr", "-u", "-U", "-i", "--startuptime"]),
+    (&["emacs", "xemacs"], &["--eval", "--execute", "-eval", "-execute", "--funcall", "-funcall", "-f", "-l", "--load", "-load", "--script", "-script", "-x", "--init-directory", "-u", "--user"]),
     (&["emacsclient"], &["-e", "--eval", "-a", "--alternate-editor"]),
 ];
 
@@ -452,13 +473,18 @@ fn takes_names(words: &[Word]) -> bool {
         "find" | "gfind" => !args.iter().skip_while(|a| !matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir")).any(|a| a.held),
         "make" | "gmake" | "bmake" | "pmake" => make(args),
         "sed" | "gsed" => sed(args),
-        "awk" | "gawk" | "mawk" | "nawk" => awk(args).is_some(),
+        // Its program on the line, with no command, pipe or extension in it (not `-f`).
+        "awk" | "gawk" | "mawk" | "nawk" => awk_plain(args),
         "git" => git(args),
         "fzf" => false,
         // `I` or `F` in a bundle of options takes a program (`tar cIf prog x y`).
         "tar" | "gtar" | "bsdtar" => !args.iter().enumerate().any(|(j, a)| !a.held && ((a.text.starts_with('-') && !a.text.starts_with("--")) || (j == 0 && !a.text.starts_with('-'))) && a.text.contains(['I', 'F'])),
         "emacsclient" => !args.iter().any(|a| a.text == "-e" || (a.text.starts_with("--e") && "--eval".starts_with(a.text.split('=').next().unwrap_or("")))),
-        _ => true,
+        // Any other program only when it is known to take names as files or data: a program
+        // not known may run what it is given, so the entry asks.
+        // A script of the user's own, by its path (`./script.sh %f`, `~/bin/thumbs %s`), is the
+        // safe form the docs give.
+        _ => listed(DATA_WORDS, &name) || listed(PIPE_DATA, &name) || listed(OPENERS, &name) || words[p].text.starts_with("./") || words[p].text.starts_with("~/"),
     };
     // (make's, git's and sed's words are targets, paths and scripts, read by their own rules.)
     let own_rules = matches!(kind(&name), "make" | "gmake" | "bmake" | "pmake" | "git" | "sed" | "gsed");
@@ -514,7 +540,7 @@ fn script_first(name: &str, args: &[Word]) -> bool {
 
 /// A terminal: a name only as the folder it opens in (`--working-directory=%d`, `-D %d`).
 fn terminal(args: &[Word]) -> bool {
-    const DIR: &[&str] = &["--cwd", "--working-directory", "--directory", "--workdir", "--working-dir", "--default-working-directory", "-D", "-d", "--cd"];
+    const DIR: &[&str] = &["--cwd", "--working-directory", "--directory", "--workdir", "--working-dir", "--default-working-directory", "-D", "-d", "--cd", "-cd"];
     let joined = |t: &str| DIR.iter().any(|o| o.starts_with("--") && t.strip_prefix(o).is_some_and(|r| r.starts_with('=')));
     args.iter().enumerate().all(|(j, a)| !a.held || joined(&a.text) || (j > 0 && !args[j - 1].held && DIR.contains(&args[j - 1].text.as_str())))
 }
@@ -652,6 +678,11 @@ fn awk(args: &[Word]) -> Option<Option<&str>> {
     program
 }
 
+/// awk with its program on the line, and no command, pipe or extension in it.
+fn awk_plain(args: &[Word]) -> bool {
+    awk(args).flatten().is_some_and(|p| !["system", "|", "getline", "@"].iter().any(|s| p.contains(s)))
+}
+
 /// git: names only for the commands that take them as paths, messages or names of branches,
 /// and never as the value of an option that runs it (`-c`, `-O`, `--exec`).
 fn git(args: &[Word]) -> bool {
@@ -744,7 +775,7 @@ fn reads_data(words: &[Word]) -> bool {
     }
     match kind(&name) {
         // A program of awk's: on the line, and with no command, pipe or extension in it.
-        "awk" | "gawk" | "mawk" | "nawk" => awk(args).flatten().is_some_and(|p| !["system", "|", "getline", "@"].iter().any(|s| p.contains(s))),
+        "awk" | "gawk" | "mawk" | "nawk" => awk_plain(args),
         "fzf" => args.is_empty(),
         _ => true,
     }
@@ -759,7 +790,7 @@ mod tests {
     fn plain_lines_run_at_once() {
         for line in [
             "vim %f", "sh -c 'vim \"$1\"' _ %f", "sh -c 'vim \"$@\"' _ %s", "bash -x -c 'vim \"$1\"' _ %f", "sh -ec 'vim \"$1\"' _ %f", "sh script.sh %f", "python3 tool.py %f",
-            "perl x.pl %f", "node x.js %f", "deno run x.ts %f", "awk -f prog.awk %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x",
+            "perl x.pl %f", "node x.js %f", "deno run x.ts %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x",
             "sudo -u bob vim %f", "timeout 30 vim %f", "make -f %f", "make -C %d", "make -C %d test", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
             "mpv --sub-file=%f x", "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f", "flock --shared l vim %f", "flock --timeout 5 l vim %f",
             "php x.php %f", "sudo --user=bob vim %f", "vim %f>log", "sort %f 2>err", "ls %d 2>&1 | sort", "vim %f 2>/dev/null", "grep sh %f", "grep -r make %d", "rg make %f",
@@ -768,7 +799,8 @@ mod tests {
             "cat %f | bat -l sh", "git commit -m make %f", "ls %d | nice -n 5 sort", "ls %d | cut -d . -f 1", "ls %d | awk -F . '{print $1}'", "ls %d | tr . _", "sha256sum -- %f",
             "zip -r marked.zip %s", "nohup wezterm start --cwd %d >/dev/null 2>&1 &", "nohup foot --app-id x --working-directory=%d >/dev/null 2>&1 &", "open -a Terminal %d",
             "open -na Ghostty --args --working-directory=%d", "nohup footclient -D %d 100%% >/dev/null 2>&1 &", "mpv %f &", "cp %f %f.bak; vim %f", "printf '%%s\\n' %s",
-            "date +%F", "eval echo hi; vim %f", "cd %d && make", "vim *.txt", "cat < %f", "sort %f > out.txt", "x %f", "git status",
+            "./script.sh %f", "~/bin/thumbs %s", "vim %f 2>/dev/null; echo done", "ptyxis --working-directory=%d", "kgx --working-directory=%d", "urxvt -cd %d",
+            "date +%F", "eval echo hi; vim %f", "cd %d && make", "vim *.txt", "cat < %f", "sort %f > out.txt", "git status",
         ] {
             assert!(at_once(line), "{line}");
         }
@@ -795,6 +827,13 @@ mod tests {
             "env X=%f vim", "timeout %f vim", "flock -c %f l", "flock %f vim", "nice -n %f vim", "exec -a %f vim", "command -p . %f", "builtin -- source %f",
             "sed \"s/x/%f/\" file", "sed -e %f file", "sed -f %f file", "sed --expr=%f file", "awk %f file", "awk -e %f file", "awk \"{print %f}\" file", "julia -t 4 %f",
             "node -C dev %f", "php --define x=1 %f", "osascript -s h %f", "bash +o posix x %f", "fish -C 'echo hi' %f", "Rscript -e %f", "r %f", "*.sh %f", "./x* %f",
+            // A name written into a file that a later command may read.
+            "cat %f > /tmp/x; sh /tmp/x", "echo %f >> x && sh x", "echo %f | tee /tmp/x; sh /tmp/x", "ls %d > list; xargs rm < list", "vim %f 2>log; sh log",
+            // awk's program from a file, or with a command in it.
+            "awk -f prog.awk %f", "awk -f %f x", "awk '{system($0)}' %f", "awk '{print | \"sh\"}' %f",
+            // Programs not known to take names as data: terminals, remote shells, editors' scripts.
+            "x %f", "mytool %f", "/usr/local/bin/mytool %f", "guake -e %f", "ptyxis -- %f", "kgx -e %f", "rio -e %f", "autossh host %f", "rsh host %f", "mosh host %f",
+            "pdsh -w h %f", "dbclient h %f", "emacs --script %f", "nvim -l %f", "vim -s %f", "exiftool -if %f x", "soffice %f",
             // Pipes to what reads its input as code, a command or an option.
             "echo %f | sh", "echo %f | bash -x", "echo %f | python3", "echo %f | xargs rm", "ls %d | tar -T - -cf x.tar", "echo %f | sed 's/x/y/e'", "echo %f | awk '{system($0)}'",
             "echo %f | awk '{print | \"sh\"}'", "echo %f | awk -f -", "echo %f | sqlite3 x.db", "echo %f | vim -es", "echo %f | sudo -s grep x", "echo %f | sh -c 'cat'", "echo %f | python3 -", "echo %f | sort --compress-program=sh",

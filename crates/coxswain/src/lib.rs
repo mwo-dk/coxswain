@@ -9247,7 +9247,7 @@ mod wide_letters {
 
     #[test]
     fn a_command_line_printed_before_it_runs_has_no_control_characters() {
-        let line = Line { cmd: "$EDITOR 'notes\u{1b}]52;c;ZWNobyBoaQ==\u{7}.txt'".into(), env: Vec::new() };
+        let line = Line { cmd: "$EDITOR 'notes\u{1b}]52;c;ZWNobyBoaQ==\u{7}.txt'".into(), env: Vec::new(), ask: false };
         let s = shell_banner(&line, Path::new("/tmp/a\u{1b}]2;x\u{7}b"));
         assert!(!s.chars().any(char::is_control), "{s:?}");
         assert_eq!(s, "/tmp/a?]2;x?b> $EDITOR 'notes?]52;c;ZWNobyBoaQ==?.txt'");
