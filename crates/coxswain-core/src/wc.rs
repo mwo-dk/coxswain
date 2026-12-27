@@ -1263,10 +1263,11 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
         let Ok(read) = std::fs::read_dir(&dir) else { continue };
         // ponytail: 100k unknown entries a folder at most; enough for any working copy one browses.
         for e in read.flatten().take(100_000) {
-            if known.contains(&e.file_name()) {
+            let file_name = e.file_name();
+            if known.contains(&file_name) {
                 continue;
             }
-            let name = e.file_name().to_string_lossy().into_owned();
+            let name = file_name.to_string_lossy().into_owned();
             let kind = if ignored(&name, &patterns) { Kind::Ignored } else { Kind::Untracked };
             mark(&mut st, e.path(), kind);
         }

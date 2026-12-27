@@ -47,9 +47,11 @@ As CVS does, from `CVS/Entries` and `CVS/Entries.Log`:
 A file only touched counts as modified, as it does for CVS itself, until `cvs update` sets its
 time again.
 
-A name in another encoding than UTF-8 (a Latin-1 `Jörg.txt` written by an older CVS) is read as
-its bytes: it still names its file, and the other records of that folder stay. The same goes
-for a `.cvsignore` line and `CVS/Tag`, whose odd characters show as `�`.
+A name in another encoding than UTF-8 (a Latin-1 `Jörg.txt` written by an older CVS) no longer
+takes the other records of its folder with it. On FreeBSD, the other BSDs, illumos and Linux it
+is read as its bytes and still names its file; on macOS and Windows its odd characters show as
+`�`, so its file is not matched. A `.cvsignore` line or `CVS/Tag` in another encoding is read
+the same way, its odd characters as `�`.
 
 ## History from the server
 
