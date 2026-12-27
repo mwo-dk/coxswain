@@ -193,11 +193,11 @@ pub(crate) fn readable(dir: &Path) -> bool {
 
 /// A bare repository's `HEAD`: a file, or, as jj makes it, a symlink to `refs/…` (git takes one
 /// by its target alone, so it dangles while the branch has no commit). A link to anywhere else
-/// is no `HEAD`, so a link never takes a folder for a repository on the strength of what lies
-/// outside it; `waits` then looks at what the link reaches.
+/// that does not exist is no `HEAD`. A link that reaches something (`refs/../../x` too) is
+/// only ever looked at with a `stat` (`waits`), never opened.
 fn has_head(dir: &Path) -> bool {
     let head = dir.join("HEAD");
-    head.exists() || std::fs::read_link(&head).is_ok_and(|t| t.starts_with("refs/"))
+    head.exists() || std::fs::read_link(&head).is_ok_and(|t| t.as_os_str().as_encoded_bytes().starts_with(b"refs/"))
 }
 
 /// There, and neither a file nor a folder (which git refuses at once): a FIFO, a device. On
@@ -907,6 +907,10 @@ mod tests {
         std::fs::remove_file(store.join("HEAD")).unwrap();
         std::os::unix::fs::symlink(d.join("elsewhere"), store.join("HEAD")).unwrap();
         assert!(readable(&store), "a link outside the store is no repository");
+        // A link that climbs out of refs/ to a FIFO is looked at with a stat only: refused, no hang.
+        std::fs::remove_file(store.join("HEAD")).unwrap();
+        std::os::unix::fs::symlink("refs/../../pipe", store.join("HEAD")).unwrap();
+        assert!(!readable(&store), "a link out of refs/ to a FIFO");
         std::fs::remove_dir_all(d).unwrap();
     }
 
