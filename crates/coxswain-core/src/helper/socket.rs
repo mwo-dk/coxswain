@@ -276,9 +276,9 @@ mod imp {
         /// For this stream and its copies, as a socket's own timeout is.
         pub fn set_read_timeout(&self, wait: Option<Duration>) -> io::Result<()> {
             match self.0.set_read_timeout(wait) {
-                // illumos refuses options on a socket whose other end has closed: a read then
-                // finds the end at once, so no wait is needed.
-                #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+                // macOS and illumos refuse options on a socket whose other end has closed: a read
+                // then finds the end at once, so no wait is needed. (A zero wait, the only other
+                // EINVAL, is refused before the system is asked, with no OS error.)
                 Err(e) if e.raw_os_error() == Some(libc::EINVAL) => Ok(()),
                 r => r,
             }
