@@ -638,6 +638,7 @@ pub(crate) fn sort_keyed(
     sizes: &[Option<u64>],
     cmp: impl Fn(&Entry, Key, &Entry, Key) -> std::cmp::Ordering,
 ) {
+    debug_assert!(sizes.is_empty() || sizes.len() == entries.len(), "a size an entry, or none");
     let names = Keys::of(entries, |e| e.name.as_str());
     let exts = Keys::of(if ext { entries } else { &[] }, Entry::ext);
     let key = |i: usize| Key { name: names.get(i), ext: if ext { exts.get(i) } else { &[] }, size: sizes.get(i).copied().flatten() };

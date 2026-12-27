@@ -669,10 +669,49 @@ fn an_answer_without_a_length_is_held_to_the_listed_size() {
     let ok = dest.join("b.bin");
     download(Got { body: Box::new(&b"0123456789"[..]), total: None, length: None }, &ok, Some(10)).unwrap();
     assert_eq!(std::fs::read(&ok).unwrap(), b"0123456789");
-    // A length larger than the listing is held to the listing too.
-    let big = dest.join("c.bin");
-    assert!(download(Got { body: Box::new(io::repeat(b'x')), total: None, length: Some(1 << 40) }, &big, Some(10)).is_err());
-    assert!(std::fs::metadata(&big).unwrap().len() <= 11);
+    // An object that grew since it was listed: its answer's length is what counts.
+    let grown = dest.join("c.bin");
+    download(Got { body: Box::new(&b"0123456789ab"[..]), total: None, length: Some(12) }, &grown, Some(10)).unwrap();
+    assert_eq!(std::fs::metadata(&grown).unwrap().len(), 12);
+    std::fs::remove_dir_all(&dest).unwrap();
+}
+
+/// #1842: a folder copied from a store whose object sends more than its listed size, without a
+/// length: refused, and nothing is left at the destination.
+#[test]
+fn a_folder_with_an_object_past_its_listed_size_leaves_nothing() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(mut c) = conn else { continue };
+            let mut r = io::BufReader::new(c.try_clone().unwrap());
+            let mut first = String::new();
+            let _ = r.read_line(&mut first);
+            let mut line = String::new();
+            while r.read_line(&mut line).unwrap_or(0) > 2 {
+                line.clear();
+            }
+            if first.contains("list-type=2") {
+                let body = "<ListBucketResult><Contents><Key>dir/ok.txt</Key><Size>2</Size></Contents><Contents><Key>dir/z.bin</Key><Size>10</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>";
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            } else if first.contains("ok.txt") {
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            } else {
+                // No length: a body that runs on until the connection closes, far past 10 bytes.
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                let _ = c.write_all(&[b'x'; 1 << 16]);
+            }
+        }
+    });
+    let mut store = s3_store(&addr);
+    store.path_style = Some(true);
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![store] };
+    let root = root();
+    let dest = scratch("past-listed");
+    let e = copy_out_in(&cfg, &root, &root.join("minio/media/dir"), &dest).unwrap_err();
+    assert_eq!(e.to_string(), t!("storage.cut_short"));
+    assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0, "nothing left");
     std::fs::remove_dir_all(&dest).unwrap();
 }
 
