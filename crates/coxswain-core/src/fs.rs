@@ -1131,12 +1131,39 @@ impl MadeDir {
     /// the mode to be set still.
     #[cfg(unix)]
     fn set(&self, mask: Option<u32>) -> io::Result<()> {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let (f, m) = self.open()?;
+        self.give(&f, &m, mask)
+    }
+
+    /// A move's folder once all in it is over: what a rename keeps (`keep`: owner, group,
+    /// extended attributes), then its whole mode and its date (`set`), all through one handle
+    /// found to be the folder made. Its owner is given after the check, so root moving another
+    /// user's folder still sets it (#1897), and before its mode, which a change of owner would
+    /// take set-user and set-group bits from.
+    #[cfg(unix)]
+    fn keep_and_set(&self, src: &Path) -> io::Result<()> {
+        let (f, m) = self.open()?;
+        keep_on(&self.meta, src, None, Onto::Handle(&f));
+        self.give(&f, &m, Some(0o7777))
+    }
+
+    /// The folder made, opened without following a link, and its metadata: only while it is
+    /// that folder still (device, inode, and the owner noted).
+    #[cfg(unix)]
+    fn open(&self) -> io::Result<(fs::File, fs::Metadata)> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
         let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(&self.path)?;
         let m = f.metadata()?;
         if self.id != Some((m.dev(), m.ino(), m.uid())) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "not the folder made"));
         }
+        Ok((f, m))
+    }
+
+    /// `set` on the open folder `f`, `m` its metadata when it was found to be the folder made.
+    #[cfg(unix)]
+    fn give(&self, f: &fs::File, m: &fs::Metadata, mask: Option<u32>) -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
         let inherited = m.permissions().mode() & 0o2000;
         let mode = match mask {
             Some(mask) => {
@@ -1327,15 +1354,16 @@ thread_local! {
     static PASSING_FILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
-/// The file `src` to `to`, which is not there. `sync`: written through to the disk before it
-/// returns, for a move that deletes the original next. Written under a passing name beside `to`
+/// The file `src` to `to`, which is not there. `moving`: for a move, which deletes the original
+/// next: written through to the disk before it returns, and given what a rename keeps (`keep`)
+/// through its own handle before it is named (#1883). Written under a passing name beside `to`
 /// and renamed when whole: a copy that fails half way (a full disk) or is stopped leaves nothing,
 /// so trying again is not refused as "exists", and a `to` that is there (`src` itself, seen
 /// through another mount) is never opened, so never emptied. Dated and given its mode through
 /// its own handle before it is named; once named, what stands at `to` must still be that copy
 /// (`Id`), else it is refused and the name taken back (#1848). The copy's `Id`, for a move's
-/// steps after it.
-fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<Id> {
+/// steps after it, with the owner the disk shows once it was given one.
+fn copy_file(src: &Path, to: &Path, moving: bool) -> io::Result<Id> {
     #[cfg(test)]
     {
         let n = COPIES.get() + 1;
@@ -1350,14 +1378,14 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<Id> {
     }
     // Windows' own copy is written to the disk later, by its cache: a move takes the steps below,
     // which are.
-    if meta.len() <= STEP && !(sync && cfg!(windows)) {
+    if meta.len() <= STEP && !(moving && cfg!(windows)) {
         let tmp = beside(to);
         #[cfg(test)]
         if let Some(plant) = PASSING_FILE.take() {
             plant(&tmp);
         }
         // Something already at the passing name is not ours: refused, and left where it is.
-        let r = match copy_whole(src, &tmp, &meta, sync) {
+        let r = match copy_whole(src, &tmp, &meta, moving) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(&tmp)),
             made => made.and_then(|id| put(&tmp, to).map(|()| id)),
         };
@@ -1366,7 +1394,7 @@ fn copy_file(src: &Path, to: &Path, sync: bool) -> io::Result<Id> {
         }
         still_ours(to, r?)
     } else {
-        still_ours(to, copy_in_steps(src, to, &meta, sync)?)
+        still_ours(to, copy_in_steps(src, to, &meta, moving)?)
     }
 }
 
@@ -1452,13 +1480,14 @@ fn still_ours(to: &Path, id: Id) -> io::Result<Id> {
 
 /// A small file `src` whole to its passing name `tmp`, made anew: anything already there, a link
 /// another user planted at the name included, fails the copy and is never written through
-/// (#1787). For this user alone while it is written, then `src`'s mode, as `copy_in_steps` does.
-fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Result<Id> {
+/// (#1787). For this user alone while it is written, then (`moving`) what a rename keeps, then
+/// `src`'s mode, as `copy_in_steps` does.
+fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::Result<Id> {
     // Windows' own copy, which keeps a file's streams (where it came from) and attributes, told
     // to fail on anything at the name. A move does not come here.
     #[cfg(windows)]
     {
-        let _ = (meta, sync);
+        let _ = (meta, moving);
         let (from, into) = (wide_path(src)?, wide_path(tmp)?);
         if unsafe { windows_sys::Win32::Storage::FileSystem::CopyFileW(from.as_ptr(), into.as_ptr(), 1) } == 0 {
             return Err(io::Error::last_os_error());
@@ -1499,6 +1528,12 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
         // `copy_file_range` on Linux, a clone where the disk can.
         #[cfg(not(target_vendor = "apple"))]
         io::copy(&mut &from, &mut &out)?;
+        // A move's owner, group and extended attributes, while it is still this user's alone
+        // and has no name but its passing one.
+        #[cfg(unix)]
+        if moving {
+            keep_on(meta, src, Some(&from), Onto::Handle(&out));
+        }
         // The original's date, through the copy's own handle, never by its name; where the
         // disk refuses one (some shares), the copy stands undated, as before.
         if let Ok(t) = meta.modified() {
@@ -1509,7 +1544,7 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
             std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o777,
         ))?;
         // Its mode on the disk too: a move deletes the original next.
-        if sync {
+        if moving {
             sync_file(&out)?;
         }
         id_of(&out)
@@ -1522,7 +1557,7 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, sync: bool) -> io::Re
 // ponytail: Linux's clone (`copy_file_range`), and on macOS and Windows a file's extended
 // attributes and streams, are given up for Stop; copyfile(3) and CopyFileExW with their
 // progress callbacks would keep them.
-fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, sync: bool) -> io::Result<Id> {
+fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool) -> io::Result<Id> {
     use std::io::{Read, Seek, Write};
     let tmp = beside(to);
     let mut from = fs::File::open(src)?;
@@ -1552,7 +1587,12 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, sync: bool) -> io::
         }
         let end = out.stream_position()?;
         out.set_len(end)?;
-        if sync {
+        // A move's owner, group and extended attributes, as `copy_whole` gives them.
+        #[cfg(unix)]
+        if moving {
+            keep_on(meta, src, Some(&from), Onto::Handle(&out));
+        }
+        if moving {
             sync_file(&out)?;
         }
         out.set_modified(meta.modified()?)?;
@@ -1898,12 +1938,12 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
         let _ = made.set(None);
     }
     filled?;
-    keep(&meta, src, to);
-    // Its own permissions and date once the files are in: a read-only folder would have kept
-    // them out, and each file made in it changed its date. Its whole mode, as a rename keeps
-    // it; through a handle that is still the folder made, not by its name (#1789).
+    // Its owner, group, extended attributes, then its own permissions and date once the files
+    // are in: a read-only folder would have kept them out, and each file made in it changed its
+    // date. Its whole mode, as a rename keeps it; through a handle that is still the folder
+    // made, not by its name (#1789, #1883).
     #[cfg(unix)]
-    let _ = made.set(Some(0o7777));
+    let _ = made.keep_and_set(src);
     #[cfg(not(unix))]
     let _ = (made, fs::set_permissions(to, meta.permissions()));
     fs::remove_dir(src)?;
@@ -1973,110 +2013,97 @@ fn refusal(name: &std::ffi::OsStr) -> String {
     if matches!(ns, "user" | "trusted") { ns.to_string() } else { n.into_owned() }
 }
 
+/// Where `keep_on` gives what a rename keeps: a handle (a move's copy before it is named, or its
+/// folder found to be the one made), or the name of a link a move made, which no handle reaches.
+#[cfg(unix)]
+#[derive(Clone, Copy)]
+enum Onto<'a> {
+    Handle(&'a fs::File),
+    Link(&'a Path),
+}
+
+#[cfg(all(unix, test))]
+thread_local! {
+    /// A test's disk that takes a change of owner and shows none (CIFS without `setuids`).
+    static CHOWN_SHOWS_NONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
-/// `to`: its extended attributes, then its owner and group (only root may give a file away;
-/// a user keeps a group they are in), each where the disk and the user's rights allow.
-/// What the disks refuse is not asked again in that operation (`refusals_once`).
-fn keep(meta: &fs::Metadata, src: &Path, to: &Path) {
-    keep_on(meta, src, to, None);
-}
-
-/// `keep_on`, then `id` with the owner the copy now shows: a disk that numbers a file anew when
-/// it is named knows the copy by its owner (`is_copy`), and root's copy now has the original's.
-/// For root that makes `is_copy`'s fallback a file like the original's owner's, which only that
-/// owner could put there, and the copy is theirs anyway.
-fn keep_id(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) -> Option<Id> {
-    let owner = keep_on(meta, src, to, id);
-    id.map(|id| Id { owner: owner.unwrap_or(id.owner), ..id })
-}
-
-/// `keep`, only while `to` is the file `id` names (when it is known): a move's copy whose name
-/// another user took meanwhile gets nothing (#1848). A file's mode is set through a handle
-/// opened without following a link and found to be that copy, never by its name. The owner the
-/// copy shows after it was given one, when it was.
-fn keep_on(meta: &fs::Metadata, src: &Path, to: &Path, id: Option<Id>) -> Option<u32> {
-    #[cfg(unix)]
-    return REFUSED.with_borrow_mut(|kept| {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+/// `onto`: its owner and group (only root may give a file away; a user keeps a group they are
+/// in), then its extended attributes (ACLs and labels among them), each where the disk and the
+/// user's rights allow. Read from `from`, the original's open handle, when there is one, else
+/// from `src` itself, a link not followed. The owner first: a change of owner takes set-user and
+/// set-group bits and a file's capabilities away, and an ACL set while the copy still had this
+/// user's group would give that group the original's group's rights. A file's or folder's mode
+/// is set after this by the caller, which a copy gets while it is still this user's alone
+/// (`0600`, `0700`), so attributes go even onto what ends read-only. What the disks refuse is
+/// not asked again in that operation (`refusals_once`).
+#[cfg(unix)]
+fn keep_on(meta: &fs::Metadata, src: &Path, from: Option<&fs::File>, onto: Onto) {
+    use std::os::unix::fs::MetadataExt;
+    use xattr::FileExt;
+    REFUSED.with_borrow_mut(|kept| {
         let mut once = Refused::default();
         let refused = kept.as_mut().unwrap_or(&mut once);
-        // The owner first, and only when it differs: a change of owner takes the copy's
-        // set-user and set-group bits (and a file's capabilities) away, given back below.
-        let Ok(copy) = fs::symlink_metadata(to) else { return None };
-        if id.is_some_and(|id| !is_copy(&id, to).unwrap_or(false)) {
-            return None;
-        }
-        let bits = copy.permissions().mode() & 0o7777;
-        let chmod = |mode: u32| {
-            // For reading, else (a copy its owner may not read) for writing, never emptied.
-            let open = |read: bool| fs::OpenOptions::new().read(read).write(!read).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(to);
-            open(true)
-                .or_else(|e| if e.kind() == io::ErrorKind::PermissionDenied { open(false) } else { Err(e) })
-                .and_then(|f| {
-                    let m = f.metadata()?;
-                    if (m.dev(), m.ino()) != (copy.dev(), copy.ino()) {
-                        return Err(exists(to));
-                    }
-                    f.set_permissions(fs::Permissions::from_mode(mode))
-                })
+        let look = || match onto {
+            Onto::Handle(f) => f.metadata(),
+            Onto::Link(p) => fs::symlink_metadata(p),
+        };
+        let Ok(copy) = look() else { return };
+        let chown = |uid: Option<u32>, gid: Option<u32>| {
+            #[cfg(test)]
+            if CHOWN_SHOWS_NONE.get() {
+                return Ok(());
+            }
+            match onto {
+                Onto::Handle(f) => std::os::unix::fs::fchown(f, uid, gid),
+                Onto::Link(p) => std::os::unix::fs::lchown(p, uid, gid),
+            }
         };
         let pair = (copy.dev(), meta.uid(), meta.gid());
-        let mut owner = None;
-        let chowned = (copy.uid() != meta.uid() || copy.gid() != meta.gid()) && !refused.owners.contains(&pair) && {
+        if (copy.uid() != meta.uid() || copy.gid() != meta.gid()) && !refused.owners.contains(&pair) {
             #[cfg(test)]
             CHOWNS.set(CHOWNS.get() + 1);
-            // The owner the disk shows afterwards, read back rather than taken from the call:
-            // some disks take a change of owner and show none (CIFS without `setuids`, some
-            // FUSE). Only from the same file, or one showing the owner just given (a disk that
-            // numbers a file anew); else the copy is known by the owner it was made with.
-            let tried = std::os::unix::fs::lchown(to, Some(meta.uid()), Some(meta.gid()))
-                .inspect(|()| {
-                    owner = fs::symlink_metadata(to).ok().filter(|m| (m.dev(), m.ino()) == (copy.dev(), copy.ino()) || m.uid() == meta.uid()).map(|m| m.uid());
-                })
-                .or_else(|_| std::os::unix::fs::lchown(to, None, Some(meta.gid())));
+            let tried = chown(Some(meta.uid()), Some(meta.gid())).or_else(|_| chown(None, Some(meta.gid())));
             // Only "not allowed" stands for the files to come.
-            if tried.as_ref().is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
+            if tried.is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied) {
                 refused.owners.insert(pair);
             }
-            tried.is_ok()
+        }
+        if refused.list.contains(&meta.dev()) {
+            return;
+        }
+        let names = match from {
+            Some(f) => f.list_xattr(),
+            None => xattr::list(src),
         };
-        if !refused.list.contains(&meta.dev()) {
-            match xattr::list(src) {
-                Err(e) if unsupported(&e) => {
-                    refused.list.insert(meta.dev());
-                }
-                Err(_) => {}
-                Ok(names) => {
-                    let space = |n: &std::ffi::OsStr| (copy.dev(), refusal(n));
-                    let names: Vec<_> = names.filter(|n| !refused.set.contains(&space(n))).collect();
-                    // A read-only file takes no `user.*` attribute (Linux): writable while they
-                    // are set, and only when it has any to set.
-                    let opened = !names.is_empty() && copy.is_file() && bits & 0o200 == 0 && chmod(bits | 0o200).is_ok();
-                    for n in names {
-                        let space = space(&n);
-                        if let Ok(Some(v)) = xattr::get(src, &n)
-                            && xattr::set(to, &n, &v).is_err_and(|e| unsupported(&e))
-                        {
-                            refused.set.insert(space);
-                        }
+        match names {
+            Err(e) if unsupported(&e) => {
+                refused.list.insert(meta.dev());
+            }
+            Err(_) => {}
+            Ok(names) => {
+                for n in names {
+                    let space = (copy.dev(), refusal(&n));
+                    if refused.set.contains(&space) {
+                        continue;
                     }
-                    if opened && !chowned {
-                        let _ = chmod(bits);
+                    let value = match from {
+                        Some(f) => f.get_xattr(&n),
+                        None => xattr::get(src, &n),
+                    };
+                    let Ok(Some(v)) = value else { continue };
+                    let set = match onto {
+                        Onto::Handle(f) => f.set_xattr(&n, &v),
+                        Onto::Link(p) => xattr::set(p, &n, &v),
+                    };
+                    if set.is_err_and(|e| unsupported(&e)) {
+                        refused.set.insert(space);
                     }
                 }
             }
         }
-        // The copy's own bits again (a folder gets its own after its files are in).
-        if chowned && copy.is_file() {
-            let _ = chmod(bits);
-        }
-        owner
-    });
-    #[cfg(not(unix))]
-    {
-        let _ = (meta, src, to, id);
-        None
-    }
+    })
 }
 
 /// A move that ends by a panic still gives the folders it opened their own mode.
@@ -2138,7 +2165,13 @@ fn move_file(src: &Path, to: &Path, before: &fs::Metadata) -> io::Result<()> {
         copy_entry(src, to, &mut vec![])?;
         None
     };
-    let id = keep_id(before, src, to, made);
+    // A link's owner and attributes by its name: no handle reaches a link itself. A file's were
+    // given through its copy's handle before it was named (`copy_file`).
+    #[cfg(unix)]
+    if made.is_none() {
+        keep_on(before, src, None, Onto::Link(to));
+    }
+    let id = made;
     let checked = (|| {
         let (now, copy) = (fs::symlink_metadata(src)?, fs::symlink_metadata(to)?);
         // Changed while it was copied, or the copy is short, or no longer the copy at all
@@ -4449,6 +4482,221 @@ mod tests {
         assert_eq!(mode(&src.join("ro")), 0o500);
     }
 
+    #[cfg(unix)]
+    thread_local! {
+        /// What a test saw on a move's copy at its passing name right before it was named.
+        static SEEN: std::cell::RefCell<Vec<Option<Vec<u8>>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// A move's copy has its extended attributes (and, the same step, its owner and group)
+    /// through its own handle before it is named, small and large alike, so no step by name after
+    /// the check can reach another file put at the name meanwhile (#1883).
+    #[cfg(unix)]
+    #[test]
+    fn a_move_s_copy_has_its_attributes_before_it_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("move-attrs-first");
+        for (name, len) in [("small", 5u64), ("large", super::STEP + 1)] {
+            let src = d.join(format!("{name}.src"));
+            std::fs::write(&src, "12345").unwrap();
+            std::fs::File::options().write(true).open(&src).unwrap().set_len(len).unwrap();
+            // A disk without user attributes (tmpfs before Linux 6.6) cannot show this.
+            if xattr::set(&src, "user.coxswain", b"kept").is_err() {
+                eprintln!("no user attributes here: skipped");
+                return;
+            }
+            std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o444)).unwrap();
+            super::MEANWHILE.set(Some(|to| {
+                let prefix = format!(".{}.coxswain-tmp-", to.file_name().unwrap().to_string_lossy());
+                for e in std::fs::read_dir(to.parent().unwrap()).unwrap() {
+                    let p = e.unwrap().path();
+                    if p.file_name().unwrap().to_string_lossy().starts_with(&prefix) {
+                        SEEN.with_borrow_mut(|s| s.push(xattr::get(&p, "user.coxswain").unwrap()));
+                    }
+                }
+            }));
+            let to = d.join(name);
+            let mut log = super::Moved::default();
+            let r = super::move_across(&src, &to, &mut log);
+            super::MEANWHILE.set(None);
+            r.unwrap();
+            assert!(SEEN.take().contains(&Some(b"kept".to_vec())), "{name}: on the copy before its name");
+            assert_eq!(xattr::get(&to, "user.coxswain").unwrap().as_deref(), Some(&b"kept"[..]), "{name}");
+            assert_eq!(std::fs::metadata(&to).unwrap().permissions().mode() & 0o7777, 0o444, "{name}");
+            assert!(!src.exists(), "{name}");
+        }
+    }
+
+    /// A folder with a POSIX ACL (`group::---`, a named group with `rwx`, mask `rwx`: it stats
+    /// as `0770`) moved across disks is never wider than its source (#1897): private while it is
+    /// filled, its own ACL once all in it is over; cut short, `0700` with no ACL. Where `setfacl`
+    /// and the disk have POSIX ACLs.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_with_an_acl_moved_across_disks_is_never_wider_than_its_source() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("move-acl");
+        let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777;
+        let src = d.join("team");
+        std::fs::create_dir(&src).unwrap();
+        std::fs::write(src.join("a.txt"), "a").unwrap();
+        std::fs::write(src.join("b.txt"), "b").unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let acl = std::process::Command::new("setfacl").args(["-m", "g::---,g:4242:rwx,m::rwx"]).arg(&src).status().is_ok_and(|s| s.success());
+        let Some(acl) = acl.then(|| xattr::get(&src, "system.posix_acl_access").ok().flatten()).flatten() else {
+            eprintln!("no POSIX ACLs here (setfacl or the disk): skipped");
+            return;
+        };
+        assert_eq!(mode(&src), 0o770);
+        let into = d.join("into");
+        std::fs::create_dir(&into).unwrap();
+        std::fs::set_permissions(&into, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Cut short: the second copy fails (a full disk), with the first file over already.
+        let cut = into.join("cut");
+        super::COPIES.set(0);
+        super::FULL.set(1 << 2);
+        let mut log = super::Moved::default();
+        let r = super::move_across(&src, &cut, &mut log);
+        super::FULL.set(0);
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        drop(log);
+        assert_eq!(mode(&cut) & !0o2000, 0o700);
+        assert_eq!(xattr::get(&cut, "system.posix_acl_access").unwrap(), None);
+        // What went over put back where it came from, then finished: closed to others at every file's naming.
+        for e in std::fs::read_dir(&cut).unwrap() {
+            let e = e.unwrap();
+            std::fs::rename(e.path(), src.join(e.file_name())).unwrap();
+        }
+        std::fs::remove_dir(&cut).unwrap();
+        let to = into.join("team");
+        INTO.set((into.clone(), vec![]));
+        super::MEANWHILE.set(Some(note_open));
+        let mut log = super::Moved::default();
+        let r = super::move_across(&src, &to, &mut log);
+        super::MEANWHILE.set(None);
+        r.unwrap();
+        assert_eq!(INTO.take().1, Vec::<PathBuf>::new());
+        assert_eq!(mode(&to), 0o770);
+        assert_eq!(xattr::get(&to, "system.posix_acl_access").unwrap(), Some(acl));
+    }
+
+    /// A folder of another group (`alice:secret 0750`) moved across disks into a set-group
+    /// folder of the user's own group keeps its group and mode once whole; cut short, it is this
+    /// user's alone (`0700`) (#1897). As a user, with a second group of theirs; as root, any.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_of_another_group_moved_across_disks_keeps_it_and_cut_short_is_private() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("move-group");
+        let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777;
+        // SAFETY: geteuid and getegid cannot fail.
+        let (me, mine) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let mut groups = vec![0 as libc::gid_t; 64];
+        // SAFETY: getgroups fills at most the room it is given.
+        let n = unsafe { libc::getgroups(groups.len() as libc::c_int, groups.as_mut_ptr()) };
+        groups.truncate(n.max(0) as usize);
+        let Some(other) = (if me == 0 { Some(4242) } else { groups.into_iter().find(|&g| g != mine) }) else {
+            eprintln!("this user has no second group: skipped");
+            return;
+        };
+        if super::owners_mapped(&std::fs::File::open(&*d).unwrap()) {
+            return;
+        }
+        let src = d.join("secret");
+        std::fs::create_dir(&src).unwrap();
+        for f in ["a.txt", "b.txt"] {
+            std::fs::write(src.join(f), f).unwrap();
+            std::os::unix::fs::chown(src.join(f), None, Some(other)).unwrap();
+        }
+        std::os::unix::fs::chown(&src, None, Some(other)).unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o750)).unwrap();
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let into = d.join("team");
+        std::fs::create_dir(&into).unwrap();
+        std::os::unix::fs::chown(&into, None, Some(mine)).unwrap();
+        let _ = std::fs::set_permissions(&into, std::fs::Permissions::from_mode(0o2775));
+        // Cut short: the second copy fails (a full disk).
+        let cut = into.join("cut");
+        super::COPIES.set(0);
+        super::FULL.set(1 << 2);
+        let mut log = super::Moved::default();
+        let r = super::move_across(&src, &cut, &mut log);
+        super::FULL.set(0);
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::StorageFull);
+        drop(log);
+        assert_eq!(mode(&cut) & !0o2000, 0o700);
+        for e in std::fs::read_dir(&cut).unwrap() {
+            let e = e.unwrap();
+            std::fs::rename(e.path(), src.join(e.file_name())).unwrap();
+        }
+        std::fs::remove_dir(&cut).unwrap();
+        // Whole: its group, mode and date.
+        std::fs::File::open(&src).unwrap().set_modified(old).unwrap();
+        let to = into.join("secret");
+        let mut log = super::Moved::default();
+        super::move_across(&src, &to, &mut log).unwrap();
+        let m = std::fs::metadata(&to).unwrap();
+        assert_eq!((m.gid(), mode(&to), m.modified().unwrap()), (other, 0o750, old));
+        assert_eq!(std::fs::metadata(to.join("b.txt")).unwrap().gid(), other);
+    }
+
+    /// Run as root: a move's copy is known by the owner the disk shows once it was given its
+    /// original's, read from its own handle (#1897): the original's owner, or, on a disk that
+    /// takes a change of owner and shows none (CIFS without `setuids`), root's; and the check
+    /// after its name (`is_copy`, by its number and by its fallback) takes it in both. Skipped
+    /// when not root.
+    #[cfg(unix)]
+    #[test]
+    fn a_move_s_copy_is_known_by_the_owner_the_disk_shows() {
+        use std::os::unix::fs::MetadataExt;
+        let d = super::Scratch::named("move-owner-shown");
+        let src = d.join("theirs");
+        std::fs::write(&src, "12345").unwrap();
+        // Only where owners are the disk's own, and as root.
+        if super::owners_mapped(&std::fs::File::open(&*d).unwrap()) || std::os::unix::fs::chown(&src, Some(4242), Some(4242)).is_err() {
+            return;
+        }
+        for (shows_none, owner) in [(false, 4242), (true, 0)] {
+            super::CHOWN_SHOWS_NONE.set(shows_none);
+            let to = d.join(format!("copy-{shows_none}"));
+            let id = super::copy_file(&src, &to, true);
+            super::CHOWN_SHOWS_NONE.set(false);
+            let id = id.unwrap();
+            assert_eq!((id.owner, std::fs::metadata(&to).unwrap().uid()), (owner, owner), "{shows_none}");
+            assert!(super::is_copy(&id, &to).unwrap(), "{shows_none}");
+            assert!(super::is_copy(&super::Id { file: (0, 0), ..id }, &to).unwrap(), "{shows_none}: the fallback");
+        }
+    }
+
+    /// Run as root: another user's folder moved across disks ends with its original's owner,
+    /// group, mode and date, its files their owner (#1897): the owner is given after the folder
+    /// is found to be the one made, not before, which once failed that check and left it `0700`
+    /// and dated by its files. Looked at where the move put it. Skipped when not root.
+    #[cfg(unix)]
+    #[test]
+    fn root_moving_another_user_s_folder_keeps_its_owner_mode_and_date() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("move-root-theirs");
+        let src = d.join("theirs");
+        std::fs::create_dir(&src).unwrap();
+        std::fs::write(src.join("a.txt"), "a").unwrap();
+        if super::owners_mapped(&std::fs::File::open(&*d).unwrap()) || std::os::unix::fs::chown(src.join("a.txt"), Some(4242), Some(4243)).is_err() {
+            return;
+        }
+        std::os::unix::fs::chown(&src, Some(4242), Some(4243)).unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o2750)).unwrap();
+        let wanted = std::fs::metadata(&src).unwrap().permissions().mode() & 0o7777;
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::open(&src).unwrap().set_modified(old).unwrap();
+        let to = d.join("moved");
+        let mut log = super::Moved::default();
+        super::move_across(&src, &to, &mut log).unwrap();
+        let m = std::fs::metadata(&to).unwrap();
+        assert_eq!((m.uid(), m.gid(), m.permissions().mode() & 0o7777, m.modified().unwrap()), (4242, 4243, wanted, old));
+        let f = std::fs::metadata(to.join("a.txt")).unwrap();
+        assert_eq!((f.uid(), f.gid()), (4242, 4243));
+    }
+
     /// Run as root: a folder of another user's at a made folder's name when it is noted is
     /// never noted as it, so never given a mode or a date (#1789). Skipped when not root, who
     /// cannot give a folder away.
@@ -4904,17 +5152,18 @@ mod tests {
         let (a, b) = (d.join("a"), d.join("b"));
         std::fs::write(&a, "x").unwrap();
         std::fs::write(&b, "x").unwrap();
+        let keep = |p: &Path| super::keep_on(&root, Path::new("/"), None, super::Onto::Handle(&std::fs::File::open(p).unwrap()));
         super::CHOWNS.set(0);
         super::refusals_once(|| {
-            super::keep(&root, Path::new("/"), &a);
-            super::keep(&root, Path::new("/"), &b);
+            keep(&a);
+            keep(&b);
         });
         // Unless the user is in root's group, which a user may give: then both were given it.
         if std::fs::symlink_metadata(&a).unwrap().gid() != root.gid() {
             assert_eq!(super::CHOWNS.get(), 1, "the second file is not asked");
         }
         // Outside an operation, nothing is kept from one file to the next.
-        super::keep(&root, Path::new("/"), &b);
+        keep(&b);
         assert!(super::REFUSED.with_borrow(Option::is_none));
     }
 

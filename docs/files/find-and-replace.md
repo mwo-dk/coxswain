@@ -97,7 +97,8 @@ to write: **Alt+R** says *Find and replace works on folders on a disk, not here.
 - **Safely.** The new text goes to a file beside it, made for you alone, given the file's group
   and then its permissions, and renamed over the file in the same folder: a failure halfway
   leaves the file as it was. On Windows the file beside it is made and renamed through the
-  folder's own handle as well, and keeps the file's hidden attribute and its creation date.
+  folder's own handle as well, and keeps the file's hidden attribute and its creation date. On
+  FreeBSD, NetBSD and macOS it keeps its creation date too; Linux cannot set one.
 - **Only the files previewed, as previewed.** The preview goes through the folders by their
   handles, never through a link (on Windows never through a junction or mount point either), and notes each file it read and each folder on the way to one:
   which file it is and where, and for a file its content. The writing goes the same way, only
