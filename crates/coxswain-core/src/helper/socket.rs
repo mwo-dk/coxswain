@@ -275,7 +275,13 @@ mod imp {
         }
         /// For this stream and its copies, as a socket's own timeout is.
         pub fn set_read_timeout(&self, wait: Option<Duration>) -> io::Result<()> {
-            self.0.set_read_timeout(wait)
+            match self.0.set_read_timeout(wait) {
+                // illumos refuses options on a socket whose other end has closed: a read then
+                // finds the end at once, so no wait is needed.
+                #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+                Err(e) if e.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+                r => r,
+            }
         }
         /// Ends reads and writes on this stream and every copy of it.
         pub fn shutdown(&self) {
