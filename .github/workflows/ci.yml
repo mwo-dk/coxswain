@@ -1,11 +1,24 @@
 name: CI
 
 on:
-  workflow_call: # from release.yml, for every push to master and every release
+  # From release.yml, for every push to master and every release, and from nightly.yml.
+  workflow_call:
+    inputs:
+      macos:
+        description: The Mac runner (`changes`, below)
+        type: string
+        default: macos-26-intel
   pull_request:
   # By hand on a branch (`gh workflow run ci.yml --ref <branch>`): the full run, macOS and the ARM
   # machines included, for a change a pull request cannot test (pull requests run no macOS).
+  # `-f macos=macos-latest` runs it on Apple silicon.
   workflow_dispatch:
+    inputs:
+      macos:
+        description: The Mac runner
+        type: choice
+        options: [macos-26-intel, macos-latest]
+        default: macos-26-intel
 
 permissions:
   contents: read
@@ -37,6 +50,10 @@ jobs:
       native: ${{ steps.files.outputs.native }}
       sql: ${{ steps.files.outputs.sql }}
       mac: ${{ steps.files.outputs.mac }}
+      # The Mac the test and plugins jobs run on. Intel by default: GitHub's Apple silicon runners
+      # ran out (27 Dec 2026, "not acquired ... even after multiple attempts" six times in a day),
+      # and a Release run cannot wait for them. The nightly run tests Apple silicon (nightly.yml).
+      macos: ${{ inputs.macos || 'macos-26-intel' }}
     steps:
       - id: files
         env:
@@ -93,7 +110,7 @@ jobs:
       # not on pull requests; a pull request of texts only runs Linux, and macOS never (`changes`).
       # A skipped matrix entry is simply absent, so "CI result" is unaffected.
       matrix:
-        os: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON(format(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "{0}", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "{0}", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]', needs.changes.outputs.macos)) }}
     runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
     env:
       # ARM Linux links with lld: a debug program with DuckDB has more code than an ARM64 call
@@ -561,13 +578,15 @@ jobs:
             grep -qx 'Categories=System;FileTools;FileManager;' <<<"$entry"
           fi
 
-      # Intel Macs: releases build for x86_64-apple-darwin too, with candle's Metal on, so this
-      # target has to build before a release finds out.
-      - name: Intel Mac build
+      # The other Mac: releases build for both aarch64- and x86_64-apple-darwin, with candle's
+      # Metal on, so the target this runner is not has to build before a release finds out.
+      - name: The other Mac's build
         if: runner.os == 'macOS'
+        env:
+          OTHER: ${{ runner.arch == 'X64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
         run: |
-          rustup target add x86_64-apple-darwin
-          cargo build -p coxswain --target x86_64-apple-darwin --locked
+          rustup target add "$OTHER"
+          cargo build -p coxswain --target "$OTHER" --locked
 
       # crates.io builds the core from its packaged files alone: anything it reads from
       # outside the crate (the README's changelog) has to come along, before a release finds out.
@@ -684,7 +703,7 @@ jobs:
       fail-fast: false
       # macOS never on a pull request (`changes`); master, nightly and Release runs test it.
       matrix:
-        os: ${{ fromJSON(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
+        os: ${{ fromJSON(format(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "{0}", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]', needs.changes.outputs.macos)) }}
     runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

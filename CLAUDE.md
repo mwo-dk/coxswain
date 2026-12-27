@@ -63,7 +63,9 @@ These rules hold for every contributor and every Claude session in this reposito
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
   locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours
   for one): every push to `master`, the nightly run and every Release run test macOS in full and
-  catch what a pull request cannot; a change that needs macOS before it merges (the plugin
+  catch what a pull request cannot (Release runs on Intel, `macos-26-intel`, and build both Macs'
+  files there, since GitHub's Apple silicon runners can run out for hours; the nightly run tests
+  Apple silicon, and `release-check.yml` runs each release on both); a change that needs macOS before it merges (the plugin
   sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's

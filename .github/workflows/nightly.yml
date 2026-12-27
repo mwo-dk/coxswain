@@ -52,6 +52,16 @@ jobs:
           REPO: ${{ github.repository }}
         run: .github/unreleased.sh
 
+  # CI on Apple silicon: Release runs test macOS on Intel (ci.yml's `macos`), since GitHub's
+  # Apple silicon runners can run out for hours and a release cannot wait for them; here a run
+  # that waits or is not acquired only delays the morning's news.
+  ci-apple-silicon:
+    name: CI, Apple silicon
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      macos: macos-latest
   freebsd:
     name: FreeBSD
     needs: changed
