@@ -581,8 +581,8 @@ pub enum Dialog {
     /// Switch to the branch `entry` of the list of branches `dir`.
     Switch { title: String, text: String, dir: PathBuf, entry: String },
     /// Run the F2 entry `line` in `dir`, which may give a file's name to a program that reads
-    /// it as code? `text` shows the exact command (#1871).
-    RunUser { title: String, text: String, line: Line, dir: PathBuf, wait: bool },
+    /// it as code? `text` shows the exact command (#1871); `fits`: all of it has been on screen.
+    RunUser { title: String, text: String, line: Line, dir: PathBuf, wait: bool, fits: bool },
     /// Read the history at `to` from the Subversion or CVS server `server`? Asked once per server.
     Server { title: String, text: String, server: String, to: PathBuf, feature: &'static str },
     /// Find: the query, the kind chip, whether it is limited to the panel's folder (`here`),
@@ -5416,10 +5416,15 @@ impl App {
                 _ => self.dialog = Some(Dialog::VirusScan { title, text, targets }),
             },
             Dialog::Viruses(v) => self.viruses_key(v, key.code, ch, esc),
-            Dialog::RunUser { title, text, line, dir, wait } => match (key.code, ch) {
-                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.run = Some(Run::Shell { line, typed: false, dir, wait }),
+            Dialog::RunUser { title, text, line, dir, wait, fits } => match (key.code, ch) {
+                // Only once the whole command has been on screen.
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits => self.run = Some(Run::Shell { line, typed: false, dir, wait }),
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
+                    self.status = Some(t!("usermenu.enlarge"));
+                    self.dialog = Some(Dialog::RunUser { title, text, line, dir, wait, fits });
+                }
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
-                _ => self.dialog = Some(Dialog::RunUser { title, text, line, dir, wait }),
+                _ => self.dialog = Some(Dialog::RunUser { title, text, line, dir, wait, fits }),
             },
             Dialog::Switch { title, text, dir, entry } => match (key.code, ch) {
                 // On a thread: a checkout of a big tree takes minutes, and the keys go on.
@@ -5993,7 +5998,7 @@ impl App {
             // A name may reach a program that reads it as code: the command is shown first.
             Ok(line) if line.ask => {
                 let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::visible(&line.shown()));
-                self.dialog = Some(Dialog::RunUser { title: u.label.clone(), text, line, dir: p.dir.clone(), wait: u.wait });
+                self.dialog = Some(Dialog::RunUser { title: u.label.clone(), text, line, dir: p.dir.clone(), wait: u.wait, fits: false });
             }
             Ok(line) => self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait }),
             Err(e) => self.status = Some(e),
@@ -8038,6 +8043,34 @@ mod tests {
         wait(&mut app);
         let Some(Dialog::Message { title, .. }) = &app.dialog else { panic!("no failure shown: {:?}", app.status) };
         assert_eq!(title, &coxswain_core::undo::failure_title(coxswain_core::undo::Op::Copy, "", 2, 1));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A user-menu entry that asks runs only once its whole command has been on screen: on a
+    /// screen too small for it, Enter runs nothing and says why (#1871).
+    #[test]
+    fn an_asked_user_entry_runs_only_once_all_of_it_was_shown() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-runuser-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut app = app(d.clone(), d.clone());
+        let line = Line { cmd: "xargs vim \"${COXSWAIN_1}\"".into(), env: vec![("COXSWAIN_1".into(), format!("{}tail", "x".repeat(300)))], ask: true };
+        let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::visible(&line.shown()));
+        app.dialog = Some(Dialog::RunUser { title: "T".into(), text, line, dir: d.clone(), wait: false, fits: false });
+        let draw = |app: &mut App, h| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, h)).unwrap();
+            term.draw(|f| ui::draw(f, app)).unwrap();
+            let b = term.backend().buffer();
+            (0..h).map(|y| (0..60).map(|x| b[(x, y)].symbol()).collect::<String>() + "\n").collect::<String>()
+        };
+        draw(&mut app, 8);
+        app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
+        assert!(app.run.is_none() && matches!(&app.dialog, Some(Dialog::RunUser { fits: false, .. })), "asked, not run");
+        assert_eq!(app.status.as_deref(), Some(&t!("usermenu.enlarge")[..]), "says why");
+        let screen = draw(&mut app, 30);
+        assert!(screen.contains("xtail "), "{screen}");
+        app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
+        assert!(matches!(app.run, Some(Run::Shell { .. })), "run once all of it was shown");
         let _ = std::fs::remove_dir_all(&d);
     }
 

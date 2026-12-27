@@ -4279,6 +4279,7 @@
  "usermenu.quoted": "{placeholder} står i anførselstegn i denne kommandoen, der skallet kunne kjøre et filnavn som kode: fjern anførselstegnene, Coxswain setter dem selv",
  "usermenu.ask": "Denne oppføringen kan gi et filnavn til et program som leser det som kode, og Coxswain kan ikke utelukke det. Sjekk kommandoen før du kjører den:",
  "usermenu.run": "Kjør",
+ "usermenu.enlarge": "Enter kjører ikke noe ennå: gjør vinduet større for å se hele kommandoen.",
  "usermenu.scripts_folder": "Åpne skriptmappen",
  "usermenu.sha256": "SHA-256 av filen",
  "usermenu.terminal": "Åpne en terminal her",

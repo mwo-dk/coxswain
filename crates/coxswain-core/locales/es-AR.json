@@ -4357,6 +4357,7 @@
  "usermenu.quoted": "{placeholder} está entre comillas en este comando, donde el shell podría ejecutar el nombre de un archivo como código: sacá las comillas, Coxswain las pone solo",
  "usermenu.ask": "Esta entrada puede pasarle el nombre de un archivo a un programa que lo lee como código, y Coxswain no puede descartarlo. Revisá el comando antes de ejecutarlo:",
  "usermenu.run": "Ejecutar",
+ "usermenu.enlarge": "Enter todavía no ejecuta nada: agrandá la ventana para ver el comando completo.",
  "usermenu.scripts_folder": "Abrir la carpeta de scripts",
  "usermenu.sha256": "SHA-256 del archivo",
  "usermenu.terminal": "Abrir una terminal acá",

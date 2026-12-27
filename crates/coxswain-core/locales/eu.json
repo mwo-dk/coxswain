@@ -4279,6 +4279,7 @@
  "usermenu.quoted": "{placeholder} komatxo artean dago komando honetan, eta shellak fitxategi-izen bat kode gisa exekuta lezake: kendu komatxoak, Coxswainek berak jartzen ditu",
  "usermenu.ask": "Sarrera honek fitxategi baten izena kode gisa irakurtzen duen programa bati eman diezaioke, eta Coxswainek ezin du hori baztertu. Egiaztatu komandoa exekutatu aurretik:",
  "usermenu.run": "Exekutatu",
+ "usermenu.enlarge": "Enter-ek ez du ezer exekutatzen oraindik: handitu leihoa komando osoa ikusteko.",
  "usermenu.scripts_folder": "Ireki scripten karpeta",
  "usermenu.sha256": "Fitxategiaren SHA-256",
  "usermenu.terminal": "Ireki terminal bat hemen",

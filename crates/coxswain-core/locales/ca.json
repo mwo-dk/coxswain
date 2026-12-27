@@ -4357,6 +4357,7 @@
  "usermenu.quoted": "{placeholder} és entre cometes en aquesta ordre, on l’intèrpret podria executar el nom d’un fitxer com a codi: traieu les cometes, Coxswain les posa ell mateix",
  "usermenu.ask": "Aquesta entrada pot passar el nom d’un fitxer a un programa que el llegeix com a codi, i el Coxswain no ho pot descartar. Comproveu l’ordre abans d’executar-la:",
  "usermenu.run": "Executa",
+ "usermenu.enlarge": "Intro encara no executa res: amplieu la finestra per veure l’ordre sencera.",
  "usermenu.scripts_folder": "Obre la carpeta dels scripts",
  "usermenu.sha256": "SHA-256 del fitxer",
  "usermenu.terminal": "Obre un terminal aquí",

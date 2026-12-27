@@ -4279,6 +4279,7 @@
  "usermenu.quoted": "{placeholder} staat tussen aanhalingstekens in deze opdracht, waar de shell een bestandsnaam als code zou kunnen uitvoeren: haal de aanhalingstekens weg, Coxswain zet ze zelf",
  "usermenu.ask": "Dit item kan de naam van een bestand doorgeven aan een programma dat die als code leest, en Coxswain kan dat niet uitsluiten. Controleer de opdracht voordat je hem uitvoert:",
  "usermenu.run": "Uitvoeren",
+ "usermenu.enlarge": "Enter voert nog niets uit: maak het venster groter om de hele opdracht te zien.",
  "usermenu.scripts_folder": "Scriptmap openen",
  "usermenu.sha256": "SHA-256 van het bestand",
  "usermenu.terminal": "Hier een terminal openen",

@@ -143,7 +143,7 @@ In `command`:
 
 | Placeholder | Becomes |
 |---|---|
-| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-`, `+`, `!`, `(`, `)`, `@`, `|`, `\`, `&` or `~` comes as `./name` (`.\name` on Windows), so the program does not take it for an option; so does every name in an entry that [asks first](#your-own-entries), so a name run as the program (`%f`, `timeout 30 %f`) is never a program of that name on your PATH. On `..` the entry does not run |
+| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-`, `+`, `!`, `(`, `)`, `@`, `|`, `\`, `&` or `~`, or has a `:` in it (which a program may take for a host or a protocol, `host:file`), comes as `./name` (`.\name` on Windows), so the program does not take it for an option; so does every name in an entry that [asks first](#your-own-entries), so a name run as the program (`%f`, `timeout 30 %f`) is never a program of that name on your PATH. On `..` the entry does not run |
 | `%d` | The panel's folder, as a full path; on Windows `.`, the same folder, as the command runs there |
 | `%s` | The marked files as full paths, separated by spaces; when nothing is marked, the name under the cursor |
 | `%%` | A single `%` |
@@ -188,9 +188,12 @@ name goes only to a program that takes it as data:
 | Known wrappers with the options they are known to take (`sudo -u bob vim %f`, `nice -n 5`, `nohup`, `timeout 30`, `flock l`, `env -i`, `strace -o log`) | A wrapper's option Coxswain does not know (`sudo -s`, `sudo -X`, `flock -c`, `env -S`), and a word on the command that is a program which runs others (`firejail sh -c %f`) |
 | `make -f %f`, `make -C %d test`; `sed 's/a/b/' %f`; `awk '{print}' %f` (its program on the line, without `system`, `\|` or `getline`); `find %d -name x`; `git log -- %f`, `git -C %d status` | A name as make's target or variable (`make %f`), in sed's or awk's script, awk with `-f`, after `find -exec`, after `git -c`, or for a git command other than the ones that take paths and messages |
 | After a command with a name, only `echo`, `printf`, `true`, `false`, `sleep` or `notify-send` (`vim %f; echo done`), or in the same pipe a program that takes what comes in as data | Any other command after one with a name, which might read a file the first wrote (`echo %f > x; sh x`, `sort -o x %f; sh x`, `cp %f %f.bak; vim %f`, `cd %d && make`) |
-| A name as a plain argument (`mpv %f`, `zathura %f`) | A name as an option's value, after an option or joined to it (`emacs -nw %f`, `mpv --sub-file=%f x`, `feh --action %f`, `kak -e %f`), except for git, make, sed and awk, whose options Coxswain knows |
+| A name as a plain argument (`mpv %f`, `zathura %f`); for file tools and data readers also after their options (`rm -rf %d/%f`, `grep -r x %d`) | A name as an option's value, after an option or joined to it, for editors, viewers and players (`emacs -nw %f`, `mpv --sub-file=%f x`, `feh --action %f`, `kak -e %f`) |
 | A name written into a pipe to a program that takes what comes in as data (`ls %d \| grep sh`, `sort`, `cut`, `awk` without `system`, `\|` or `getline`) | A pipe into anything else: a shell or interpreter, even with a script (`\| sh`, `\| sh script.sh`, `echo %f \| tee x \| sh x`), `sed`, `xargs`, `tar -T`, `fzf` with options, an option that runs a program (`\| sort --compress-program=sh`) |
-| A name as an option's value that only takes data (`mpv --sub-file=%f x`) | The value of an option that runs it: `man -P`, `rg --pre`, `sort --compress-program`, tar's `-I`, `-F`, `--to-command` and the like, `zip -TT`, `bat --pager`, `scp -S`, `rsync -e`, `fzf --preview`, Vim's `-c`, `--cmd` and `+…`, `less +…`, Emacs's `--eval`, `--script`, `-f` and `-l`, Vim's `-s`, Neovim's `-l`, `emacsclient -e`; also shortened (`--eva`) and inside a cluster (`rsync -ave`) |
+| For file tools and data readers, a name as an option's value that only takes data (`grep -f %f x`) | The value of an option that runs it: `man -P`, `rg --pre`, `sort --compress-program`, tar's `-I`, `-F`, `--to-command` and the like, `zip -TT`, `bat --pager`, `scp -S`, `rsync -e`, `fzf --preview`, Vim's `-c`, `--cmd` and `+…`, `less +…`, Emacs's `--eval`, `--script`, `-f` and `-l`, Vim's `-s`, Neovim's `-l`, `emacsclient -e`; also shortened (`--eva`) and inside a cluster (`rsync -ave`) |
+| Something in the background only at the end of the line (`mpv %f &`); in a pipe, in front of the name, only programs that read no file or take what comes in as data (`cat x \| grep -c y \| echo %f`) | Something in the background before the end of a line with a name (`sh x & echo %f > x`), and in front of a name in a pipe any other program, as the two run at the same time (`tail -f x \| sh \| echo %f > x`) |
+| A file named by a placeholder read as input by a program that takes it as data (`cat < %f`) | Read by anything else (`sh < %f`, `xargs rm < %f`) |
+| A program by its exact name (`vim`, `sort`) | The same name written another way (`Sort`, `VIM`, `vim1`), and a name joined to a pattern in one word (`sort *%f`: the names the pattern makes come first and may be read as options) |
 
 Coxswain's lists only decide between running at once and asking, and what is not on them asks:
 a program Coxswain does not know may run what it is given, so an entry that gives it a name shows
@@ -263,7 +266,11 @@ too (Windows 10 and later): `command = "tar -czf ..\\folder.tar.gz ."`.
 - **Asked first:** an entry that may give a file's name to a program that reads it as code
   opens a dialog titled with its label, with *This entry may give a file’s name to a program
   that reads it as code…* and the exact command below it. **Enter** or **Run** (**y** in the
-  terminal app) runs it, **Esc** or **Cancel** (**n**) leaves it.
+  terminal app) runs it, **Esc** or **Cancel** (**n**) leaves it. Every character of the
+  command is shown: one that shows nothing of its own (a line break, an escape, a zero-width space)
+  as `\u{…}`. In the terminal app the command is cut by width alone, and when the window is too
+  small for all of it, **Enter** runs nothing and the status line says *Enter runs nothing yet:
+  enlarge the window to see the whole command.*
 - **Add your own command…:** the terminal app steps aside for the editor and comes back when it
   closes; the desktop app starts the editor in its own window.
 - Afterwards both panels are read again.

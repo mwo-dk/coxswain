@@ -4435,6 +4435,7 @@
  "usermenu.quoted": "{placeholder} jest w cudzysłowie w tym poleceniu, gdzie powłoka mogłaby wykonać nazwę pliku jako kod: usuń cudzysłów, Coxswain dodaje go sam",
  "usermenu.ask": "Ten wpis może przekazać nazwę pliku programowi, który czyta ją jako kod, a Coxswain nie może tego wykluczyć. Sprawdź polecenie przed uruchomieniem:",
  "usermenu.run": "Uruchom",
+ "usermenu.enlarge": "Enter jeszcze niczego nie uruchamia: powiększ okno, aby zobaczyć całe polecenie.",
  "usermenu.scripts_folder": "Otwórz folder skryptów",
  "usermenu.sha256": "SHA-256 pliku",
  "usermenu.terminal": "Otwórz tutaj terminal",

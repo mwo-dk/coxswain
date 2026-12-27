@@ -4279,6 +4279,7 @@
  "usermenu.quoted": "{placeholder} står i hermeteikn i denne kommandoen, der skalet kunne køyre eit filnamn som kode: fjern hermeteikna, Coxswain set dei sjølv",
  "usermenu.ask": "Denne oppføringa kan gje eit filnamn til eit program som les det som kode, og Coxswain kan ikkje utelukke det. Sjekk kommandoen før du køyrer han:",
  "usermenu.run": "Køyr",
+ "usermenu.enlarge": "Enter køyrer ikkje noko enno: gjer vindauget større for å sjå heile kommandoen.",
  "usermenu.scripts_folder": "Opne skriptmappa",
  "usermenu.sha256": "SHA-256 av fila",
  "usermenu.terminal": "Opne ein terminal her",

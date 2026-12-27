@@ -300,11 +300,27 @@ impl Line {
         format!("\"${{{name}}}\"")
     }
 
-    /// The line as it reads with its values in, for showing.
+    /// The line as it reads with its values in, for showing. In one pass over the line: a
+    /// value that holds the text of another's variable is shown as it is, not replaced again.
     pub fn shown(&self) -> String {
-        self.env.iter().fold(self.cmd.clone(), |l, (k, v)| {
-            l.replace(&format!("\"${{{k}}}\""), &crate::config::quote(v)).replace(&format!("${{{k}}}"), v).replace(&format!("%{k}%"), v)
-        })
+        let pairs: Vec<(String, String)> = self
+            .env
+            .iter()
+            .flat_map(|(k, v)| [(format!("\"${{{k}}}\""), crate::config::quote(v)), (format!("${{{k}}}"), v.clone()), (format!("%{k}%"), v.clone())])
+            .collect();
+        let (mut out, mut rest) = (String::new(), self.cmd.as_str());
+        'scan: while let Some(c) = rest.chars().next() {
+            for (from, to) in &pairs {
+                if let Some(r) = rest.strip_prefix(from.as_str()) {
+                    out.push_str(to);
+                    rest = r;
+                    continue 'scan;
+                }
+            }
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+        out
     }
 
     /// The line run by `sh -c` on Unix (Termux has its `sh` on PATH too) and `cmd /S /C` on

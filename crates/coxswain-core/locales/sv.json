@@ -4279,6 +4279,7 @@
  "usermenu.quoted": "{placeholder} står inom citattecken i det här kommandot, där skalet kunde köra ett filnamn som kod: ta bort citattecknen, Coxswain sätter dem själv",
  "usermenu.ask": "Den här posten kan ge ett filnamn till ett program som läser det som kod, och Coxswain kan inte utesluta det. Kontrollera kommandot innan du kör det:",
  "usermenu.run": "Kör",
+ "usermenu.enlarge": "Enter kör inget än: gör fönstret större för att se hela kommandot.",
  "usermenu.scripts_folder": "Öppna skriptmappen",
  "usermenu.sha256": "Filens SHA-256",
  "usermenu.terminal": "Öppna en terminal här",

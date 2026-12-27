@@ -4357,6 +4357,7 @@
  "usermenu.quoted": "{placeholder} est entre guillemets dans cette commande, où le shell pourrait exécuter un nom de fichier comme du code : retirez les guillemets, Coxswain les met lui-même",
  "usermenu.ask": "Cette entrée peut donner le nom d’un fichier à un programme qui le lit comme du code, et Coxswain ne peut pas l’exclure. Vérifiez la commande avant de la lancer :",
  "usermenu.run": "Lancer",
+ "usermenu.enlarge": "Entrée n’exécute encore rien : agrandissez la fenêtre pour voir la commande entière.",
  "usermenu.scripts_folder": "Ouvrir le dossier des scripts",
  "usermenu.sha256": "SHA-256 du fichier",
  "usermenu.terminal": "Ouvrir un terminal ici",

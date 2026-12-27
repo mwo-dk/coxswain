@@ -4357,6 +4357,7 @@
  "usermenu.quoted": "{placeholder} šajā komandā ir pēdiņās, kur čaula varētu izpildīt faila nosaukumu kā kodu: noņemiet pēdiņas, Coxswain tās pievieno pats",
  "usermenu.ask": "Šis ieraksts var nodot faila nosaukumu programmai, kas to lasa kā kodu, un Coxswain to nevar izslēgt. Pirms palaišanas pārbaudiet komandu:",
  "usermenu.run": "Palaist",
+ "usermenu.enlarge": "Enter vēl neko neizpilda: palieliniet logu, lai redzētu visu komandu.",
  "usermenu.scripts_folder": "Atvērt skriptu mapi",
  "usermenu.sha256": "Faila SHA-256",
  "usermenu.terminal": "Atvērt termināli šeit",

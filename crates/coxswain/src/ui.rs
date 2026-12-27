@@ -832,7 +832,7 @@ fn dialog(f: &mut Frame, app: &mut App) {
             input_line(f, app, b, &shown);
             f.render_widget(Paragraph::new(keys(&prompt.verb())).centered(), c);
         }
-        Dialog::Confirm { title, text, .. } | Dialog::Overwrite { title, text, .. } | Dialog::Switch { title, text, .. } | Dialog::RunUser { title, text, .. } | Dialog::Server { title, text, .. } | Dialog::Bin { title, text, .. } | Dialog::CloseOpen { title, text, .. } => {
+        Dialog::Confirm { title, text, .. } | Dialog::Overwrite { title, text, .. } | Dialog::Switch { title, text, .. } | Dialog::Server { title, text, .. } | Dialog::Bin { title, text, .. } | Dialog::CloseOpen { title, text, .. } => {
             let verb = match app.dialog.as_ref() {
                 Some(Dialog::CloseOpen { .. }) => t!("bin.close_and_trash"),
                 Some(Dialog::Overwrite { .. }) => t!("pick.overwrite_yes"),
@@ -841,7 +841,6 @@ fn dialog(f: &mut Frame, app: &mut App) {
                 Some(Dialog::Confirm { forever: false, .. }) => t!("app.move_to_trash"),
                 Some(Dialog::Confirm { .. }) => t!("common.delete"),
                 Some(Dialog::Server { .. }) => t!("history.ask_server_yes"),
-                Some(Dialog::RunUser { .. }) => t!("usermenu.run"),
                 _ => t!("verb.switch"),
             };
             let p = Paragraph::new(text.as_str()).centered().wrap(Wrap { trim: true });
@@ -849,6 +848,26 @@ fn dialog(f: &mut Frame, app: &mut App) {
             let [a, _, b] = Layout::vertical([Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
             f.render_widget(p, a);
             f.render_widget(Paragraph::new(keys(&verb)).centered(), b);
+        }
+        Dialog::RunUser { title, text, .. } => {
+            // Every character of the command, left-aligned and cut by width alone (no space
+            // dropped where a line breaks); Enter runs it only when all of it was on screen.
+            let w = full.width.saturating_sub(4).min(100);
+            let inner = usize::from(w.saturating_sub(2)).max(1);
+            let (ask, command) = text.split_once("\n\n").unwrap_or((text.as_str(), ""));
+            let mut lines = wrap(ask, inner);
+            lines.push(String::new());
+            lines.extend(cut(command, inner));
+            let h = lines.len() + 4;
+            let whole = inner >= 20 && h <= usize::from(full.height) && lines.iter().all(|l| l.width() <= inner);
+            let title = title.clone();
+            let inner = frame(f, app, centered(full, w, h.min(1000) as u16), &title);
+            let [a, _, b] = Layout::vertical([Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+            f.render_widget(Paragraph::new(lines.join("\n")), a);
+            f.render_widget(Paragraph::new(keys(&t!("usermenu.run"))).centered(), b);
+            if let Some(Dialog::RunUser { fits, .. }) = &mut app.dialog {
+                *fits = whole;
+            }
         }
         Dialog::Link { link, .. } => {
             let w = full.width.saturating_sub(4).min(100);
@@ -1518,6 +1537,22 @@ pub(crate) fn dstyle(t: &config::Theme) -> Style {
     sty(&t.dialog)
 }
 
+/// `s` in lines of at most `width` columns, broken where a line is full, every character kept.
+pub(crate) fn cut(s: &str, width: usize) -> Vec<String> {
+    let (mut out, mut line, mut w) = (vec![], String::new(), 0);
+    for c in s.chars() {
+        let cw = c.width().unwrap_or(0);
+        if w + cw > width && w > 0 {
+            out.push(std::mem::take(&mut line));
+            w = 0;
+        }
+        line.push(c);
+        w += cw;
+    }
+    out.push(line);
+    out
+}
+
 /// `s` in lines of at most `width` columns, broken at spaces, or anywhere in a word that does
 /// not fit (Japanese has no spaces).
 pub(crate) fn wrap(s: &str, width: usize) -> Vec<String> {
@@ -1794,6 +1829,16 @@ mod tests {
             let all = lines("# 日本語のテキスト\n\nverylongwordwithoutspaces $\\foo{x}^2$ a b\n\n- `code and code` \n  - deeper text here\n\n```\n  let x = 1234567890;\n```", w);
             assert!(all.iter().all(|l| l.width() <= w), "{w}: {all:?}");
         }
+    }
+
+    /// The command of a user-menu entry that asks is cut by width alone: every character,
+    /// spaces too, stays on screen.
+    #[test]
+    fn a_command_is_cut_keeping_every_character() {
+        let lines = cut("vim  'a b'   日本", 5);
+        assert_eq!(lines.concat(), "vim  'a b'   日本");
+        assert!(lines.iter().all(|l| l.width() <= 5), "{lines:?}");
+        assert_eq!(cut("", 5), vec![String::new()]);
     }
 
     #[test]

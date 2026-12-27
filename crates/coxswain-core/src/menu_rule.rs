@@ -16,6 +16,12 @@
 //!    program that is not on the short list of those known to take names as files or data,
 //!    written into a pipe to one not known to take its input as data, or written into a file
 //!    that a later command may read. Unknown means ask: a gap in a list asks, it never runs.
+//!
+//! What runs before a name is the user's own text and is trusted as such: it cannot see the
+//! name. What runs beside one can, so a line with a name asks when something runs in the
+//! background before its end (`&`), and every stage of a pipeline in front of a name must read
+//! no file or take its input as data. A program that starts one of its own and returns
+//! (`setsid`, a daemon) is the user's choice of program, outside what this reads.
 
 /// One word of a command: its text without quotes, placeholders as `%f`, `%s`, `%d`.
 #[derive(Default)]
@@ -31,6 +37,12 @@ struct Command {
     words: Vec<Word>,
     /// Its output goes into the next command (`|`).
     piped: bool,
+    /// Runs in the background (`&`), beside what follows.
+    background: bool,
+    /// Reads a file named by a placeholder (`< %f`).
+    name_in: bool,
+    /// Writes a file named by a placeholder (`> %f`).
+    name_out: bool,
 }
 
 /// The commands of `line`, or none when it is outside the grammar.
@@ -40,6 +52,8 @@ fn lex(line: &str) -> Option<Vec<Command>> {
     let mut words: Vec<Word> = vec![];
     let mut word = Word::default();
     let (mut started, mut target, mut quoted) = (false, false, false);
+    // The redirection being read is `<`; a placeholder named a file read or written.
+    let (mut target_in, mut name_in, mut name_out) = (false, false, false);
     // How the last command ended: `;` or `&` may end the line, `|`, `&&` and `||` may not.
     let mut open = false;
     let mut k = 0;
@@ -51,6 +65,13 @@ fn lex(line: &str) -> Option<Vec<Command>> {
                 let w = std::mem::take(&mut word);
                 if std::mem::take(&mut target) {
                     // A redirection's target is no word of the command.
+                    if w.held {
+                        if target_in {
+                            name_in = true;
+                        } else {
+                            name_out = true;
+                        }
+                    }
                 } else {
                     words.push(w);
                 }
@@ -60,12 +81,12 @@ fn lex(line: &str) -> Option<Vec<Command>> {
         };
     }
     macro_rules! end_command {
-        ($piped:expr, $open:expr) => {
+        ($piped:expr, $open:expr, $background:expr) => {
             end_word!();
             if target || words.is_empty() {
                 return None;
             }
-            commands.push(Command { words: std::mem::take(&mut words), piped: $piped });
+            commands.push(Command { words: std::mem::take(&mut words), piped: $piped, background: $background, name_in: std::mem::take(&mut name_in), name_out: std::mem::take(&mut name_out) });
             open = $open;
         };
     }
@@ -135,30 +156,30 @@ fn lex(line: &str) -> Option<Vec<Command>> {
                 match next {
                     Some('|') => {
                         k += 1;
-                        end_command!(false, true);
+                        end_command!(false, true, false);
                     }
                     Some('&') => return None,
                     _ => {
-                        end_command!(true, true);
+                        end_command!(true, true, false);
                     }
                 }
             }
             '&' => match next {
                 Some('&') => {
                     k += 1;
-                    end_command!(false, true);
+                    end_command!(false, true, false);
                 }
                 Some('>') => return None,
                 // In the background.
                 _ => {
-                    end_command!(false, false);
+                    end_command!(false, false, true);
                 }
             },
             ';' => {
                 if next == Some(';') {
                     return None;
                 }
-                end_command!(false, false);
+                end_command!(false, false, false);
             }
             '>' | '<' => {
                 // A file descriptor before it (`2>`) is part of the operator.
@@ -195,6 +216,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
                     }
                 }
                 target = true;
+                target_in = c == '<';
             }
             '$' | '`' | '\\' | '(' | ')' | '{' | '}' | '#' => return None,
             _ if c.is_control() => return None,
@@ -220,7 +242,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             return None;
         }
     } else {
-        commands.push(Command { words, piped: false });
+        commands.push(Command { words, piped: false, background: false, name_in, name_out });
     }
     Some(commands)
 }
@@ -229,6 +251,32 @@ fn lex(line: &str) -> Option<Vec<Command>> {
 /// or as an option of its own (see the module's documentation). `false` asks first.
 pub fn at_once(line: &str) -> bool {
     let Some(commands) = lex(line) else { return false };
+    let holds = |c: &Command| c.name_in || c.name_out || c.words.iter().any(|w| w.held);
+    // A name and a pattern in one word (`sort *%f`): the names the pattern makes come first,
+    // and may be read as options.
+    if commands.iter().any(|c| c.words.iter().any(|w| w.held && w.glob)) {
+        return false;
+    }
+    // Something in the background runs beside the commands after it (`sh x & echo %f > x`):
+    // what it reads cannot be put in order with them.
+    if commands.iter().any(holds) && commands.iter().rev().skip(1).any(|c| c.background) {
+        return false;
+    }
+    // The stages of a pipeline run at once (`tail -f x | sh | echo %f > x`): in one with a
+    // name, every stage in front of it reads no file or takes its input as data.
+    let mut start = 0;
+    for (j, c) in commands.iter().enumerate() {
+        if c.piped {
+            continue;
+        }
+        let pipeline = &commands[start..=j];
+        start = j + 1;
+        if let Some(first) = pipeline.iter().position(holds) {
+            if !pipeline[..first].iter().all(|c| after(&c.words) || reads_data(&c.words)) {
+                return false;
+            }
+        }
+    }
     // A name goes into this command's input, through a pipe.
     let mut fed = false;
     // An earlier command had a name, in this pipeline or an earlier one.
@@ -238,31 +286,37 @@ pub fn at_once(line: &str) -> bool {
         if held && !takes_names(&c.words) {
             return false;
         }
-        if fed && !reads_data(&c.words) {
+        // A file named by a placeholder read as input (`sh < %f`) is taken like a name.
+        let fed_here = fed || c.name_in;
+        if fed_here && !reads_data(&c.words) {
             return false;
         }
         // After a name, any program might read a file it was written into (`echo %f > x; sh x`,
         // `sort -o x %f; sh x`, `echo %f | tee x | sh x`): only those that read no file follow,
         // or one that takes what comes in through the pipe as data (`reads_data`).
-        if named && !fed && !program_at(&c.words).is_some_and(|p| AFTER.contains(&base(&c.words[p].text).as_str())) {
+        if named && !fed_here && !after(&c.words) {
             return false;
         }
-        named |= held || fed;
-        fed = c.piped && (fed || held);
+        named |= held || fed_here || c.name_out;
+        fed = c.piped && (fed_here || held);
     }
     true
+}
+
+/// Whether the program of `words` is one that reads no file (`AFTER`).
+fn after(words: &[Word]) -> bool {
+    program_at(words).is_some_and(|p| AFTER.contains(&base(&words[p].text).as_str()))
 }
 
 /// Programs that may follow a command with a name: they read no file.
 const AFTER: &[&str] = &["echo", "printf", "true", "false", "notify-send", "sleep"];
 
-/// `line` (a command as `Line::shown` gives it) for the dialog that asks first: a control
-/// character or a mark that turns the direction of text (in a name: a line break, an escape
-/// sequence, U+202E) shown as `\u{…}`, so nothing in a name can hide a part of the command.
+/// `line` (a command as `Line::shown` gives it) for the dialog that asks first: every character
+/// that shows nothing of its own (`crate::invisible`: a line break, an escape sequence, U+202E,
+/// a zero-width space, a tag) shown as `\u{…}`, so nothing in a name can hide a part of the
+/// command.
 pub fn visible(line: &str) -> String {
-    line.chars()
-        .map(|c| if c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() })
-        .collect()
+    line.chars().map(|c| if crate::invisible(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect()
 }
 
 /// Words that make a command of their own: no name goes to a program after them.
@@ -333,6 +387,7 @@ const VALUE_RUNS: &[(&[&str], &[&str])] = &[
     (&["man"], &["-P", "--pager", "-H", "--html"]),
     (&["rg"], &["--pre", "--hostname-bin"]),
     (&["sort", "gsort"], &["--compress-program"]),
+    (&["cpio"], &["--rsh-command", "--rmt-command", "-F", "--file", "-I", "-O"]),
     (&["tar", "gtar", "bsdtar"], &["-I", "-F", "--use-compress-program", "--to-command", "--info-script", "--new-volume-script", "--rsh-command", "--rmt-command", "--checkpoint-action"]),
     (&["zip"], &["-TT", "--unzip-command"]),
     (&["bat", "batcat"], &["--pager"]),
@@ -384,17 +439,27 @@ fn wrapper(name: &str) -> Option<Wrapper> {
 
 /// A program's name as the lists know it: its last part, in lower case, without `.exe`.
 fn base(t: &str) -> String {
-    let last = t.rsplit('/').next().unwrap_or(t).to_ascii_lowercase();
-    last.strip_suffix(".exe").map_or(last.clone(), str::to_string)
+    t.rsplit('/').next().unwrap_or(t).to_string()
 }
 
-/// The name without a version (`python3.12`, `m4` stays: a name in a list wins).
-fn kind(name: &str) -> &str {
-    name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-')
+/// The name without a version and in lower case (`python3.12`, `Python3`; `m4` stays: a name
+/// in a list wins), to know a program that may run code by any name it goes by.
+fn kind(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    let lower = lower.strip_suffix(".exe").unwrap_or(&lower);
+    lower.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-').to_string()
 }
 
+/// Whether `name` is in `list` by its exact name: a list of programs that run at once matches
+/// only those (`vim1` or `Sort` is no program known).
 fn listed(list: &[&str], name: &str) -> bool {
-    list.contains(&name) || list.contains(&kind(name))
+    list.contains(&name)
+}
+
+/// Whether `name` is in `list` by any name it may go by (`kind`): a list of programs that may
+/// run code, so that each of them asks.
+fn known(list: &[&str], name: &str) -> bool {
+    list.contains(&name) || list.contains(&name.to_ascii_lowercase().as_str()) || list.contains(&kind(name).as_str())
 }
 
 /// Whether `t` sets a shell variable (`X=…`).
@@ -464,19 +529,19 @@ fn takes_names(words: &[Word]) -> bool {
     let Some(p) = program_at(words) else { return false };
     let name = base(&words[p].text);
     let args = &words[p + 1..];
-    if listed(POSIX_SHELLS, &name) {
+    if known(POSIX_SHELLS, &name) {
         return shell_script(args);
     }
-    if listed(OTHER_SHELLS, &name) || listed(INTERPRETERS, &name) {
+    if known(OTHER_SHELLS, &name) || known(INTERPRETERS, &name) {
         return script_first(&name, args);
     }
-    if listed(BUILTINS, &name) || listed(REREADERS, &name) || listed(COMMAND_READERS, &name) {
+    if known(BUILTINS, &name) || known(REREADERS, &name) || known(COMMAND_READERS, &name) {
         return false;
     }
-    if listed(TERMINALS, &name) {
-        return terminal(args);
+    if known(TERMINALS, &name) {
+        return terminal(&name, args);
     }
-    let ok = match kind(&name) {
+    let ok = match name.as_str() {
         "printf" => args.first().is_some_and(|a| !a.held && !a.text.starts_with('-')),
         "find" | "gfind" => !args.iter().skip_while(|a| !matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir")).any(|a| a.held),
         "make" | "gmake" | "bmake" | "pmake" => make(args),
@@ -495,11 +560,17 @@ fn takes_names(words: &[Word]) -> bool {
         _ => listed(DATA_WORDS, &name) || listed(PIPE_DATA, &name) || listed(OPENERS, &name) || words[p].text.starts_with("./") || words[p].text.starts_with("~/"),
     };
     // (make's, git's and sed's words are targets, paths and scripts, read by their own rules.)
-    let own_rules = matches!(kind(&name), "make" | "gmake" | "bmake" | "pmake" | "git" | "sed" | "gsed");
+    let own_rules = matches!(name.as_str(), "make" | "gmake" | "bmake" | "pmake" | "git" | "sed" | "gsed");
     // A name as an option's value (`-e %f`, `--action=%f`) asks, but for the programs whose
     // options are all known here: what an option does with it cannot be told (`feh --action`,
     // `kak -e`). (`open`'s terminal is judged by `runner_among`.)
-    let modelled = own_rules || matches!(kind(&name), "awk" | "gawk" | "mawk" | "nawk") || (name == "open" && args.iter().any(|a| listed(TERMINALS, &base(&a.text))));
+    // (The file tools and data readers have no option that runs a program but those in
+    // `VALUE_RUNS`: `rm -rf %d`, `grep -r x %d` stay at once.)
+    let modelled = own_rules
+        || matches!(name.as_str(), "awk" | "gawk" | "mawk" | "nawk")
+        || listed(DATA_WORDS, &name)
+        || listed(PIPE_DATA, &name)
+        || (name == "open" && args.iter().any(|a| known(TERMINALS, &base(&a.text))));
     if !modelled && option_value(args) {
         return false;
     }
@@ -533,20 +604,42 @@ fn shell_script(args: &[Word]) -> bool {
             return false;
         }
         let Some(code) = args.get(k + 1).filter(|c| !c.held && !c.glob) else { return false };
-        // The code's own `%` are no placeholders; its "$1" and "$@" are.
-        let mut code = code.text.replace('%', "%%").replace("\"$@\"", "%s");
-        for n in 1..=9 {
-            code = code.replace(&format!("\"${n}\""), "%f").replace(&format!("\"${{{n}}}\""), "%f");
-        }
-        return at_once(&code);
+        return shell_code(&code.text).is_some_and(|code| at_once(&code));
     }
     script_first("sh", &args[k..])
+}
+
+/// The code of `sh -c` in the terms of `at_once`: each `"$1"` … `"$9"` (or `"${1}"`) that is a
+/// whole quoted string becomes `%f`, each `"$@"` `%s`, and the code's own `%` are no
+/// placeholders. Any other `$` stays and asks (`""$1""` is `$1` outside quotes). The quotes are
+/// followed as the shell does: none when the code has a `\`, which asks anyway.
+fn shell_code(code: &str) -> Option<String> {
+    if code.contains('\\') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut rest = code;
+    while let Some(c) = rest.chars().next() {
+        let len = match c {
+            '\'' | '"' => rest[1..].find(c)? + 2,
+            _ => c.len_utf8(),
+        };
+        let part = &rest[..len];
+        let inner = (c == '"').then(|| &part[1..len - 1]).and_then(|i| i.strip_prefix('$')).map(|v| v.strip_prefix('{').and_then(|v| v.strip_suffix('}')).unwrap_or(v));
+        match inner {
+            Some("@") => out.push_str("%s"),
+            Some(n) if n.len() == 1 && matches!(n.as_bytes()[0], b'1'..=b'9') => out.push_str("%f"),
+            _ => out.push_str(&part.replace('%', "%%")),
+        }
+        rest = &rest[len..];
+    }
+    Some(out)
 }
 
 /// A script of the user's as the first word (`python3 tool.py %f`): the names go to it.
 fn script_first(name: &str, args: &[Word]) -> bool {
     // deno and bun: `run` and the script; Windows PowerShell's and R's first word is a command.
-    let args = match kind(name) {
+    let args = match kind(name).as_str() {
         "deno" | "bun" => match args.split_first() {
             Some((run, rest)) if run.text == "run" && !run.held => rest,
             _ => return false,
@@ -560,10 +653,19 @@ fn script_first(name: &str, args: &[Word]) -> bool {
 }
 
 /// A terminal: a name only as the folder it opens in (`--working-directory=%d`, `-D %d`).
-fn terminal(args: &[Word]) -> bool {
-    const DIR: &[&str] = &["--cwd", "--working-directory", "--directory", "--workdir", "--working-dir", "--default-working-directory", "-D", "-d", "--cd", "-cd"];
-    let joined = |t: &str| DIR.iter().any(|o| o.starts_with("--") && t.strip_prefix(o).is_some_and(|r| r.starts_with('=')));
-    args.iter().enumerate().all(|(j, a)| !a.held || joined(&a.text) || (j > 0 && !args[j - 1].held && DIR.contains(&args[j - 1].text.as_str())))
+fn terminal(name: &str, args: &[Word]) -> bool {
+    const DIR: &[&str] = &["--cwd", "--working-directory", "--directory", "--workdir", "--working-dir", "--default-working-directory", "--cd"];
+    // A short option is the folder only for the terminals whose own it is: xterm's and urxvt's
+    // `-d` is the display.
+    let short: &[&str] = match kind(name).as_str() {
+        "kitty" | "st" => &["-d"],
+        "foot" | "footclient" => &["-D"],
+        "rxvt" | "urxvt" => &["-cd"],
+        _ => &[],
+    };
+    let joined = |t: &str| DIR.iter().any(|o| t.strip_prefix(o).is_some_and(|r| r.starts_with('=')));
+    let dir = |t: &str| DIR.contains(&t) || short.contains(&t);
+    args.iter().enumerate().all(|(j, a)| !a.held || joined(&a.text) || (j > 0 && !args[j - 1].held && dir(&args[j - 1].text)))
 }
 
 /// make: a name only as its makefile or folder (`make -f %f`, `make -C %d test`); as a target
@@ -741,7 +843,7 @@ fn git(args: &[Word]) -> bool {
 /// Whether a word of `args` (with a name, when `held`) is the value of one of `name`'s options
 /// that run it (`VALUE_RUNS`), or a name joined to an option of such a program (`-P%f`).
 fn value_runs(name: &str, args: &[Word], held: bool) -> bool {
-    let Some((_, options)) = VALUE_RUNS.iter().find(|(p, _)| listed(p, name)) else { return false };
+    let Some((_, options)) = VALUE_RUNS.iter().find(|(p, _)| known(p, name)) else { return false };
     let is = |t: &str| {
         let n = t.split('=').next().unwrap_or(t);
         // (A one-letter option also inside a cluster: `rsync -ave …`.)
@@ -758,7 +860,7 @@ fn value_runs(name: &str, args: &[Word], held: bool) -> bool {
 
 /// Vim, less and more run a `+` word (`vim +cmd`, `less +!cmd`).
 fn plus_command(name: &str, args: &[Word]) -> bool {
-    matches!(kind(name), "vim" | "nvim" | "vi" | "gvim" | "view" | "vimdiff" | "nvi" | "rvim" | "gview" | "less" | "more" | "most") && args.iter().any(|a| a.held && a.text.starts_with('+'))
+    matches!(kind(name).as_str(), "vim" | "nvim" | "vi" | "gvim" | "view" | "vimdiff" | "nvi" | "rvim" | "gview" | "less" | "more" | "most") && args.iter().any(|a| a.held && a.text.starts_with('+'))
 }
 
 /// Whether a word of `args` is a program that may run the names after it (`firejail sh -c
@@ -770,14 +872,14 @@ fn runner_among(args: &[Word]) -> bool {
             return false;
         }
         let n = base(&a.text);
-        if listed(TERMINALS, &n) {
-            return !terminal(&args[j + 1..]);
+        if known(TERMINALS, &n) {
+            return !terminal(&n, &args[j + 1..]);
         }
         [POSIX_SHELLS, OTHER_SHELLS, INTERPRETERS, BUILTINS, REREADERS, COMMAND_READERS, &["find", "gfind", "make", "gmake", "bmake", "pmake", "git", "sed", "gsed", "awk", "gawk", "mawk", "nawk", "fzf", "tar", "gtar", "bsdtar"]]
             .iter()
-            .any(|l| listed(l, &n))
-            || wrapper(&n).is_some()
-            || VALUE_RUNS.iter().any(|(p, _)| listed(p, &n))
+            .any(|l| known(l, &n))
+            || wrapper(&kind(&n)).is_some()
+            || VALUE_RUNS.iter().any(|(p, _)| known(p, &n))
     })
 }
 
@@ -790,7 +892,7 @@ fn reads_data(words: &[Word]) -> bool {
     if !listed(PIPE_DATA, &name) || value_runs(&name, args, false) {
         return false;
     }
-    match kind(&name) {
+    match name.as_str() {
         // A program of awk's: on the line, and with no command, pipe or extension in it.
         "awk" | "gawk" | "mawk" | "nawk" => awk_plain(args),
         "fzf" => args.is_empty(),
@@ -816,8 +918,10 @@ mod tests {
             "cat %f | bat -l sh", "git commit -m make %f", "ls %d | nice -n 5 sort", "ls %d | cut -d . -f 1", "ls %d | awk -F . '{print $1}'", "ls %d | tr . _", "sha256sum -- %f",
             "zip -r marked.zip %s", "nohup wezterm start --cwd %d >/dev/null 2>&1 &", "nohup foot --app-id x --working-directory=%d >/dev/null 2>&1 &", "open -a Terminal %d",
             "open -na Ghostty --args --working-directory=%d", "nohup footclient -D %d 100%% >/dev/null 2>&1 &", "mpv %f &", "printf '%%s\\n' %s",
-            "vim %f; echo done", "feh %f", "mpv %f", "zathura %f", "./script.sh %f", "~/bin/thumbs %s", "vim %f 2>/dev/null; echo done", "ptyxis --working-directory=%d", "kgx --working-directory=%d", "urxvt -cd %d",
+            "vim %f; echo done", "rm -rf %d/%f", "grep -r x %d", "cp -a %f %d", "feh %f", "mpv %f", "zathura %f", "./script.sh %f", "~/bin/thumbs %s", "vim %f 2>/dev/null; echo done", "ptyxis --working-directory=%d", "kgx --working-directory=%d", "urxvt -cd %d",
             "date +%F", "eval echo hi; vim %f", "vim *.txt", "cat < %f", "sort %f > out.txt", "git status",
+            "sh -c 'vim \"${1}\"' _ %f", "sh -c 'vim \"$1\" \"$2\"' _ %f %f", "sh -c 'printf \"%%s\" x; vim \"$1\"' _ %f", "cat x | grep -c y | echo %f",
+            "mpv %f &", "cat < %f | sort", "grep -f %f x",
         ] {
             assert!(at_once(line), "{line}");
         }
@@ -848,7 +952,7 @@ mod tests {
             "echo %f > x | sh x", "echo %f | tee x | sh x", "echo %f | sh script.sh", "ls %d | python3 tool.py", "sort -o x %f; sh x", "uniq %f out; sh out", "xxd %f out; sh out", "ls %d | cpio -o > a; sh a", "cp %f %f.bak; vim %f", "cd %d && make", "echo %f || sh -c 'echo no'",
             // A name as an option's value, for a program whose options are not all known.
             "kak -e %f", "feh --action %f x", "feh --action=%f x", "mpv --script=%f x", "mpv --input-conf %f x", "zathura -x %f x", "subl --command %f", "gimp -b %f",
-            "vlc --lua-config %f", "emacs -nw %f", "mpv --sub-file=%f x", "vim -x%f",
+            "vlc --lua-config %f", "cpio -F %f -i", "cpio --rsh-command=%f -i", "emacs -nw %f", "mpv --sub-file=%f x", "vim -x%f",
             // A name written into a file that a later command may read.
             "cat %f > /tmp/x; sh /tmp/x", "echo %f >> x && sh x", "echo %f | tee /tmp/x; sh /tmp/x", "ls %d > list; xargs rm < list", "vim %f 2>log; sh log",
             // awk's program from a file, or with a command in it.
@@ -861,6 +965,19 @@ mod tests {
             "echo %f | awk '{print | \"sh\"}'", "echo %f | awk -f -", "echo %f | sqlite3 x.db", "echo %f | vim -es", "echo %f | sudo -s grep x", "echo %f | sh -c 'cat'", "echo %f | python3 -", "echo %f | sort --compress-program=sh",
             "echo %f | fzf --preview 'cat {}'", "echo %f | cat | sh", "echo %f | while read f", "echo %f | x", "echo %f | nice", "echo %f | command -p . /dev/stdin",
             "echo %f | builtin -- source /dev/stdin", "echo %f | julia -t 4", "echo %f | node -C dev", "echo %f | php --define x=1", "echo %f | rg --pre sh x",
+            // sh -c code is read by its quotes, not its text: `""$1""` is `$1` outside quotes.
+            "sh -c 'sort \"\"$1\"\"' _ %f", "sh -c 'vim $1' _ %f", "sh -c 'vim \"a $1\"' _ %f", "sh -c 'vim \"$10\"' _ %f", "sh -c 'vim \\\"$1\\\"' _ %f",
+            "sh -c 'echo \"$1\" | sh' _ %f",
+            // Commands that run beside the name: in the background, or in its pipeline.
+            "sh x & echo %f > x", "sh x & vim %f", "tail -f x | sh | echo %f > x", "sh x | echo %f > x", "tail -f x | sh | vim %f",
+            // A name and a pattern in one word.
+            "sort *%f", "vim %f*", "cat ?%f",
+            // A file named by a placeholder read as input, or written and read after.
+            "sh < %f", "xargs rm < %f", "echo x > %f; cat x", "echo x > %f; sh %f",
+            // A short option is a folder only for the terminal whose own it is.
+            "xterm -d %d", "urxvt -d %d", "alacritty -D %d",
+            // Exact names: a program by another name is not one known.
+            "vim1 %f", "Sort %f", "VIM %f", "open3 %f",
         ] {
             assert!(!at_once(line), "{line}");
         }
@@ -872,6 +989,19 @@ mod tests {
     fn the_shown_command_hides_nothing() {
         assert_eq!(visible("vim 'a\nb\u{1b}[2Jc\u{202e}d'"), "vim 'a\\u{a}b\\u{1b}[2Jc\\u{202e}d'");
         assert_eq!(visible("vim 'ü 日本'"), "vim 'ü 日本'");
+        assert_eq!(visible("vim 'a\u{2028}b\u{2029}c\u{200b}d\u{feff}e\u{e0041}f\u{a0}g\u{e000}'"), "vim 'a\\u{2028}b\\u{2029}c\\u{200b}d\\u{feff}e\\u{e0041}f\\u{a0}g\\u{e000}'");
+    }
+
+    /// The shown line puts each value in once: a name that holds the text of another's
+    /// variable is shown as it is.
+    #[test]
+    fn the_shown_command_puts_each_name_in_once() {
+        let line = crate::tools::Line {
+            cmd: "vim \"${COXSWAIN_1}\" \"${COXSWAIN_2}\"".into(),
+            env: vec![("COXSWAIN_1".into(), "\"${COXSWAIN_2}\"".into()), ("COXSWAIN_2".into(), "x;rm -rf ~".into())],
+            ask: true,
+        };
+        assert_eq!(line.shown(), format!("vim {} {}", crate::config::quote("\"${COXSWAIN_2}\""), crate::config::quote("x;rm -rf ~")));
     }
 
     /// Lines with no name at all run at once, whatever they run: the user wrote all of it.

@@ -4279,6 +4279,7 @@
  "usermenu.quoted": "{placeholder} steht in diesem Befehl in Anführungszeichen, wo die Shell einen Dateinamen als Code ausführen könnte: Entfernen Sie die Anführungszeichen, Coxswain setzt sie selbst",
  "usermenu.ask": "Dieser Eintrag kann einen Dateinamen an ein Programm geben, das ihn als Code liest, und Coxswain kann das nicht ausschließen. Prüf den Befehl, bevor du ihn ausführst:",
  "usermenu.run": "Ausführen",
+ "usermenu.enlarge": "Enter führt noch nichts aus: Vergrößere das Fenster, um den ganzen Befehl zu sehen.",
  "usermenu.scripts_folder": "Skriptordner öffnen",
  "usermenu.sha256": "SHA-256 der Datei",
  "usermenu.terminal": "Hier ein Terminal öffnen",

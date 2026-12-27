@@ -1123,6 +1123,7 @@
  "undo.no_restore_hint": "{key} no lo puede recuperar acá: restáuralo desde la papelera del sistema",
  "undo.waits_hint": "Para seguir: cambia, mueve o renombra el archivo",
  "usermenu.ask": "Esta entrada puede pasarle el nombre de un archivo a un programa que lo lee como código, y Coxswain no puede descartarlo. Revisa el comando antes de ejecutarlo:",
+ "usermenu.enlarge": "Enter todavía no ejecuta nada: agranda la ventana para ver el comando completo.",
  "vcs.hg_has_filters": "La configuración de Mercurial propia de este repositorio activa extensiones o filtros, que Coxswain nunca lee: cambia con hg mismo",
  "vcs.jj_read_only": "Coxswain no mueve marcadores en repositorios de Jujutsu: pasa a uno con jj new o jj edit.",
  "vcs.server_not_asked": "El historial está en el servidor {server}, que Coxswain consulta solo después de tu sí: abre el historial de nuevo para que te pregunte.",

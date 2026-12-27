@@ -4290,6 +4290,7 @@
  "usermenu.quoted": "{placeholder} is inside quotes in this command, where the shell could run a file’s name as code: take the quotes away, Coxswain quotes it itself",
  "usermenu.ask": "This entry may give a file’s name to a program that reads it as code, and Coxswain cannot rule that out. Check the command before you run it:",
  "usermenu.run": "Run",
+ "usermenu.enlarge": "Enter runs nothing yet: enlarge the window to see the whole command.",
  "usermenu.scripts_folder": "Open the scripts folder",
  "usermenu.sha256": "SHA-256 of the file",
  "usermenu.terminal": "Open a terminal here",

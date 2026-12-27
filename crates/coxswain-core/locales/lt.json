@@ -4357,6 +4357,7 @@
  "usermenu.quoted": "{placeholder} šioje komandoje yra kabutėse, kur apvalkalas galėtų vykdyti failo pavadinimą kaip kodą: pašalinkite kabutes, Coxswain jas uždeda pats",
  "usermenu.ask": "Šis įrašas gali perduoti failo pavadinimą programai, kuri jį skaito kaip kodą, ir Coxswain to negali atmesti. Prieš vykdydami patikrinkite komandą:",
  "usermenu.run": "Vykdyti",
+ "usermenu.enlarge": "Enter dar nieko nevykdo: padidinkite langą, kad matytumėte visą komandą.",
  "usermenu.scripts_folder": "Atverti scenarijų aplanką",
  "usermenu.sha256": "Failo SHA-256",
  "usermenu.terminal": "Atverti terminalą čia",

@@ -4279,6 +4279,7 @@
  "usermenu.quoted": "{placeholder} on lainausmerkeissä tässä komennossa, jolloin komentotulkki voisi suorittaa tiedoston nimen koodina: poista lainausmerkit, Coxswain lisää ne itse",
  "usermenu.ask": "Tämä kohta voi antaa tiedoston nimen ohjelmalle, joka lukee sen koodina, eikä Coxswain voi sulkea sitä pois. Tarkista komento ennen kuin suoritat sen:",
  "usermenu.run": "Suorita",
+ "usermenu.enlarge": "Enter ei suorita vielä mitään: suurenna ikkunaa nähdäksesi koko komennon.",
  "usermenu.scripts_folder": "Avaa skriptikansio",
  "usermenu.sha256": "Tiedoston SHA-256",
  "usermenu.terminal": "Avaa pääte tähän",

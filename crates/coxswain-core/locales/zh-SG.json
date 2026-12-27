@@ -4212,6 +4212,7 @@
  "usermenu.quoted": "此命令中的 {placeholder} 位于引号内，shell 可能把文件名当作代码执行：请去掉引号，Coxswain 会自行加上",
  "usermenu.ask": "此项可能会把文件名交给把它当作代码读取的程序，Coxswain 无法排除这种情况。运行前请检查命令：",
  "usermenu.run": "运行",
+ "usermenu.enlarge": "按 Enter 暂时不会运行任何内容：请把窗口调大，以看到完整的命令。",
  "usermenu.scripts_folder": "打开脚本文件夹",
  "usermenu.sha256": "文件的 SHA-256",
  "usermenu.terminal": "在此打开终端",

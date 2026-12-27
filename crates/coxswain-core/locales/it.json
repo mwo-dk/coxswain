@@ -4357,6 +4357,7 @@
  "usermenu.quoted": "{placeholder} è tra virgolette in questo comando, dove la shell potrebbe eseguire il nome di un file come codice: togli le virgolette, Coxswain le mette da sé",
  "usermenu.ask": "Questa voce può passare il nome di un file a un programma che lo legge come codice, e Coxswain non può escluderlo. Controlla il comando prima di eseguirlo:",
  "usermenu.run": "Esegui",
+ "usermenu.enlarge": "Invio non esegue ancora nulla: ingrandisci la finestra per vedere il comando intero.",
  "usermenu.scripts_folder": "Apri la cartella degli script",
  "usermenu.sha256": "SHA-256 del file",
  "usermenu.terminal": "Apri un terminale qui",

@@ -4357,6 +4357,7 @@
  "usermenu.quoted": "{placeholder} je v tomto příkazu v uvozovkách, kde by shell mohl spustit název souboru jako kód: uvozovky odstraňte, Coxswain je doplní sám",
  "usermenu.ask": "Tato položka může předat název souboru programu, který ho čte jako kód, a Coxswain to nemůže vyloučit. Před spuštěním zkontrolujte příkaz:",
  "usermenu.run": "Spustit",
+ "usermenu.enlarge": "Enter zatím nic nespustí: zvětšete okno, aby byl vidět celý příkaz.",
  "usermenu.scripts_folder": "Otevřít složku skriptů",
  "usermenu.sha256": "SHA-256 souboru",
  "usermenu.terminal": "Otevřít zde terminál",

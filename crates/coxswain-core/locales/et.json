@@ -4279,6 +4279,7 @@
  "usermenu.quoted": "{placeholder} on selles käsus jutumärkides, kus kest võiks failinime koodina käivitada: eemaldage jutumärgid, Coxswain lisab need ise",
  "usermenu.ask": "See kirje võib anda faili nime programmile, mis loeb seda koodina, ja Coxswain ei saa seda välistada. Kontrolli käsku enne käivitamist:",
  "usermenu.run": "Käivita",
+ "usermenu.enlarge": "Enter ei käivita veel midagi: suurenda akent, et näha kogu käsku.",
  "usermenu.scripts_folder": "Ava skriptide kaust",
  "usermenu.sha256": "Faili SHA-256",
  "usermenu.terminal": "Ava siin terminal",
