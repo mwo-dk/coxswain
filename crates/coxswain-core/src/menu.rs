@@ -452,44 +452,64 @@ pub fn hint_in(
     (Some(h), anew)
 }
 
-/// The counts as `counted` last read or wrote them, with state.json's time then and when.
-type Shown = (
-    Option<std::time::SystemTime>,
-    std::time::Instant,
-    BTreeMap<String, u32>,
-);
+/// The counts as `counted` last read or wrote them, with state.json's time then, when they
+/// were read, and when that time was last looked at.
+struct Shown {
+    stamp: Option<std::time::SystemTime>,
+    read: std::time::Instant,
+    looked: std::time::Instant,
+    counts: BTreeMap<String, u32>,
+}
 static SHOWN: std::sync::Mutex<Option<Shown>> = std::sync::Mutex::new(None);
 
 /// When state.json was last written.
 fn stamp() -> Option<std::time::SystemTime> {
+    #[cfg(test)]
+    STAMPS.with(|n| n.set(n.get() + 1));
     std::fs::metadata(crate::state::AppState::path()?)
         .ok()?
         .modified()
         .ok()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Times this thread looked at state.json's time.
+    static STAMPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `f` on the hint counts in state.json, tried on the counts in memory first: the file is read
 /// and written only when `f` says a count changed, not each time the cursor moves. Read again
-/// when another app wrote it (a reset of the hints), or half a minute went by.
+/// when another app wrote it (a reset of the hints), or half a minute went by; its time is
+/// looked at once a second at most, not at each hint.
 fn counted<T>(f: impl Fn(&mut BTreeMap<String, u32>) -> (T, bool)) -> T {
+    use std::time::{Duration, Instant};
     let mut known = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-    let now = stamp();
-    let fresh = |k: &Shown| k.0 == now && k.1.elapsed() < std::time::Duration::from_secs(30);
-    if !known.as_ref().is_some_and(fresh) {
-        let shown = crate::state::AppState::load().hints_shown;
-        *known = Some((now, std::time::Instant::now(), shown));
+    if let Some(k) = known.as_mut().filter(|k| k.looked.elapsed() >= Duration::from_secs(1)) {
+        k.looked = Instant::now();
+        if stamp() != k.stamp {
+            *known = None;
+        }
     }
-    let mut probe = known.as_ref().unwrap().2.clone();
-    let (out, changed) = f(&mut probe);
+    if known.as_ref().is_none_or(|k| k.read.elapsed() >= Duration::from_secs(30)) {
+        let now = Instant::now();
+        let stamp = stamp();
+        let counts = crate::state::AppState::load().hints_shown;
+        *known = Some(Shown { stamp, read: now, looked: now, counts });
+    }
+    // Tried on the counts in memory as they are: `f` changes them only when it says so, and
+    // then they are read again from state.json below.
+    let (out, changed) = f(&mut known.as_mut().unwrap().counts);
     if !changed {
         return out;
     }
     // What another app wrote since (a reset, its own counts) is read first.
-    let ((out, shown), _) = crate::state::AppState::edit_if(|st| {
+    let ((out, counts), _) = crate::state::AppState::edit_if(|st| {
         let (out, changed) = f(&mut st.hints_shown);
         ((out, st.hints_shown.clone()), changed)
     });
-    *known = Some((stamp(), std::time::Instant::now(), shown));
+    let now = Instant::now();
+    *known = Some(Shown { stamp: stamp(), read: now, looked: now, counts });
     out
 }
 
@@ -813,6 +833,22 @@ mod tests {
             !names(&file, false).contains(&"tag"),
             "the terminal app has no colour tags"
         );
+    }
+
+    /// A hint asked for at each move of the cursor, with nothing to count, looks at state.json's
+    /// time once a second at most, not each time: the looks are counted.
+    #[test]
+    fn a_hint_with_nothing_to_count_does_not_look_at_state_json_each_time() {
+        let id = format!("test-said-once-{}", std::process::id());
+        let _ = first_time(&id);
+        let before = STAMPS.with(|n| n.get());
+        for _ in 0..1000 {
+            // Another test may write state.json meanwhile: then it is said once more.
+            let _ = first_time(&id);
+        }
+        let looks = STAMPS.with(|n| n.get()) - before;
+        // A second or two may pass on a slow machine: a look for each, and a read after 30.
+        assert!(looks <= 1000 / 50, "{looks} looks for 1,000 hints");
     }
 
     #[test]

@@ -1827,24 +1827,37 @@ fn signatures(text: &str, path: &str, most: usize) -> Vec<String> {
     out
 }
 
-/// A map of the project in `dir`, about `room` bytes at most: each project file with what it
-/// says the project is and uses, each workflow by its name, and each file of code with what it
-/// says it is and its public items, the files nearest the top first. Folders `skip` names,
-/// hidden ones and built ones are left out. Empty when `dir` is no project.
-// ponytail: read at each broad question, at most 4,000 files and 24 MB; keep it in the store
-// if a large monorepo makes Ask wait for it.
-pub fn map(dir: &Path, room: usize, skip: &[String]) -> String {
-    if !is_project(dir) {
-        return String::new();
-    }
+/// Entries the project map lists at most, and folders it opens: a folder of photos or data in
+/// the project costs no more than this, however large.
+const MAP_ENTRIES: usize = 20_000;
+const MAP_FOLDERS: usize = 2_000;
+
+/// The code and project files under `dir`, with how deep each is, the nearest the top first:
+/// at most `most_files`, listing at most `most_entries` entries in at most `most_folders`
+/// folders; and the entries listed.
+fn map_files(
+    dir: &Path,
+    skip: &[String],
+    most_files: usize,
+    most_entries: usize,
+    most_folders: usize,
+) -> (Vec<(usize, String)>, usize) {
     let mut files: Vec<(usize, String)> = vec![];
-    let mut stack = vec![(dir.to_path_buf(), 0)];
-    while let Some((d, depth)) = stack.pop() {
+    let (mut listed, mut opened) = (0usize, 0usize);
+    // Folder by folder from the top, so a large one deep down is listed last, if at all.
+    let mut queue = std::collections::VecDeque::from([(dir.to_path_buf(), 0)]);
+    while let Some((d, depth)) = queue.pop_front() {
+        if files.len() >= most_files || listed >= most_entries || opened >= most_folders {
+            break;
+        }
+        opened += 1;
         let mut entries: Vec<_> = std::fs::read_dir(&d)
             .into_iter()
             .flatten()
             .flatten()
+            .take(most_entries - listed)
             .collect();
+        listed += entries.len();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -1853,7 +1866,7 @@ pub fn map(dir: &Path, room: usize, skip: &[String]) -> String {
                 && (name.starts_with('.') && name != ".github" && name != "workflows"
                     || BUILT.contains(&name.as_str())
                     || skip.contains(&name))
-                || files.len() >= 4000
+                || files.len() >= most_files
             {
                 continue;
             }
@@ -1863,12 +1876,26 @@ pub fn map(dir: &Path, room: usize, skip: &[String]) -> String {
                 .map(|r| r.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_default();
             if is_dir {
-                stack.push((e.path(), depth + 1));
+                queue.push_back((e.path(), depth + 1));
             } else if is_code(&name) || is_project_file(&name) {
                 files.push((depth, rel));
             }
         }
     }
+    (files, listed)
+}
+
+/// A map of the project in `dir`, about `room` bytes at most: each project file with what it
+/// says the project is and uses, each workflow by its name, and each file of code with what it
+/// says it is and its public items, the files nearest the top first. Folders `skip` names,
+/// hidden ones and built ones are left out. Empty when `dir` is no project.
+// ponytail: read at each broad question, at most 4,000 files of 20,000 entries listed and
+// 24 MB read; keep it in the store if a large monorepo makes Ask wait for it.
+pub fn map(dir: &Path, room: usize, skip: &[String]) -> String {
+    if !is_project(dir) {
+        return String::new();
+    }
+    let (mut files, _) = map_files(dir, skip, 4000, MAP_ENTRIES, MAP_FOLDERS);
     files.sort();
     let mut read = 0usize;
     let mut text_of = |rel: &str| -> String {
@@ -2415,6 +2442,32 @@ mod tests {
         assert!(map(&d.join("src"), 10_000, &[]).is_empty(), "no project");
         std::fs::remove_dir_all(d).unwrap();
     }
+    /// A folder of photos in a project, or a long chain of folders, is listed only as far as
+    /// the map's caps: the entries listed are counted.
+    #[test]
+    fn the_map_lists_no_more_than_its_caps_however_large_a_folder() {
+        let d = std::env::temp_dir().join(format!("coxswain-code-map-caps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("photos")).unwrap();
+        std::fs::write(d.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+        std::fs::write(d.join("main.rs"), "fn main() {}\n").unwrap();
+        for i in 0..500 {
+            std::fs::write(d.join(format!("photos/{i}.jpg")), "").unwrap();
+        }
+        let (files, listed) = map_files(&d, &[], 4000, 100, 1000);
+        assert!(listed <= 100, "{listed}");
+        assert!(files.iter().any(|(_, f)| f == "main.rs"), "the top is listed first: {files:?}");
+        let mut deep = d.join("chain");
+        for _ in 0..60 {
+            deep = deep.join("d");
+        }
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::remove_dir_all(d.join("photos")).unwrap();
+        let (_, listed) = map_files(&d, &[], 4000, 100_000, 10);
+        assert!(listed <= 3 + 10, "ten folders opened at most: {listed}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     #[test]
     fn a_file_gets_its_grammar_by_name_extension_text_and_first_line() {
         let l = |path: &str, head: &str| language(path, head);
