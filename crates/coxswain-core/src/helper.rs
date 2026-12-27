@@ -384,7 +384,7 @@ impl Waiting {
 
 /// Each test helper's queue of connections that have not said hello, by its folder: a test
 /// waits until the helper has taken a connection in, which the connect returning does not prove
-/// (the accept comes later, in an order the system does not promise, #1944).
+/// (the accept comes later), so the test sees the queue's state instead of assuming it (#1944).
 #[cfg(test)]
 static TAKEN_IN: Mutex<Vec<(PathBuf, Waiting)>> = Mutex::new(Vec::new());
 
@@ -846,10 +846,11 @@ fn answer(
     stream.set_nodelay(true)?;
     #[cfg(not(test))]
     let hello_wait = HELLO_WAIT;
-    // Scaled as a test's waits are, so a test of a connection that never says hello sees it
-    // still open whatever the machine.
+    // Twice a test's waits, so a test of a connection that never says hello sees it still open
+    // whatever the machine, and a test waiting for one to be closed by the helper times out
+    // before the deadline could close it instead (#1944).
     #[cfg(test)]
-    let hello_wait = crate::test_limit(HELLO_WAIT);
+    let hello_wait = crate::test_limit(HELLO_WAIT) * 2;
     let mut out = stream.try_clone()?;
     let mut from = BufReader::new(Until {
         stream,
@@ -2529,7 +2530,11 @@ mod tests {
                 let s = TcpStream::connect_timeout(&at, crate::test_limit(Duration::from_secs(5))).unwrap();
                 let wait = Instant::now();
                 while ungreeted_in(&dir) <= i {
-                    assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(5)), "stranger {i} not taken in");
+                    assert!(
+                        wait.elapsed() < crate::test_limit(Duration::from_secs(5)),
+                        "stranger {i} not taken in: {} waiting",
+                        ungreeted_in(&dir)
+                    );
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 s
@@ -2549,7 +2554,8 @@ mod tests {
         assert!(matches!(exchange(&mut app, &Request::Status), Ok(Reply::Status(_))));
         strangers[0].set_read_timeout(Some(crate::test_limit(Duration::from_secs(5)))).unwrap();
         let mut buf = [0u8; 1];
-        // Closed, not timed out: a time running out would prove nothing.
+        // Closed, not timed out: a time running out would prove nothing. The helper's own deadline
+        // for a hello is longer than this wait, so only the app's coming closes it.
         let read = (&strangers[0]).read(&mut buf);
         assert!(
             matches!(&read, Ok(0))
@@ -2573,7 +2579,11 @@ mod tests {
         let dir = d.join("cache");
         lingering(OURS, &d, Duration::from_secs(1))();
         let port = port_of(&dir);
-        let mut stranger = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        let mut stranger = TcpStream::connect_timeout(
+            &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+            crate::test_limit(Duration::from_secs(5)),
+        )
+        .unwrap();
         let wait = Instant::now();
         while runs_in(&dir) {
             assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(10)), "the helper stays");
