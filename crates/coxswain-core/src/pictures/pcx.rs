@@ -67,6 +67,11 @@ pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
         _ => ega,
     };
     let data = &b[128..];
+    // Each byte read gives at most 63 of a row (a run is cut at the row's end), so a body shorter
+    // than that for every row is a spoiled header, refused before the picture is allocated.
+    if data.len() < hgt.saturating_mul(scan.div_ceil(63)) {
+        return Err(bad("too short for its size"));
+    }
     let mut img = RgbaImage::new(h.w, h.h);
     let (mut at, mut row) = (0usize, Vec::with_capacity(scan));
     for y in 0..hgt {
@@ -170,5 +175,16 @@ pub(crate) mod tests {
             let _ = decode(b);
             let _ = info(b);
         });
+    }
+
+    #[test]
+    fn pcx_tiny_file_with_a_huge_size_is_refused() {
+        let mut b = pcx8(1, 1, &[0])[..128].to_vec();
+        b[8..10].copy_from_slice(&8191u16.to_le_bytes());
+        b[10..12].copy_from_slice(&8191u16.to_le_bytes());
+        b[66..68].copy_from_slice(&8192u16.to_le_bytes());
+        b.extend([0xff, 0]);
+        assert_eq!(info(&b).unwrap().width, 8192, "the header is read");
+        assert!(decode(&b).unwrap_err().contains("too short"));
     }
 }

@@ -122,6 +122,12 @@ pub(super) fn decode(b: &[u8]) -> Result<RgbaImage, String> {
     let row_bytes = if h.chunky { w + (w & 1) } else { w.div_ceil(16) * 2 };
     let planes_in_row = if h.chunky { 1 } else { h.planes as usize + usize::from(h.masking == 1) };
     let row_len = row_bytes * planes_in_row;
+    // ByteRun1 gives at most 128 bytes for 2 and a run is cut at the row's end: a BODY shorter
+    // than that for every row is a spoiled header, refused before the picture is allocated. A
+    // file longer than that which ends early still shows what it has.
+    if body.len() < hgt.saturating_mul(row_len.div_ceil(128) * 2) {
+        return Err(bad("BODY too short for its size"));
+    }
     let mut img = RgbaImage::new(h.w, h.h);
     let pal = palette_of(&h);
     let ham = !h.chunky && h.mode & HAM != 0 && (h.planes == 6 || h.planes == 8);
@@ -272,5 +278,19 @@ pub(crate) mod tests {
         // A huge size from a spoiled header is refused, not allocated.
         let big = ilbm(65535, 65535, 1, &pal, 0, &[], false);
         assert!(decode(&big).is_err());
+    }
+
+    #[test]
+    fn ilbm_tiny_body_with_a_huge_size_is_refused() {
+        let pal = [[0, 0, 0], [255, 255, 255]];
+        for packed in [false, true] {
+            let b = ilbm(8192, 8192, 8, &pal, 0, &[0x81; 100], packed);
+            assert_eq!(info(&b).unwrap().width, 8192, "the header is read");
+            assert!(decode(&b).unwrap_err().contains("too short"));
+        }
+        // The fewest bytes ByteRun1 holds a row in still decode.
+        let b = ilbm(16, 2, 1, &pal, 0, &[0xff, 0xff, 0xff, 0x00], true);
+        let img = decode(&b).unwrap();
+        assert_eq!((img.get_pixel(0, 0).0, img.get_pixel(0, 1).0), ([255, 255, 255, 255], [0, 0, 0, 255]));
     }
 }
