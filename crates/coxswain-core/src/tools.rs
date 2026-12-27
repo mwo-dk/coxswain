@@ -289,14 +289,20 @@ const PIPE_CODE: &[&str] = &[
     "perl", "python", "pypy", "ruby", "node", "nodejs", "bun", "deno", "php", "lua", "luajit", "tclsh", "wish", "osascript", "pwsh", "powershell", "rscript", "r", "julia",
     "guile", "nu", "elvish", "xonsh",
 ];
-const PIPE_COMMANDS: &[&str] = &["sqlite", "sqlite3", "m4", "bc", "dc", "psql", "mysql", "mariadb", "ed", "ex", "gdb", "source", "."];
+const PIPE_COMMANDS: &[&str] = &[
+    "sqlite", "sqlite3", "m4", "bc", "dc", "psql", "mysql", "mariadb", "ed", "ex", "gdb", "ftp", "lftp", "sftp", "crontab", "irb", "gnuplot", "octave", "ghci", "expect", "mail", "mailx",
+];
 /// Programs that take what comes in through a pipe as data alone: a shell's name among their
 /// words is a pattern or a file (`ls %d | grep sh`).
 const PIPE_DATA: &[&str] = &[
     "grep", "egrep", "fgrep", "rg", "ag", "sort", "uniq", "head", "tail", "wc", "cut", "tr", "cat", "tac", "less", "more", "most", "column", "nl", "fold", "fmt", "rev", "tee",
     "od", "hexdump", "xxd", "base64", "sha256sum", "sha1sum", "md5sum", "b2sum", "cksum", "shasum", "jq", "fzf", "wl-copy", "xclip", "xsel", "pbcopy", "lp", "lpr", "awk",
-    "gawk", "mawk", "nawk", "sed", "gsed", "gzip", "xz", "bzip2", "zstd", "iconv", "paste", "comm", "join", "expand", "unexpand", "strings",
+    "gawk", "mawk", "nawk", "sed", "gsed", "gzip", "xz", "bzip2", "zstd", "iconv", "paste", "comm", "join", "expand", "unexpand", "strings", "bat", "batcat", "highlight",
 ];
+/// Words that run the command after them, with their options, before a pipe's program.
+const PIPE_WRAPPERS: &[&str] = &["nice", "nohup", "stdbuf", "timeout", "ionice", "command", "builtin", "exec", "time", "env", "setsid"];
+/// What reads the pipe when named as a file.
+const STDIN_FILES: &[&str] = &["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"];
 /// Options whose value a program runs through a shell, reads as code or runs as a program
 /// (`man -P`, `vim -c`, `emacs --eval`, `rg --pre`): a name there is refused (#1871). A long
 /// option counts shortened too (`--eva`), and with its value joined (`--eval=…`, `-P…`).
@@ -309,16 +315,19 @@ const VALUE_RUNS: &[(&[&str], &[&str])] = &[
     (&["bat", "batcat"], &["--pager"]),
     (&["scp", "sftp"], &["-S", "-o"]),
     (&["rsync"], &["-e", "--rsh", "--rsync-path"]),
-    (&["git"], &["-c", "-x", "--extcmd", "--exec", "--upload-pack", "--receive-pack", "--config-env"]),
+    (&["git"], &["-c", "-x", "--extcmd", "--exec", "--upload-pack", "--receive-pack", "--config-env", "-O", "--open-files-in-pager"]),
     (&["entr"], &["-s"]),
     (&["nix-shell"], &["--run", "--command"]),
     (&["psql"], &["-c", "--command"]),
     (&["mysql", "mariadb"], &["-e", "--execute", "--init-command"]),
-    (&["sqlite"], &["-cmd"]),
+    (&["sqlite"], &["-cmd", "--cmd"]),
+    (&["gdb"], &["-ex", "-iex", "--eval-command", "--init-eval-command"]),
+    (&["gnuplot"], &["-e"]),
+    (&["dc"], &["-e", "--expression"]),
     (&["r", "julia"], &["-e", "--eval", "-E", "--print"]),
     (&["vim", "nvim", "vi", "gvim", "view", "vimdiff", "nvi", "rvim", "gview", "ex"], &["-c", "--cmd", "--remote-send", "--remote-expr"]),
     (&["emacs", "xemacs"], &["--eval", "--execute", "-eval", "-execute", "--funcall", "-funcall", "-f"]),
-    (&["emacsclient"], &["-e", "--eval"]),
+    (&["emacsclient"], &["-e", "--eval", "-a", "--alternate-editor"]),
 ];
 const SHELLS_RUN: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "mksh", "oksh", "pdksh", "yash", "ash", "fish", "csh", "tcsh"];
 const TERMINALS_RUN: &[&str] = &[
@@ -354,6 +363,9 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     let (mut commands, mut words, mut word, mut open): (Vec<Vec<RuleWord>>, Vec<RuleWord>, RuleWord, bool) = (vec![], vec![], RuleWord::default(), false);
     // For each command, whether a `|` hands what it writes to the next one.
     let mut pipes: Vec<bool> = vec![];
+    // The last character was a `|` that ends a command (so the next `|` makes `||`); and
+    // whether a `case`'s pattern is being read, where `|` separates patterns (`sh|bash)`).
+    let (mut bar, mut pattern) = (false, false);
     let end = |words: &mut Vec<RuleWord>, word: &mut RuleWord, open: &mut bool| {
         if *open || !word.raw.is_empty() {
             words.push(std::mem::take(word));
@@ -364,6 +376,7 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     let mut k = 0;
     while k < chars.len() {
         let dollar_before = std::mem::take(&mut plain_dollar);
+        let bar_before = std::mem::take(&mut bar);
         let op_before = std::mem::take(&mut last_op);
         let (at, c) = chars[k];
         let next = chars.get(k + 1).map(|n| n.1);
@@ -532,10 +545,26 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                 word.raw.pop();
                 end(&mut words, &mut word, &mut open);
                 if !c.is_whitespace() || c == '\n' {
-                    // A `|` or bash's `|&`, not `||`.
-                    let pipe = c == '|' && next != Some('|') && (k < 2 || chars[k - 2].1 != '|');
+                    match words.first().map(|w| w.text.as_str()) {
+                        Some("case") => pattern = true,
+                        Some("esac") => pattern = false,
+                        _ => {}
+                    }
+                    if words.last().is_some_and(|w| w.text == "esac") {
+                        pattern = false;
+                    }
+                    // A `|` or bash's `|&`, not `||`, nor one between a case's patterns.
+                    let pipe = c == '|' && next != Some('|') && !bar_before && !pattern;
+                    bar = c == '|';
                     if pipe && next == Some('&') {
                         k += 1;
+                    }
+                    if pattern && c == ')' {
+                        pattern = false;
+                    }
+                    // `;;` ends a case's branch: its next pattern follows.
+                    if c == ';' && next == Some(';') {
+                        pattern = true;
                     }
                     commands.push(std::mem::take(&mut words));
                     pipes.push(pipe);
@@ -576,11 +605,72 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
             continue;
         }
         if let Some(last) = (start + 1..=i).rev().find(|&j| reads_pipe(&commands[j])) {
-            for n in commands[start..last].iter().flatten().flat_map(|w| w.names.iter()) {
+            // What a group, a subshell, an `if` or a loop writes goes into the pipe from all of
+            // it (`{ echo %f; } | sh`): every name before it on the line.
+            let closes = commands[start].first().is_none_or(|w| matches!(w.text.as_str(), "}" | "fi" | "done" | "esac"));
+            let from = if closes { 0 } else { start };
+            for n in commands[from..last].iter().flatten().flat_map(|w| w.names.iter()) {
                 names[*n].refused = true;
             }
         }
         start = i + 1;
+    }
+    // A process substitution writing into a program (`tee >(sh)`, `> >(sh)`) is a pipe whose
+    // program is not followed: no name on that command.
+    for command in &commands {
+        if command.iter().any(|w| w.text.contains(">(")) {
+            for n in command.iter().flat_map(|w| w.names.iter()) {
+                names[*n].refused = true;
+            }
+        }
+    }
+    // A loop's variable or the positional parameters that took names (`for f in %s`,
+    // `set -- %s`) are names too: used unquoted, or where a placeholder would be refused
+    // (`eval "$f"`, `sh -c "echo $1"`), the names they took are refused.
+    let mut taken: Vec<(String, Vec<usize>)> = vec![];
+    for command in &commands {
+        let first = command.iter().position(|w| !matches!(w.text.as_str(), "do" | "then" | "else" | "!"));
+        let Some(first) = first else { continue };
+        let held: Vec<usize> = command.iter().flat_map(|w| w.names.iter().copied()).collect();
+        if held.is_empty() {
+            continue;
+        }
+        match command[first].text.as_str() {
+            "for" | "select" => {
+                if let Some(v) = command.get(first + 1) {
+                    taken.push((v.text.clone(), held));
+                }
+            }
+            "set" => {
+                for v in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*"] {
+                    taken.push((v.to_string(), held.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    for (var, held) in &taken {
+        let uses = |w: &RuleWord| w.raw.contains(&format!("${var}")) || w.raw.contains(&format!("${{{var}}}"));
+        let refused = commands.iter().any(|command| {
+            command.iter().enumerate().any(|(j, w)| {
+                if !uses(w) {
+                    return false;
+                }
+                // Unquoted, the shell splits it and reads patterns in it.
+                if !w.raw.starts_with('"') {
+                    return true;
+                }
+                // As if a placeholder stood there.
+                let mut probe = command.clone();
+                probe[j].names = vec![usize::MAX];
+                judge_names(&probe).0.contains(&usize::MAX)
+            })
+        });
+        if refused {
+            for &n in held {
+                names[n].refused = true;
+            }
+        }
     }
     (names, runs)
 }
@@ -590,28 +680,49 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
 /// followed, and counts.
 fn reads_pipe(words: &[RuleWord]) -> bool {
     let words = command_words(words);
+    // A process substitution takes the pipe on to a program not followed (`tee >(sh)`).
+    if words.iter().any(|w| w.text.contains(">(")) {
+        return true;
+    }
     let Some(first) = words.iter().position(|w| !assignment(&w.text) && w.text != "!") else {
         // Nothing but assignments; nothing at all is the start of a subshell `( … )`.
         return words.is_empty();
     };
-    if matches!(words[first].text.as_str(), "while" | "until" | "for" | "select" | "if" | "case" | "{" | "function" | "coproc") {
+    if matches!(words[first].text.as_str(), "while" | "until" | "for" | "select" | "if" | "case" | "{" | "function" | "coproc" | "." | "source") {
         return true;
     }
-    if PIPE_DATA.contains(&program_name(&words[first]).as_str()) {
-        return false;
+    // The program behind its wrappers (`nice -n 5 grep sh`).
+    let mut p = first;
+    while p < words.len() && (PIPE_WRAPPERS.contains(&program_name(&words[p]).as_str()) || words[p].text.starts_with('-') || (p > first && words[p].text.chars().next().is_some_and(|c| c.is_ascii_digit()))) {
+        p += 1;
     }
     let kind = |w: &RuleWord| program_name(w).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-').to_string();
-    // Any word may be the program that reads it (`nice sh`, `strace -f xargs rm`).
+    // A script read from the pipe (`awk -f -`, `sed -f /dev/stdin`, `make -f -`).
+    let script_in = |after: &[RuleWord]| after.windows(2).any(|w| matches!(w[0].text.as_str(), "-f" | "--file") && STDIN_FILES.contains(&w[1].text.as_str())) || after.iter().any(|a| a.text.strip_prefix("--file=").is_some_and(|f| STDIN_FILES.contains(&f)));
+    if let Some(w) = words.get(p) {
+        let k = kind(w);
+        if matches!(k.as_str(), "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed" | "make" | "gmake" | "bmake") && script_in(&words[p + 1..]) {
+            return true;
+        }
+        if PIPE_DATA.contains(&program_name(w).as_str()) {
+            return false;
+        }
+    }
+    // Any word may be the program that reads it (`strace -f xargs rm`).
     (first..words.len()).any(|j| {
-        let (name, kind, after) = (program_name(&words[j]), kind(&words[j]), &words[j + 1..]);
-        // A shell or interpreter with no script or code of its own reads its program from the
-        // pipe (`sh`, `sh -s`, `python3 -`).
+        let w = &words[j];
+        let (name, kind, after) = (program_name(w), kind(w), &words[j + 1..]);
+        // A program named by a variable, a substitution or a pattern: which one cannot be told.
+        if w.names.is_empty() && (w.text.starts_with(['$', '`']) || (j == p && w.text.contains(['*', '?', '[']))) {
+            return true;
+        }
         // (Its name as it is, or without a version: `m4`, `python3.12`.)
         let is = |list: &[&str]| list.contains(&name.as_str()) || list.contains(&kind.as_str());
-        let own_program = || after.iter().any(|a| !a.text.starts_with('-') || a.text == "-") && !after.iter().any(|a| a.text == "-" || (is(SHELLS_RUN) && a.text.starts_with('-') && !a.text.starts_with("--") && a.text.contains('s')));
         REREADERS.contains(&name.as_str())
             || is(PIPE_COMMANDS)
-            || ((is(SHELLS_RUN) || is(PIPE_CODE)) && !own_program())
+            || ((is(SHELLS_RUN) || is(PIPE_CODE)) && !own_program(&kind, after))
+            // Vim reading Ex commands (`vim -es`).
+            || (matches!(kind.as_str(), "vim" | "nvim" | "vi" | "view") && after.iter().any(|a| short_letters(&a.text).contains(['e', 'E', 's'])))
             // tar reads options from its list of names (`-T -`, `--files-from`).
             || (matches!(kind.as_str(), "tar" | "gtar" | "bsdtar") && after.iter().enumerate().any(|(k, a)| {
                 let t = a.text.as_str();
@@ -620,9 +731,56 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
     })
 }
 
+/// Whether the shell or interpreter `kind`, with `args` after it, runs a program of its own
+/// (a script, or code after `-c` or `-e`) rather than reading one from its input. Options
+/// before the script must be known to take no value; any other fails closed (`bash -o posix`,
+/// `python3 -W ignore` read the pipe).
+fn own_program(kind: &str, args: &[RuleWord]) -> bool {
+    let shell = SHELLS_RUN.contains(&kind);
+    let (code, known): (&str, &str) = match kind {
+        _ if shell => ("c", "xvuefnhaBCEHmPTb"),
+        "python" | "pypy" => ("cm", "xvuOBEsqIbdRS"),
+        "perl" => ("eE", ""),
+        "ruby" | "lua" | "luajit" | "julia" | "rscript" | "r" | "osascript" => ("e", ""),
+        "node" | "nodejs" | "bun" | "deno" => ("ep", ""),
+        "php" => ("rRBEF", ""),
+        _ => ("", ""),
+    };
+    for a in args {
+        let t = a.text.as_str();
+        if t == "--" {
+            continue;
+        }
+        if let Some(long) = t.strip_prefix("--") {
+            let name = long.split('=').next().unwrap_or(long);
+            if matches!(name, "eval" | "print" | "command") {
+                return true;
+            }
+            if shell && matches!(t, "--norc" | "--noprofile" | "--login" | "--posix" | "--verbose") {
+                continue;
+            }
+            return false;
+        }
+        if t.starts_with('-') && !STDIN_FILES.contains(&t) {
+            let letters = short_letters(t);
+            if !code.is_empty() && letters.contains(|l| code.contains(l)) {
+                return true;
+            }
+            // `sh -s` reads its program from the input.
+            if !letters.is_empty() && letters.chars().all(|l| known.contains(l)) && !(shell && letters.contains('s')) {
+                continue;
+            }
+            return false;
+        }
+        return !STDIN_FILES.contains(&t);
+    }
+    false
+}
+
 /// Whether `t` sets a shell variable (`X=…`).
 fn assignment(t: &str) -> bool {
-    t.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !n.starts_with(|c: char| c.is_ascii_digit()))
+    // (`x+=…` appends.)
+    t.split_once('=').map(|(n, _)| n.strip_suffix('+').unwrap_or(n)).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !n.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 /// A short option's letters, also with a value joined (`-qc"…"`, `-iS"sh -c"`); none for a
@@ -733,7 +891,8 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     // Every word judged as if it were the program, so nothing in front of a program hides it
     // (`strace -o x xargs vim %f`, `flock l -c %f`); a word refuses only through its own rule,
     // and `grep sh %f` hands the file to sh as a script, the user's choice.
-    let mut refused: Vec<usize> = (0..words.len()).flat_map(|j| program_rule(words, j)).chain(assigned).collect();
+    let made = if matches!(base(program).as_str(), "make" | "gmake" | "bmake" | "pmake") { make_names(&words[i + 1..]) } else { vec![] };
+    let mut refused: Vec<usize> = (0..words.len()).flat_map(|j| program_rule(words, j)).chain(assigned).chain(made).collect();
     refused.sort_unstable();
     refused.dedup();
     (refused, runs)
@@ -974,13 +1133,15 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
             first_free.get_or_insert(j + 1);
             break;
         }
-        if options.contains(&t) {
+        // A long option counts shortened too (`sed --expr=…`).
+        let long = |t: &str| t.starts_with("--") && long_option(t, &options.iter().copied().filter(|o| o.starts_with("--")).collect::<Vec<_>>());
+        if options.contains(&t) || (long(t) && !t.contains('=')) {
             refused.extend(args.get(j + 1).map(|a| a.names.clone()).unwrap_or_default());
             script = true;
             j += 2;
             continue;
         }
-        if options.iter().any(|o| t.starts_with(o) && t.len() > o.len()) {
+        if options.iter().any(|o| t.starts_with(o) && t.len() > o.len()) || (long(t) && t.contains('=')) {
             refused.extend(args[j].names.iter().copied());
             script = true;
         }
@@ -1008,11 +1169,25 @@ fn program_rule(words: &[RuleWord], i: usize) -> Vec<usize> {
     refused
 }
 
+const VIMS: &[&str] = &["vim", "nvim", "vi", "gvim", "view", "vimdiff", "nvi", "rvim", "gview", "ex"];
+
+/// make's names, but for a makefile or folder after `-f`, `-C` or `-I` (the user's choice, as
+/// `./%f` is): its rules hand targets and variables to the shell. Only as the program, so
+/// `grep make %f` runs.
+fn make_names(args: &[RuleWord]) -> Vec<usize> {
+    let chosen = |k: usize| {
+        let t = args[k].text.as_str();
+        k > 0 && matches!(args[k - 1].text.as_str(), "-f" | "-C" | "--file" | "--makefile" | "--directory" | "-I" | "--include-dir")
+            || ["--file=", "--makefile=", "--directory=", "--include-dir="].iter().any(|p| t.starts_with(p))
+            || (["-f", "-C", "-I"].iter().any(|p| t.starts_with(p) && t.len() > 2) && !t.starts_with("--"))
+    };
+    (0..args.len()).filter(|&k| !chosen(k)).flat_map(|k| args[k].names.iter().copied()).collect()
+}
+
 /// The names a program of `kind` reads as code, runs through a shell or runs as a program,
 /// among its `args`: the value of an option in `VALUE_RUNS`; for vim and less a `+command`;
-/// sqlite3's SQL after the database; whatever follows python's `-m timeit` or emacsclient's
-/// `-e`; and make's targets and variables, which its rules hand to the shell (a makefile or a
-/// folder after `-f` or `-C` is the user's choice, as `./%f` is).
+/// sqlite3's SQL after the database; whatever follows python's `-m timeit`; every word of
+/// emacsclient with `-e`.
 fn value_runs(kind: &str, args: &[RuleWord]) -> Vec<usize> {
     let names = |w: &[RuleWord]| w.iter().flat_map(|w| w.names.iter().copied()).collect::<Vec<_>>();
     let mut refused = vec![];
@@ -1021,24 +1196,27 @@ fn value_runs(kind: &str, args: &[RuleWord]) -> Vec<usize> {
             let t = a.text.as_str();
             let (long, single) = (t.starts_with("--"), t.starts_with('-') && !t.starts_with("--"));
             // A one-letter option also at the end of a cluster of them (`rsync -ave "ssh …"`).
-            let cluster = |o: &str| o.len() == 2 && t.len() > 2 && t[1..].chars().all(|c| c.is_ascii_alphabetic()) && t.ends_with(&o[1..]);
-            let named = options.iter().find(|o| if o.starts_with("--") { long && long_option(t, &[o]) } else { single && (t.starts_with(*o) || cluster(o)) });
+            // (git's clusters are its subcommands' own: `git clean -fdx`.)
+            let cluster = |o: &str| kind != "git" && o.len() == 2 && t.len() > 2 && t[1..].chars().all(|c| c.is_ascii_alphabetic()) && t.ends_with(&o[1..]);
+            // Vim takes its long options whole: `--remote %f` opens the file.
+            let vim = VIMS.contains(&kind);
+            let long_is = |o: &str| if vim { t == o || t.strip_prefix(o).is_some_and(|r| r.starts_with('=')) } else { long_option(t, &[o]) };
+            let named = options.iter().find(|o| if o.starts_with("--") { long && long_is(o) } else { single && (t.starts_with(*o) || cluster(o)) });
             let Some(o) = named else { continue };
             // Its value joined (`--eval=x`, `-Px`), else the next word.
             let joined = if o.starts_with("--") { t.contains('=') } else { t.len() > o.len() && !cluster(o) };
             refused.extend(a.names.iter().copied());
             if !joined {
                 refused.extend(args.get(k + 1).map(|v| v.names.clone()).unwrap_or_default());
-                // emacsclient's `-e` makes every word after it an expression.
-                if kind == "emacsclient" {
-                    refused.extend(names(&args[k + 1..]));
-                }
+
             }
         }
     }
     let free = |a: &&RuleWord| !a.text.starts_with('-');
     match kind {
-        "vim" | "nvim" | "vi" | "gvim" | "view" | "vimdiff" | "nvi" | "rvim" | "gview" | "ex" | "less" | "more" => {
+        // emacsclient's `-e` makes every word an expression, before it too (getopt moves it).
+        "emacsclient" if args.iter().any(|a| a.text == "-e" || long_option(&a.text, &["--eval"]) || short_letters(&a.text).ends_with('e')) => refused.extend(names(args)),
+        k if VIMS.contains(&k) || matches!(k, "less" | "more") => {
             refused.extend(args.iter().filter(|a| a.text.starts_with('+')).flat_map(|a| a.names.iter().copied()));
         }
         // tar's `-I` and `-F` in a cluster take what follows them in it, or the next word.
@@ -1057,15 +1235,6 @@ fn value_runs(kind: &str, args: &[RuleWord]) -> Vec<usize> {
             if let Some(m) = args.iter().position(|a| a.text == "-mtimeit").or_else(|| args.windows(2).position(|w| w[0].text == "-m" && w[1].text == "timeit")) {
                 refused.extend(names(&args[m + 1..]));
             }
-        }
-        "make" | "gmake" | "bmake" | "pmake" => {
-            let chosen = |k: usize| {
-                let t = args[k].text.as_str();
-                k > 0 && matches!(args[k - 1].text.as_str(), "-f" | "-C" | "--file" | "--makefile" | "--directory" | "-I" | "--include-dir")
-                    || ["--file=", "--makefile=", "--directory=", "--include-dir="].iter().any(|p| t.starts_with(p))
-                    || (["-f", "-C", "-I"].iter().any(|p| t.starts_with(p) && t.len() > 2) && !t.starts_with("--"))
-            };
-            refused.extend((0..args.len()).filter(|&k| !chosen(k)).flat_map(|k| args[k].names.iter().copied()));
         }
         _ => {}
     }

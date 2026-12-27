@@ -3073,6 +3073,15 @@ mod tests {
             // A name kept in a variable, or set for the program (#1871).
             "FILE=%f make", "x=%f; sh -c \"$x\"", "x=%f", "LESSOPEN=%f less x", "env FILE=%f make", "export X=%f",
             // Programs that run what they are given through a shell (#1871).
+            // Review of #1871: groups and loops into a pipe, programs named by variables, options
+            // taken for a script, escaped bars, process substitutions, more readers and options.
+            "(echo %f) | sh", "{ echo %f; } | sh", "{ echo %f; echo x; } | sh", "if true; then echo %f; fi | sh", "for f in %s; do echo $f; done | sh",
+            "echo %f | $SHELL", "echo %f | \"$SHELL\"", "echo %f | ${SHELL:-sh}", "echo %f | $(which sh)", "echo %f | nice $SHELL",
+            "echo %f | bash -o posix", "echo %f | bash --rcfile x", "echo %f | sh /dev/stdin", "echo %f | python3 -W ignore", "echo %f | perl -I lib", "echo %f | node -r mod",
+            "x+=%f; sh -c \"$x\"", "for f in %s; do eval \"$f\"; done", "for f in %s; do sh -c \"echo $f\"; done", "set -- %s; eval \"$1\"", "for f in %s; do tar xf $f; done",
+            "echo %f \\||sh", "echo %f | tee >(sh)", "echo %f > >(sh)", "echo %f | vim -es x", "echo %f | ftp", "echo %f | crontab -", "echo %f | awk -f -", "echo %f | make -f -",
+            "echo %f | irb", "echo %f | gnuplot", "echo %f | sed -f /dev/stdin x", "emacsclient %f -e", "emacsclient -a %f x", "sqlite3 --cmd %f x.db", "git grep -O%f x",
+            "sed --expr=\"s/x/%f/\" file", "gdb -ex %f", "gnuplot -e %f", "dc -e %f",
             "tmux new-window \"vim %f\"", "tmux split-window vim %f", "screen -X stuff %f", "sg grp \"vim %f\"", "gxargs vim %f", "gfind . -name %f -exec rm {} \\;",
         ] {
             let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
@@ -3088,6 +3097,9 @@ mod tests {
             "ls %d | grep sh", "echo %f | sh script.sh", "cat %f | sh -c 'wc -l'", "echo %f | python3 tool.py", "ls %d | tar -cf x.tar -", "ls %d | sort | uniq",
             "echo %f || sh -c 'echo no'", "vim +10 %f", "make -f %f", "make -C %d", "make -C %d test", "git -C %d status", "emacs -nw %f", "rg pattern %f",
             "less %f", "sqlite3 %f .tables", "tar czf x.tgz %s", "tar xf %f", "python3 -m json.tool %f", ". %f", "source %f", "x=1; vim %f", "git log -- %f", "man %f",
+            "ls %d | cpio -pdm .", "ls %d | nice grep sh", "cat %f | bat -l sh", "cat %f | highlight -S sh", "ls %d | sh count.sh -s", "ls %d | python3 tool.py -",
+            "git clean -fdx %d", "case %f in sh|bash) echo shell;; *) echo other;; esac", "grep -r make %d", "rg make %f", "vim --remote %f", "echo %f | bash -x script.sh",
+            "echo %f | python3 -u tool.py",
         ] {
             assert!(quoted(good).is_ok(), "{good}");
         }
