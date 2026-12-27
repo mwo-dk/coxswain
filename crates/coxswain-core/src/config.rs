@@ -3075,6 +3075,7 @@ mod tests {
         // Where the shell, or the program named, may read a name as code: asked first (#1871).
         for bad in [
             // Asked though harmless: outside the small grammar, or an option not known.
+            "x=1; vim %f",
             "sh -c 'vim \"$1\"' _ %f", "sh -c 'vim \"$@\"' _ %s", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x", "sed -i '' 's/a/b/' %f", "bash -x -c 'vim \"$1\"' _ %f", "sh -ec 'vim \"$1\"' _ %f", "sed -E \"s/a/b/\" %f", "jq -r . %f", "flock l sh -c 'vim \"$1\"' _ %f", "vim +10 %f", "ls %d | cpio -pdm .", "cat %f | highlight -S sh", "git clean -fdx %d", "ls %d | awk -F . '{print $1}'",
             "ls %d | python3 tool.py -", "echo %f | sh script.sh", "echo %f | python3 tool.py", "ls %d | sh count.sh -s", "emacs -nw %f", "mpv --sub-file=%f x", "echo %f || sh -c 'echo no'", "awk -f prog.awk %f", "xterm -e vim %f", "timeout 30 %f", "echo $'it\\'s' %f", "tar czf \"b-$(date +%F).tgz\" %s", "pwsh -NoProfile -File x.ps1 %f", "php -n x.php %f", "php -f x.php %f", "sudo --us bob vim %f", "echo ${HOME} %f", "echo ${x#y} %f", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f", "cat %f | sh -c 'wc -l'", "ls %d | tar -cf x.tar -", "sqlite3 %f .tables", "python3 -m json.tool %f", ". %f", "source %f", "case %f in sh|bash) echo shell;; *) echo other;; esac", "vim --remote %f", "echo %f | bash -x script.sh", "echo %f | python3 -u tool.py", "case %f in a|b) ;; esac; echo %f | sort", "cat %f | perl -0777 -pe 's/a/b/'", "cat %f | perl -n -e 'print'", "cat %f | ruby -n -e 'print'", "cat %f | perl -w script.pl", "cat %f | php -f x.php", "cat %f | node --no-warnings script.js", "cat %f | python3 -W ignore tool.py", "cat %f | bash -o pipefail script.sh", "for f in %s; do cp \"$f\" out/\"$f\".bak; done", "if true; then case %f in *.a|*.b) echo x;; esac; fi", "{ case %f in *.a|*.b) echo x;; esac; }", "cat %f | julia -q script.jl", "cat %f | node -r ts-node/register x.ts", "cat %f | php --no-php-ini x.php", "cat %f | Rscript --vanilla x.R", "for f in %s; do cp \"${f%%.*}.a\" \"${f##*/}\"; done",
             "ls '%s'", "echo \\%f", "echo $'it\\'s %f'", "echo $'it\\'s' '%f'", "echo $(basename %f)", "echo \"$(basename \"%f\")\"", "echo `ls %f`", "echo \"`ls %f`\"",
@@ -3144,7 +3145,7 @@ mod tests {
             // Pipes to programs that take what comes in as data, options with no command (#1871).
             "ls %d | grep sh", "ls %d | sort | uniq",
             "make -f %f", "make -C %d", "make -C %d test", "git -C %d status", "rg pattern %f",
-            "less %f", "tar czf x.tgz %s", "tar xf %f", "x=1; vim %f", "git log -- %f", "man %f",
+            "less %f", "tar czf x.tgz %s", "tar xf %f", "git log -- %f", "man %f",
             "ls %d | nice grep sh", "cat %f | bat -l sh", 
             "grep -r make %d", "rg make %f",
             "git commit -m make %f", "ls %d | nice -n 5 sort",

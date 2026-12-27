@@ -283,7 +283,14 @@ pub fn at_once(line: &str) -> bool {
     // A command that keeps code to run later, after the name is in (`trap 'sh x' EXIT; echo %f
     // > x`), or that changes how the commands after it are read.
     const LATER: &[&str] = &["trap", "coproc", "alias", "set", "export", "eval", ".", "source", "shopt", "enable", "hash", "command", "builtin"];
-    if commands.iter().any(holds) && commands.iter().any(|c| c.words.first().is_some_and(|w| LATER.contains(&w.text.as_str()))) {
+    // Every command of a line with a name has a program that can be told, behind its wrappers
+    // (`nice trap …`), and none is a keyword or `time` (`! trap …`, `if trap …; then`): a
+    // compound command is outside the grammar, and a line of variables only (`PATH=.; vim %f`)
+    // changes what the rest runs.
+    let plain = |c: &Command| {
+        c.words.first().is_some_and(|w| !KEYWORDS.contains(&w.text.as_str()) && w.text != "time") && program_at(&c.words).is_some_and(|p| !LATER.contains(&c.words[p].text.as_str()))
+    };
+    if commands.iter().any(holds) && !commands.iter().all(plain) {
         return false;
     }
     // The stages of a pipeline run at once (`tail -f x | sh | echo %f > x`): in one with a
@@ -884,6 +891,8 @@ mod tests {
             "perl -ne 'print' ./*", "perl -pe 's/a/b/' ./*", "make ./*", "make -n ./*", "sh ./*", "python3 ./*", "find ./* -delete", "tar xf ./*", "sort -o ./* x",
             // Code kept for later, after the name is in.
             "trap 'sh x' EXIT; echo %f > x", "trap 'sh ./log' 0; ls %f > log", "eval echo hi; vim %f", "set -e; vim %f",
+            "! trap 'sh x' EXIT; echo %f > x", "time trap 'sh x' EXIT; echo %f > x", "nice trap 'sh x' EXIT; echo %f > x", "nohup trap 'sh x' EXIT; echo %f > x",
+            "if trap 'sh x' EXIT; then echo %f > x; fi", "while trap x 0; do vim %f; done", "PATH=.; vim %f", "x=1; vim %f", "time vim %f", "sudo -u bob eval x; vim %f",
             // After a name or in its pipe, a program by its path is not the one known.
             "vim %f; ./echo", "echo %f > x; /tmp/evil/sleep 1", "echo %f | ./sort",
             // A value that reads as an option, or a fixed option after `--`.
