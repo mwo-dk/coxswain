@@ -159,12 +159,16 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
     // listed wins.
     let item = LISTED.with_borrow_mut(|kept| -> io::Result<Option<Found>> {
         Ok(match kept {
-            // In an undo (`Listing`): the bins listed once for all its items.
-            // Not among them: listed afresh once, as its folder may resolve otherwise now (made
-            // again by an item restored before it, under a link).
+            // In an undo (`Listing`): the bins listed once for all its items. An item not among
+            // them has the bins listed afresh once in the undo, as its folder may resolve
+            // otherwise now (made again by an item restored before it, under a link).
             Some(listed) => match listed {
                 Some(l) => match l.take(&want, since) {
-                    None => listed.insert(Listed::now()?).take(&want, since),
+                    None if !l.again => {
+                        let l = listed.insert(Listed::now()?);
+                        l.again = true;
+                        l.take(&want, since)
+                    }
                     found => found,
                 },
                 None => listed.insert(Listed::now()?).take(&want, since),
@@ -268,7 +272,11 @@ impl Drop for Listing {
     )
 ))]
 #[derive(Default)]
-struct Listed(HashMap<PathBuf, Vec<(i64, Found)>>);
+struct Listed {
+    by_place: HashMap<PathBuf, Vec<(i64, Found)>>,
+    /// Listed afresh after a miss already: not again in this undo.
+    again: bool,
+}
 
 #[cfg(any(
     windows,
@@ -301,20 +309,20 @@ impl Listed {
                     continue;
                 }
                 let Some((origin, deleted)) = crate::bin::fd::read_info(&info, b.top.as_deref()) else { continue };
-                listed.0.entry(comparable_in(&origin, &mut folders)).or_default().push((deleted, info));
+                listed.by_place.entry(comparable_in(&origin, &mut folders)).or_default().push((deleted, info));
             }
         }
         #[cfg(windows)]
         for e in crate::os_bin::list()? {
             let place = comparable_in(&e.parent.join(&e.name), &mut folders);
-            listed.0.entry(place).or_default().push((e.deleted, e));
+            listed.by_place.entry(place).or_default().push((e.deleted, e));
         }
         Ok(listed)
     }
 
     /// The newest item from `want` deleted at `since` or later, taken out of the list.
     fn take(&mut self, want: &Path, since: i64) -> Option<Found> {
-        let all = self.0.get_mut(want)?;
+        let all = self.by_place.get_mut(want)?;
         let newest = (0..all.len()).filter(|&i| all[i].0 >= since).max_by_key(|&i| all[i].0)?;
         Some(all.swap_remove(newest).1)
     }
@@ -1864,12 +1872,21 @@ mod tests {
         }
         assert_eq!(LISTINGS.get(), 1);
         assert!(files.iter().all(|f| fs::read_to_string(f).unwrap() == f.display().to_string()));
+        // Items no longer in the bin: the bins listed afresh once in the undo, not once each.
+        LISTINGS.set(0);
+        {
+            let _listing = Listing::start();
+            for f in &files {
+                assert_eq!(restore(f, Path::new(""), 0).unwrap_err().kind(), io::ErrorKind::NotFound);
+            }
+        }
+        assert_eq!(LISTINGS.get(), 2, "the first listing and one afresh");
         // Outside an undo, each restore lists afresh.
         fs::remove_file(&files[0]).unwrap();
         fs::write(&files[0], "x").unwrap();
         crate::xdg_trash::put_in_bin(&home, &files[0]).unwrap();
         restore(&files[0], Path::new(""), 0).unwrap();
-        assert_eq!(LISTINGS.get(), 2);
+        assert_eq!(LISTINGS.get(), 3);
     }
 
     /// Undo of a delete whose file went to the home bin from another disk: back across, with its
