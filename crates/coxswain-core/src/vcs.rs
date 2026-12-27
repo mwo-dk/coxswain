@@ -491,6 +491,8 @@ struct Hg;
 /// never the repository's own `.hg/hgrc` (`HGRCSKIPREPO`), whose hooks and extensions would
 /// run; the user's and the system's config still hold.
 pub(crate) fn hg(dir: &Path) -> Command {
+    #[cfg(test)]
+    HG_RUNS.with(|n| n.set(n.get() + 1));
     let mut c = crate::tools::command("hg");
     c.current_dir(dir)
         .env("HGPLAIN", "1")
@@ -536,6 +538,9 @@ fn hg_here() -> bool {
 thread_local! {
     /// A test's way to have no hg.
     static NO_HG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The `hg` commands made on this thread: what a test counts.
+    #[cfg(test)]
+    static HG_RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// hg is here, or the notice's reason why not: everything but the line needs it, and nothing
@@ -903,7 +908,11 @@ impl Vcs for Hg {
         let listed = crate::history::run(c)?;
         let mut files = vec![];
         for rec in listed.split(|&b| b == 0) {
-            let rec = String::from_utf8_lossy(rec);
+            if rec.is_empty() {
+                continue;
+            }
+            // A name that is not UTF-8 could not be named to `hg cat` again: refused, not left out.
+            let rec = std::str::from_utf8(rec).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, String::from_utf8_lossy(rec).into_owned()))?;
             let Some((flags, path)) = rec.split_once('\x1f') else { continue };
             let rest = if path == rel {
                 ""
@@ -927,34 +936,65 @@ impl Vcs for Hg {
             ));
         }
         let when = crate::fs::epoch(self.show(&at.base, &rev)?.time);
-        let mut links = vec![];
-        for (flags, path, dst) in &files {
-            if let Some(dir) = dst.parent() {
-                std::fs::create_dir_all(dir)?;
+        // One `hg cat` writes them all into a staging folder of our own (`%p`: the path from
+        // the root), told exactly the files that passed `safe_out`; then they are made what
+        // they are (links, executables, dated) and the whole is moved into place.
+        let staging = crate::fs::beside(to);
+        std::fs::create_dir(&staging)?;
+        let r = (|| {
+            let list = staging.join("list");
+            // (named to hg as `list`, from the staging folder)
+            let mut names = vec![];
+            for (_, path, _) in &files {
+                names.extend_from_slice(hg_path(path).as_bytes());
+                names.push(0);
             }
-            let mut c = hg(&root);
-            c.args(["cat", "-r", &rev, "--", &hg_path(path)]);
-            let bytes = crate::history::run(c)?;
-            if flags.contains('l') {
-                // Links last: a file listed after one must not be written through it.
-                links.push((String::from_utf8_lossy(&bytes).into_owned(), dst));
-                continue;
+            std::fs::write(&list, names)?;
+            // hg runs in the staging folder and is given only names relative to it: the
+            // destination's path, which may hold `%` or `{`, is never read as hg's template.
+            // One run for the whole folder: the long limit a switch has, not git's two minutes.
+            let out = staging.join("files");
+            let mut c = hg(&staging);
+            c.arg("-R").arg(&root).args(["cat", "-r", &rev, "-o", "files/%p", "listfile0:list"]);
+            crate::git::output_within(c, crate::branches::SWITCH_LIMIT).and_then(|o| {
+                if o.status.success() {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(String::from_utf8_lossy(&o.stderr).trim().to_string()))
+                }
+            })?;
+            let at_out = |path: &str| path.split('/').fold(out.clone(), |p, s| p.join(s));
+            // Files first, links last: no chmod or date may go through a link made before it
+            // (two names one on a disk that sets case aside).
+            for (flags, path, _) in files.iter().filter(|(f, ..)| !f.contains('l')) {
+                let file = at_out(path);
+                if !std::fs::symlink_metadata(&file)?.is_file() {
+                    continue;
+                }
+                #[cfg(unix)]
+                if flags.contains('x') {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))?;
+                }
+                let _ = std::fs::OpenOptions::new().write(true).open(&file).and_then(|f| f.set_modified(when));
             }
-            let mut f = std::fs::File::create_new(dst)?;
-            io::Write::write_all(&mut f, &bytes)?;
-            let _ = f.set_modified(when);
-            #[cfg(unix)]
-            if flags.contains('x') {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(dst, std::fs::Permissions::from_mode(0o755))?;
+            for (_, path, _) in files.iter().filter(|(f, ..)| f.contains('l')) {
+                let file = at_out(path);
+                if !std::fs::symlink_metadata(&file)?.is_file() {
+                    continue;
+                }
+                // hg writes a link as a file holding its target.
+                let target = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();
+                std::fs::remove_file(&file)?;
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&target, &file)?;
+                #[cfg(not(unix))]
+                std::fs::write(&file, &target)?;
             }
-        }
-        for (target, dst) in links {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&target, dst)?;
-            #[cfg(not(unix))]
-            std::fs::write(dst, &target)?;
-        }
+            std::fs::rename(at_out(&rel), to)
+        })();
+        let _ = std::fs::remove_dir_all(&staging);
+        r?;
         date_folders(to, files.iter().map(|(_, _, dst)| dst.as_path()), when);
         Ok(())
     }
@@ -1536,6 +1576,66 @@ mod tests {
         missing(Hg.export(&at, "abc", &top.join("out"), u64::MAX).unwrap_err());
         missing(crate::branches::switch(&list, "main").unwrap_err());
         NO_HG.with(|n| n.set(false));
+        std::fs::remove_dir_all(top).unwrap();
+    }
+
+    /// A folder copied out of a Mercurial commit runs hg a fixed number of times, not once per
+    /// file: forty files cost what four do. Executables stay executable, links stay links, the
+    /// folders below come too, and a `%` or `{` in the destination's path is no template of hg's.
+    #[test]
+    fn vcs_hg_export_is_one_cat() {
+        if !crate::user_menu::installed("hg") {
+            return;
+        }
+        let top = std::env::temp_dir().join(format!("coxswain-hg-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (home, d) = (top.join("home"), top.join("repo"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(d.join("few/deep")).unwrap();
+        std::fs::create_dir_all(d.join("many")).unwrap();
+        let hg = |args: &[&str]| {
+            let ok = Command::new("hg").current_dir(&d).args(args).env("HOME", &home).env("HGRCPATH", "").env("HGUSER", "Ada <ada@example.org>").stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+            assert!(ok.success(), "hg {args:?}");
+        };
+        hg(&["init"]);
+        for i in 0..3 {
+            std::fs::write(d.join(format!("few/{i}.txt")), format!("{i}\n")).unwrap();
+        }
+        std::fs::write(d.join("few/deep/run.sh"), "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(d.join("few/deep/run.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::os::unix::fs::symlink("0.txt", d.join("few/link")).unwrap();
+        }
+        for i in 0..40 {
+            std::fs::write(d.join(format!("many/{i}.txt")), format!("{i}\n")).unwrap();
+        }
+        hg(&["add"]);
+        hg(&["commit", "-m", "files", "-d", "1700000000 0"]);
+        let out = top.join("50% {rev} off");
+        std::fs::create_dir(&out).unwrap();
+        let first = crate::history::list(&d.join(crate::history::MARKER), &crate::history::split(&d.join(crate::history::MARKER)).unwrap()).unwrap()[1].path.clone();
+        let runs = |folder: &str| {
+            let at = crate::history::split(&first.join(folder)).unwrap();
+            HG_RUNS.with(|n| n.set(0));
+            let copied = crate::history::copy_out(&at, &out).unwrap();
+            (HG_RUNS.with(|n| n.get()), copied)
+        };
+        let (few, copied) = runs("few");
+        assert_eq!(std::fs::read(copied.join("1.txt")).unwrap(), b"1\n");
+        assert_eq!(std::fs::read(copied.join("deep/run.sh")).unwrap(), b"#!/bin/sh\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(copied.join("deep/run.sh")).unwrap().permissions().mode() & 0o111, 0o111);
+            assert_eq!(std::fs::read_link(copied.join("link")).unwrap(), Path::new("0.txt"));
+        }
+        let (many, copied) = runs("many");
+        assert_eq!(std::fs::read(copied.join("39.txt")).unwrap(), b"39\n");
+        assert_eq!(few, many, "hg runs: {few} for 5 files, {many} for 40");
+        let names: Vec<_> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names.len(), 2, "nothing left beside: {names:?}");
         std::fs::remove_dir_all(top).unwrap();
     }
 

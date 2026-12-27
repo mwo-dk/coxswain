@@ -3093,7 +3093,8 @@ pub(crate) fn acl(p: &Path) -> bool {
     acl_at(Acl::Path(&c))
 }
 
-/// `acl` of the folder held open by `fd` (on Linux an `O_PATH` handle too).
+/// `acl` of the folder held open by `fd` (on Linux an `O_PATH` handle too); on FreeBSD, NetBSD
+/// and illumos of a file too.
 #[cfg(unix)]
 pub(crate) fn acl_fd(fd: libc::c_int) -> bool {
     acl_at(Acl::Fd(fd))

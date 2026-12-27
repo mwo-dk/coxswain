@@ -44,8 +44,11 @@ worktrees, and **Enter** on one opens its folder. Both apps do this.
    **F5** to copy it out, as in a [history](git-history.md#what-works-in-a-history).
 4. **Alt+S** on a branch: a dialog asks *Switch rocket to the branch feature/engine?*, with
    *Enter Switch · Esc Cancel* under it; **Enter** (or **y**, or the *Switch* button) runs
-   `git switch`. The status line says what git said (*Switched to branch
-   'feature/engine'*), and the git line follows.
+   `git switch`. In the terminal app git runs in the background: the status line says *Working on
+   Switch to branch…* and the keys go on (a second switch or new branch is refused until it
+   ends). Then the status line says what git said (*Switched to branch 'feature/engine'*), and
+   the git line follows. A dialog open when git ends, the editor's included, is left alone:
+   what git said comes once it closes.
 5. **F9** › *New branch here*: a prompt asks for the name; the new branch starts from the
    branch under the cursor, or from the current commit when you are in a folder of the
    repository (or on `..`), and git switches to it.

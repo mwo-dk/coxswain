@@ -252,36 +252,68 @@ fn tab_line(f: &mut Frame, app: &mut App, side: usize, area: Rect) -> Rect {
     Rect { y: area.y + 1, height: area.height - 1, ..area }
 }
 
-/// What a panel's folder is, as its title's badge says: read from the disk once per folder.
+/// What a panel's folder is, as its title's badge says: what its path says at once (`of`), and
+/// what git or the disk must be asked once per folder, on a thread (`read`), `None` until then.
+#[derive(Clone)]
 pub enum Place {
-    /// Inside an archive; `true` inside an archive inside another (read-only).
-    Archive(bool),
+    /// Inside an archive; `true` inside an archive inside another (read-only). Once read:
+    /// whether it is read-only (a disk image), and a container image's tag.
+    Archive(bool, Option<(bool, Option<String>)>),
     /// With what a list against the upstream is against (`history::upstream_line`).
     History(coxswain_core::history::At, Option<String>),
     /// A dataset's list of snapshots.
     Snapshots,
     /// The system's bin: what it holds (`bin::summary_text`).
-    Bin(String),
+    Bin(Option<String>),
     /// Cloud storage (`storage`): read-only.
     Storage,
     Plain,
 }
 
 impl Place {
-    fn of(dir: &std::path::Path) -> Place {
+    /// What `dir` is, with what must be read left out.
+    pub fn of(dir: &std::path::Path) -> Place {
         if coxswain_core::storage::inside(dir) {
             Place::Storage
         } else if coxswain_core::archive::split(dir).is_some() {
-            Place::Archive(coxswain_core::archive::nested_dir(dir))
+            Place::Archive(coxswain_core::archive::nested_dir(dir), None)
         } else if let Some(at) = coxswain_core::history::split(dir) {
-            let line = (at.scope == coxswain_core::history::Scope::Upstream && at.commit.is_none()).then(|| coxswain_core::history::upstream_line(&at.base)).flatten();
-            Place::History(at, line)
+            Place::History(at, None)
         } else if coxswain_core::zfs::split(dir).is_some() {
             Place::Snapshots
         } else if coxswain_core::bin::is_bin(dir) {
-            Place::Bin(coxswain_core::bin::summary_text(&coxswain_core::bin::summary()))
+            Place::Bin(None)
         } else {
             Place::Plain
+        }
+    }
+
+    /// Whether `read` has something to read for it.
+    pub fn unread(&self) -> bool {
+        match self {
+            Place::Archive(_, facts) => facts.is_none(),
+            Place::History(at, None) => at.scope == coxswain_core::history::Scope::Upstream && at.commit.is_none(),
+            Place::Bin(what) => what.is_none(),
+            _ => false,
+        }
+    }
+
+    /// `of` with what it left out read: git asked against the upstream, the archive's file
+    /// looked at, the bin counted. Seconds on a big repository: on a thread.
+    pub fn read(dir: &std::path::Path) -> Place {
+        match Place::of(dir) {
+            Place::Archive(nested, _) => {
+                let archive = coxswain_core::archive::split(dir).map(|(a, _)| a);
+                let ro = nested || archive.as_deref().is_some_and(coxswain_core::archive::read_only);
+                let tag = archive.as_deref().filter(|a| coxswain_core::archive::is_image(a)).and_then(coxswain_core::container_image::title);
+                Place::Archive(nested, Some((ro, tag)))
+            }
+            Place::History(at, _) => {
+                let line = (at.scope == coxswain_core::history::Scope::Upstream && at.commit.is_none()).then(|| coxswain_core::history::upstream_line(&at.base)).flatten();
+                Place::History(at, line)
+            }
+            Place::Bin(_) => Place::Bin(Some(coxswain_core::bin::summary_text(&coxswain_core::bin::summary()))),
+            other => other,
         }
     }
 }
@@ -333,11 +365,17 @@ impl crate::Panel {
 fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
     // What drawing needs from the disk, read when the folder or the symlink under the cursor
     // is new, not at every frame.
-    let p = &mut app.panels[side];
+    let p = &app.panels[side];
     if p.place.as_ref().is_none_or(|(d, _)| *d != p.dir) {
-        p.place = Some((p.dir.clone(), Place::of(&p.dir)));
-        p.models = Some((p.dir.clone(), coxswain_core::local_models::names(&p.dir)));
+        let (dir, place) = (p.dir.clone(), Place::of(&p.dir));
+        if place.unread() {
+            app.read_place(dir.clone());
+        }
+        let p = &mut app.panels[side];
+        p.models = Some((dir.clone(), coxswain_core::local_models::names(&dir)));
+        p.place = Some((dir, place));
     }
+    let p = &mut app.panels[side];
     if let Some(e) = p.current().filter(|e| e.is_symlink)
         && p.link.as_ref().is_none_or(|(at, _)| *at != e.path)
     {
@@ -353,15 +391,15 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
     // So is a history, with the commit looked into.
     let place = p.place.as_ref().map_or(&Place::Plain, |(_, pl)| pl);
     // `..` out of an archive or the bin is no folder above to size (#1269).
-    let up_plain = matches!(place, Place::Archive(_) | Place::Bin(_));
+    let up_plain = matches!(place, Place::Archive(..) | Place::Bin(_));
     let dir = match place {
+        // Until the archive's file is looked at (`Place::read`), the folder alone.
+        Place::Archive(_, None) => p.dir.to_string_lossy().into_owned(),
         // A disk image (CHM, CBR) says it is read-only instead.
-        Place::Archive(nested) => {
-            let archive = coxswain_core::archive::split(&p.dir).map(|(a, _)| a);
-            let ro = *nested || archive.as_deref().is_some_and(coxswain_core::archive::read_only);
-            let badge = if ro { t!("dialogs.readonly") } else { t!("archive.badge") };
+        Place::Archive(_, Some((ro, tag))) => {
+            let badge = if *ro { t!("dialogs.readonly") } else { t!("archive.badge") };
             // A container image says which: its tag.
-            match archive.as_deref().filter(|a| coxswain_core::archive::is_image(a)).and_then(coxswain_core::container_image::title) {
+            match tag {
                 Some(tag) => format!("{} [{tag} · {badge}]", p.dir.to_string_lossy()),
                 None => format!("{} [{badge}]", p.dir.to_string_lossy()),
             }
@@ -386,7 +424,8 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
         // The bin: what it holds, and the key of its actions.
         // Cloud storage: where in it, and that it is read-only.
         Place::Storage => format!("{} [{}]", storage_title(&p.dir), t!("storage.badge", "key" => app.key_label(Action::Copy))),
-        Place::Bin(what) => format!("{} [{what} · {}]", t!("sidebar.bin"), t!("bin.badge_keys", "key" => app.key_label(Action::ActionMenu))),
+        Place::Bin(Some(what)) => format!("{} [{what} · {}]", t!("sidebar.bin"), t!("bin.badge_keys", "key" => app.key_label(Action::ActionMenu))),
+        Place::Bin(None) => format!("{} [{}]", t!("sidebar.bin"), t!("bin.badge_keys", "key" => app.key_label(Action::ActionMenu))),
         // Among a dataset's snapshots: which, of which dataset.
         _ => match (coxswain_core::zfs::in_snapshot(&p.dir), matches!(place, Place::Snapshots).then_some(()), &p.package) {
             (Some(s), ..) => {

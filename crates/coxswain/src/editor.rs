@@ -292,7 +292,7 @@ impl Editor {
             _ if action == Some(Action::LineHistory) => {
                 let (a, b) = self.buf.selection().map_or((self.buf.cursor.line, self.buf.cursor.line), |(a, b)| (a.line, if b.col == 0 && b.line > a.line { b.line - 1 } else { b.line }));
                 let (path, text) = (self.path.clone(), self.buf.text());
-                self.said = self.git.as_mut().map(|g| g.trace(&path, text, a, b));
+                self.said = self.git.as_mut().map(|g| g.trace(&path, Some(text), a, b));
             }
             _ if key.code == KeyCode::Esc || action == Some(Action::Quit) => {
                 if !self.buf.dirty() {
