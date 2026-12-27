@@ -475,7 +475,7 @@ impl Walk<'_> {
         let name: Box<OsStr> = it.name.clone().into_boxed_os_str();
         let found = |size: u64, files: u32, online: bool, mount: bool| Found { name: name.clone(), size, files, online: online as u64, mount, mounts: mount as u32, kids: None };
         if it.dir {
-            if self.dev.is_some_and(|d| it.dev != Some(d)) {
+            if it.known && self.dev.is_some_and(|d| it.dev != Some(d)) {
                 return Some(found(0, 0, false, true));
             }
             // Below the folder asked for: what is never walked is an empty folder here.

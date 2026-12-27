@@ -97,7 +97,8 @@ Every file once, as the [folder sizes](folder-sizes.md) count it: a file with se
 (hard links, as Flatpak, pnpm and Timeshift make them) counts its bytes once, at the first
 name the walk finds, and its other names show as 0 bytes. Symbolic links count as links (never
 followed), and nothing of folders that cannot be read. `/proc`, `/sys`, `/dev` and `/run` are
-skipped. When the folder you open is itself a link
+skipped, and so is a cloud mount on Linux (rclone, gvfs) whose files the search settings do not
+read: listing it is the network's work. When the folder you open is itself a link
 (`~/Music` pointing at another disk, `/tmp` on a Mac), Space follows that one link and shows
 what it points at.
 

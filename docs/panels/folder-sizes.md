@@ -68,10 +68,12 @@ are skipped. `/proc`, `/sys`, `/dev` and `/run` are never measured.
 
 **What is left out:** the walk stays on the disk the folder is on, as `du -x` does. A disk
 mounted below it (a USB disk under `/media`, a NAS under `/mnt`, a separate `/home` seen from
-`/`, the snapshots under `/.snapshots`) counts nothing, and a folder that is itself another
+`/`, the snapshots under `/.snapshots`, a Btrfs subvolume, on a Mac the Data volume's
+`/Users` and `/Applications` seen from `/`) counts nothing, and a folder that is itself another
 disk shows no size in the listing: go into it, or open [Space](space.md) on it, to measure that
 disk. A cloud mount on Linux (rclone, onedriver, gvfs) whose files the search settings do not
-read is left out too, as listing it is the network's work. On Windows a drive mounted in a
+read is left out too, and a folder inside one shows no size, as listing it is the network's
+work. On Windows a drive mounted in a
 folder is a link, and links are never followed.
 
 **The folder above (`..`)** is never walked for its row: it shows a size only when one is

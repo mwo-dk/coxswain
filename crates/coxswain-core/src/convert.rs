@@ -956,23 +956,33 @@ thread_local! {
 struct Chosen {
     changes: u64,
     cfg: Option<PreviewConfig>,
-    by_tool: std::collections::BTreeMap<String, Option<String>>,
+    /// The engine, and when it was chosen: a `None` is believed `NONE_KEPT` only, so a runtime
+    /// or program that comes later (a podman machine starting, ffmpeg installed) is seen.
+    by_tool: std::collections::BTreeMap<String, (Option<String>, std::time::Instant)>,
 }
+
+const NONE_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
 
 static CHOSEN: Mutex<Chosen> = Mutex::new(Chosen { changes: 0, cfg: None, by_tool: std::collections::BTreeMap::new() });
 
 /// The first engine that runs `tool` without a pull, from `CHOSEN` when it is still good.
 fn thumbnail_engine(cfg: &PreviewConfig, tool: &str) -> Option<String> {
-    let changes = crate::images::changes();
     {
         let kept = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
-        if kept.changes == changes
+        if kept.changes == crate::images::changes()
             && kept.cfg.as_ref() == Some(cfg)
-            && let Some(id) = kept.by_tool.get(tool)
+            && let Some((id, at)) = kept.by_tool.get(tool)
+            && (id.is_some() || at.elapsed() < NONE_KEPT)
         {
             return id.clone();
         }
     }
+    fresh_engine(cfg, tool)
+}
+
+/// `thumbnail_engine` asked of the runtime now, and kept.
+fn fresh_engine(cfg: &PreviewConfig, tool: &str) -> Option<String> {
+    let changes = crate::images::changes();
     let id = engines(cfg, tool).into_iter().find(|e| e.available && !e.needs_pull).map(|e| e.id);
     let mut kept = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
     if kept.changes != changes || kept.cfg.as_ref() != Some(cfg) {
@@ -980,7 +990,7 @@ fn thumbnail_engine(cfg: &PreviewConfig, tool: &str) -> Option<String> {
         // next time.
         *kept = Chosen { changes, cfg: Some(cfg.clone()), by_tool: std::collections::BTreeMap::new() };
     }
-    kept.by_tool.insert(tool.to_string(), id.clone());
+    kept.by_tool.insert(tool.to_string(), (id.clone(), std::time::Instant::now()));
     id
 }
 
@@ -993,12 +1003,18 @@ pub fn thumbnail(cfg: &PreviewConfig, path: &Path, tool: &str) -> Res<Option<Pat
     if media_op(tool).is_none() || crate::cloud::unasked(path) {
         return Ok(None);
     }
-    let Some(eng) = thumbnail_engine(cfg, tool) else { return Ok(None) };
+    // The engine kept serves only to find what it made already: one is made only with an
+    // engine asked afresh, so an image removed outside Coxswain since is never pulled by a run.
+    if let Some(eng) = thumbnail_engine(cfg, tool) {
+        let out = cache_dir(path, path, tool, &eng)?;
+        let (_, file) = output(tool, path, &out);
+        if made(&out, &file) {
+            return Ok(Some(file));
+        }
+    }
+    let Some(eng) = fresh_engine(cfg, tool) else { return Ok(None) };
     let out = cache_dir(path, path, tool, &eng)?;
     let (_, file) = output(tool, path, &out);
-    if made(&out, &file) {
-        return Ok(Some(file));
-    }
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if made(&out, &file) {
         return Ok(Some(file));
@@ -1051,7 +1067,7 @@ mod tests {
         let seed = || {
             let changes = crate::images::changes();
             let mut kept = CHOSEN.lock().unwrap();
-            *kept = Chosen { changes, cfg: Some(cfg.clone()), by_tool: [("ffmpeg".to_string(), Some("local:ffmpeg".to_string()))].into() };
+            *kept = Chosen { changes, cfg: Some(cfg.clone()), by_tool: [("ffmpeg".to_string(), (Some("local:ffmpeg".to_string()), std::time::Instant::now()))].into() };
             changes
         };
         // Another test may pull or remove an image meanwhile, which rightly forgets the choice:

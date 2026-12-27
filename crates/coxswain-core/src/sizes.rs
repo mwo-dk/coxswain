@@ -80,7 +80,7 @@ impl Sizer {
         if let Some(size) = self.known_only(path) {
             return Some(size);
         }
-        if not_on_disk(path) || mount_point(path) || crate::cloud::unread_mount(path) {
+        if not_on_disk(path) || mount_point(path) || crate::cloud::unread_mount(path) || crate::cloud::keep_out(path) {
             return None;
         }
         let size = self.pool.install(|| walk(path, stop))?;
@@ -151,19 +151,30 @@ pub fn deep_stacks() {
     let _ = rayon::ThreadPoolBuilder::new().stack_size(64 << 20).build_global();
 }
 
-/// Symlinks are counted, not followed; unreadable parts, and other apps' data on a Mac below
-/// `path` (`crate::fs::protected`), are skipped. The walk stays on the disk `path` is on: a
-/// folder below it on another disk (a USB disk under `/media`, a NAS under `/mnt`, `/proc`)
-/// counts 0, and so does a cloud mount whose files the settings do not read, as listing it is
-/// the network's work. A file with several names (hard links) counts its bytes once.
+/// The size a listing and Properties show. Symlinks are counted, not followed; unreadable
+/// parts, and other apps' data on a Mac below `path` (`crate::fs::protected`), are skipped. The
+/// walk stays on the disk `path` is on: a folder below it on another disk (a USB disk under
+/// `/media`, a NAS under `/mnt`, `/proc`) counts 0, and so does a cloud mount whose files the
+/// settings do not read, as listing it is the network's work. A file with several names (hard
+/// links) counts its bytes once.
 pub(crate) fn walk(path: &Path, stop: &AtomicBool) -> Option<Size> {
+    walk_as(path, stop, true)
+}
+
+/// Every byte below `path`, every name counted and every disk below it walked: what a copy or
+/// an archive of it writes (`fs::dir_size`, for the room it needs).
+pub(crate) fn walk_all(path: &Path, stop: &AtomicBool) -> Option<Size> {
+    walk_as(path, stop, false)
+}
+
+fn walk_as(path: &Path, stop: &AtomicBool, one_disk: bool) -> Option<Size> {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return Some((0, 0));
     };
     if !meta.is_dir() {
         return Some((meta.len(), 1));
     }
-    let w = Walk { stop, dev: dev_of(&meta), seen: Seen::default() };
+    let w = Walk { stop, dev: dev_of(&meta).filter(|_| one_disk), seen: Seen::default(), one_disk };
     w.dir(path, 0)
 }
 
@@ -177,6 +188,8 @@ struct Walk<'a> {
     stop: &'a AtomicBool,
     dev: Option<u64>,
     seen: Seen,
+    /// On one disk, unread cloud mounts left out, hard links once (`walk`); else `walk_all`.
+    one_disk: bool,
 }
 
 impl Walk<'_> {
@@ -192,7 +205,7 @@ impl Walk<'_> {
             .map(|it| match self.folder(path, it) {
                 Some(Some(p)) => self.dir(&p, depth + 1),
                 Some(None) => Some((0, 0)),
-                None => Some((self.seen.bytes(it, it.len), 1)),
+                None => Some((self.bytes(it), 1)),
             })
             .try_reduce(|| (0, 0), |a, b| Some((a.0 + b.0, a.1 + b.1)))
     }
@@ -204,8 +217,12 @@ impl Walk<'_> {
             return None;
         }
         let p = parent.join(&it.name);
-        let skipped = self.dev.is_some_and(|d| it.dev != Some(d)) || crate::fs::protected(&p) || crate::cloud::unread_mount(&p);
+        let skipped = (it.known && self.dev.is_some_and(|d| it.dev != Some(d))) || crate::fs::protected(&p) || (self.one_disk && crate::cloud::unread_mount(&p));
         Some((!skipped).then_some(p))
+    }
+
+    fn bytes(&self, it: &Item) -> u64 {
+        if self.one_disk { self.seen.bytes(it, it.len) } else { it.len }
     }
 
     /// The folder `path` and everything below it, with a list of folders still to read rather
@@ -216,11 +233,13 @@ impl Walk<'_> {
             if self.stop.load(Ordering::Relaxed) {
                 return None;
             }
+            #[cfg(test)]
+            LISTED.set(LISTED.get() + 1);
             for it in items(&dir) {
                 match self.folder(&dir, &it) {
                     Some(Some(p)) => todo.push(p),
                     Some(None) => {}
-                    None => total = (total.0 + self.seen.bytes(&it, it.len), total.1 + 1),
+                    None => total = (total.0 + self.bytes(&it), total.1 + 1),
                 }
             }
         }
@@ -262,13 +281,20 @@ pub(crate) struct Item {
 }
 
 /// The bytes the disk holds of a file `len` long in `blocks` of 512 bytes: never more than its
-/// length (a small file fills a whole block), and a small file's length where the disk counts
-/// no blocks for it (its data kept in the file's own record, as ext4 and NTFS do).
+/// length (a small file fills a whole block), and its length where the disk counts no blocks
+/// for it: data kept in the file's own record (ext4, NTFS), or a disk that counts none at all
+/// (some FUSE, 9p and virtiofs disks), which a file with nothing written cannot be told from.
 pub(crate) fn held(len: u64, blocks: u64) -> u64 {
     match blocks.saturating_mul(512) {
-        0 if len <= 4096 => len,
+        0 => len,
         b => len.min(b),
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The folders a one-thread walk (`Walk::flat`) listed on this thread.
+    static LISTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What is in `dir`; nothing when it cannot be read.
@@ -284,7 +310,7 @@ pub(crate) fn items(dir: &Path) -> Vec<Item> {
                 len: m.len(),
                 held: held(m.len(), m.blocks()),
                 id: (m.nlink() > 1 && !m.is_dir()).then(|| (m.dev(), u128::from(m.ino()))),
-                online: !cfg!(target_os = "linux") && !m.is_dir() && crate::cloud::online_meta(&m, &de.path()),
+                online: cfg!(target_os = "macos") && !m.is_dir() && crate::cloud::online_meta(&m, &de.path()),
                 known: true,
                 name: de.file_name(),
             },
@@ -335,9 +361,14 @@ mod windows {
         let h = f.as_raw_handle() as _;
         // The volume's number, and whether its files can have several names: only there are
         // file numbers compared (FAT's are not file numbers).
-        let (mut serial, mut flags) = (0u32, 0u32);
-        // SAFETY: an open handle; the out values outlive the call, no name buffers asked for.
-        let links = unsafe { GetVolumeInformationByHandleW(h, std::ptr::null_mut(), 0, &mut serial, std::ptr::null_mut(), &mut flags, std::ptr::null_mut(), 0) } != 0 && flags & SUPPORTS_HARD_LINKS != 0;
+        // NTFS only: its file numbers fit the listing's 64 bits; ReFS's are 128 bits wide, and
+        // cut to 64 two files could share one.
+        let (mut serial, mut flags, mut fs) = (0u32, 0u32, [0u16; 16]);
+        // SAFETY: an open handle; the out values and the name buffer, of the length given,
+        // outlive the call.
+        let known = unsafe { GetVolumeInformationByHandleW(h, std::ptr::null_mut(), 0, &mut serial, std::ptr::null_mut(), &mut flags, fs.as_mut_ptr(), fs.len() as u32) } != 0;
+        let ntfs = fs.iter().take_while(|&&c| c != 0).copied().eq("NTFS".encode_utf16());
+        let links = known && ntfs && flags & SUPPORTS_HARD_LINKS != 0;
         let mut out = vec![];
         // 64 KiB, aligned for the records the call writes.
         let mut buf = vec![0u64; 8 * 1024];
@@ -382,7 +413,8 @@ mod windows {
                 if name != [b'.' as u16] && name != [b'.' as u16, b'.' as u16] {
                     // A link, junction or drive mounted here (a reparse point that stands for
                     // another name, its tag in EaSize) is not walked into, as std's file type says.
-                    let surrogate = attributes & REPARSE_POINT != 0 && tag & 0x2000_0000 != 0;
+                    // One whose tag is not given (0, from some filter drivers) is taken for a link.
+                    let surrogate = attributes & REPARSE_POINT != 0 && (tag & 0x2000_0000 != 0 || tag == 0);
                     let dir = attributes & DIRECTORY != 0 && !surrogate;
                     let len = size.max(0) as u64;
                     out.push(Item {
@@ -490,9 +522,13 @@ mod tests {
 
         // A walk that stays on another disk than this folder's: its folders are on another
         // one, so only the files at the top count.
-        let other = || Walk { stop: &go, dev: Some(u64::MAX), seen: Seen::default() };
+        let other = || Walk { stop: &go, dev: Some(u64::MAX), seen: Seen::default(), one_disk: true };
         assert_eq!(other().dir(&d.join("a"), 0), Some((100, 1)), "b is not walked");
+        LISTED.set(0);
         assert_eq!(other().flat(&d.join("a")), Some((100, 1)));
+        assert_eq!(LISTED.get(), 1, "only a listed, b never entered");
+        // What a copy writes: every name.
+        assert_eq!(walk_all(&d.join("a"), &go), Some((250, 3)));
 
         assert!(!mount_point(&d.join("a")));
         #[cfg(target_os = "linux")]
@@ -511,7 +547,10 @@ mod tests {
         let d = std::env::temp_dir().join(format!("coxswain-sizes-sparse-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
-        fs::File::create(d.join("disk.img")).unwrap().set_len(1 << 30).unwrap();
+        // 1 GiB long, one byte written in its middle.
+        let img = fs::File::create(d.join("disk.img")).unwrap();
+        img.set_len(1 << 30).unwrap();
+        std::os::unix::fs::FileExt::write_at(&img, &[1], 1 << 29).unwrap();
         fs::write(d.join("small"), [1u8; 10]).unwrap();
         let tree = crate::space::Tree::scan(&d, &crate::space::Progress::default()).unwrap();
         assert!(tree.node(0).size < 1 << 20, "{}", tree.node(0).size);
@@ -525,7 +564,7 @@ mod tests {
         assert_eq!(held(10, 8), 10, "a small file in a 4 KiB block");
         assert_eq!(held(1 << 30, 8), 4096, "sparse");
         assert_eq!(held(300, 0), 300, "kept in the file's own record");
-        assert_eq!(held(1 << 30, 0), 0, "sparse, nothing written");
+        assert_eq!(held(1 << 30, 0), 1 << 30, "a disk that counts no blocks");
     }
 
     /// Cheap or nothing: a size measured a short while ago, else `None`, never a walk. The
