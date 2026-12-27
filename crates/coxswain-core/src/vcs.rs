@@ -570,29 +570,6 @@ fn hg_rev(rev: &str) -> String {
     }
 }
 
-/// `p` as an `hg cat -o` file name: a `%` of its own doubled, so only a `%p` added after it is
-/// one of hg's.
-fn hg_template(p: &Path) -> std::ffi::OsString {
-    let (dir, name) = (p.parent().unwrap_or(Path::new("")), p.file_name().unwrap_or_default());
-    #[cfg(unix)]
-    let mut t = {
-        use std::os::unix::ffi::{OsStrExt, OsStringExt};
-        let mut b = vec![];
-        for &c in dir.as_os_str().as_bytes() {
-            b.push(c);
-            if c == b'%' {
-                b.push(c);
-            }
-        }
-        std::ffi::OsString::from_vec(b)
-    };
-    #[cfg(not(unix))]
-    let mut t = std::ffi::OsString::from(dir.to_string_lossy().replace('%', "%%"));
-    t.push(std::path::MAIN_SEPARATOR_STR);
-    t.push(name);
-    t
-}
-
 /// A Mercurial pattern for exactly the path `rel` (from the root): `path:` takes no globs.
 fn hg_path(rel: &str) -> String {
     format!("path:{}", if rel.is_empty() { "." } else { rel })
@@ -931,7 +908,11 @@ impl Vcs for Hg {
         let listed = crate::history::run(c)?;
         let mut files = vec![];
         for rec in listed.split(|&b| b == 0) {
-            let rec = String::from_utf8_lossy(rec);
+            if rec.is_empty() {
+                continue;
+            }
+            // A name that is not UTF-8 could not be named to `hg cat` again: refused, not left out.
+            let rec = std::str::from_utf8(rec).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, String::from_utf8_lossy(rec).into_owned()))?;
             let Some((flags, path)) = rec.split_once('\x1f') else { continue };
             let rest = if path == rel {
                 ""
@@ -962,29 +943,32 @@ impl Vcs for Hg {
         std::fs::create_dir(&staging)?;
         let r = (|| {
             let list = staging.join("list");
+            // (named to hg as `list`, from the staging folder)
             let mut names = vec![];
             for (_, path, _) in &files {
                 names.extend_from_slice(hg_path(path).as_bytes());
                 names.push(0);
             }
             std::fs::write(&list, names)?;
+            // hg runs in the staging folder and is given only names relative to it: the
+            // destination's path, which may hold `%` or `{`, is never read as hg's template.
+            // One run for the whole folder: the long limit a switch has, not git's two minutes.
             let out = staging.join("files");
-            let mut c = hg(&root);
-            let mut listed = std::ffi::OsString::from("listfile0:");
-            listed.push(&list);
-            c.args(["cat", "-r", &rev, "-o"]).arg(hg_template(&out.join("%p"))).arg(listed);
-            crate::history::run(c)?;
+            let mut c = hg(&staging);
+            c.arg("-R").arg(&root).args(["cat", "-r", &rev, "-o", "files/%p", "listfile0:list"]);
+            crate::git::output_within(c, crate::branches::SWITCH_LIMIT).and_then(|o| {
+                if o.status.success() {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(String::from_utf8_lossy(&o.stderr).trim().to_string()))
+                }
+            })?;
             let at_out = |path: &str| path.split('/').fold(out.clone(), |p, s| p.join(s));
-            for (flags, path, _) in &files {
+            // Files first, links last: no chmod or date may go through a link made before it
+            // (two names one on a disk that sets case aside).
+            for (flags, path, _) in files.iter().filter(|(f, ..)| !f.contains('l')) {
                 let file = at_out(path);
-                if flags.contains('l') {
-                    // hg writes a link as a file holding its target.
-                    let target = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();
-                    std::fs::remove_file(&file)?;
-                    #[cfg(unix)]
-                    std::os::unix::fs::symlink(&target, &file)?;
-                    #[cfg(not(unix))]
-                    std::fs::write(&file, &target)?;
+                if !std::fs::symlink_metadata(&file)?.is_file() {
                     continue;
                 }
                 #[cfg(unix)]
@@ -993,6 +977,19 @@ impl Vcs for Hg {
                     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))?;
                 }
                 let _ = std::fs::OpenOptions::new().write(true).open(&file).and_then(|f| f.set_modified(when));
+            }
+            for (_, path, _) in files.iter().filter(|(f, ..)| f.contains('l')) {
+                let file = at_out(path);
+                if !std::fs::symlink_metadata(&file)?.is_file() {
+                    continue;
+                }
+                // hg writes a link as a file holding its target.
+                let target = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();
+                std::fs::remove_file(&file)?;
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&target, &file)?;
+                #[cfg(not(unix))]
+                std::fs::write(&file, &target)?;
             }
             std::fs::rename(at_out(&rel), to)
         })();
@@ -1584,7 +1581,7 @@ mod tests {
 
     /// A folder copied out of a Mercurial commit runs hg a fixed number of times, not once per
     /// file: forty files cost what four do. Executables stay executable, links stay links, the
-    /// folders below come too, and a `%` in the destination's path is no template of hg's.
+    /// folders below come too, and a `%` or `{` in the destination's path is no template of hg's.
     #[test]
     fn vcs_hg_export_is_one_cat() {
         if !crate::user_menu::installed("hg") {
@@ -1616,7 +1613,7 @@ mod tests {
         }
         hg(&["add"]);
         hg(&["commit", "-m", "files", "-d", "1700000000 0"]);
-        let out = top.join("50% off");
+        let out = top.join("50% {rev} off");
         std::fs::create_dir(&out).unwrap();
         let first = crate::history::list(&d.join(crate::history::MARKER), &crate::history::split(&d.join(crate::history::MARKER)).unwrap()).unwrap()[1].path.clone();
         let runs = |folder: &str| {

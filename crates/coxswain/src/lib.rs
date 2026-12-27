@@ -1037,8 +1037,8 @@ enum Later {
     Said(String, std::io::Result<String>),
     /// A snapshot's file against now: the diff to view, none when it is the same.
     Diff(std::io::Result<Option<PathBuf>>),
-    /// The file asked about, its name, and whether a package has it.
-    Package(PathBuf, String, bool),
+    /// The panel, the file asked about, its name, and whether a package has it.
+    Package(usize, PathBuf, String, bool),
 }
 
 /// A file operation on its thread. It says how far it is (the item it is on), then what failed.
@@ -1459,7 +1459,8 @@ impl App {
     }
 
     /// `work` on a thread, the status line saying `what` is worked on meanwhile; what comes of
-    /// it is taken up by `poll_later`. One at a time: another waits.
+    /// it is taken up by `poll_later`. One at a time: another is refused, the status line
+    /// saying what it waits for.
     fn later(&mut self, what: String, work: impl FnOnce() -> Later + Send + 'static) {
         if let Some((busy, _)) = &self.later {
             return self.status = Some(t!("undo.waits", "what" => busy));
@@ -1470,8 +1471,12 @@ impl App {
         self.later = Some((what, rx));
     }
 
-    /// What came of `later`'s work, once it has.
+    /// What came of `later`'s work, once it has and no dialog is open: what it shows never
+    /// takes the place of one (the editor and its unsaved text above all).
     fn poll_later(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
         let Some(done) = self.later.as_ref().and_then(|(_, rx)| match rx.try_recv() {
             Ok(done) => Some(Some(done)),
             Err(mpsc::TryRecvError::Disconnected) => Some(None),
@@ -1488,8 +1493,8 @@ impl App {
             Some(Later::Diff(Ok(Some(diff)))) => self.view_or_edit(Action::View, &diff),
             Some(Later::Diff(Ok(None))) => self.status = Some(t!("zfs.same")),
             Some(Later::Diff(Err(err))) => self.status = Some(err.to_string()),
-            Some(Later::Package(file, _, true)) => self.cd(self.active, coxswain_core::bsd::path(&file)),
-            Some(Later::Package(_, name, false)) => self.status = Some(t!("pkg.none", "name" => name)),
+            Some(Later::Package(side, file, _, true)) => self.cd(side, coxswain_core::bsd::path(&file)),
+            Some(Later::Package(_, _, name, false)) => self.status = Some(t!("pkg.none", "name" => name)),
             None => {}
         }
     }
@@ -3244,11 +3249,11 @@ impl App {
             return self.status = Some(t!("pkg.not_here"));
         }
         // `pkg which` on a thread.
-        let (path, name) = (e.path.clone(), e.name.clone());
+        let (path, name, side) = (e.path.clone(), e.name.clone(), self.active);
         let what = self.action_label(Action::Package);
         self.later(what, move || {
             let has = coxswain_core::bsd::package_of(&path).is_some();
-            Later::Package(path, name, has)
+            Later::Package(side, path, name, has)
         });
     }
 
@@ -8419,14 +8424,23 @@ mod tests {
         app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
         assert!(app.later.is_some(), "git runs on a thread");
         assert_eq!(app.status, Some(t!("status.busy", "what" => t!("action.switch_branch"))));
+        // A dialog opened meanwhile (the editor, say) is never put away by what git said.
+        app.dialog = Some(Dialog::Message { title: "open".into(), text: String::new() });
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
-        while app.later.is_some() {
+        while std::fs::read_to_string(d.join(".git/HEAD")).unwrap().trim() != "ref: refs/heads/other" {
             assert!(Instant::now() < end, "the switch never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        app.poll_later();
+        assert!(matches!(&app.dialog, Some(Dialog::Message { title, .. }) if title == "open"));
+        assert!(app.later.is_some(), "taken up once the dialog closes");
+        app.dialog = None;
+        while app.later.is_some() {
+            assert!(Instant::now() < end, "what git said never came");
             std::thread::sleep(Duration::from_millis(5));
             app.poll_later();
         }
         assert!(app.dialog.is_none(), "git refused: {:?}", app.status);
-        assert_eq!(std::fs::read_to_string(d.join(".git/HEAD")).unwrap().trim(), "ref: refs/heads/other");
         let _ = std::fs::remove_dir_all(d);
     }
 
