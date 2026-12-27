@@ -68,20 +68,29 @@ fn stop_seeking() {
 /// Start comparing `left` with `right` (the reading before, if any, stops).
 #[tauri::command]
 pub async fn compare_open(left: PathBuf, right: PathBuf, options: Options) -> Res<Kind> {
-    let n = opened(&FILE_OPENS);
+    let n = {
+        let _st = stops();
+        opened(&FILE_OPENS)
+    };
     stop_seeking();
     crate::blocking(move || {
         crate::here(&left)?;
         crate::here(&right)?;
         let s = Session::open(&left, &right, options);
         let kind = s.kind;
-        // Its stop and the compare change together: a close sees both or neither.
+        // The compare and its stop change together, the count checked under the same lock a
+        // close counts under: a close sees both or neither.
         let mut held = open();
+        let mut st = stops();
         // A later open or a close came while this one read the disk: what came after stays.
         if !still(&FILE_OPENS, n) {
             return Ok(kind);
         }
-        if let Some(old) = stops().reading.replace(s.stopped()) {
+        if let Some(old) = st.reading.replace(s.stopped()) {
+            old.store(true, Ordering::Relaxed);
+        }
+        // A next difference looked for in the compare before stops.
+        if let Some(old) = st.seeking.take() {
             old.store(true, Ordering::Relaxed);
         }
         *held = Some(s);
@@ -94,9 +103,9 @@ pub async fn compare_open(left: PathBuf, right: PathBuf, options: Options) -> Re
 /// compare goes (once a save under way, which holds it, is done).
 #[tauri::command]
 pub async fn compare_close() -> Res<()> {
-    opened(&FILE_OPENS);
     let reading = {
         let mut st = stops();
+        opened(&FILE_OPENS);
         if let Some(s) = st.seeking.take() {
             s.store(true, Ordering::Relaxed);
         }
@@ -107,8 +116,9 @@ pub async fn compare_close() -> Res<()> {
     }
     crate::blocking(move || {
         let mut s = open();
-        // Only the compare whose reading was stopped: one opened since stays.
-        if reading.is_none_or(|r| s.as_ref().is_some_and(|s| Arc::ptr_eq(&s.stopped(), &r))) {
+        // Only the compare whose reading was stopped: one opened since stays. None stopped:
+        // none is open, or one opened since.
+        if reading.is_some_and(|r| s.as_ref().is_some_and(|s| Arc::ptr_eq(&s.stopped(), &r))) {
             *s = None;
         }
         Ok(())
@@ -132,14 +142,18 @@ pub struct State {
 
 #[tauri::command]
 pub async fn compare_state(view: View) -> Res<State> {
-    let percent = open().as_ref().map_or(0, |s| s.percent());
-    let state = with(|d| match d {
-        Done::Text(c) => State { ready: true, summary: Some(c.summary()), total: c.total(view), ..State::default() },
-        Done::Bytes(b) => State { ready: true, total: b.rows_total() as usize, count: Some(b.counted()), len: Some(b.len), ..State::default() },
-        Done::Pictures(p) => State { ready: true, pictures: Some(p.clone()), ..State::default() },
-        Done::Failed(e) => State { ready: true, error: Some(e.clone()), ..State::default() },
-    })?;
-    Ok(state.unwrap_or(State { percent, ..State::default() }))
+    // On a blocking thread: a save on a slow disk holds the compare meanwhile.
+    crate::blocking(move || {
+        let percent = open().as_ref().map_or(0, |s| s.percent());
+        let state = with(|d| match d {
+            Done::Text(c) => State { ready: true, summary: Some(c.summary()), total: c.total(view), ..State::default() },
+            Done::Bytes(b) => State { ready: true, total: b.rows_total() as usize, count: Some(b.counted()), len: Some(b.len), ..State::default() },
+            Done::Pictures(p) => State { ready: true, pictures: Some(p.clone()), ..State::default() },
+            Done::Failed(e) => State { ready: true, error: Some(e.clone()), ..State::default() },
+        })?;
+        Ok(state.unwrap_or(State { percent, ..State::default() }))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -161,16 +175,24 @@ const STOPPED: &str = "stopped";
 /// Esc or Stop (`compare_next_stop`) or closing the window stops it: then `"stopped"`.
 #[tauri::command]
 pub async fn compare_next(view: View, row: usize, back: bool) -> Res<Option<usize>> {
-    let Some(b) = bytes()? else {
-        return Ok(with(|d| if let Done::Text(c) = d { c.next(view, row, back) } else { None })?.flatten());
+    let n = FILE_OPENS.load(Ordering::SeqCst);
+    let Some(b) = crate::blocking(bytes).await? else {
+        return crate::blocking(move || Ok(with(|d| if let Done::Text(c) = d { c.next(view, row, back) } else { None })?.flatten())).await;
     };
     let stop = Arc::new(AtomicBool::new(false));
-    if let Some(old) = stops().seeking.replace(stop.clone()) {
-        old.store(true, Ordering::Relaxed);
+    {
+        let mut st = stops();
+        if let Some(old) = st.seeking.replace(stop.clone()) {
+            old.store(true, Ordering::Relaxed);
+        }
+        // Closed or opened anew since the copy was made: it is not looked through.
+        if !still(&FILE_OPENS, n) {
+            stop.store(true, Ordering::Relaxed);
+        }
     }
     let found = crate::blocking({
         let stop = stop.clone();
-        move || b.next(row as u64, back, &stop).map_err(|e| e.to_string())
+        move || seek(&b, row, back, &stop)
     })
     .await;
     {
@@ -182,7 +204,12 @@ pub async fn compare_next(view: View, row: usize, back: bool) -> Res<Option<usiz
     if stop.load(Ordering::Relaxed) {
         return Err(STOPPED.into());
     }
-    Ok(found?.map(|r| r as usize))
+    found
+}
+
+/// The row of the next byte that differs in `b`, a copy of the compare: no lock is held.
+fn seek(b: &Bytes, row: usize, back: bool, stop: &AtomicBool) -> Res<Option<usize>> {
+    b.next(row as u64, back, stop).map(|r| r.map(|r| r as usize)).map_err(|e| e.to_string())
 }
 
 /// Esc or Stop while the next difference is looked for: the looking stops, the window stays.
@@ -211,7 +238,7 @@ pub async fn compare_take(view: View, row: usize, from: usize) -> Res<String> {
 /// The last change copied, put back: its row.
 #[tauri::command]
 pub async fn compare_undo(view: View) -> Res<Option<usize>> {
-    Ok(with(|d| if let Done::Text(c) = d { c.undo(view) } else { None })?.flatten())
+    crate::blocking(move || Ok(with(|d| if let Done::Text(c) = d { c.undo(view) } else { None })?.flatten())).await
 }
 
 /// The sides with changes saved; `"changed"` when one changed on the disk since (none written
@@ -354,11 +381,18 @@ mod tests {
         assert_eq!(block_on(compare_open(a.clone(), b.clone(), Options::default())).unwrap(), Kind::Binary);
         until("read", || bytes().is_ok_and(|b| b.is_some()));
 
-        // What a scan reads from is a copy: nothing of the compare stays locked while it runs.
+        // A scan reads a copy of the compare: it runs to its row while the compare is held
+        // (a save on a slow disk), and the window's state is read as soon as that lets go.
         let copy = bytes().unwrap().unwrap();
-        assert!(OPEN.try_lock().is_ok() && STOPS.try_lock().is_ok(), "a scan holds no lock");
-        assert_eq!(block_on(compare_next(View::Split, 0, false)).unwrap(), Some(((3 << 20) - 1) / 16), "found past the first megabytes");
+        let never = AtomicBool::new(false);
+        {
+            let _held = open();
+            assert_eq!(seek(&copy, 0, false, &never).unwrap(), Some(((3 << 20) - 1) / 16), "found past the first megabytes, the compare held");
+        }
+        assert!(block_on(compare_state(View::Split)).unwrap().ready);
+        assert_eq!(block_on(compare_next(View::Split, 0, false)).unwrap(), Some(((3 << 20) - 1) / 16));
         assert!(stops().seeking.is_none(), "a scan that ended leaves no stop behind");
+        until("counted", || copy.counted().finished);
 
         // A scan under way while something holds the compare (a save): Esc's stop and the
         // window's close reach it without waiting for that.

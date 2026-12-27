@@ -110,10 +110,10 @@
     if (seeking) return;
     seeking = kind === "binary";
     if (seeking) said = t("compare.seeking");
-    let stopped = false;
-    const r = await invoke("compare_next", { view, row: cur, back }).catch((e) => ((stopped = String(e) === "stopped"), null));
+    let failed = null;
+    const r = await invoke("compare_next", { view, row: cur, back }).catch((e) => ((failed = String(e)), null));
     seeking = false;
-    if (stopped) said = t("compare.stopped");
+    if (failed) said = failed === "stopped" ? t("compare.stopped") : failed;
     else if (r == null) said = t(back ? "compare.no_earlier" : "compare.no_later");
     else (said = ""), go(r);
   }
@@ -295,11 +295,10 @@
           <button onclick={undo}>{t("compare.undo")} <kbd>Ctrl+Z</kbd></button>
           <button class="primary" disabled={!dirty} onclick={() => save()}>{t("compare.save")} <kbd>F2</kbd></button>
         {/if}
-      {:else if kind === "binary" && seeking}
-        <button class="danger" onclick={stopSeeking}>{t("compare.stop")} <kbd>Esc</kbd></button>
       {:else if kind === "binary"}
-        <button onclick={() => next(true)}>{t("compare.previous")} <kbd>P</kbd></button>
-        <button onclick={() => next(false)}>{t("compare.next")} <kbd>N</kbd></button>
+        <button disabled={seeking} onclick={() => next(true)}>{t("compare.previous")} <kbd>P</kbd></button>
+        <button disabled={seeking} onclick={() => next(false)}>{t("compare.next")} <kbd>N</kbd></button>
+        {#if seeking}<button class="danger" onclick={stopSeeking}>{t("compare.stop")} <kbd>Esc</kbd></button>{/if}
       {:else if kind === "picture"}
         {#each [["side", "compare.side_by_side"], ["overlay", "compare.overlay"], ["difference", "compare.difference"]] as [id, label]}
           <button class:primary={pic === id} onclick={() => (pic = id)}>{t(label)}</button>
@@ -307,7 +306,7 @@
       {/if}
       {#if pr}
         <button class="primary" onclick={saveClick}>{t("preview.save")} <kbd>F2</kbd></button>
-        <button class="danger" onclick={() => decide(false)}>{t("preview.discard")} <kbd>Esc</kbd></button>
+        <button class="danger" onclick={() => decide(false)}>{t("preview.discard")} {#if !seeking}<kbd>Esc</kbd>{/if}</button>
       {:else}
         <button onclick={() => tryClose()}>{t("common.close")} {#if !seeking}<kbd>Esc</kbd>{/if}</button>
       {/if}
