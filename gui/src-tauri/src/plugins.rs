@@ -140,9 +140,14 @@ pub async fn plugin_install(token: u64, replace: bool) -> Res<PathBuf> {
 }
 
 /// *Cancel* after *Show what it is*: nothing waits to be installed.
-#[tauri::command(async)]
-pub fn plugin_cancel() {
-    let _ = let_go();
+#[tauri::command]
+pub async fn plugin_cancel() -> Res<()> {
+    // Letting the package go forgets its compiled code unless installed: the plugins folder.
+    blocking(|| {
+        let _ = let_go();
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Serialize)]

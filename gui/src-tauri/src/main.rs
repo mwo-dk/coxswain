@@ -307,7 +307,8 @@ async fn get_config(app: tauri::AppHandle) -> Res<UiConfig> {
 }
 
 fn ui_config(ctx: &Ctx) -> Res<UiConfig> {
-    let cfg = ctx.cfg();
+    // A copy: what is installed is looked up along PATH, and a save must not wait for that.
+    let cfg = ctx.cfg().clone();
     // Every way the config is read again ends here: the core's gate follows the page's.
     coxswain_core::modules::set_off(&cfg.modules.off);
     // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
@@ -608,7 +609,12 @@ async fn manual_translator(app: tauri::AppHandle) -> Res<serde_json::Value> {
 /// The page's translation into the app's language, made before: each section's.
 #[tauri::command]
 async fn manual_cached(path: String, app: tauri::AppHandle) -> Res<Option<Vec<String>>> {
-    with_ctx(app, move |ctx| Ok(coxswain_core::manual::model(&ctx.cfg().search).and_then(|model| coxswain_core::manual::cached(&path, coxswain_core::i18n::language(), &model)))).await
+    with_ctx(app, move |ctx| {
+        // The config's lock let go before the cache is read.
+        let model = coxswain_core::manual::model(&ctx.cfg().search);
+        Ok(model.and_then(|model| coxswain_core::manual::cached(&path, coxswain_core::i18n::language(), &model)))
+    })
+    .await
 }
 
 /// Bumped to stop the translation being made.
@@ -1173,16 +1179,20 @@ async fn history_forget(server: String, app: tauri::AppHandle) -> Res<()> {
     .await
 }
 
-#[tauri::command(async)]
-fn get_state(ctx: tauri::State<Ctx>) -> Res<AppState> {
-    ctx.state.lock().map(|s| s.clone()).map_err(|e| e.to_string())
+#[tauri::command]
+async fn get_state(app: tauri::AppHandle) -> Res<AppState> {
+    // The state's lock is held while a save writes state.json: wait for it off the workers.
+    with_ctx(app, |ctx| ctx.state.lock().map(|s| s.clone()).map_err(|e| e.to_string())).await
 }
 
 /// The sidebar's repositories, in the order of `[gui] repos_order`.
-#[tauri::command(async)]
-fn repos(ctx: tauri::State<Ctx>) -> Res<Vec<coxswain_core::state::Repo>> {
-    let by_name = ctx.cfg().gui.repos_order != "used";
-    Ok(ctx.state.lock().map_err(|e| e.to_string())?.repos(by_name))
+#[tauri::command]
+async fn repos(app: tauri::AppHandle) -> Res<Vec<coxswain_core::state::Repo>> {
+    with_ctx(app, |ctx| {
+        let by_name = ctx.cfg().gui.repos_order != "used";
+        Ok(ctx.state.lock().map_err(|e| e.to_string())?.repos(by_name))
+    })
+    .await
 }
 
 /// Pins or unpins a repository of the sidebar's list, or with `remove` takes it out: the list then.
@@ -1218,9 +1228,9 @@ async fn set_note(dir: PathBuf, text: String, app: tauri::AppHandle) -> Res<()> 
     with_ctx(app, move |ctx| ctx.edit(|st| st.set_note(&dir, &text))).await
 }
 
-#[tauri::command(async)]
-fn get_note(dir: PathBuf, ctx: tauri::State<Ctx>) -> Res<String> {
-    Ok(ctx.state.lock().map_err(|e| e.to_string())?.notes.get(&dir).cloned().unwrap_or_default())
+#[tauri::command]
+async fn get_note(dir: PathBuf, app: tauri::AppHandle) -> Res<String> {
+    with_ctx(app, move |ctx| Ok(ctx.state.lock().map_err(|e| e.to_string())?.notes.get(&dir).cloned().unwrap_or_default())).await
 }
 
 // ---------------------------------------------------------------- search & ops
@@ -4007,10 +4017,11 @@ mod tests {
     /// workers, so one that read the disk would hold a worker while a hung mount answers, and a
     /// few of them every command. Each only reads memory.
     const ON_THE_WORKERS: &[&str] = &[
-        // The panes' listings, held in memory.
+        // The panes' listings, held in memory (`tab_rows` takes the tags from the state, whose
+        // lock a save holds while it writes state.json).
         "tab_rows", "tab_find", "tab_quick", "tab_pick", "tab_reset", "tab_drop",
-        // The state and texts already loaded, and the clipboard.
-        "get_state", "repos", "get_note", "manual_search", "copy_text", "clip_set", "plugin_cancel",
+        // The built-in guide, and the clipboard.
+        "manual_search", "copy_text", "clip_set",
     ];
 
     #[test]
@@ -4024,6 +4035,7 @@ mod tests {
                 let on_workers = match l.trim() {
                     "#[tauri::command]" => false,
                     "#[tauri::command(async)]" => true,
+                    a if a.starts_with("#[tauri::command") => panic!("{}: {a}: name its form here", f.display()),
                     _ => continue,
                 };
                 let sig = lines[i + 1..].iter().map(|l| l.trim()).find(|l| !l.starts_with("#[") && !l.starts_with("//")).unwrap();
