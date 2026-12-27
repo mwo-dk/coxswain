@@ -31,8 +31,6 @@ struct Command {
     words: Vec<Word>,
     /// Its output goes into the next command (`|`).
     piped: bool,
-    /// It redirects its output into a file (`> x`, `>> x`; not `/dev/null` or a descriptor).
-    writes: bool,
 }
 
 /// The commands of `line`, or none when it is outside the grammar.
@@ -42,8 +40,6 @@ fn lex(line: &str) -> Option<Vec<Command>> {
     let mut words: Vec<Word> = vec![];
     let mut word = Word::default();
     let (mut started, mut target, mut quoted) = (false, false, false);
-    // The current target is an output's; the command writes a file.
-    let (mut output, mut writes) = (false, false);
     // How the last command ended: `;` or `&` may end the line, `|`, `&&` and `||` may not.
     let mut open = false;
     let mut k = 0;
@@ -54,9 +50,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             if started {
                 let w = std::mem::take(&mut word);
                 if std::mem::take(&mut target) {
-                    // A redirection's target is no word of the command; an output's into a file
-                    // is noted.
-                    writes |= std::mem::take(&mut output) && (w.held || w.text != "/dev/null");
+                    // A redirection's target is no word of the command.
                 } else {
                     words.push(w);
                 }
@@ -71,7 +65,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             if target || words.is_empty() {
                 return None;
             }
-            commands.push(Command { words: std::mem::take(&mut words), piped: $piped, writes: std::mem::take(&mut writes) });
+            commands.push(Command { words: std::mem::take(&mut words), piped: $piped });
             open = $open;
         };
     }
@@ -201,7 +195,6 @@ fn lex(line: &str) -> Option<Vec<Command>> {
                     }
                 }
                 target = true;
-                output = c == '>';
             }
             '$' | '`' | '\\' | '(' | ')' | '{' | '}' | '#' => return None,
             _ if c.is_control() => return None,
@@ -227,7 +220,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             return None;
         }
     } else {
-        commands.push(Command { words, piped: false, writes });
+        commands.push(Command { words, piped: false });
     }
     Some(commands)
 }
@@ -238,7 +231,9 @@ pub fn at_once(line: &str) -> bool {
     let Some(commands) = lex(line) else { return false };
     // A name goes into this command's input, through a pipe.
     let mut fed = false;
-    for (i, c) in commands.iter().enumerate() {
+    // A name was in an earlier pipeline, and this pipeline has one.
+    let (mut before, mut this) = (false, false);
+    for c in &commands {
         let held = c.words.iter().any(|w| w.held);
         if held && !takes_names(&c.words) {
             return false;
@@ -246,16 +241,22 @@ pub fn at_once(line: &str) -> bool {
         if fed && !reads_data(&c.words) {
             return false;
         }
-        // A name written into a file a later command may read (`echo %f > x; sh x`): `tee`
-        // writes what comes in to its files.
-        let tee = program_at(&c.words).is_some_and(|p| kind(&base(&c.words[p].text)) == "tee");
-        if (held || fed) && (c.writes || tee) && i + 1 < commands.len() {
+        // After a name, any program might read a file it was written into (`echo %f > x; sh x`,
+        // `sort -o x %f; sh x`): only those that read no file follow.
+        if before && !program_at(&c.words).is_some_and(|p| AFTER.contains(&base(&c.words[p].text).as_str())) {
             return false;
         }
+        this |= held || fed;
         fed = c.piped && (fed || held);
+        if !c.piped {
+            before |= std::mem::take(&mut this);
+        }
     }
     true
 }
+
+/// Programs that may follow a command with a name: they read no file.
+const AFTER: &[&str] = &["echo", "printf", "true", "false", "notify-send", "sleep"];
 
 /// Words that make a command of their own: no name goes to a program after them.
 const KEYWORDS: &[&str] = &["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "in", "!", "[[", "]]", "{", "}", "coproc"];
@@ -488,7 +489,20 @@ fn takes_names(words: &[Word]) -> bool {
     };
     // (make's, git's and sed's words are targets, paths and scripts, read by their own rules.)
     let own_rules = matches!(kind(&name), "make" | "gmake" | "bmake" | "pmake" | "git" | "sed" | "gsed");
+    // A name as an option's value (`-e %f`, `--action=%f`) asks, but for the programs whose
+    // options are all known here: what an option does with it cannot be told (`feh --action`,
+    // `kak -e`). (`open`'s terminal is judged by `runner_among`.)
+    let modelled = own_rules || matches!(kind(&name), "awk" | "gawk" | "mawk" | "nawk") || (name == "open" && args.iter().any(|a| listed(TERMINALS, &base(&a.text))));
+    if !modelled && option_value(args) {
+        return false;
+    }
     ok && !value_runs(&name, args, true) && !plus_command(&name, args) && (own_rules || listed(DATA_WORDS, &name) || listed(PIPE_DATA, &name) || !runner_among(args))
+}
+
+/// Whether a name stands as an option's value: joined (`--opt=%f`, `-x%f`), or after an
+/// option (`-e %f`; not after `--`).
+fn option_value(args: &[Word]) -> bool {
+    args.iter().enumerate().any(|(j, a)| a.held && (a.text.starts_with('-') || (j > 0 && !args[j - 1].held && args[j - 1].text.starts_with('-') && args[j - 1].text != "--" && args[j - 1].text != "-")))
 }
 
 /// A POSIX shell: a script of the user's first (`sh script.sh %f`), or `-c` with code in
@@ -792,15 +806,15 @@ mod tests {
             "vim %f", "sh -c 'vim \"$1\"' _ %f", "sh -c 'vim \"$@\"' _ %s", "bash -x -c 'vim \"$1\"' _ %f", "sh -ec 'vim \"$1\"' _ %f", "sh script.sh %f", "python3 tool.py %f",
             "perl x.pl %f", "node x.js %f", "deno run x.ts %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x",
             "sudo -u bob vim %f", "timeout 30 vim %f", "make -f %f", "make -C %d", "make -C %d test", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
-            "mpv --sub-file=%f x", "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f", "flock --shared l vim %f", "flock --timeout 5 l vim %f",
+            "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f", "flock --shared l vim %f", "flock --timeout 5 l vim %f",
             "php x.php %f", "sudo --user=bob vim %f", "vim %f>log", "sort %f 2>err", "ls %d 2>&1 | sort", "vim %f 2>/dev/null", "grep sh %f", "grep -r make %d", "rg make %f",
-            "strace -o log vim %f", "exec -a x vim %f", "ls %d | grep sh", "echo %f | sh script.sh", "ls %d | sort | uniq", "echo %f || echo no", "emacs -nw %f", "rg pattern %f",
+            "strace -o log vim %f", "exec -a x vim %f", "ls %d | grep sh", "echo %f | sh script.sh", "ls %d | sort | uniq", "echo %f || echo no", "rg pattern %f",
             "less %f", "tar czf x.tgz %s", "tar xf %f", "git log -- %f", "git -C %d status", "git clean -fdx %d", "man %f", "ls %d | cpio -pdm .", "ls %d | nice grep sh",
             "cat %f | bat -l sh", "git commit -m make %f", "ls %d | nice -n 5 sort", "ls %d | cut -d . -f 1", "ls %d | awk -F . '{print $1}'", "ls %d | tr . _", "sha256sum -- %f",
             "zip -r marked.zip %s", "nohup wezterm start --cwd %d >/dev/null 2>&1 &", "nohup foot --app-id x --working-directory=%d >/dev/null 2>&1 &", "open -a Terminal %d",
-            "open -na Ghostty --args --working-directory=%d", "nohup footclient -D %d 100%% >/dev/null 2>&1 &", "mpv %f &", "cp %f %f.bak; vim %f", "printf '%%s\\n' %s",
-            "./script.sh %f", "~/bin/thumbs %s", "vim %f 2>/dev/null; echo done", "ptyxis --working-directory=%d", "kgx --working-directory=%d", "urxvt -cd %d",
-            "date +%F", "eval echo hi; vim %f", "cd %d && make", "vim *.txt", "cat < %f", "sort %f > out.txt", "git status",
+            "open -na Ghostty --args --working-directory=%d", "nohup footclient -D %d 100%% >/dev/null 2>&1 &", "mpv %f &", "printf '%%s\\n' %s",
+            "vim %f; echo done", "feh %f", "mpv %f", "zathura %f", "./script.sh %f", "~/bin/thumbs %s", "vim %f 2>/dev/null; echo done", "ptyxis --working-directory=%d", "kgx --working-directory=%d", "urxvt -cd %d",
+            "date +%F", "eval echo hi; vim %f", "vim *.txt", "cat < %f", "sort %f > out.txt", "git status",
         ] {
             assert!(at_once(line), "{line}");
         }
@@ -827,6 +841,11 @@ mod tests {
             "env X=%f vim", "timeout %f vim", "flock -c %f l", "flock %f vim", "nice -n %f vim", "exec -a %f vim", "command -p . %f", "builtin -- source %f",
             "sed \"s/x/%f/\" file", "sed -e %f file", "sed -f %f file", "sed --expr=%f file", "awk %f file", "awk -e %f file", "awk \"{print %f}\" file", "julia -t 4 %f",
             "node -C dev %f", "php --define x=1 %f", "osascript -s h %f", "bash +o posix x %f", "fish -C 'echo hi' %f", "Rscript -e %f", "r %f", "*.sh %f", "./x* %f",
+            // After a name, only a program that reads no file (`sort -o x %f; sh x`).
+            "sort -o x %f; sh x", "uniq %f out; sh out", "xxd %f out; sh out", "ls %d | cpio -o > a; sh a", "cp %f %f.bak; vim %f", "cd %d && make", "echo %f || sh -c 'echo no'",
+            // A name as an option's value, for a program whose options are not all known.
+            "kak -e %f", "feh --action %f x", "feh --action=%f x", "mpv --script=%f x", "mpv --input-conf %f x", "zathura -x %f x", "subl --command %f", "gimp -b %f",
+            "vlc --lua-config %f", "emacs -nw %f", "mpv --sub-file=%f x", "vim -x%f",
             // A name written into a file that a later command may read.
             "cat %f > /tmp/x; sh /tmp/x", "echo %f >> x && sh x", "echo %f | tee /tmp/x; sh /tmp/x", "ls %d > list; xargs rm < list", "vim %f 2>log; sh log",
             // awk's program from a file, or with a command in it.

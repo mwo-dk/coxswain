@@ -3890,7 +3890,7 @@ mod tests {
     /// memory (a hint counted, a tab's marks), and change no file, start no program on one and
     /// write no setting. `open_path` opens only web and mail links in pick mode.
     const PICK_ALLOWS: &[&str] = &[
-        "preview_decide", "run_stop",
+        "preview_decide", "run_stop", "user_ask",
         "get_config", "action_menu", "hint", "enter_on", "hint_once", "action_ran", "hints_reset", "notices", "dismiss_notice", "show_tip_again", "find_away", "hit_place",
         "changes", "read_changes", "set_title", "quit_asking", "quit_cancelled", "index_status", "meaning_status", "chat_status", "meaning_models", "tab_list", "tab_rows",
         "tab_sort", "tab_find", "tab_quick", "tab_mark", "tab_pick", "tab_drop", "tab_reset", "dir_summary", "zfs_facts", "disk_health", "bsd_places", "clouds", "git_status",
