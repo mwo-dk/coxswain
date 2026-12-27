@@ -216,6 +216,7 @@
       await invoke("index_action", { what: "restart" }).catch(() => {});
       return runSearch();
     }
+    if (off.off === "busy") return runSearch();
     if (off.off === "not_read") {
       ui.cfg = await invoke("find_read_too", { dir: off.detail }).catch((e) => (ui.status = String(e), ui.cfg));
       return runSearch();
