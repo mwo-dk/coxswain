@@ -447,7 +447,7 @@
     const selected = tb.marks.count ? (await pick(tb, "marked")).map((x) => x.path) : [];
     // `shown`: the command the user saw and said yes to; the app runs it only if it is still that.
     const go = (shown) =>
-      running(s.label, invoke("run_script", { user: s.user, path: s.path, dir: tb.dir, file, selected, shown })).then(
+      running(s.label, invoke("run_script", { user: s.user, label: s.label, path: s.path, dir: tb.dir, file, selected, shown })).then(
         (text) => {
           // A terminal opened, say: no empty window to close.
           if (s.wait || text.trim()) showOutput(s.label, text);
@@ -460,7 +460,7 @@
     let command = null;
     if (s.user != null) {
       try {
-        command = await invoke("user_ask", { user: s.user, dir: tb.dir, file, selected });
+        command = await invoke("user_ask", { user: s.user, label: s.label, dir: tb.dir, file, selected });
       } catch (err) {
         return void (ui.status = String(err));
       }

@@ -560,8 +560,9 @@ fn takes_names(words: &[Word]) -> bool {
         "awk" | "gawk" | "mawk" | "nawk" => awk_plain(args),
         "git" => git(args),
         "fzf" => false,
-        // `I` or `F` in a bundle of options takes a program (`tar cIf prog x y`).
-        "tar" | "gtar" | "bsdtar" => !args.iter().enumerate().any(|(j, a)| !a.held && ((a.text.starts_with('-') && !a.text.starts_with("--")) || (j == 0 && !a.text.starts_with('-'))) && a.text.contains(['I', 'F'])),
+        // `I` or `F` in a bundle of options takes a program (`tar cIf prog x y`), `T` a list of
+        // names read as options too (`tar cTf list x.tar`).
+        "tar" | "gtar" | "bsdtar" => !args.iter().enumerate().any(|(j, a)| !a.held && ((a.text.starts_with('-') && !a.text.starts_with("--")) || (j == 0 && !a.text.starts_with('-'))) && a.text.contains(['I', 'F', 'T'])),
         "emacsclient" => !args.iter().any(|a| a.text == "-e" || (a.text.starts_with("--e") && "--eval".starts_with(a.text.split('=').next().unwrap_or("")))),
         // Any other program only when it is known to take names as files or data: a program
         // not known may run what it is given, so the entry asks.
@@ -1003,7 +1004,7 @@ mod tests {
             // Options after `-c`: the shell takes the next word for its code.
             "printf '%%d\\n' %f", "printf '%%5.2f' %f", "sh -c -- %f", "sh -c -x %f", "sh -c -e %f", "sh -c +x %f", "bash -c -- 'eval \"$1\"' _ %f", "sh -c -e 'echo \"$1\" | sh' _ %f", "env sh -c -- %f", "time -p sh -c -- %f", "sh +x x.sh %f",
             // A pattern not starting with a path: the folder's names may be options.
-            "tar cf ../out.tar *", "tar czf ../%f.tgz *", "tar -cf x.tar -T %f", "tar -c --files-from=%f -f x.tar", "vim *.txt", "ls ../*", "rm -- x*",
+            "tar cf ../out.tar *", "tar czf ../%f.tgz *", "tar -cf x.tar -T %f", "tar cTf %f out.tar", "tar -cTf %f out.tar", "tar -c --files-from=%f -f x.tar", "vim *.txt", "ls ../*", "rm -- x*",
         ] {
             assert!(!at_once(line), "{line}");
         }

@@ -3266,17 +3266,30 @@ fn scripts(dir: PathBuf, file: Option<PathBuf>, ctx: tauri::State<Ctx>) -> Vec<S
 }
 
 /// The user-menu entry `user`, expanded.
-fn user_line(user: usize, dir: &Path, file: Option<&Path>, selected: &[PathBuf], ctx: &Ctx) -> Res<coxswain_core::tools::Line> {
+/// The user-menu entry at `user`, expanded; none unless it is still the one labelled `label`
+/// (the list's entries move when the folder changes: `when` reads it).
+fn user_line(user: usize, label: &str, dir: &Path, file: Option<&Path>, selected: &[PathBuf], ctx: &Ctx) -> Res<coxswain_core::tools::Line> {
     let list = coxswain_core::user_menu::entries(&ctx.cfg(), dir, file);
-    Ok(list.get(user).ok_or_else(|| coxswain_core::t!("err.no_such_command"))?.expand(dir, file, selected)?)
+    let entry = list.get(user).filter(|u| u.label == label).ok_or_else(|| coxswain_core::t!("err.no_such_command"))?;
+    Ok(entry.expand(dir, file, selected)?)
 }
 
 /// The command to show before the user-menu entry `user` runs, when it may give a file's name
 /// to a program that reads it as code (#1871); none when it runs at once.
 #[tauri::command]
-async fn user_ask(user: usize, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
-    let line = user_line(user, &dir, file.as_deref(), &selected, &ctx)?;
+async fn user_ask(user: usize, label: String, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+    let line = user_line(user, &label, &dir, file.as_deref(), &selected, &ctx)?;
     Ok(line.ask.then(|| coxswain_core::menu_rule::visible(&line.shown())))
+}
+
+/// Whether the user-menu entry `line` may run: when the page showed a command, only if it is
+/// still this one (whether this one asks or not: the list may have moved under the dialog);
+/// with none shown, only an entry that runs at once.
+fn shown_matches(line: &coxswain_core::tools::Line, shown: Option<&str>) -> bool {
+    match shown {
+        Some(s) => s == coxswain_core::menu_rule::visible(&line.shown()),
+        None => !line.ask,
+    }
 }
 
 /// Run a user-menu entry (expanded) or a script file with the selection as arguments. An entry
@@ -3284,10 +3297,10 @@ async fn user_ask(user: usize, dir: PathBuf, file: Option<PathBuf>, selected: Ve
 /// here: should the folder change while the dialog is open (a file becomes a folder, `.git`
 /// comes or goes), the list's entries move, and another entry must not run in its place.
 #[tauri::command]
-async fn run_script(user: Option<usize>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, shown: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<String> {
+async fn run_script(user: Option<usize>, label: Option<String>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, shown: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<String> {
     if let Some(i) = user {
-        let line = user_line(i, &dir, file.as_deref(), &selected, &ctx)?;
-        if line.ask && shown.as_deref() != Some(coxswain_core::menu_rule::visible(&line.shown()).as_str()) {
+        let line = user_line(i, label.as_deref().unwrap_or_default(), &dir, file.as_deref(), &selected, &ctx)?;
+        if !shown_matches(&line, shown.as_deref()) {
             return Err(coxswain_core::t!("usermenu.ask").into());
         }
         return blocking(move || output(line.command(), &dir)).await;
@@ -3979,6 +3992,20 @@ mod tests {
     /// Every command the page can call is either refused in pick mode or named here as one that
     /// changes nothing, so a new command cannot slip through by being forgotten; and every name
     /// in either list is a command, so a mistyped one cannot let its command through.
+
+    /// An asked user-menu entry runs only as it was shown: a command the page did not show
+    /// (the list moved under the dialog to another entry, asked or not) runs nothing (#1871).
+    #[test]
+    fn a_user_entry_runs_only_as_shown() {
+        let line = |cmd: &str, ask| coxswain_core::tools::Line { cmd: cmd.into(), env: vec![], ask };
+        let asked = line("xargs vim x", true);
+        let shown = coxswain_core::menu_rule::visible(&asked.shown());
+        assert!(shown_matches(&asked, Some(&shown)));
+        assert!(!shown_matches(&asked, None), "asked but not shown");
+        assert!(!shown_matches(&line("xargs rm x", true), Some(&shown)), "another asked entry");
+        assert!(!shown_matches(&line("rm -rf x", false), Some(&shown)), "another entry that does not ask");
+        assert!(shown_matches(&line("vim x", false), None));
+    }
     #[test]
     fn pick_mode_knows_every_command() {
         let src = include_str!("main.rs");
