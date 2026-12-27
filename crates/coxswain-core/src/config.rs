@@ -1560,8 +1560,8 @@ impl UserCommand {
                 let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
                 // A name that starts like an option or an operator is no option to the program,
                 // and one run as the program is no program of the same name on PATH.
-                // (With a `:` a name may be a host or a protocol: `tar xf host:x`, `mpv http:…`.)
-                let name = if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) || name.contains(':') { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() };
+                // (With a `:` a name may be a host or a protocol: `tar xf host:x`, `mpv http:…`; with a `=`, an awk variable.)
+                let name = if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) || name.contains([':', '=']) { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() };
                 line.var(&name)
             })
             .unwrap_or_default();

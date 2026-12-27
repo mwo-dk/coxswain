@@ -252,9 +252,11 @@ fn lex(line: &str) -> Option<Vec<Command>> {
 pub fn at_once(line: &str) -> bool {
     let Some(commands) = lex(line) else { return false };
     let holds = |c: &Command| c.name_in || c.name_out || c.words.iter().any(|w| w.held);
-    // A name and a pattern in one word (`sort *%f`): the names the pattern makes come first,
-    // and may be read as options.
-    if commands.iter().any(|c| c.words.iter().any(|w| w.held && w.glob)) {
+    // A pattern makes names of the folder's files, and a name that starts with `-` or `+` is
+    // read as an option (`tar cf x.tar *` with a file `--checkpoint-action=exec=…`): only a
+    // pattern that starts with a path runs at once (`./*`, `/tmp/*.log`, `~/notes/*`), and
+    // never one in a word with a placeholder (`sort *%f`).
+    if commands.iter().any(|c| c.words.iter().any(|w| w.glob && (w.held || !(w.text.starts_with("./") || w.text.starts_with('/') || w.text.starts_with("~/"))))) {
         return false;
     }
     // Something in the background runs beside the commands after it (`sh x & echo %f > x`):
@@ -388,7 +390,7 @@ const VALUE_RUNS: &[(&[&str], &[&str])] = &[
     (&["rg"], &["--pre", "--hostname-bin"]),
     (&["sort", "gsort"], &["--compress-program"]),
     (&["cpio"], &["--rsh-command", "--rmt-command", "-F", "--file", "-I", "-O"]),
-    (&["tar", "gtar", "bsdtar"], &["-I", "-F", "--use-compress-program", "--to-command", "--info-script", "--new-volume-script", "--rsh-command", "--rmt-command", "--checkpoint-action"]),
+    (&["tar", "gtar", "bsdtar"], &["-I", "-F", "-T", "--files-from", "--use-compress-program", "--to-command", "--info-script", "--new-volume-script", "--rsh-command", "--rmt-command", "--checkpoint-action"]),
     (&["zip"], &["-TT", "--unzip-command"]),
     (&["bat", "batcat"], &["--pager"]),
     (&["less", "more", "most"], &["--lesskey-src", "--lesskey-file"]),
@@ -454,6 +456,11 @@ fn kind(name: &str) -> String {
 /// only those (`vim1` or `Sort` is no program known).
 fn listed(list: &[&str], name: &str) -> bool {
     list.contains(&name)
+}
+
+/// Whether `name` is in `list` exactly, or with a version after it (`python3`, `python3.12`).
+fn versioned(list: &[&str], name: &str) -> bool {
+    list.iter().any(|l| name.strip_prefix(l).is_some_and(|v| v.is_empty() || (v.starts_with(|c: char| c.is_ascii_digit()) && v.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())))))
 }
 
 /// Whether `name` is in `list` by any name it may go by (`kind`): a list of programs that may
@@ -529,11 +536,13 @@ fn takes_names(words: &[Word]) -> bool {
     let Some(p) = program_at(words) else { return false };
     let name = base(&words[p].text);
     let args = &words[p + 1..];
+    // Known by any name to ask; let through only by its exact one (an interpreter also with
+    // its version, `python3.12`): `SH` or `sh9` is no shell known.
     if known(POSIX_SHELLS, &name) {
-        return shell_script(args);
+        return listed(POSIX_SHELLS, &name) && shell_script(args);
     }
     if known(OTHER_SHELLS, &name) || known(INTERPRETERS, &name) {
-        return script_first(&name, args);
+        return (listed(OTHER_SHELLS, &name) || versioned(INTERPRETERS, &name)) && script_first(&name, args);
     }
     if known(BUILTINS, &name) || known(REREADERS, &name) || known(COMMAND_READERS, &name) {
         return false;
@@ -542,7 +551,8 @@ fn takes_names(words: &[Word]) -> bool {
         return terminal(&name, args);
     }
     let ok = match name.as_str() {
-        "printf" => args.first().is_some_and(|a| !a.held && !a.text.starts_with('-')),
+        // Only `%s` in the format: ksh93's `%d` reads its value as arithmetic, which runs `$(…)`.
+        "printf" => args.first().is_some_and(|a| !a.held && !a.text.starts_with('-') && a.text.split('%').skip(1).all(|r| r.is_empty() || r.starts_with(['s', '%']))),
         "find" | "gfind" => !args.iter().skip_while(|a| !matches!(a.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir")).any(|a| a.held),
         "make" | "gmake" | "bmake" | "pmake" => make(args),
         "sed" | "gsed" => sed(args),
@@ -568,6 +578,9 @@ fn takes_names(words: &[Word]) -> bool {
     // `VALUE_RUNS`: `rm -rf %d`, `grep -r x %d` stay at once.)
     let modelled = own_rules
         || matches!(name.as_str(), "awk" | "gawk" | "mawk" | "nawk")
+        // (tar's options that run a program are in `VALUE_RUNS` and its `I`/`F` above; unzip's
+        // take folders, names and a password.)
+        || matches!(name.as_str(), "tar" | "gtar" | "bsdtar" | "unzip")
         || listed(DATA_WORDS, &name)
         || listed(PIPE_DATA, &name)
         || (name == "open" && args.iter().any(|a| known(TERMINALS, &base(&a.text))));
@@ -594,6 +607,10 @@ fn shell_script(args: &[Word]) -> bool {
         if a.held || a.glob {
             return false;
         }
+        // `+x` turns an option off: read as one, never as the script.
+        if t.starts_with('+') {
+            return false;
+        }
         let Some(letters) = t.strip_prefix('-').filter(|l| !l.is_empty()) else { break };
         if letters.chars().all(|c| FLAGS.contains(c)) {
             k += 1;
@@ -603,7 +620,9 @@ fn shell_script(args: &[Word]) -> bool {
         if !before.chars().all(|c| FLAGS.contains(c)) {
             return false;
         }
-        let Some(code) = args.get(k + 1).filter(|c| !c.held && !c.glob) else { return false };
+        // The shell reads options after `-c` too (`sh -c -- %f`, `sh -c -x %f`): the code
+        // must come right after it.
+        let Some(code) = args.get(k + 1).filter(|c| !c.held && !c.glob && !c.text.starts_with(['-', '+'])) else { return false };
         return shell_code(&code.text).is_some_and(|code| at_once(&code));
     }
     script_first("sh", &args[k..])
@@ -682,7 +701,9 @@ fn make(args: &[Word]) -> bool {
         if VALUES.contains(&t) {
             k += 1;
         } else if let Some(letters) = t.strip_prefix('-') {
-            if letters.starts_with('-') || !letters.chars().all(|c| "BbdeikLnpqrRsStvw".contains(c)) {
+            // `-j`, `-j8`: jobs, then nothing more in the word.
+            let jobs = letters.strip_prefix('j').is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()));
+            if !jobs && (letters.starts_with('-') || !letters.chars().all(|c| "BbdeikLnpqrRsStvw".contains(c))) {
                 return false;
             }
         }
@@ -919,7 +940,8 @@ mod tests {
             "zip -r marked.zip %s", "nohup wezterm start --cwd %d >/dev/null 2>&1 &", "nohup foot --app-id x --working-directory=%d >/dev/null 2>&1 &", "open -a Terminal %d",
             "open -na Ghostty --args --working-directory=%d", "nohup footclient -D %d 100%% >/dev/null 2>&1 &", "mpv %f &", "printf '%%s\\n' %s",
             "vim %f; echo done", "rm -rf %d/%f", "grep -r x %d", "cp -a %f %d", "feh %f", "mpv %f", "zathura %f", "./script.sh %f", "~/bin/thumbs %s", "vim %f 2>/dev/null; echo done", "ptyxis --working-directory=%d", "kgx --working-directory=%d", "urxvt -cd %d",
-            "date +%F", "eval echo hi; vim %f", "vim *.txt", "cat < %f", "sort %f > out.txt", "git status",
+            "date +%F", "eval echo hi; vim %f", "vim ./*.txt", "tar cf ../out.tar ./*", "ls /tmp/*.log", "python3.12 tool.py %f",
+            "tar -xzf %f", "tar -xf %f -C %d", "unzip -o %f", "unzip %f -d %d", "make -C %d -j8", "make -j -C %d", "cat < %f", "sort %f > out.txt", "git status",
             "sh -c 'vim \"${1}\"' _ %f", "sh -c 'vim \"$1\" \"$2\"' _ %f %f", "sh -c 'printf \"%%s\" x; vim \"$1\"' _ %f", "cat x | grep -c y | echo %f",
             "mpv %f &", "cat < %f | sort", "grep -f %f x",
         ] {
@@ -977,7 +999,11 @@ mod tests {
             // A short option is a folder only for the terminal whose own it is.
             "xterm -d %d", "urxvt -d %d", "alacritty -D %d",
             // Exact names: a program by another name is not one known.
-            "vim1 %f", "Sort %f", "VIM %f", "open3 %f",
+            "vim1 %f", "Sort %f", "VIM %f", "open3 %f", "SH x.sh %f", "sh9 x.sh %f", "Python3 x.py %f",
+            // Options after `-c`: the shell takes the next word for its code.
+            "printf '%%d\\n' %f", "printf '%%5.2f' %f", "sh -c -- %f", "sh -c -x %f", "sh -c -e %f", "sh -c +x %f", "bash -c -- 'eval \"$1\"' _ %f", "sh -c -e 'echo \"$1\" | sh' _ %f", "env sh -c -- %f", "time -p sh -c -- %f", "sh +x x.sh %f",
+            // A pattern not starting with a path: the folder's names may be options.
+            "tar cf ../out.tar *", "tar czf ../%f.tgz *", "tar -cf x.tar -T %f", "tar -c --files-from=%f -f x.tar", "vim *.txt", "ls ../*", "rm -- x*",
         ] {
             assert!(!at_once(line), "{line}");
         }

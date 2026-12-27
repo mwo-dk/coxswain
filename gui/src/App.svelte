@@ -445,8 +445,9 @@
     const e = item(tb);
     const file = e && e.name !== ".." ? e.path : null;
     const selected = tb.marks.count ? (await pick(tb, "marked")).map((x) => x.path) : [];
-    const go = (confirmed) =>
-      running(s.label, invoke("run_script", { user: s.user, path: s.path, dir: tb.dir, file, selected, confirmed })).then(
+    // `shown`: the command the user saw and said yes to; the app runs it only if it is still that.
+    const go = (shown) =>
+      running(s.label, invoke("run_script", { user: s.user, path: s.path, dir: tb.dir, file, selected, shown })).then(
         (text) => {
           // A terminal opened, say: no empty window to close.
           if (s.wait || text.trim()) showOutput(s.label, text);
@@ -464,8 +465,8 @@
         return void (ui.status = String(err));
       }
     }
-    if (command == null) return go(false);
-    ui.modal = { kind: "confirm", feature: "user_menu", title: s.label, text: t("usermenu.ask"), command, ok: t("usermenu.run"), run: () => go(true) };
+    if (command == null) return go(null);
+    ui.modal = { kind: "confirm", feature: "user_menu", title: s.label, text: t("usermenu.ask"), command, ok: t("usermenu.run"), run: () => go(command) };
   }
 
   /** In a git history, a ZFS snapshot (or its list) nothing changes, nor in a package's list of

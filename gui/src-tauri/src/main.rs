@@ -3280,12 +3280,14 @@ async fn user_ask(user: usize, dir: PathBuf, file: Option<PathBuf>, selected: Ve
 }
 
 /// Run a user-menu entry (expanded) or a script file with the selection as arguments. An entry
-/// that asks first (`user_ask`) runs only `confirmed`.
+/// that asks first (`user_ask`) runs only when `shown` is the command it showed, expanded again
+/// here: should the folder change while the dialog is open (a file becomes a folder, `.git`
+/// comes or goes), the list's entries move, and another entry must not run in its place.
 #[tauri::command]
-async fn run_script(user: Option<usize>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, confirmed: Option<bool>, ctx: tauri::State<'_, Ctx>) -> Res<String> {
+async fn run_script(user: Option<usize>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, shown: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<String> {
     if let Some(i) = user {
         let line = user_line(i, &dir, file.as_deref(), &selected, &ctx)?;
-        if line.ask && confirmed != Some(true) {
+        if line.ask && shown.as_deref() != Some(coxswain_core::menu_rule::visible(&line.shown()).as_str()) {
             return Err(coxswain_core::t!("usermenu.ask").into());
         }
         return blocking(move || output(line.command(), &dir)).await;

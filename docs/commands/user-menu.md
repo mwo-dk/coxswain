@@ -143,7 +143,7 @@ In `command`:
 
 | Placeholder | Becomes |
 |---|---|
-| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-`, `+`, `!`, `(`, `)`, `@`, `|`, `\`, `&` or `~`, or has a `:` in it (which a program may take for a host or a protocol, `host:file`), comes as `./name` (`.\name` on Windows), so the program does not take it for an option; so does every name in an entry that [asks first](#your-own-entries), so a name run as the program (`%f`, `timeout 30 %f`) is never a program of that name on your PATH. On `..` the entry does not run |
+| `%f` | The name of the file under the cursor: the name only, since the command runs in its folder. A name that starts with `-`, `+`, `!`, `(`, `)`, `@`, `|`, `\`, `&` or `~`, or has a `:` or `=` in it (which a program may take for a host or a protocol, `host:file`, or awk for a variable, `x=1`), comes as `./name` (`.\name` on Windows), so the program does not take it for an option; so does every name in an entry that [asks first](#your-own-entries), so a name run as the program (`%f`, `timeout 30 %f`) is never a program of that name on your PATH. On `..` the entry does not run |
 | `%d` | The panel's folder, as a full path; on Windows `.`, the same folder, as the command runs there |
 | `%s` | The marked files as full paths, separated by spaces; when nothing is marked, the name under the cursor |
 | `%%` | A single `%` |
@@ -184,7 +184,7 @@ name goes only to a program that takes it as data:
 | Commands joined by `\|`, `&&`, `\|\|`, `;` or `&`, words of plain characters, `'…'` without a placeholder, `"…"` without `$`, a backquote or `\`, and redirections (`vim %f 2>/dev/null`, `ls %d \| sort`) | Anything else on the line: `$` (also `$HOME`, `"$f"`), `$(…)`, backquotes, `\`, `(…)`, `{…}`, a loop, `if`, `case`, a function, a here-document, a comment, `<(…)`, `>(…)`, a placeholder inside `'…'`, a line break, a variable set before a command (`FILE=%f make`) |
 | A name given as an argument to a program known to take names as files or data: editors, viewers and players (`vim %f`, `less`, `mpv`, `xdg-open`), file tools (`cp`, `grep sh %f`, `sha256sum`), archivers (`tar xf %f`), `git commit -m "Update %f"`; or a script of your own by its path (`./script.sh %f`, `~/bin/thumbs %s`) | A name given to any other program, as Coxswain cannot know what it does with it; and certainly to one that runs what it is given: `eval`, `.`, `source`, `exec`, `read`, `printf -v`, `test`, `xargs`, `watch`, `ssh`, `su`, `parallel`, `at`, `tmux`, `screen`, `sqlite3`, `psql`, `bc`, `m4`, `gdb` and the like; a terminal's command (`xterm -e %f`); a name as the program (`%f`, `timeout 30 %f`) |
 | A script of your own run by a shell or an interpreter, the names after it (`sh script.sh %f`, `python3 tool.py %f`, `deno run x.ts %f`) | A shell or an interpreter with anything but a script first: code (`sh -c %f`, `python3 -c %f`), an option (`python3 -m json.tool %f`, `php -n x.php %f`), or nothing (`sh %f`) |
-| Fixed code after `sh -c '…'` that reads the names as `"$1"` … `"$9"` or `"$@"`, itself plain (`sh -c 'vim "$1"' _ %f`) | Code that uses the names any other way (`sh -c 'eval "$1"' _ %f`, `sh -c 'vim $1' _ %f`) |
+| Fixed code right after `sh -c` that reads the names as `"$1"` … `"$9"` or `"$@"`, each a whole quoted word, itself plain (`sh -c 'vim "$1"' _ %f`) | Code that uses the names any other way (`sh -c 'eval "$1"' _ %f`, `sh -c 'vim $1' _ %f`, `sh -c 'sort ""$1""' _ %f`), and an option between `-c` and the code (`sh -c -- %f`, `sh -c -x …`) |
 | Known wrappers with the options they are known to take (`sudo -u bob vim %f`, `nice -n 5`, `nohup`, `timeout 30`, `flock l`, `env -i`, `strace -o log`) | A wrapper's option Coxswain does not know (`sudo -s`, `sudo -X`, `flock -c`, `env -S`), and a word on the command that is a program which runs others (`firejail sh -c %f`) |
 | `make -f %f`, `make -C %d test`; `sed 's/a/b/' %f`; `awk '{print}' %f` (its program on the line, without `system`, `\|` or `getline`); `find %d -name x`; `git log -- %f`, `git -C %d status` | A name as make's target or variable (`make %f`), in sed's or awk's script, awk with `-f`, after `find -exec`, after `git -c`, or for a git command other than the ones that take paths and messages |
 | After a command with a name, only `echo`, `printf`, `true`, `false`, `sleep` or `notify-send` (`vim %f; echo done`), or in the same pipe a program that takes what comes in as data | Any other command after one with a name, which might read a file the first wrote (`echo %f > x; sh x`, `sort -o x %f; sh x`, `cp %f %f.bak; vim %f`, `cd %d && make`) |
@@ -193,7 +193,8 @@ name goes only to a program that takes it as data:
 | For file tools and data readers, a name as an option's value that only takes data (`grep -f %f x`) | The value of an option that runs it: `man -P`, `rg --pre`, `sort --compress-program`, tar's `-I`, `-F`, `--to-command` and the like, `zip -TT`, `bat --pager`, `scp -S`, `rsync -e`, `fzf --preview`, Vim's `-c`, `--cmd` and `+…`, `less +…`, Emacs's `--eval`, `--script`, `-f` and `-l`, Vim's `-s`, Neovim's `-l`, `emacsclient -e`; also shortened (`--eva`) and inside a cluster (`rsync -ave`) |
 | Something in the background only at the end of the line (`mpv %f &`); in a pipe, in front of the name, only programs that read no file or take what comes in as data (`cat x \| grep -c y \| echo %f`) | Something in the background before the end of a line with a name (`sh x & echo %f > x`), and in front of a name in a pipe any other program, as the two run at the same time (`tail -f x \| sh \| echo %f > x`) |
 | A file named by a placeholder read as input by a program that takes it as data (`cat < %f`) | Read by anything else (`sh < %f`, `xargs rm < %f`) |
-| A program by its exact name (`vim`, `sort`) | The same name written another way (`Sort`, `VIM`, `vim1`), and a name joined to a pattern in one word (`sort *%f`: the names the pattern makes come first and may be read as options) |
+| A program by its exact name (`vim`, `sort`; an interpreter also with its version, `python3.12`) | The same name written another way (`Sort`, `VIM`, `vim1`, `SH`) |
+| A pattern that starts with a path (`vim ./*.txt`, `tar cf ../out.tar ./*`, `ls /tmp/*.log`) | Any other pattern (`vim *.txt`, `tar cf ../out.tar *`): a file named `--checkpoint-action=exec=…` or `+!cmd` would be read as an option; and a pattern in one word with a placeholder (`sort *%f`) |
 
 Coxswain's lists only decide between running at once and asking, and what is not on them asks:
 a program Coxswain does not know may run what it is given, so an entry that gives it a name shows
@@ -268,9 +269,11 @@ too (Windows 10 and later): `command = "tar -czf ..\\folder.tar.gz ."`.
   that reads it as code…* and the exact command below it. **Enter** or **Run** (**y** in the
   terminal app) runs it, **Esc** or **Cancel** (**n**) leaves it. Every character of the
   command is shown: one that shows nothing of its own (a line break, an escape, a zero-width space)
-  as `\u{…}`. In the terminal app the command is cut by width alone, and when the window is too
-  small for all of it, **Enter** runs nothing and the status line says *Enter runs nothing yet:
-  enlarge the window to see the whole command.*
+  as `\u{…}`. In the terminal app the command is cut by width alone; in the desktop app it sits in a box that scrolls.
+  Until all of it has been on screen (in the desktop app, the box scrolled to its end), **Enter**
+  and **Run** run nothing and the status line says *Enter runs nothing yet: enlarge the window to
+  see the whole command.* The desktop app runs the entry only if its command is still the one
+  shown: if the folder changed meanwhile, it runs nothing.
 - **Add your own command…:** the terminal app steps aside for the editor and comes back when it
   closes; the desktop app starts the editor in its own window.
 - Afterwards both panels are read again.
