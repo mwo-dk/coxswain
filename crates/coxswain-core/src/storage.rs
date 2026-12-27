@@ -789,35 +789,13 @@ impl Endpoint {
 /// RFC 3986 percent-encoding as both APIs sign it: letters, digits and `-._~` stay, `/` too when
 /// `slash`.
 fn encode(s: &str, slash: bool) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) || slash && b == b'/' {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+    crate::fs::percent_encode(s.as_bytes(), |b| b.is_ascii_alphanumeric() || b"-._~".contains(&b) || slash && b == b'/')
 }
 
 /// `s` with each `%XX` and `+` (a space) decoded, as S3 sends keys with `encoding-type=url`.
 fn decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (b[i], hex) {
-            (b'+', _) => out.push(b' '),
-            (b'%', Some(v)) => {
-                out.push(v);
-                i += 2;
-            }
-            (c, _) => out.push(c),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    let plus: Vec<u8> = s.bytes().map(|b| if b == b'+' { b' ' } else { b }).collect();
+    String::from_utf8_lossy(&crate::fs::percent_decode(&plus)).into_owned()
 }
 
 /// Query parameters, sorted by name, as `a=b&c=d`.

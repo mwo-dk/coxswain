@@ -386,13 +386,7 @@ fn shown(dt: DateTime) -> String {
 /// through this before it is put in a line the user runs, with root. `None` when it holds a
 /// control character (C0, DEL, C1): a pasted newline or ^C would cut the line, so none is offered.
 fn sh(s: &str) -> Option<String> {
-    if s.chars().any(char::is_control) {
-        None
-    } else if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./+,:@=".contains(c)) {
-        Some(s.to_string())
-    } else {
-        Some(format!("'{}'", s.replace('\'', "'\\''")))
-    }
+    crate::config::quote_sh_strict(s)
 }
 
 /// A path as a shell word, or `None` when it is not UTF-8 or holds a control character: a line

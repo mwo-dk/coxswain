@@ -36,17 +36,7 @@ pub fn web_link(link: &str) -> Option<WebLink> {
     {
         return None;
     }
-    let href: String = u
-        .as_str()
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_graphic() {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect();
+    let href = crate::fs::percent_encode(u.as_str().as_bytes(), |b| b.is_ascii_graphic());
     (href.len() <= LONGEST_LINK).then(|| WebLink {
         href,
         host: host.to_string(),

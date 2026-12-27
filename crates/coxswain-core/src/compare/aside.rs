@@ -95,10 +95,7 @@ fn load(d: &Path) -> Vec<Left> {
 }
 
 fn save(d: &Path, v: &[Left]) {
-    let tmp = d.join(format!("{RECORDS}.{}", crate::spill::run()));
-    if std::fs::write(&tmp, serde_json::to_vec(v).unwrap_or_default()).is_ok() {
-        let _ = std::fs::rename(&tmp, d.join(RECORDS));
-    }
+    let _ = crate::fs::replace(&d.join(RECORDS), &serde_json::to_vec(v).unwrap_or_default(), false);
 }
 
 /// Held while the notes and records change: two starts at once never take one note twice.

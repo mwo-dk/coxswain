@@ -575,15 +575,7 @@ mod tests {
 
     /// Text with all but letters and digits percent-encoded, which is the first step of packing a page.
     fn escaped(text: &str) -> String {
-        text.bytes()
-            .map(|b| {
-                if b.is_ascii_alphanumeric() {
-                    (b as char).to_string()
-                } else {
-                    format!("%{b:02X}")
-                }
-            })
-            .collect()
+        crate::fs::percent_encode(text.as_bytes(), |b| b.is_ascii_alphanumeric())
     }
 
     /// Bytes deflated and then written as base64, which is the rest of packing a page.

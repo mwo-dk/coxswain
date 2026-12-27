@@ -66,16 +66,13 @@ pub(super) fn keep(engine: &str, settings: &str, fen: &str, a: &Analysis) {
 
 fn keep_in(dir: &Path, engine: &str, settings: &str, fen: &str, a: &Analysis) {
     static WRITTEN: AtomicUsize = AtomicUsize::new(0);
-    static N: AtomicUsize = AtomicUsize::new(0);
     let Ok(json) = serde_json::to_vec(&Analysis { note: None, review: false, ..a.clone() }) else { return };
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
     // Written whole, then renamed: the other app never reads half of it.
     let f = file(dir, engine, settings, fen);
-    let tmp = f.with_extension(format!("{}-{}.tmp.json", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
-    if std::fs::write(&tmp, json).is_err() || std::fs::rename(&tmp, &f).is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    if crate::fs::replace(&f, &json, false).is_err() {
         return;
     }
     // The bound checked on the first write and every hundredth after: past it by at most 100.

@@ -926,15 +926,7 @@ fn shown_link(s: &mut String) {
     // Every target, web address or not: what the user is shown is what comes back in `follow`,
     // and `%` is encoded too, so the plugin decodes it exactly.
     if s.bytes().any(|b| !(0x21..0x7f).contains(&b) || b == b'%') {
-        let mut out = String::with_capacity(s.len());
-        for b in s.bytes() {
-            if (0x21..0x7f).contains(&b) && b != b'%' {
-                out.push(b as char);
-            } else {
-                out.push_str(&format!("%{b:02X}"));
-            }
-        }
-        *s = out;
+        *s = crate::fs::percent_encode(s.as_bytes(), |b| (0x21..0x7f).contains(&b) && b != b'%');
     }
 }
 
