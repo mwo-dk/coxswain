@@ -200,7 +200,11 @@ impl Out<'_, '_> {
                 let mut o = json!({ "t": self.text(&s.text), "r": role(s.role) });
                 // A link longer than a link may be is left out, not cut.
                 if let Some(l) = s.link.as_ref().filter(|l| self.a.str(l).len() <= p::LONGEST_LINK) {
-                    o["l"] = self.text_at_most(l, p::LONGEST_LINK).into();
+                    let l = self.text_at_most(l, p::LONGEST_LINK);
+                    // Past the budget a link comes empty: none, not a link to nowhere.
+                    if !l.is_empty() {
+                        o["l"] = l.into();
+                    }
                 }
                 o
             })

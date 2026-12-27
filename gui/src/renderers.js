@@ -65,6 +65,7 @@ export function highlightOff(src, lang) {
  *  no grammar or the worker fails. */
 let chunkWorker = null;
 let chunkBusy = false;
+const CHUNK_MOST_MS = 5000;
 const chunkJobs = [];
 export function highlightChunk(src, lang, live = () => true) {
   return new Promise((resolve) => {
@@ -78,7 +79,18 @@ function nextChunk() {
   while ((job = chunkJobs.pop()) && !job.live()) job.resolve(null);
   if (!job) return;
   chunkBusy = true;
+  // A hang guard only: a worker that never answers (a grammar's pattern running away) is
+  // replaced, so the chunks after it are still coloured.
+  const guard = setTimeout(() => {
+    chunkWorker?.terminate();
+    chunkWorker = null;
+    done(null);
+  }, CHUNK_MOST_MS);
+  let finished = false;
   const done = (v) => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(guard);
     chunkBusy = false;
     job.resolve(v);
     nextChunk();
@@ -90,7 +102,7 @@ function nextChunk() {
   }
   chunkWorker.onmessage = (ev) => done(ev.data);
   chunkWorker.onerror = () => {
-    chunkWorker.terminate();
+    chunkWorker?.terminate();
     chunkWorker = null;
     done(null);
   };

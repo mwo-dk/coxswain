@@ -423,5 +423,9 @@ test("a block keeps the chunks near the rows drawn, not every chunk passed", () 
   s.asked.set("tile 0/0/0", 1);
   keepNearRows(s, 0, screen);
   assert.ok(s.asked.has("tile 0/0/0"));
+  // The cursor's chunk stays, far as it is, for Enter on its row.
+  s.asked.set(5 * CHUNK, 6 * CHUNK);
+  keepNearRows(s, 900_000, 900_040, 5 * CHUNK + 3);
+  assert.ok(s.asked.has(5 * CHUNK));
   assert.ok(nearRows(0, CHUNK, 100, 140) && !nearRows(0, CHUNK, 10_000, 10_040));
 });

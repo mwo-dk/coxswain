@@ -92,7 +92,7 @@
   /** Rows `first..last` drawn: chunks far from them dropped, those near them fetched. */
   function near(s, first, last) {
     rowsDrawn = [first, last];
-    keepNearRows(s, first, last);
+    keepNearRows(s, first, last, cursor);
   }
   /** Whether a fetch of chunk `a..z` came back to be landed: not one dropped meanwhile, nor one
    *  the queue let go (`false`), which is asked again when it is near. */

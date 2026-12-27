@@ -8,8 +8,12 @@ import { load } from "./grammars.js";
 onmessage = async ({ data }) => {
   if (data?.chunk) {
     const [src, lang] = data.chunk;
-    await load(lang).catch(() => {});
-    postMessage(hljs.getLanguage(lang) ? hljs.highlight(src, { language: lang, ignoreIllegals: true }).value : null);
+    try {
+      await load(lang).catch(() => {});
+      postMessage(hljs.getLanguage(lang) ? hljs.highlight(src, { language: lang, ignoreIllegals: true }).value : null);
+    } catch {
+      postMessage(null);
+    }
     return;
   }
   const [src, lang] = data;

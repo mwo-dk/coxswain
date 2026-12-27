@@ -34,10 +34,11 @@ export function nearRows(a, z, first, last) {
 }
 
 /** Drops the chunks of store `s` (`asked` by their start, `items` and `numbers` by row) that are
- *  not near rows `first..last`, and that they were asked, so they come again when needed. */
-export function keepNearRows(s, first, last) {
+ *  not near rows `first..last`, and that they were asked, so they come again when needed. The
+ *  chunk of row `keep` (the cursor's, which Enter reads) stays wherever it is. */
+export function keepNearRows(s, first, last, keep = -1) {
   for (const [a, z] of [...s.asked]) {
-    if (typeof a !== "number" || nearRows(a, z, first, last)) continue;
+    if (typeof a !== "number" || nearRows(a, z, first, last) || (a <= keep && keep < z)) continue;
     s.asked.delete(a);
     for (let i = a; i < z; i++) {
       s.items.delete(i);
