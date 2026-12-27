@@ -3084,8 +3084,12 @@ mod tests {
             "sed --expr=\"s/x/%f/\" file", "gdb -ex %f", "gnuplot -e %f", "dc -e %f",
             // Security review of #1871: wrapper values taken for the program, a quoted `case`,
             // `.` and `source` behind a wrapper, make behind another program.
+            "(echo %f) 2>&1 | sh", "(echo %f) >&2 | sh", "for f in %s; do echo \"$f\" | sh; done", "for f in %s; do echo \"$f\" | xargs rm; done", "set -- %s; echo \"$1\" | sh",
+            "for f in %s; do echo \"$f\" > >(sh); done", "for f in %s; do sh -c \"echo ${f%%.*}\"; done", "for f in %s; do eval \"${f%%x}\"; done", "for f in %s; do tar xf ${f%%.gz}; done",
+            "set -- %s; eval \"${@:1}\"", "{ for f in %s; do eval \"$f\"; done; }", "time for f in %s; do eval \"$f\"; done", "echo %f | sudo -s", "echo %f | sudo -i", "echo %f | doas -s",
+            "echo %f | sudo -u bob -s", "echo %f | perl -MFile::Find", "echo %f | ruby -rdate", "echo %f | python3 -Wonce", "echo %f | nice",
             "echo %f | sudo -a grep sh", "echo %f | doas -a grep sh", "echo %f | sudo -X grep sh", "echo %f | exec -a grep sh", "echo %f | env -u grep sh", "echo %f | timeout -s grep 5 sh", "echo %f | nice -n 5 sh", "\"case\" %f in x | sh", "\\case %f in x | sh",
-            "case %f in a|b", "echo %f | env . /dev/stdin", "echo %f | nice source /dev/stdin", "strace make %f", "flock l make %f", "nice make %f",
+            "case %f in a|b", "echo %f | command . /dev/stdin", "echo %f | builtin source /dev/stdin", "strace make %f", "flock l make %f", "nice make %f",
             "tmux new-window \"vim %f\"", "tmux split-window vim %f", "screen -X stuff %f", "sg grp \"vim %f\"", "gxargs vim %f", "gfind . -name %f -exec rm {} \\;",
         ] {
             let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
@@ -3104,6 +3108,10 @@ mod tests {
             "ls %d | cpio -pdm .", "ls %d | nice grep sh", "cat %f | bat -l sh", "cat %f | highlight -S sh", "ls %d | sh count.sh -s", "ls %d | python3 tool.py -",
             "git clean -fdx %d", "case %f in sh|bash) echo shell;; *) echo other;; esac", "grep -r make %d", "rg make %f", "vim --remote %f", "echo %f | bash -x script.sh",
             "echo %f | python3 -u tool.py", "git commit -m make %f", "ls %d | nice -n 5 sort", "case %f in a|b) ;; esac; echo %f | sort",
+            "ls %d | cut -d . -f 1", "ls %d | awk -F . '{print $1}'", "ls %d | tr . _", "ls %d | sort -t . -k 2", "cat %f | perl -0777 -pe 's/a/b/'", "cat %f | perl -n -e 'print'",
+            "cat %f | ruby -n -e 'print'", "cat %f | perl -w script.pl", "cat %f | php -f x.php", "cat %f | node --no-warnings script.js", "cat %f | python3 -W ignore tool.py",
+            "cat %f | bash -o pipefail script.sh", "for f in %s; do cp \"$f\" out/\"$f\".bak; done", "if true; then case %f in *.a|*.b) echo x;; esac; fi", "{ case %f in *.a|*.b) echo x;; esac; }",
+            "echo %f | sudo -E grep sh",
         ] {
             assert!(quoted(good).is_ok(), "{good}");
         }

@@ -299,8 +299,6 @@ const PIPE_DATA: &[&str] = &[
     "od", "hexdump", "xxd", "base64", "sha256sum", "sha1sum", "md5sum", "b2sum", "cksum", "shasum", "jq", "fzf", "wl-copy", "xclip", "xsel", "pbcopy", "lp", "lpr", "awk",
     "gawk", "mawk", "nawk", "sed", "gsed", "gzip", "xz", "bzip2", "zstd", "iconv", "paste", "comm", "join", "expand", "unexpand", "strings", "bat", "batcat", "highlight",
 ];
-/// Words that run the command after them, with their options, before a pipe's program.
-const PIPE_WRAPPERS: &[&str] = &["nice", "nohup", "stdbuf", "timeout", "ionice", "command", "builtin", "exec", "time", "env", "setsid"];
 /// What reads the pipe when named as a file.
 const STDIN_FILES: &[&str] = &["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"];
 /// Options whose value a program runs through a shell, reads as code or runs as a program
@@ -548,7 +546,8 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                 end(&mut words, &mut word, &mut open);
                 if !c.is_whitespace() || c == '\n' {
                     // The keyword itself, as written, in command position: `case WORD in`.
-                    if words.first().is_some_and(|w| w.raw == "case") && words.get(2).is_some_and(|w| w.raw == "in") {
+                    let lead = words.iter().position(|w| !matches!(w.raw.as_str(), "then" | "do" | "else" | "elif" | "{" | "!" | "time")).unwrap_or(0);
+                    if words.get(lead).is_some_and(|w| w.raw == "case") && words.get(lead + 2).is_some_and(|w| w.raw == "in") {
                         (pattern, in_case) = (true, true);
                     }
                     if words.iter().any(|w| w.raw == "esac") {
@@ -590,6 +589,47 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     if lost || case || single || double || esc || open_pattern || !stack.is_empty() {
         names.iter_mut().for_each(|n| n.refused = true);
     }
+    // A loop's variable or the positional parameters that took names (`for f in %s`,
+    // `set -- %s`) are names too: every word that uses them holds those names, so every rule
+    // below applies to them (`eval "$f"`, `echo "$f" | sh`); used outside quotes, where the
+    // shell splits them and reads patterns in them, they are refused.
+    let mut taken: Vec<(String, Vec<usize>)> = vec![];
+    for command in &commands {
+        let held: Vec<usize> = command.iter().flat_map(|w| w.names.iter().copied()).collect();
+        if held.is_empty() {
+            continue;
+        }
+        let at = |k: &[&str]| command.iter().position(|w| k.contains(&w.raw.as_str()));
+        if let Some(f) = at(&["for", "select"]) {
+            if let Some(v) = command.get(f + 1) {
+                taken.push((v.text.clone(), held));
+            }
+        } else if at(&["set"]).is_some() {
+            for v in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*"] {
+                taken.push((v.to_string(), held.clone()));
+            }
+        }
+    }
+    for (var, held) in &taken {
+        let mut outside = false;
+        for w in commands.iter_mut().flatten() {
+            let found = uses_of(&w.raw, var);
+            if found.is_empty() {
+                continue;
+            }
+            outside |= found.iter().any(|&quoted| !quoted);
+            for &n in held {
+                if !w.names.contains(&n) {
+                    w.names.push(n);
+                }
+            }
+        }
+        if outside {
+            for &n in held {
+                names[n].refused = true;
+            }
+        }
+    }
     let mut runs = false;
     for command in &commands {
         let (refused, program) = judge_names(command);
@@ -611,7 +651,7 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
         if let Some(last) = (start + 1..=i).rev().find(|&j| reads_pipe(&commands[j])) {
             // What a group, a subshell, an `if` or a loop writes goes into the pipe from all of
             // it (`{ echo %f; } | sh`): every name before it on the line.
-            let closes = commands[start].first().is_none_or(|w| matches!(w.text.as_str(), "}" | "fi" | "done" | "esac"));
+            let closes = command_words(&commands[start]).first().is_none_or(|w| matches!(w.text.as_str(), "}" | "fi" | "done" | "esac"));
             let from = if closes { 0 } else { start };
             for n in commands[from..last].iter().flatten().flat_map(|w| w.names.iter()) {
                 names[*n].refused = true;
@@ -628,55 +668,43 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
             }
         }
     }
-    // A loop's variable or the positional parameters that took names (`for f in %s`,
-    // `set -- %s`) are names too: used unquoted, or where a placeholder would be refused
-    // (`eval "$f"`, `sh -c "echo $1"`), the names they took are refused.
-    let mut taken: Vec<(String, Vec<usize>)> = vec![];
-    for command in &commands {
-        let first = command.iter().position(|w| !matches!(w.text.as_str(), "do" | "then" | "else" | "!"));
-        let Some(first) = first else { continue };
-        let held: Vec<usize> = command.iter().flat_map(|w| w.names.iter().copied()).collect();
-        if held.is_empty() {
+    (names, runs)
+}
+
+/// Where `raw` (a word as written) uses the variable `var` (`$f`, `${f}`, `${f%.*}`, `${#f}`):
+/// for each use, whether it stands inside `"…"`. A use inside `'…'` is none.
+fn uses_of(raw: &str, var: &str) -> Vec<bool> {
+    let chars: Vec<char> = raw.chars().collect();
+    let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let v: Vec<char> = var.chars().collect();
+    let (mut single, mut double, mut esc) = (false, false, false);
+    let mut out = vec![];
+    for k in 0..chars.len() {
+        let c = chars[k];
+        if esc {
+            esc = false;
             continue;
         }
-        match command[first].text.as_str() {
-            "for" | "select" => {
-                if let Some(v) = command.get(first + 1) {
-                    taken.push((v.text.clone(), held));
-                }
-            }
-            "set" => {
-                for v in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*"] {
-                    taken.push((v.to_string(), held.clone()));
+        match c {
+            '\\' if !single => esc = true,
+            '\'' if !double => single = !single,
+            '"' if !single => double = !double,
+            '$' if !single => {
+                let rest = &chars[k + 1..];
+                let name_at = |r: &[char]| r.len() >= v.len() && r[..v.len()] == v[..] && (v.iter().all(|c| !ident(*c)) || r.get(v.len()).is_none_or(|c| !ident(*c)));
+                let braced = rest.first() == Some(&'{') && {
+                    let r = &rest[1..];
+                    let r = if matches!(r.first(), Some('#' | '!')) { &r[1..] } else { r };
+                    name_at(r)
+                };
+                if braced || name_at(rest) {
+                    out.push(double);
                 }
             }
             _ => {}
         }
     }
-    for (var, held) in &taken {
-        let uses = |w: &RuleWord| w.raw.contains(&format!("${var}")) || w.raw.contains(&format!("${{{var}}}"));
-        let refused = commands.iter().any(|command| {
-            command.iter().enumerate().any(|(j, w)| {
-                if !uses(w) {
-                    return false;
-                }
-                // Unquoted, the shell splits it and reads patterns in it.
-                if !w.raw.starts_with('"') {
-                    return true;
-                }
-                // As if a placeholder stood there.
-                let mut probe = command.clone();
-                probe[j].names = vec![usize::MAX];
-                judge_names(&probe).0.contains(&usize::MAX)
-            })
-        });
-        if refused {
-            for &n in held {
-                names[n].refused = true;
-            }
-        }
-    }
-    (names, runs)
+    out
 }
 
 /// Whether the command `words`, at the end of a pipe, may read what comes in as code or as
@@ -693,6 +721,12 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
         return words.is_empty();
     };
     if matches!(words[first].text.as_str(), "while" | "until" | "for" | "select" | "if" | "case" | "{" | "function" | "coproc") {
+        return true;
+    }
+    // `.` and `source` read the file named, which may be the pipe: builtins, so only in command
+    // position (also after `command` or `builtin`).
+    let builtin_at = words[first..].iter().find(|w| !matches!(w.text.as_str(), "command" | "builtin"));
+    if builtin_at.is_some_and(|w| matches!(w.text.as_str(), "." | "source")) {
         return true;
     }
     // The program behind its wrappers, their options' values skipped (`nice -n 5 grep sh`,
@@ -716,9 +750,14 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
             if !t.starts_with('-') || t == "-" {
                 break;
             }
+            // sudo's and doas's shell reads the pipe (`| sudo -s`).
+            if matches!(wrapper.as_str(), "sudo" | "doas") && (short_letters(t).contains(['s', 'i']) || long_option(t, &["--shell", "--login"])) {
+                return true;
+            }
             // A value joined (`-n5`, `--signal=x`) is in the word.
             let value = takes.contains(&t) || (t.starts_with("--") && !t.contains('=') && long_option(t, &takes.iter().copied().filter(|o| o.starts_with("--")).collect::<Vec<_>>()));
-            unsure |= !value;
+            let flag = matches!(wrapper.as_str(), "sudo" | "doas") && short_letters(t).len() + 1 == t.len() && short_letters(t).chars().all(|l| "EnHkKbASPvlBN".contains(l));
+            unsure |= !value && !flag;
             p += if value { 2 } else { 1 };
         }
         // timeout's duration.
@@ -734,15 +773,11 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
         if matches!(k.as_str(), "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed" | "make" | "gmake" | "bmake") && script_in(&words[p + 1..]) {
             return true;
         }
-        if !unsure && PIPE_DATA.contains(&program_name(w).as_str()) && !words[p + 1..].iter().any(|a| matches!(a.text.as_str(), "." | "source")) {
+        if !unsure && PIPE_DATA.contains(&program_name(w).as_str()) {
             return false;
         }
-    }
-    // `.` and `source` read the file named, which may be the pipe, whatever runs them
-    // (`env . /dev/stdin`): anywhere but as a folder for a program that takes one.
-    let folder_takers = ["cpio", "find", "ls", "cp", "mv", "rsync", "du", "tar", "gtar", "bsdtar", "git", "grep", "rg", "zip"];
-    let takes_folder = words.get(p).is_some_and(|w| folder_takers.contains(&program_name(w).as_str()));
-    if !takes_folder && words[first..].iter().any(|w| matches!(w.text.as_str(), "." | "source")) {
+    } else if p > first {
+        // A wrapper with nothing after it.
         return true;
     }
     // Any word may be the program that reads it (`strace -f xargs rm`).
@@ -769,45 +804,65 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
 }
 
 /// Whether the shell or interpreter `kind`, with `args` after it, runs a program of its own
-/// (a script, or code after `-c` or `-e`) rather than reading one from its input. Options
-/// before the script must be known to take no value; any other fails closed (`bash -o posix`,
-/// `python3 -W ignore` read the pipe).
+/// (a script, or code after `-c` or `-e`) rather than reading one from its input. Each
+/// option's value is skipped, joined or the next word (`bash -o posix x.sh`, `perl -MFoo -e …`,
+/// `python3 -W ignore tool.py`); `sh -s`, `-` and `/dev/stdin` read the input.
 fn own_program(kind: &str, args: &[RuleWord]) -> bool {
     let shell = SHELLS_RUN.contains(&kind);
-    let (code, known): (&str, &str) = match kind {
-        _ if shell => ("c", "xvuefnhaBCEHmPTb"),
-        "python" | "pypy" => ("cm", "xvuOBEsqIbdRS"),
-        "perl" => ("eE", ""),
-        "ruby" | "lua" | "luajit" | "julia" | "rscript" | "r" | "osascript" => ("e", ""),
-        "node" | "nodejs" | "bun" | "deno" => ("ep", ""),
-        "php" => ("rRBEF", ""),
-        _ => ("", ""),
+    // Letters that run code, take the next word (or the rest of the cluster), take only the rest
+    // of the cluster; long options that take the next word.
+    let (code, value, rest, long): (&str, &str, &str, &[&str]) = match kind {
+        _ if shell => ("c", "oO", "", &["--rcfile", "--init-file"]),
+        "python" | "pypy" => ("cm", "WXQ", "", &["--check-hash-based-pycs"]),
+        "perl" => ("eE", "IMm", "0CilxFd", &[]),
+        "ruby" => ("e", "rIEC", "0iFxKTWU", &["--encoding", "--external-encoding", "--internal-encoding", "--enable", "--disable", "--dump"]),
+        "node" | "nodejs" | "bun" | "deno" => ("ep", "r", "", &["--require", "--import", "--loader", "--experimental-loader", "--input-type", "--title", "--env-file", "--conditions"]),
+        "php" => ("rRBEF", "dcz", "", &[]),
+        "lua" | "luajit" => ("e", "l", "", &[]),
+        "julia" | "rscript" | "r" | "osascript" => ("e", "lL", "", &[]),
+        _ => ("", "", "", &[]),
     };
-    for a in args {
+    let mut k = 0;
+    while let Some(a) = args.get(k) {
         let t = a.text.as_str();
+        k += 1;
         if t == "--" {
-            continue;
+            return args.get(k).is_some_and(|a| !STDIN_FILES.contains(&a.text.as_str()));
         }
-        if let Some(long) = t.strip_prefix("--") {
-            let name = long.split('=').next().unwrap_or(long);
+        if let Some(name) = t.strip_prefix("--") {
+            let name = name.split('=').next().unwrap_or(name);
             if matches!(name, "eval" | "print" | "command") {
                 return true;
             }
-            if shell && matches!(t, "--norc" | "--noprofile" | "--login" | "--posix" | "--verbose") {
-                continue;
+            if long.iter().any(|o| o[2..] == *name) && !t.contains('=') {
+                k += 1;
             }
-            return false;
+            continue;
         }
         if t.starts_with('-') && !STDIN_FILES.contains(&t) {
-            let letters = short_letters(t);
-            if !code.is_empty() && letters.contains(|l| code.contains(l)) {
+            // php's `-f` names its script.
+            if kind == "php" && t == "-f" {
                 return true;
             }
-            // `sh -s` reads its program from the input.
-            if !letters.is_empty() && letters.chars().all(|l| known.contains(l)) && !(shell && letters.contains('s')) {
-                continue;
+            for (n, l) in t[1..].char_indices() {
+                if code.contains(l) {
+                    return true;
+                }
+                if shell && l == 's' {
+                    return false;
+                }
+                if value.contains(l) {
+                    // Joined (`-MFoo`), or the next word (`-W ignore`).
+                    if n + l.len_utf8() == t.len() - 1 {
+                        k += 1;
+                    }
+                    break;
+                }
+                if rest.contains(l) {
+                    break;
+                }
             }
-            return false;
+            continue;
         }
         return !STDIN_FILES.contains(&t);
     }
