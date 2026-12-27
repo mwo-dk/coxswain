@@ -66,9 +66,12 @@ Nothing of its own while it works. Signs of it:
   [folder sizes](../panels/folder-sizes.md) and the hashes for [Duplicates](../files/duplicates.md),
   and [transcribes](transcripts.md) the recordings you choose.
 - **Private.** The apps talk to it over a Unix socket, `index.sock` in the cache folder, which
-  only you can open (on Windows a named pipe that only your user may connect to, and no other
-  machine). The system itself checks who connects: each side asks it for the other's user and
-  hangs up on any other. On top of that, two random tokens are in a file only you can read
+  only you can open; each side asks the system for the other's user and hangs up on any other.
+  On Windows it is a named pipe whose access list lets in your user alone, and no other machine.
+  When the cache folder cannot hold a socket (a path too long for one, or a disk such as exFAT or
+  a network share), the socket goes in a folder of yours alone in the session's runtime folder
+  (`$XDG_RUNTIME_DIR/coxswain`) or the temporary folder (`coxswain-<your user id>`), and
+  `helper.log` says where. On top of that, two random tokens are in a file only you can read
   (`index.addr` beside it, with the socket's or pipe's name): a connection without the first
   token is dropped, and the helper answers with the second, so an app never takes another
   program for its helper. A connection has 5 seconds in all to bring the token, and at most 16
@@ -79,9 +82,12 @@ Nothing of its own while it works. Signs of it:
   3.3.0 the helper listened on a loopback TCP port, which every user of the machine could reach.
 - **Mixed versions across that change.** A 3.3.0 app that finds a helper of before 3.3.0 still
   running (on TCP) asks it to leave, and starts its own. An app of before 3.3.0 cannot reach a
-  newer helper: it searches names by itself, as with no helper, until it is updated.
-- **Versions.** A helper steps down only for a newer app. An older app, still open after an
-  update, uses the newer helper when both speak the same protocol (a number in the hello that
+  newer helper: it searches names by itself, as with no helper, until it is restarted on the new
+  version. Meanwhile it may try to start a helper (each leaves at once, with a line in
+  `helper.log`), and with *Start with my session* on it may say the system did not start the
+  helper, which is not so: restart that app.
+- **Versions.** A helper steps down only for a newer app. An older app (from 3.3.0 on), still
+  open after an update, uses the newer helper when both speak the same protocol (a number in the hello that
   changes only when the requests and replies do). When they do not, the old app leaves the helper
   alone, starts none, searches names by itself, and a notice says once *Coxswain was updated to
   2.7.3: restart it to use background search*. Each of these decisions is a line in `helper.log`.
@@ -180,10 +186,12 @@ token, which is in a file only you can read. A program of yours that connects wi
 dropped after 5 seconds at most, and when 16 such connections wait, the oldest is closed for a
 new one, so none can use up the helper's files, keep it running, or keep your apps out by
 holding connections open. The other way round, a program of theirs cannot pose as your helper:
-an app dials only while your helper runs, only the socket in your folder (or the pipe named in
-your file), checks that it runs as you, and takes only an answer that brings the second token
-from that file. Before 3.3.0 the helper listened on a loopback TCP port: any user could connect,
-and only the token kept them out.
+an app dials only while your helper runs, only the socket in your folder (checking that it runs
+as you) or, on Windows, the pipe named in your file, and takes only an answer that brings the
+second token from that file. Before 3.3.0 the helper listened on a loopback TCP port: any user
+could connect, and only the token kept them out. For the same reason an app run as another user
+(`sudo coxswain` with your home folder, say) does not use your helper, nor yours its: it
+searches names by itself.
 
 #### Two windows are open. Are my files read twice?
 

@@ -1606,6 +1606,8 @@ impl Client {
     /// app asks (it does so for any newer version), so ours comes in its place; the new
     /// helper's socket is not one it can serve. Its answer is waited for, at most a hello's
     /// length and the hello's time, so it has read the hello before the next dial.
+    /// A helper on TCP of the very same version (a build of master before the next bump) stays,
+    /// and the app indexes by itself.
     /// shortcut: remove once no helper of before 3.3.0 can still run (#1905).
     fn ask_tcp_helper_to_leave(&self, dir: &Path, port: u16, token: &str) {
         static TOLD: AtomicBool = AtomicBool::new(false);
@@ -1618,8 +1620,21 @@ impl Client {
         let hello = Request::Hello { token: token.into(), version: self.ours.0.into(), protocol: self.ours.1 };
         let Ok(mut text) = serde_json::to_string(&hello) else { return };
         text.push('\n');
-        if stream.set_read_timeout(Some(Duration::from_secs(2))).is_ok() && (&stream).write_all(text.as_bytes()).is_ok() {
-            let _ = BufReader::new(&stream).take(HELLO_MAX).read_line(&mut String::new());
+        if (&stream).write_all(text.as_bytes()).is_err() {
+            return;
+        }
+        // A deadline for the whole answer, not a wait for each read.
+        let until = Instant::now() + Duration::from_secs(2);
+        let (mut buf, mut got) = ([0u8; HELLO_MAX as usize], 0);
+        while got < buf.len() && !buf[..got].contains(&b'\n') {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+                return;
+            }
+            match (&stream).read(&mut buf[got..]) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => got += n,
+            }
         }
     }
 
@@ -1976,7 +1991,7 @@ mod tests {
     /// Whether nothing has closed `s`: a read finds nothing yet, neither bytes nor the end.
     fn open(s: &Stream) -> bool {
         let mut buf = [0u8; 1];
-        s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        s.set_read_timeout(Some(crate::test_limit(Duration::from_millis(50)).min(Duration::from_secs(1)))).unwrap();
         matches!((&*s).read(&mut buf), Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut))
     }
 
