@@ -3082,6 +3082,10 @@ mod tests {
             "echo %f \\||sh", "echo %f | tee >(sh)", "echo %f > >(sh)", "echo %f | vim -es x", "echo %f | ftp", "echo %f | crontab -", "echo %f | awk -f -", "echo %f | make -f -",
             "echo %f | irb", "echo %f | gnuplot", "echo %f | sed -f /dev/stdin x", "emacsclient %f -e", "emacsclient -a %f x", "sqlite3 --cmd %f x.db", "git grep -O%f x",
             "sed --expr=\"s/x/%f/\" file", "gdb -ex %f", "gnuplot -e %f", "dc -e %f",
+            // Security review of #1871: wrapper values taken for the program, a quoted `case`,
+            // `.` and `source` behind a wrapper, make behind another program.
+            "echo %f | exec -a grep sh", "echo %f | env -u grep sh", "echo %f | timeout -s grep 5 sh", "echo %f | nice -n 5 sh", "\"case\" %f in x | sh", "\\case %f in x | sh",
+            "case %f in a|b", "echo %f | env . /dev/stdin", "echo %f | nice source /dev/stdin", "strace make %f", "flock l make %f", "nice make %f",
             "tmux new-window \"vim %f\"", "tmux split-window vim %f", "screen -X stuff %f", "sg grp \"vim %f\"", "gxargs vim %f", "gfind . -name %f -exec rm {} \\;",
         ] {
             let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
@@ -3099,7 +3103,7 @@ mod tests {
             "less %f", "sqlite3 %f .tables", "tar czf x.tgz %s", "tar xf %f", "python3 -m json.tool %f", ". %f", "source %f", "x=1; vim %f", "git log -- %f", "man %f",
             "ls %d | cpio -pdm .", "ls %d | nice grep sh", "cat %f | bat -l sh", "cat %f | highlight -S sh", "ls %d | sh count.sh -s", "ls %d | python3 tool.py -",
             "git clean -fdx %d", "case %f in sh|bash) echo shell;; *) echo other;; esac", "grep -r make %d", "rg make %f", "vim --remote %f", "echo %f | bash -x script.sh",
-            "echo %f | python3 -u tool.py",
+            "echo %f | python3 -u tool.py", "git commit -m make %f", "ls %d | nice -n 5 sort", "case %f in a|b) ;; esac; echo %f | sort",
         ] {
             assert!(quoted(good).is_ok(), "{good}");
         }

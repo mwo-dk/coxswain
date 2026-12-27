@@ -365,7 +365,9 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     let mut pipes: Vec<bool> = vec![];
     // The last character was a `|` that ends a command (so the next `|` makes `||`); and
     // whether a `case`'s pattern is being read, where `|` separates patterns (`sh|bash)`).
-    let (mut bar, mut pattern) = (false, false);
+    let (mut bar, mut pattern, mut in_case) = (false, false, false);
+    // A `|` read as a pattern separator whose `)` has not come yet.
+    let mut open_pattern = false;
     let end = |words: &mut Vec<RuleWord>, word: &mut RuleWord, open: &mut bool| {
         if *open || !word.raw.is_empty() {
             words.push(std::mem::take(word));
@@ -545,25 +547,27 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
                 word.raw.pop();
                 end(&mut words, &mut word, &mut open);
                 if !c.is_whitespace() || c == '\n' {
-                    match words.first().map(|w| w.text.as_str()) {
-                        Some("case") => pattern = true,
-                        Some("esac") => pattern = false,
-                        _ => {}
+                    // The keyword itself, as written, in command position: `case WORD in`.
+                    if words.first().is_some_and(|w| w.raw == "case") && words.get(2).is_some_and(|w| w.raw == "in") {
+                        (pattern, in_case) = (true, true);
                     }
-                    if words.last().is_some_and(|w| w.text == "esac") {
-                        pattern = false;
+                    if words.iter().any(|w| w.raw == "esac") {
+                        (pattern, in_case) = (false, false);
                     }
                     // A `|` or bash's `|&`, not `||`, nor one between a case's patterns.
                     let pipe = c == '|' && next != Some('|') && !bar_before && !pattern;
+                    if c == '|' && pattern {
+                        open_pattern = true;
+                    }
                     bar = c == '|';
                     if pipe && next == Some('&') {
                         k += 1;
                     }
                     if pattern && c == ')' {
-                        pattern = false;
+                        (pattern, open_pattern) = (false, false);
                     }
                     // `;;` ends a case's branch: its next pattern follows.
-                    if c == ';' && next == Some(';') {
+                    if c == ';' && next == Some(';') && in_case {
                         pattern = true;
                     }
                     commands.push(std::mem::take(&mut words));
@@ -583,7 +587,7 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     // A `case` near a substitution: its patterns end in `)`, which this reader would take for
     // the substitution's end.
     let case = substitution && line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').any(|w| w == "case");
-    if lost || case || single || double || esc || !stack.is_empty() {
+    if lost || case || single || double || esc || open_pattern || !stack.is_empty() {
         names.iter_mut().for_each(|n| n.refused = true);
     }
     let mut runs = false;
@@ -688,13 +692,35 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
         // Nothing but assignments; nothing at all is the start of a subshell `( … )`.
         return words.is_empty();
     };
-    if matches!(words[first].text.as_str(), "while" | "until" | "for" | "select" | "if" | "case" | "{" | "function" | "coproc" | "." | "source") {
+    if matches!(words[first].text.as_str(), "while" | "until" | "for" | "select" | "if" | "case" | "{" | "function" | "coproc") {
         return true;
     }
-    // The program behind its wrappers (`nice -n 5 grep sh`).
+    // The program behind its wrappers, their options' values skipped (`nice -n 5 grep sh`,
+    // `exec -a grep sh` is sh). A wrapper not known ends the walk at itself.
     let mut p = first;
-    while p < words.len() && (PIPE_WRAPPERS.contains(&program_name(&words[p]).as_str()) || words[p].text.starts_with('-') || (p > first && words[p].text.chars().next().is_some_and(|c| c.is_ascii_digit()))) {
+    while let Some(takes) = words.get(p).and_then(|w| wrapper_takes(&program_name(w))) {
+        let wrapper = program_name(&words[p]);
         p += 1;
+        while let Some(o) = words.get(p) {
+            let t = o.text.as_str();
+            if wrapper == "env" && assignment(t) {
+                p += 1;
+                continue;
+            }
+            if t == "--" {
+                p += 1;
+                break;
+            }
+            if !t.starts_with('-') || t == "-" {
+                break;
+            }
+            // A value joined (`-n5`, `--signal=x`) is in the word.
+            p += if takes.contains(&t) || (t.starts_with("--") && !t.contains('=') && long_option(t, &takes.iter().copied().filter(|o| o.starts_with("--")).collect::<Vec<_>>())) { 2 } else { 1 };
+        }
+        // timeout's duration.
+        if wrapper == "timeout" {
+            p += 1;
+        }
     }
     let kind = |w: &RuleWord| program_name(w).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-').to_string();
     // A script read from the pipe (`awk -f -`, `sed -f /dev/stdin`, `make -f -`).
@@ -704,9 +730,16 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
         if matches!(k.as_str(), "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed" | "make" | "gmake" | "bmake") && script_in(&words[p + 1..]) {
             return true;
         }
-        if PIPE_DATA.contains(&program_name(w).as_str()) {
+        if PIPE_DATA.contains(&program_name(w).as_str()) && !words[p + 1..].iter().any(|a| matches!(a.text.as_str(), "." | "source")) {
             return false;
         }
+    }
+    // `.` and `source` read the file named, which may be the pipe, whatever runs them
+    // (`env . /dev/stdin`): anywhere but as a folder for a program that takes one.
+    let folder_takers = ["cpio", "find", "ls", "cp", "mv", "rsync", "du", "tar", "gtar", "bsdtar", "git", "grep", "rg", "zip"];
+    let takes_folder = words.get(p).is_some_and(|w| folder_takers.contains(&program_name(w).as_str()));
+    if !takes_folder && words[first..].iter().any(|w| matches!(w.text.as_str(), "." | "source")) {
+        return true;
     }
     // Any word may be the program that reads it (`strace -f xargs rm`).
     (first..words.len()).any(|j| {
@@ -777,6 +810,22 @@ fn own_program(kind: &str, args: &[RuleWord]) -> bool {
     false
 }
 
+/// The options that take a value, of a program that runs the command after it (`nice -n 5`);
+/// `None` for any other program.
+fn wrapper_takes(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "nohup" | "command" | "builtin" | "setsid" | "time" | "coproc" => &[],
+        "exec" => &["-a"],
+        "nice" => &["-n"],
+        "timeout" => &["-s", "-k", "--signal", "--kill-after"],
+        "stdbuf" => &["-i", "-o", "-e"],
+        "ionice" => &["-c", "-n", "-p"],
+        "env" => &["-u", "-C", "--unset", "--chdir"],
+        "sudo" | "doas" => &["-u", "-g", "-C", "-D", "-h", "-p", "-U", "-r", "-t", "-T", "-R", "--user", "--group", "--chdir", "--chroot", "--host", "--prompt", "--other-user", "--role", "--type", "--close-from"],
+        _ => return None,
+    })
+}
+
 /// Whether `t` sets a shell variable (`X=…`).
 fn assignment(t: &str) -> bool {
     // (`x+=…` appends.)
@@ -836,17 +885,7 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
             i += 1;
             continue;
         }
-        let takes: &[&str] = match base(w).as_str() {
-            "nohup" | "command" | "builtin" | "setsid" | "time" | "coproc" => &[],
-            "exec" => &["-a"],
-            "nice" => &["-n"],
-            "timeout" => &["-s", "-k", "--signal", "--kill-after"],
-            "stdbuf" => &["-i", "-o", "-e"],
-            "ionice" => &["-c", "-n", "-p"],
-            "env" => &["-u", "-C", "--unset", "--chdir"],
-            "sudo" | "doas" => &["-u", "-g", "-C", "-D", "-h", "-p", "-U", "-r", "-t", "-T", "-R", "--user", "--group", "--chdir", "--chroot", "--host", "--prompt", "--other-user", "--role", "--type", "--close-from"],
-            _ => break,
-        };
+        let Some(takes) = wrapper_takes(&base(w)) else { break };
         let wrapper = base(w);
         i += 1;
         while let Some(o) = words.get(i) {
@@ -891,7 +930,11 @@ fn judge_names(words: &[RuleWord]) -> (Vec<usize>, bool) {
     // Every word judged as if it were the program, so nothing in front of a program hides it
     // (`strace -o x xargs vim %f`, `flock l -c %f`); a word refuses only through its own rule,
     // and `grep sh %f` hands the file to sh as a script, the user's choice.
-    let made = if matches!(base(program).as_str(), "make" | "gmake" | "bmake" | "pmake") { make_names(&words[i + 1..]) } else { vec![] };
+    // make as the program, or behind a program that runs it (`strace make %f`); not a word given
+    // as data (`grep make %f`, `git commit -m make %f`).
+    let is_make = |w: &RuleWord| matches!(base(w).as_str(), "make" | "gmake" | "bmake" | "pmake");
+    let data = PIPE_DATA.contains(&base(program).as_str()) || matches!(base(program).as_str(), "git" | "echo" | "printf" | "ls" | "find" | "man" | "which" | "type" | "locate" | "test" | "[");
+    let made: Vec<usize> = (i..words.len()).filter(|&j| is_make(&words[j]) && (j == i || !data)).flat_map(|j| make_names(&words[j + 1..])).collect();
     let mut refused: Vec<usize> = (0..words.len()).flat_map(|j| program_rule(words, j)).chain(assigned).chain(made).collect();
     refused.sort_unstable();
     refused.dedup();
