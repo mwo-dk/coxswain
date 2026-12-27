@@ -3279,7 +3279,7 @@ fn user_line(user: usize, label: &str, dir: &Path, file: Option<&Path>, selected
 #[tauri::command]
 async fn user_ask(user: usize, label: String, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
     let line = user_line(user, &label, &dir, file.as_deref(), &selected, &ctx)?;
-    Ok(line.ask.then(|| coxswain_core::menu_rule::visible(&line.shown())))
+    Ok(line.ask.then(|| coxswain_core::menu_rule::shown(&line)))
 }
 
 /// Whether the user-menu entry `line` may run: when the page showed a command, only if it is
@@ -3287,7 +3287,7 @@ async fn user_ask(user: usize, label: String, dir: PathBuf, file: Option<PathBuf
 /// with none shown, only an entry that runs at once.
 fn shown_matches(line: &coxswain_core::tools::Line, shown: Option<&str>) -> bool {
     match shown {
-        Some(s) => s == coxswain_core::menu_rule::visible(&line.shown()),
+        Some(s) => s == coxswain_core::menu_rule::shown(&line),
         None => !line.ask,
     }
 }
@@ -3999,7 +3999,7 @@ mod tests {
     fn a_user_entry_runs_only_as_shown() {
         let line = |cmd: &str, ask| coxswain_core::tools::Line { cmd: cmd.into(), env: vec![], ask };
         let asked = line("xargs vim x", true);
-        let shown = coxswain_core::menu_rule::visible(&asked.shown());
+        let shown = coxswain_core::menu_rule::shown(&asked);
         assert!(shown_matches(&asked, Some(&shown)));
         assert!(!shown_matches(&asked, None), "asked but not shown");
         assert!(!shown_matches(&line("xargs rm x", true), Some(&shown)), "another asked entry");

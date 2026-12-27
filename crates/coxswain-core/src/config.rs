@@ -1579,17 +1579,27 @@ impl UserCommand {
         let mut line = crate::tools::Line { ask: !cfg!(windows) && !crate::menu_rule::at_once(&self.command), ..Default::default() };
         // Asked first: a name could be run as a program, so none is taken from PATH.
         let runs = line.ask;
-        let file_q = file
+        // The name as a word of its own (`vim %f`), and inside one (`small_%f`).
+        let (file_q, file_in) = file
             .map(|f| {
                 let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
                 // A name that starts like an option or an operator is no option to the program,
                 // and one run as the program is no program of the same name on PATH.
                 // (With a `:` a name may be a host or a protocol: `tar xf host:x`, `mpv http:…`; with a `=`, an awk variable.)
-                let name = if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) || name.contains([':', '=']) { format!(".{}{name}", std::path::MAIN_SEPARATOR) } else { name.into_owned() };
-                line.var(&name)
+                // Inside a word it is none of those, and `./` would land in its middle.
+                if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) || name.contains([':', '=']) {
+                    (line.var(&format!(".{}{name}", std::path::MAIN_SEPARATOR)), line.var(&name))
+                } else {
+                    let q = line.var(&name);
+                    (q.clone(), q)
+                }
             })
             .unwrap_or_default();
         let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.var(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") };
+        let sel_in = if selected.is_empty() { file_in.clone() } else { sel.clone() };
+        // Whether the placeholder at `i` starts its word: nothing but quotes between it and a
+        // blank, an operator or the start of the line (`"a""%f"` is inside the word `a…`).
+        let starts = |i: usize| self.command[..i].trim_end_matches(['"', '\'']).chars().next_back().is_none_or(|c| c.is_whitespace() || ";|&<>()".contains(c));
         let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(&dir.to_string_lossy()) };
         // Inside the template's own `"…"` they are closed before a value and opened again after
         // it, so the value keeps its own quotes (`"Update ""${COXSWAIN_0}"""`).
@@ -1605,9 +1615,9 @@ impl UserCommand {
                 ('%', Some('s')) if file.is_none() && selected.is_empty() => return Err(crate::t!("usermenu.needs_file")),
                 // cmd.exe: in quotes `%PATH%` would expand; on Windows `%d` is `.`.
                 ('%', Some(p @ ('f' | 'd' | 's'))) if cfg!(windows) && q != crate::tools::Quoted::No && p != 'd' => return Err(crate::t!("usermenu.quoted", "placeholder" => format!("%{p}"))),
-                ('%', Some('f')) => out += &word(&file_q),
+                ('%', Some('f')) => out += &word(if starts(i) { &file_q } else { &file_in }),
                 ('%', Some('d')) => out += &word(&dir_q),
-                ('%', Some('s')) => out += &word(&sel),
+                ('%', Some('s')) => out += &word(if starts(i) { &sel } else { &sel_in }),
                 ('%', Some('%')) => out.push('%'),
                 _ => {
                     out.push(c);
@@ -3140,15 +3150,15 @@ mod tests {
         for good in [
             "vim %f", "sh script.sh %f", "python3 tool.py %f", "perl x.pl %f", "node x.js %f",
             "sudo -u bob vim %f",
-            "make -f %f", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
+            "echo \"x %f y\"", "ls %d | sort",
             "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f", "flock --shared l vim %f", "flock --timeout 5 l vim %f", "pwsh x.ps1 %f", "sudo --user=bob vim %f", "vim %f>log", "sort %f 2>err", "sh \">\" -c \"echo %f\"", "ls %d 2>&1 | sort", "vim %f 2>/dev/null", "bash run.sh -c %f", "perl x.pl -e %f", "python3 tool.py --verbose -c %f", "grep '[s]ed' %f", "grep '[a]t' %f", "grep sh %f", "strace -o log vim %f", "exec -a x vim %f",
             // Pipes to programs that take what comes in as data, options with no command (#1871).
             "ls %d | grep sh", "ls %d | sort | uniq",
-            "make -f %f", "make -C %d", "make -C %d test", "git -C %d status", "rg pattern %f",
-            "less %f", "tar czf x.tgz %s", "tar xf %f", "git log -- %f", "man %f",
+            "rg pattern %f",
+            "less %f", "tar czf x.tgz %s", "tar xf %f", "man %f",
             "ls %d | nice grep sh", "cat %f | bat -l sh", 
             "grep -r make %d", "rg make %f",
-            "git commit -m make %f", "ls %d | nice -n 5 sort",
+            "ls %d | nice -n 5 sort",
             "ls %d | cut -d . -f 1", "ls %d | tr . _", "ls %d | sort -t . -k 2",
             "echo %f | sudo -E grep sh",
         ] {
@@ -3236,6 +3246,10 @@ mod tests {
         // (Asked first, as the reader does not follow comments: the name comes as a path.)
         assert_eq!(run("# it's mine\nprintf '%%s\\n' %f", code, &[]), format!("./{code}\n"));
         assert_eq!(run("printf '%%s\\n' \"[%f]\"", code, &[]), format!("[{code}]\n"));
+        // `./` only where the name starts its word: inside one it would land in the middle.
+        assert_eq!(run("printf '%%s\\n' small_%f", "-x", &[]), "small_-x\n");
+        assert_eq!(run("printf '%%s\\n' \"a\"\"%f\"", "-x", &[]), "a-x\n");
+        assert_eq!(run("printf '%%s\\n' %f \"%f\" >/dev/null;printf '%%s\\n' %f", "-x", &[]), "./-x\n");
         assert_eq!(run("printf '%%s\\n' \"[%s]\"", code, &[a.clone()]), format!("[{}]\n", a.display()));
         // Quotes this reader once lost track of: the name still stays one word (Fable, #1816).
         for template in ["printf '[%%s]\\n' ${v:-\"}\"} %f #\"", "printf '[%%s]\\n' \"a>('\"')\" '\"' %f #\"", "printf '[%%s]\\n' \\$'a\\''\"' %f #\""] {
@@ -3316,6 +3330,10 @@ mod tests {
             "sh -c 'find \"$@\"' _ . -exec sh -c %f ';'", "sh -c 'vim \"$@\"' _ -c %f", "sh -c 'man \"$@\"' _ -P %f ls", "sh -c 'tar \"$@\"' _ -xf a.tar --to-command %f",
             "vim -c 'silent !chmod +x %%' %f", "vim '+!wc %%' %f", "less '+!wc %%' %f", "emacs --eval '(shell-command (buffer-file-name))' %f", "feh -A 'gimp %%f' %f",
             "tar cf ../out.tar *", "tar cTf %f out.tar", "git checkout %f", "ls %d | cpio -pdm .",
+            // `%s` as an option's value or a redirection's target, and what runs the folder's
+            // own files: a Makefile, `.git/config`.
+            "make -C %s", "make -f %f", "make -C %d", "git add %f", "git -C %d status", "foot -D %s", "kitty -d %s", "wezterm start --cwd %s", "sort -o %s x",
+            "tar cf %s x", "vim %f > %s", "sort < %s", "\"~/bin/x\" %f",
         ] {
             assert!(user(template).expand(&dir, Some(&dir.join("touch pwned")), &[]).unwrap().ask, "{template}");
         }

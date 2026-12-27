@@ -207,6 +207,8 @@ fn read_quotes(line: &str, single: bool) -> (Vec<Quoted>, bool) {
     let mut it = line.chars().peekable();
     while let Some(c) = it.next() {
         let f = *stack.last().unwrap_or(&Frame::Plain);
+        // An escaped character is part of a word: a `#` after it starts no comment (`a\ #x`).
+        let was_escaped = escaped;
         let shown = if escaped {
             Quoted::Escaped
         } else {
@@ -253,7 +255,7 @@ fn read_quotes(line: &str, single: bool) -> (Vec<Quoted>, bool) {
                 _ => {}
             }
         }
-        prev = c;
+        prev = if was_escaped { 'x' } else { c };
         if stack.is_empty() {
             stack.push(Frame::Plain);
         }
@@ -317,24 +319,31 @@ impl Line {
     /// The line as it reads with its values in, for showing. In one pass over the line: a
     /// value that holds the text of another's variable is shown as it is, not replaced again.
     pub fn shown(&self) -> String {
+        self.shown_by(str::to_string, str::to_string)
+    }
+
+    /// `shown`, with the line's own text put through `text` and each value (quoted) through
+    /// `value`.
+    pub fn shown_by(&self, text: impl Fn(&str) -> String, value: impl Fn(&str) -> String) -> String {
         let pairs: Vec<(String, String)> = self
             .env
             .iter()
             .flat_map(|(k, v)| [(format!("\"${{{k}}}\""), crate::config::quote(v)), (format!("${{{k}}}"), v.clone()), (format!("%{k}%"), v.clone())])
             .collect();
-        let (mut out, mut rest) = (String::new(), self.cmd.as_str());
+        let (mut out, mut own, mut rest) = (String::new(), String::new(), self.cmd.as_str());
         'scan: while let Some(c) = rest.chars().next() {
             for (from, to) in &pairs {
                 if let Some(r) = rest.strip_prefix(from.as_str()) {
-                    out.push_str(to);
+                    out += &text(&std::mem::take(&mut own));
+                    out += &value(to);
                     rest = r;
                     continue 'scan;
                 }
             }
-            out.push(c);
+            own.push(c);
             rest = &rest[c.len_utf8()..];
         }
-        out
+        out + &text(&own)
     }
 
     /// The line run by `sh -c` on Unix (Termux has its `sh` on PATH too) and `cmd /S /C` on
@@ -1395,6 +1404,9 @@ mod tests {
         assert_eq!(at(r"a \@", "@"), Escaped);
         assert_eq!(at("# it's\n'@'", "@"), Single);
         assert_eq!(at("a#'b' @", "@"), No, "a # inside a word starts no comment");
+        // After an escaped blank the `#` is inside the word too (`a\ #'@'`).
+        assert_eq!(at(r"a\ #'@'", "@"), Single);
+        assert_eq!(at(r"a\;#'@'", "@"), Single);
     }
 
     /// A placeholder inside the line's own quotes gets a word that sh reads as that word,

@@ -5997,7 +5997,7 @@ impl App {
         match u.expand(&p.dir, file.as_deref(), &marked) {
             // A name may reach a program that reads it as code: the command is shown first.
             Ok(line) if line.ask => {
-                let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::visible(&line.shown()));
+                let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::shown(&line));
                 self.dialog = Some(Dialog::RunUser { title: u.label.clone(), text, line, dir: p.dir.clone(), wait: u.wait, fits: false });
             }
             Ok(line) => self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait }),
@@ -8055,7 +8055,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let mut app = app(d.clone(), d.clone());
         let line = Line { cmd: "xargs vim \"${COXSWAIN_1}\"".into(), env: vec![("COXSWAIN_1".into(), format!("{}tail", "x".repeat(300)))], ask: true };
-        let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::visible(&line.shown()));
+        let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::shown(&line));
         app.dialog = Some(Dialog::RunUser { title: "T".into(), text, line, dir: d.clone(), wait: false, fits: false });
         let draw = |app: &mut App, h| {
             let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, h)).unwrap();

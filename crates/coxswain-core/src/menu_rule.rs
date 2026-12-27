@@ -17,7 +17,10 @@
 //!    there for it: an option or a `+…` word may make a program run something with the name in
 //!    it, `vim -c '!x %%' %f`), written into a pipe to one not known to take its input as data,
 //!    or written into a file that a later command may read. No shell's `-c` code is read: it
-//!    always asks. Unknown means ask: a gap in a list asks, it never runs. Where the quotes
+//!    always asks. `%s` is one word per marked file, so it is never an option's value or a
+//!    redirection's target (`make -C %s`: the second mark would be a word of its own). `git`
+//!    and `make` with a name ask: they run what a folder holds (`.git/config`'s
+//!    `core.fsmonitor`, a makefile). Unknown means ask: a gap in a list asks, it never runs. Where the quotes
 //!    around a name cannot be followed (a here-document, a quote left open), `expand` does not
 //!    run the entry at all, since what it showed would not be what runs.
 //!
@@ -39,6 +42,10 @@ struct Word {
     held: bool,
     /// Has `*`, `?` or `[` outside quotes: the shell makes names of the folder of it.
     glob: bool,
+    /// Holds `%s`, which is one word per marked file.
+    many: bool,
+    /// Starts with a `~` outside quotes, which the shell makes the home folder.
+    home: bool,
 }
 
 impl Word {
@@ -46,6 +53,19 @@ impl Word {
     /// which reach the program as surely as `%s` does.
     fn named(&self) -> bool {
         self.held || self.glob
+    }
+
+    /// May become several words (`%s`, a pattern): never an option's value or a redirection's
+    /// target, where the second would be a word of its own (`make -C %s` with a file
+    /// `X:=$(shell …)` marked).
+    fn several(&self) -> bool {
+        self.many || self.glob
+    }
+
+    /// A path from the home folder (`~/bin/x`): only with the `~` outside quotes, which sh
+    /// expands; `"~/bin/x"` is a folder `~` in the current one.
+    fn from_home(&self) -> bool {
+        self.home && self.text.starts_with("~/")
     }
 }
 
@@ -80,7 +100,10 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             if started {
                 let w = std::mem::take(&mut word);
                 if std::mem::take(&mut target) {
-                    // A redirection's target is no word of the command.
+                    // A redirection's target is no word of the command, and one word only.
+                    if w.several() {
+                        return None;
+                    }
                     if w.held {
                         if target_in {
                             name_in = true;
@@ -142,6 +165,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
                         Some('"') => break,
                         _ if placeholder(k) => {
                             word.held = true;
+                            word.many |= chars[k + 1] == 's';
                             word.text.push('%');
                             word.text.push(chars[k + 1]);
                             k += 1;
@@ -159,6 +183,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             '%' if placeholder(k) => {
                 started = true;
                 word.held = true;
+                word.many |= chars[k + 1] == 's';
                 word.text.push('%');
                 word.text.push(chars[k + 1]);
                 k += 1;
@@ -236,6 +261,11 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             }
             '$' | '`' | '\\' | '(' | ')' | '{' | '}' | '#' => return None,
             _ if c.is_control() => return None,
+            '~' if !started => {
+                started = true;
+                word.home = true;
+                word.text.push(c);
+            }
             '*' | '?' | '[' => {
                 started = true;
                 word.glob = true;
@@ -272,7 +302,7 @@ pub fn at_once(line: &str) -> bool {
     // read as an option (`tar cf x.tar *` with a file `--checkpoint-action=exec=…`): only a
     // pattern that starts with a path runs at once (`./*`, `/tmp/*.log`, `~/notes/*`), and
     // never one in a word with a placeholder (`sort *%f`).
-    if commands.iter().any(|c| c.words.iter().any(|w| w.glob && (w.held || !(w.text.starts_with("./") || w.text.starts_with('/') || w.text.starts_with("~/"))))) {
+    if commands.iter().any(|c| c.words.iter().any(|w| w.glob && (w.held || !(w.text.starts_with("./") || w.text.starts_with('/') || w.from_home())))) {
         return false;
     }
     // Something in the background runs beside the commands after it (`sh x & echo %f > x`):
@@ -282,7 +312,10 @@ pub fn at_once(line: &str) -> bool {
     }
     // A command that keeps code to run later, after the name is in (`trap 'sh x' EXIT; echo %f
     // > x`), or that changes how the commands after it are read.
-    const LATER: &[&str] = &["trap", "coproc", "alias", "set", "export", "eval", ".", "source", "shopt", "enable", "hash", "command", "builtin"];
+    const LATER: &[&str] = &[
+        "trap", "coproc", "alias", "unalias", "set", "export", "readonly", "declare", "typeset", "local", "unset", "eval", ".", "source", "shopt", "enable", "hash", "command",
+        "builtin",
+    ];
     // Every command of a line with a name has a program that can be told, behind its wrappers
     // (`nice trap …`), and none is a keyword or `time` (`! trap …`, `if trap …; then`): a
     // compound command is outside the grammar, and a line of variables only (`PATH=.; vim %f`)
@@ -342,13 +375,14 @@ fn after(words: &[Word]) -> bool {
 /// Programs that may follow a command with a name: they read no file.
 const AFTER: &[&str] = &["echo", "printf", "true", "false", "notify-send", "sleep"];
 
-/// `line` (a command as `Line::shown` gives it) for the dialog that asks first: every character
-/// that shows nothing of its own (`crate::invisible`: a line break, an escape sequence, U+202E,
-/// a zero-width space, a tag) shown as `\u{…}`, so nothing in a name can hide a part of the
-/// command.
-pub fn visible(line: &str) -> String {
-    // (A `\u{` of the name's own is shown as `\\u{`, so it never looks like an escape.)
-    line.replace("\\u{", "\\\\u{").chars().map(|c| if crate::invisible(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect()
+/// `line` as the dialog that asks first shows it (`Line::shown`): every character that shows
+/// nothing of its own (`crate::invisible`: a line break, an escape sequence, U+202E, a
+/// zero-width space, a tag) shown as `\u{…}`, so nothing in a name can hide a part of the
+/// command. In a name every `\` is shown as `\\` too, so no two names look alike (`\` and a
+/// line break, `\u{a}`); in the entry's own text, the user's, only a `\u{`.
+pub fn shown(line: &crate::tools::Line) -> String {
+    let invisible = |s: &str| s.chars().map(|c| if crate::invisible(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect::<String>();
+    line.shown_by(|t| invisible(&t.replace("\\u{", "\\\\u{")), |v| invisible(&v.replace('\\', "\\\\")))
 }
 
 /// Words that make a command of their own: no name goes to a program after them.
@@ -384,8 +418,7 @@ const STDIN_FILES: &[&str] = &["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"
 /// `flags`: whole words; `paths`: options whose value is a file or a folder, which may be a
 /// name (`-C %d`, `--directory=%d`); `values`: options whose value is fixed text (a number, a
 /// pattern), never a name. `plus`: a word that starts with `+` is data (`chmod +x`); for every
-/// other program it asks (`vim +cmd`, `less +!cmd`). `names`: a name may stand among its plain
-/// words (make's are targets and variables: it may not).
+/// other program it asks (`vim +cmd`, `less +!cmd`).
 #[derive(Clone, Copy)]
 struct Opts {
     letters: &'static str,
@@ -394,12 +427,11 @@ struct Opts {
     paths: &'static [&'static str],
     values: &'static [&'static str],
     plus: bool,
-    names: bool,
     /// Its first word may be its letters without a `-` (`tar czf x.tgz %s`).
     dashless: bool,
 }
 
-const BARE: Opts = Opts { letters: "", takes: "", flags: &[], paths: &[], values: &[], plus: false, names: true, dashless: false };
+const BARE: Opts = Opts { letters: "", takes: "", flags: &[], paths: &[], values: &[], plus: false, dashless: false };
 
 /// The programs that run at once with a name, and their options. Any other program, and any
 /// other option, asks: what Coxswain does not know may run what it is given.
@@ -469,9 +501,6 @@ fn opts(name: &str) -> Option<Opts> {
         // (Not `-o`: unzip reads a name as a pattern, and `*.zip` would overwrite from every zip.)
         "unzip" => Opts { letters: "lnqvjCaL", paths: &["-d"], ..BARE },
         "tar" | "gtar" | "bsdtar" => Opts { letters: "cxtrujzJvpkaSOmwWh", takes: "fC", dashless: true, paths: &["--file", "--directory"], values: &["--exclude", "--strip-components"], ..BARE },
-        // make: a name only as its makefile or folder (`make -f %f`, `make -C %d test`); as a
-        // target or a variable (`X=$(shell …)`) it would be read.
-        "make" | "gmake" | "bmake" => Opts { letters: "BikLnqrRsStw", flags: &["-j"], paths: &["-f", "-C", "--file", "--directory"], values: &["-j"], names: false, ..BARE },
         _ => return None,
     })
 }
@@ -599,7 +628,7 @@ fn takes_names(words: &[Word]) -> bool {
     let name = base(&words[p].text);
     let args = &words[p + 1..];
     // A script of the user's own, by its path (`./script.sh %f`, `~/bin/thumbs %s`).
-    if words[p].text.starts_with("./") || words[p].text.starts_with("~/") {
+    if words[p].text.starts_with("./") || words[p].from_home() {
         return true;
     }
     // A shell or an interpreter only with a script of the user's first. `sh -c` asks, whatever
@@ -612,15 +641,14 @@ fn takes_names(words: &[Word]) -> bool {
     }
     match name.as_str() {
         "printf" => return printf(args),
-        "git" => return git(args),
         "open" if args.iter().any(|a| a.text == "--args") => return open_terminal(args),
         _ => {}
     }
     opts(&name).is_some_and(|o| options(&o, args, false))
 }
 
-/// Whether every word of `args` is a plain word (a name too, if `o.names`) or an option `o`
-/// knows, its value where it takes one (a name only for a path). With `bare`, no name at all
+/// Whether every word of `args` is a plain word (a name too) or an option `o` knows, its value
+/// where it takes one (a name only for a path, and never `%s` or a pattern). With `bare`, no name at all
 /// (what reads a pipe).
 fn options(o: &Opts, args: &[Word], bare: bool) -> bool {
     let mut k = 0;
@@ -634,7 +662,7 @@ fn options(o: &Opts, args: &[Word], bare: bool) -> bool {
         }
         // A value: a file or a folder (a name, but not a pattern, which may make several words),
         // never a word that reads as an option.
-        let value = |v: &Word| !v.glob && (v.held || !v.text.starts_with(['-', '+']));
+        let value = |v: &Word| !v.several() && (v.held || !v.text.starts_with(['-', '+']));
         if takes > 0 {
             if !value(a) {
                 return false;
@@ -646,7 +674,7 @@ fn options(o: &Opts, args: &[Word], bare: bool) -> bool {
         if operands || (!dashless && !t.starts_with(['-', '+'])) || t == "-" {
             // (After `--` too, a fixed word that reads as an option asks: not every program
             // ends its options there.)
-            if (a.named() && !o.names) || (operands && !a.named() && t.starts_with(['-', '+']) && t != "-") {
+            if (operands && !a.named() && t.starts_with(['-', '+']) && t != "-") {
                 return false;
             }
             continue;
@@ -664,8 +692,8 @@ fn options(o: &Opts, args: &[Word], bare: bool) -> bool {
         let long_value = |list: &[&str]| list.iter().any(|v| v.len() > 2 && t.strip_prefix(v).is_some_and(|r| r.starts_with('=')));
         let short_value = |list: &[&str]| list.iter().any(|v| v.len() == 2 && t.len() > 2 && t.starts_with(v));
         if a.named() {
-            // A name joined to an option: only as a path's value (`--directory=%d`).
-            if long_value(o.paths) || short_value(o.paths) {
+            // A name joined to an option: only as a path's value (`--directory=%d`), one word.
+            if !a.several() && (long_value(o.paths) || short_value(o.paths)) {
                 continue;
             }
             return false;
@@ -751,50 +779,7 @@ fn terminal(name: &str, args: &[Word]) -> bool {
     let joined = |t: &str| DIR.iter().any(|o| t.strip_prefix(o).is_some_and(|r| r.starts_with('=')));
     let dir = |t: &str| DIR.contains(&t) || short.contains(&t);
     let runs = |t: &str| RUNS.contains(&t) || t.starts_with("--command=") || t.starts_with("--exec");
-    !args.iter().any(|a| runs(&a.text)) && args.iter().enumerate().all(|(j, a)| !a.named() || joined(&a.text) || (j > 0 && !args[j - 1].named() && dir(&args[j - 1].text)))
-}
-
-/// git: a name only as a path or a message, for a command that reads, adds or commits. Paths
-/// are patterns to git (a file named `*` is every file), so a command that changes or throws
-/// away work (`checkout`, `restore`, `reset`, `rm`, `clean`, `mv`, `stash`) takes a name only
-/// with `--literal-pathspecs`.
-fn git(args: &[Word]) -> bool {
-    let mut k = 0;
-    let mut literal = false;
-    while let Some(a) = args.get(k) {
-        let t = a.text.as_str();
-        if a.named() {
-            return false;
-        }
-        match t {
-            "-C" => {
-                k += 2;
-                continue;
-            }
-            "--literal-pathspecs" => literal = true,
-            "--no-pager" | "--no-replace-objects" | "-P" => {}
-            _ if t.starts_with('-') => return false,
-            _ => break,
-        }
-        k += 1;
-    }
-    let Some(command) = args.get(k) else { return true };
-    let rest = &args[k + 1..];
-    let o = |letters, flags: &'static [&'static str], values| Opts { letters, flags, values, ..BARE };
-    let opts = match command.text.as_str() {
-        _ if command.named() => return false,
-        "status" => o("sb", &["--short"], &[]),
-        "log" => o("p", &["--oneline", "--stat", "--follow"], &["-n"]),
-        "diff" => o("", &["--stat", "--cached", "--staged", "--word-diff"], &[]),
-        "show" => o("", &["--stat"], &[]),
-        "blame" | "annotate" | "ls-files" | "shortlog" => o("sn", &[], &[]),
-        "add" => o("vfAu", &[], &[]),
-        // The message may hold a name (`git commit -m "Update %f"`).
-        "commit" => Opts { letters: "av", paths: &["-m"], ..BARE },
-        "checkout" | "restore" | "reset" | "rm" | "clean" | "mv" if literal => o("rfdxXn", &["--cached", "--staged", "--hard"], &[]),
-        _ => return false,
-    };
-    options(&opts, rest, false)
+    !args.iter().any(|a| runs(&a.text)) && args.iter().enumerate().all(|(j, a)| !a.named() || (!a.several() && (joined(&a.text) || (j > 0 && !args[j - 1].named() && dir(&args[j - 1].text)))))
 }
 
 /// Whether a command that a name comes into through a pipe takes it as data alone
@@ -815,9 +800,7 @@ mod tests {
     fn plain_lines_run_at_once() {
         for line in [
             "vim %f", "sh script.sh %f", "python3 tool.py %f", "python3.12 tool.py %f", "perl x.pl %f", "node x.js %f", "deno run x.ts %f", "php x.php %f",
-            "sudo -u bob vim %f", "timeout 30 vim %f", "make -f %f", "make -C %d", "make -C %d test", "make -C %d -j8", "make -j -C %d", "git commit -m \"Update %f\"",
-            "git commit -m make %f", "git log -- %f", "git -C %d status", "git status", "git add %f", "git diff -- %f", "git --literal-pathspecs checkout -- %f",
-            "git --literal-pathspecs clean -fdx %d", "echo \"x %f y\"", "ls %d | sort", "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f",
+            "sudo -u bob vim %f", "timeout 30 vim %f", "~/bin/x %f", "cp %s %d", "cp -t %d %s", "vim small_%f", "echo \"x %f y\"", "ls %d | sort", "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f",
             "flock --shared l vim %f", "flock --timeout 5 l vim %f", "sudo --user=bob vim %f", "vim %f>log", "sort %f 2>err", "ls %d 2>&1 | sort", "vim %f 2>/dev/null",
             "grep sh %f", "grep -r make %d", "grep -f %f x", "rg make %f", "strace -o log vim %f", "exec -a x vim %f", "ls %d | grep sh", "ls %d | sort | uniq", "echo %f || echo no",
             "less %f", "tar czf x.tgz %s", "tar xf %f", "tar -xzf %f", "tar -xf %f -C %d", "unzip %f -d %d", "man %f", "ls %d | nice grep sh", "cat %f | bat -l sh",
@@ -859,11 +842,22 @@ mod tests {
             "zstd --filelist %f", "sort --files0-from %f", "sort --files0-from=%f", "sort --compress-program %f", "file -f %f", "bat --pager %f x", "zip -TT %f x.zip y",
             "tar -I %f -cf x.tgz y", "tar cIf %f x y", "tar --to-command=%f -xf x", "tar -cf x.tar -T %f", "tar cTf %f out.tar", "tar -cTf %f out.tar", "tar -c --files-from=%f -f x.tar",
             "tar %f x", "tar cfz x.tgz %s", "open -a %f x", "open -na %f", "cp -t %d -S x %f",
-            // git: paths are patterns; a command that changes or throws away work, only literal.
+            // git and make run what the folder holds (`.git/config`'s `core.fsmonitor`, a
+            // Makefile): with a name they ask, wherever the name stands.
+            "make -f %f", "make -C %d", "make -C %d test", "make -C %d -j8", "make -j -C %d", "git commit -m \"Update %f\"", "git commit -m make %f", "git log -- %f",
+            "git -C %d status", "git add %f", "git diff -- %f", "git --literal-pathspecs checkout -- %f", "git --literal-pathspecs clean -fdx %d", "git -C %f/%d log",
             "git checkout %f", "git checkout -- %f", "git restore %f", "git reset %f", "git rm %f", "git clean -fdx %d", "git mv %f x", "git stash push -- %f", "git -c %f log",
             "git config core.pager %f", "git grep -O %f x", "git rebase -x %f", "git difftool -x %f", "git submodule foreach %f", "git log --ext-diff %f",
             // make: a name as a target or a variable.
-            "make %f", "make X=%f", "strace make %f", "make -C %d %f",
+            "make %f", "make X=%f", "strace make %f", "make -C %d %f", "make --file=%f", "make -f %s", "make -C %s",
+            // `%s` is one word per marked file: as an option's value, a joined value or a
+            // redirection's target, the second would be a word of its own (`foot -D %s` with
+            // a `run.sh` marked runs it).
+            "foot -D %s", "kitty -d %s", "wezterm start --cwd %s", "foot --working-directory=%s", "sort -o %s x", "tar cf %s x", "tar czf %s", "tar -xf x -C %s",
+            "unzip x -d %s", "grep -f %s x", "cp -t %s x", "mv -t %s x", "sort --output=%s x", "vim %f > %s", "sort < %s", "echo x >> %s", "open -na WezTerm --args start --cwd %s",
+            "cp %f -t%s", "git -C %s status",
+            // `~` in quotes is no home folder: `"~/bin/x"` is `./~/bin/x`, in the folder.
+            "\"~/bin/x\" %f", "'~'/bin/x %f", "\"~/\"* %f", "vim \"~/\"*",
             // Wrappers.
             "firejail sh -c %f", "chronic xargs vim %f", "nice sh -c %f", "sudo -s %f", "sudo -i %f", "sudo -X vim %f", "sudo %f", "env %f", "env -S %f", "env X=%f vim",
             "timeout %f vim", "flock -c %f l", "flock %f vim", "nice -n %f vim", "exec -a %f vim",
@@ -893,6 +887,7 @@ mod tests {
             "trap 'sh x' EXIT; echo %f > x", "trap 'sh ./log' 0; ls %f > log", "eval echo hi; vim %f", "set -e; vim %f",
             "! trap 'sh x' EXIT; echo %f > x", "time trap 'sh x' EXIT; echo %f > x", "nice trap 'sh x' EXIT; echo %f > x", "nohup trap 'sh x' EXIT; echo %f > x",
             "if trap 'sh x' EXIT; then echo %f > x; fi", "while trap x 0; do vim %f; done", "PATH=.; vim %f", "x=1; vim %f", "time vim %f", "sudo -u bob eval x; vim %f",
+            "readonly x; vim %f", "declare -x x; vim %f", "typeset x; vim %f", "local x; vim %f", "unset x; vim %f", "unalias vim; vim %f",
             // After a name or in its pipe, a program by its path is not the one known.
             "vim %f; ./echo", "echo %f > x; /tmp/evil/sleep 1", "echo %f | ./sort",
             // A value that reads as an option, or a fixed option after `--`.
@@ -906,11 +901,24 @@ mod tests {
     /// cannot hide what follows.
     #[test]
     fn the_shown_command_hides_nothing() {
-        assert_eq!(visible("vim 'a\nb\u{1b}[2Jc\u{202e}d'"), "vim 'a\\u{a}b\\u{1b}[2Jc\\u{202e}d'");
-        assert_eq!(visible("vim 'ü 日本'"), "vim 'ü 日本'");
-        // A name's own `\u{a}` never looks like an escaped line break.
-        assert_eq!(visible("vim 'a\\u{a}b\nc'"), "vim 'a\\\\u{a}b\\u{a}c'");
-        assert_eq!(visible("vim 'a\u{2028}b\u{2029}c\u{200b}d\u{feff}e\u{e0041}f\u{a0}g\u{e000}'"), "vim 'a\\u{2028}b\\u{2029}c\\u{200b}d\\u{feff}e\\u{e0041}f\\u{a0}g\\u{e000}'");
+        // `vim %f` with the name in its variable.
+        let name = |n: &str| {
+            let line = crate::tools::Line { cmd: "vim \"${COXSWAIN_0}\"".into(), env: vec![("COXSWAIN_0".into(), n.into())], ask: true };
+            shown(&line)
+        };
+        assert_eq!(name("a\nb\u{1b}[2Jc\u{202e}d"), "vim 'a\\u{a}b\\u{1b}[2Jc\\u{202e}d'");
+        assert_eq!(name("ü 日本"), "vim 'ü 日本'");
+        // A name's own `\u{a}` never looks like an escaped line break, and every `\` of a name
+        // shows doubled, so no two names look alike: `\` with a line break, `\\u{a}`, `\u{a}`.
+        assert_eq!(name("a\\u{a}b\nc"), "vim 'a\\\\u{a}b\\u{a}c'");
+        assert_eq!(name("\\\n"), "vim '\\\\\\u{a}'");
+        assert_ne!(name("\\\n"), name("\\\\u{a}"));
+        assert_ne!(name("\\\\u{a}"), name("\\u{a}"));
+        assert_eq!(name("a\\b"), "vim 'a\\\\b'");
+        assert_eq!(name("a\u{2028}b\u{2029}c\u{200b}d\u{feff}e\u{e0041}f\u{a0}g\u{e000}"), "vim 'a\\u{2028}b\\u{2029}c\\u{200b}d\\u{feff}e\\u{e0041}f\\u{a0}g\\u{e000}'");
+        // The entry's own text keeps its `\` (`printf '%s\n'`); only its `\u{` is doubled.
+        let own = crate::tools::Line { cmd: "printf 'a\\n' \"${COXSWAIN_0}\"\n".into(), env: vec![("COXSWAIN_0".into(), "x".into())], ask: true };
+        assert_eq!(shown(&own), "printf 'a\\n' x\\u{a}");
     }
 
     /// The shown line puts each value in once: a name that holds the text of another's
