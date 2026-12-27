@@ -1685,7 +1685,7 @@
     font-weight: bold;
     word-break: break-all;
   }
-  .command {
+  .address.command {
     white-space: pre-wrap;
     max-height: 12em;
   }

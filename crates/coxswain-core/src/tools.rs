@@ -179,6 +179,19 @@ pub enum Quoted {
 /// starts a word making the rest of its line a comment. cmd.exe: only `"…"`, a `^` escaping the
 /// next character outside them. A quote that closes counts as inside.
 pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
+    read_quotes(line, single).0
+}
+
+/// Whether `quoting` follows the whole of `line` as sh reads it: every quote and substitution
+/// closed at its end, nothing escaped there, and no here-document (`<<`) outside quotes, whose
+/// lines `quoting` does not read as sh does.
+pub fn followed(line: &str) -> bool {
+    let (at, closed) = read_quotes(line, true);
+    closed && !line.match_indices("<<").any(|(i, _)| at[i] == Quoted::No)
+}
+
+/// `quoting`, and whether every frame is closed at the end of the line.
+fn read_quotes(line: &str, single: bool) -> (Vec<Quoted>, bool) {
     #[derive(Clone, Copy, PartialEq)]
     enum Frame {
         Plain,
@@ -245,7 +258,8 @@ pub fn quoting(line: &str, single: bool) -> Vec<Quoted> {
             stack.push(Frame::Plain);
         }
     }
-    at
+    let closed = !escaped && stack.len() == 1 && stack[0] == Frame::Plain;
+    (at, closed)
 }
 
 /// `line` (read by sh) with each `placeholder` replaced by `word`, a word quoted by
