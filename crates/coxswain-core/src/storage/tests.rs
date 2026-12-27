@@ -651,8 +651,38 @@ fn an_answer_that_stalls_fails_and_leaves_nothing() {
     let dest = scratch("stall");
     // Ends at the idle limit: a read that waits for ever would hang the test here.
     let res = Client::of(&store).unwrap().get("media", "a.bin", None).unwrap();
-    assert!(download(res, &dest.join("a.bin")).is_err());
+    assert!(download(res, &dest.join("a.bin"), None).is_err());
     std::fs::remove_dir_all(&dest).unwrap();
+}
+
+/// #1842: an answer without a length, from a store that never stops sending, is read only to the
+/// size its listing gave, plus one byte to tell, and refused.
+#[test]
+fn an_answer_without_a_length_is_held_to_the_listed_size() {
+    let dest = scratch("endless-body");
+    let to = dest.join("a.bin");
+    let res = Got { body: Box::new(io::repeat(b'x')), total: None, length: None };
+    let e = download(res, &to, Some(10)).unwrap_err();
+    assert_eq!(e.to_string(), t!("storage.cut_short"));
+    assert!(std::fs::metadata(&to).unwrap().len() <= 11, "no more written than the listed size and one byte");
+    // As listed: kept whole.
+    let ok = dest.join("b.bin");
+    download(Got { body: Box::new(&b"0123456789"[..]), total: None, length: None }, &ok, Some(10)).unwrap();
+    assert_eq!(std::fs::read(&ok).unwrap(), b"0123456789");
+    // A length larger than the listing is held to the listing too.
+    let big = dest.join("c.bin");
+    assert!(download(Got { body: Box::new(io::repeat(b'x')), total: None, length: Some(1 << 40) }, &big, Some(10)).is_err());
+    assert!(std::fs::metadata(&big).unwrap().len() <= 11);
+    std::fs::remove_dir_all(&dest).unwrap();
+}
+
+/// #1842: a key from a listing with `encoding-type=url` is decoded only where two digits of
+/// sixteen follow a `%`: `%+A` is no line feed.
+#[test]
+fn listed_keys_are_decoded_strictly() {
+    assert_eq!(super::decode("a%+Ab"), "a% Ab", "a plus is a space, never part of a %XX");
+    assert_eq!(super::decode("a+b%2Bc%41%4"), "a b+cA%4");
+    assert_eq!(super::decode("caf%C3%A9"), "café");
 }
 
 #[test]

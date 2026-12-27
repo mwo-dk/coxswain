@@ -399,7 +399,8 @@ fn copy_out_in(cfg: &StorageConfig, root: &Path, src: &Path, dest: &Path) -> io:
 /// What a copy fetches: one object, or a folder's objects, each with the folders it lands in.
 #[derive(Debug, PartialEq)]
 enum Plan {
-    Object { key: String, size: u64 },
+    /// `size`: as the store said when asked for its first byte, when it did.
+    Object { key: String, size: Option<u64> },
     Folder { dirs: Vec<String>, files: Vec<(String, String, u64)> },
 }
 
@@ -419,7 +420,7 @@ fn plan(client: &Client, at: &At) -> io::Result<Plan> {
             return Ok(Plan::Folder { dirs: vec![], files: vec![] });
         }
         return match client.get(&at.bucket, &at.key, Some(1)) {
-            Ok(got) => Ok(Plan::Object { key: at.key.clone(), size: got.total.unwrap_or(0) }),
+            Ok(got) => Ok(Plan::Object { key: at.key.clone(), size: got.total }),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Err(io::Error::new(io::ErrorKind::NotFound, t!("storage.gone", "name" => at.key))),
             Err(e) => Err(e),
         };
@@ -498,7 +499,7 @@ fn clash(key: &str) -> io::Error {
 /// The plan's objects written at `to`, Stop looked at before each and inside each.
 fn fetch(client: &Client, bucket: &str, plan: &Plan, to: &Path) -> io::Result<()> {
     match plan {
-        Plan::Object { key, .. } => download(client.get(bucket, key, None)?, to),
+        Plan::Object { key, size } => download(client.get(bucket, key, None)?, to, *size),
         Plan::Folder { dirs, files } => {
             let mut usual = vec![(to.to_path_buf(), made_private(to, true)?.1)];
             for d in dirs {
@@ -506,9 +507,9 @@ fn fetch(client: &Client, bucket: &str, plan: &Plan, to: &Path) -> io::Result<()
                 let p = to.join(d);
                 usual.push((p.clone(), made_private(&p, true)?.1));
             }
-            for (rel, key, _) in files {
+            for (rel, key, size) in files {
                 crate::stop::check()?;
-                download(client.get(bucket, key, None)?, &to.join(rel))?;
+                download(client.get(bucket, key, None)?, &to.join(rel), Some(*size))?;
             }
             // Its owner's only while written; then as a copy from a disk would be.
             for (p, perms) in usual.into_iter().rev() {
@@ -535,16 +536,18 @@ fn made_private(path: &Path, dir: bool) -> io::Result<(Option<std::fs::File>, st
 }
 
 /// The object's bytes written to a new file `to`, all of them or an error: never more than the
-/// answer said it holds.
-fn download(res: Got, to: &Path) -> io::Result<()> {
+/// answer said it holds, nor than `listed`, the size the listing gave it, so an answer without a
+/// length cannot fill the disk.
+fn download(res: Got, to: &Path, listed: Option<u64>) -> io::Result<()> {
     let (f, usual) = made_private(to, false)?;
     let mut f = f.expect("a file was made");
     let mut body = crate::stop::Reader(res.body);
-    let n = match res.length {
-        Some(l) => io::copy(&mut (&mut body).take(l + 1), &mut f)?,
+    let most = [res.length, listed].into_iter().flatten().min();
+    let n = match most {
+        Some(l) => io::copy(&mut (&mut body).take(l.saturating_add(1)), &mut f)?,
         None => io::copy(&mut body, &mut f)?,
     };
-    if res.length.is_some_and(|l| l != n) {
+    if res.length.is_some_and(|l| l != n) || most.is_some_and(|l| n > l) {
         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, t!("storage.cut_short")));
     }
     f.flush()?;
@@ -801,23 +804,9 @@ fn encode(s: &str, slash: bool) -> String {
 }
 
 /// `s` with each `%XX` and `+` (a space) decoded, as S3 sends keys with `encoding-type=url`.
+/// Only two digits of sixteen make a `%XX` (`fs::percent_decode`): `%+A` stays as it is.
 fn decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let hex = b.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (b[i], hex) {
-            (b'+', _) => out.push(b' '),
-            (b'%', Some(v)) => {
-                out.push(v);
-                i += 2;
-            }
-            (c, _) => out.push(c),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8_lossy(&crate::fs::percent_decode(s.replace('+', " ").as_bytes())).into_owned()
 }
 
 /// Query parameters, sorted by name, as `a=b&c=d`.
