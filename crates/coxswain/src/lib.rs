@@ -996,6 +996,21 @@ pub struct App {
     /// The panels' folders and their repositories' `.git`, watched: what changes on disk is
     /// read again.
     watch: coxswain_core::fs::Watch,
+    /// The panels' folders and repositories `watch` was given folders for: they are worked out
+    /// again (the bin read, `.git` looked for) only when these change, not at every tick.
+    /// Last, the bin's own folders, when a panel shows the bin.
+    watch_for: (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>),
+    /// What a panel's title says of its folder that git or the disk must be asked
+    /// (`ui::Place::read`), read on a thread: the folder and what it is.
+    place_tx: mpsc::Sender<(PathBuf, ui::Place)>,
+    place_rx: mpsc::Receiver<(PathBuf, ui::Place)>,
+    /// Tests hold the threads that read a title's facts with it (a write lock).
+    #[cfg(test)]
+    place_hold: Option<Arc<std::sync::RwLock<()>>>,
+    /// git or the disk asked on a key (a switch of branches, a snapshot's diff, a file's
+    /// package), on a thread, one at a time: what the status line says meanwhile, and what
+    /// comes of it.
+    later: Option<(String, mpsc::Receiver<Later>)>,
     /// Space, put aside while View, Edit or Delete has a file of it: back when that is done,
     /// without the file if it went.
     space_back: Option<(Box<space::Viewer>, PathBuf)>,
@@ -1014,6 +1029,16 @@ pub struct App {
     /// Under the pack, copy or move dialog's field: that the disk may be short of room to write
     /// into an archive (`archive::short_of_room`). Cleared by each new input dialog.
     input_note: Option<String>,
+}
+
+/// What came of work started on a key and done on a thread (`App::later`).
+enum Later {
+    /// What git said, and what could not be done if it refused (`App::git_said`).
+    Said(String, std::io::Result<String>),
+    /// A snapshot's file against now: the diff to view, none when it is the same.
+    Diff(std::io::Result<Option<PathBuf>>),
+    /// The file asked about, its name, and whether a package has it.
+    Package(PathBuf, String, bool),
 }
 
 /// A file operation on its thread. It says how far it is (the item it is on), then what failed.
@@ -1265,6 +1290,7 @@ impl App {
         let (update_tx, update_rx) = mpsc::channel();
         let (sizes_tx, sizes_rx) = mpsc::channel();
         let (list_tx, list_rx) = mpsc::channel();
+        let (place_tx, place_rx) = mpsc::channel();
         let (search_tx, search_rx) = searcher(index.clone());
         if cfg.check_updates {
             // When it starts, then every hour (a request only once a day): each new version once.
@@ -1365,6 +1391,12 @@ impl App {
             props_rx: None,
             storage_rx: None,
             watch: Default::default(),
+            watch_for: Default::default(),
+            place_tx,
+            place_rx,
+            #[cfg(test)]
+            place_hold: None,
+            later: None,
             space_back: None,
             waiting: Vec::new(),
             folders_said: false,
@@ -1409,6 +1441,56 @@ impl App {
         match (a == Action::Undo).then(|| self.undo.next()).flatten() {
             Some(what) => t!("undo.menu", "what" => what),
             None => a.label(),
+        }
+    }
+
+    /// What `dir`'s title says that git or the disk must be asked (`ui::Place::read`), read on
+    /// a thread: the title goes without it until it comes (`tick`).
+    pub(crate) fn read_place(&self, dir: PathBuf) {
+        let tx = self.place_tx.clone();
+        #[cfg(test)]
+        let hold = self.place_hold.clone();
+        std::thread::spawn(move || {
+            #[cfg(test)]
+            drop(hold.as_ref().map(|h| h.read()));
+            let place = ui::Place::read(&dir);
+            let _ = tx.send((dir, place));
+        });
+    }
+
+    /// `work` on a thread, the status line saying `what` is worked on meanwhile; what comes of
+    /// it is taken up by `poll_later`. One at a time: another waits.
+    fn later(&mut self, what: String, work: impl FnOnce() -> Later + Send + 'static) {
+        if let Some((busy, _)) = &self.later {
+            return self.status = Some(t!("undo.waits", "what" => busy));
+        }
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || tx.send(work()));
+        self.status = Some(t!("status.busy", "what" => what));
+        self.later = Some((what, rx));
+    }
+
+    /// What came of `later`'s work, once it has.
+    fn poll_later(&mut self) {
+        let Some(done) = self.later.as_ref().and_then(|(_, rx)| match rx.try_recv() {
+            Ok(done) => Some(Some(done)),
+            Err(mpsc::TryRecvError::Disconnected) => Some(None),
+            Err(mpsc::TryRecvError::Empty) => None,
+        }) else {
+            return;
+        };
+        let Some((what, _)) = self.later.take() else { return };
+        if self.status.as_deref() == Some(t!("status.busy", "what" => &what).as_str()) {
+            self.status = None;
+        }
+        match done {
+            Some(Later::Said(title, r)) => self.git_said(title, r),
+            Some(Later::Diff(Ok(Some(diff)))) => self.view_or_edit(Action::View, &diff),
+            Some(Later::Diff(Ok(None))) => self.status = Some(t!("zfs.same")),
+            Some(Later::Diff(Err(err))) => self.status = Some(err.to_string()),
+            Some(Later::Package(file, _, true)) => self.cd(self.active, coxswain_core::bsd::path(&file)),
+            Some(Later::Package(_, name, false)) => self.status = Some(t!("pkg.none", "name" => name)),
+            None => {}
         }
     }
 
@@ -3083,11 +3165,8 @@ impl App {
         }
         // A file in a snapshot: what changed in it since, in the viewer.
         if coxswain_core::zfs::in_snapshot(&e.path).is_some() {
-            return match coxswain_core::zfs::diff_file(&e.path) {
-                Ok(Some(diff)) => self.view_or_edit(Action::View, &diff),
-                Ok(None) => self.status = Some(t!("zfs.same")),
-                Err(err) => self.status = Some(err.to_string()),
-            };
+            let path = e.path.clone();
+            return self.later(e.name.clone(), move || Later::Diff(coxswain_core::zfs::diff_file(&path)));
         }
         let dir = self.panel().dir.clone();
         if e.is_exec {
@@ -3164,10 +3243,13 @@ impl App {
         if virtual_list(&self.panel().dir) || coxswain_core::archive::split(&self.panel().dir).is_some() {
             return self.status = Some(t!("pkg.not_here"));
         }
-        match coxswain_core::bsd::package_of(&e.path) {
-            Some(_) => self.cd(self.active, coxswain_core::bsd::path(&e.path)),
-            None => self.status = Some(t!("pkg.none", "name" => e.name)),
-        }
+        // `pkg which` on a thread.
+        let (path, name) = (e.path.clone(), e.name.clone());
+        let what = self.action_label(Action::Package);
+        self.later(what, move || {
+            let has = coxswain_core::bsd::package_of(&path).is_some();
+            Later::Package(path, name, has)
+        });
     }
 
     /// The user flags of the entry under the cursor, to change in a prompt (FreeBSD, macOS).
@@ -4924,10 +5006,13 @@ impl App {
             Prompt::PackConfirm(src, to, pw) if pw == value => self.pack(src, to, Some(pw)),
             Prompt::PackConfirm(..) => self.status = Some(t!("archive.pack_mismatch")),
             Prompt::NewBranch(..) if value.trim().is_empty() => {}
-            // ponytail: git runs on the UI thread; a switch in a huge work tree holds the keys meanwhile.
+            // git on a thread: a switch in a huge work tree takes minutes, and the keys go on.
             Prompt::NewBranch(dir, from) => {
-                let r = coxswain_core::branches::create(&dir, &value, from.as_deref());
-                self.git_said(t!("error.new_branch", "name" => value.trim()), r);
+                let what = self.action_label(Action::NewBranch);
+                self.later(what, move || {
+                    let r = coxswain_core::branches::create(&dir, &value, from.as_deref());
+                    Later::Said(t!("error.new_branch", "name" => value.trim()), r)
+                });
             }
             Prompt::SaveAs => {
                 let dir = self.panel().dir.clone();
@@ -5323,11 +5408,12 @@ impl App {
             },
             Dialog::Viruses(v) => self.viruses_key(v, key.code, ch, esc),
             Dialog::Switch { title, text, dir, entry } => match (key.code, ch) {
-                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
+                // On a thread: a checkout of a big tree takes minutes, and the keys go on.
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.later(title, move || {
                     let r = coxswain_core::branches::switch(&dir, &entry);
                     let branch = coxswain_core::branches::name_of(&entry);
-                    self.git_said(t!("error.switch", "branch" => branch), r);
-                }
+                    Later::Said(t!("error.switch", "branch" => branch), r)
+                }),
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
                 _ => self.dialog = Some(Dialog::Switch { title, text, dir, entry }),
             },
@@ -6033,14 +6119,21 @@ impl App {
     /// What changed on disk, once it has settled: a panel whose folder changed is read again
     /// (the cursor stays on its name), and git's line when anything did, its `.git` too.
     fn follow_disk(&mut self) {
-        let mut want: Vec<PathBuf> = self.panels.iter().map(|p| p.dir.clone()).collect();
-        // A panel in the bin follows the bin's own folders.
-        let bin_dirs = if self.panels.iter().any(|p| coxswain_core::bin::is_bin(&p.dir)) { coxswain_core::bin::summary().watch } else { vec![] };
-        want.extend(bin_dirs.iter().cloned());
-        // Jujutsu's operation heads change with every jj command.
-        want.extend(self.panels.iter().filter_map(|p| p.git.as_ref()).flat_map(|g| [g.root.join(".git"), g.root.join(".hg/store"), g.root.join(".jj/repo/op_heads/heads")]).filter(|g| g.is_dir()));
-        want.dedup();
-        self.watch.set(want);
+        // Worked out again only for other folders or repositories: the bin is read and `.git`
+        // looked for once per folder, not at every tick.
+        let dirs: Vec<PathBuf> = self.panels.iter().map(|p| p.dir.clone()).collect();
+        let roots: Vec<PathBuf> = self.panels.iter().filter_map(|p| p.git.as_ref()).map(|g| g.root.clone()).collect();
+        if self.watch_for.0 != dirs || self.watch_for.1 != roots {
+            let mut want = dirs.clone();
+            // A panel in the bin follows the bin's own folders.
+            let bin_dirs = if dirs.iter().any(|d| coxswain_core::bin::is_bin(d)) { coxswain_core::bin::summary().watch } else { vec![] };
+            want.extend(bin_dirs.iter().cloned());
+            // Jujutsu's operation heads change with every jj command.
+            want.extend(roots.iter().flat_map(|r| [r.join(".git"), r.join(".hg/store"), r.join(".jj/repo/op_heads/heads")]).filter(|g| g.is_dir()));
+            want.dedup();
+            self.watch.set(want);
+            self.watch_for = (dirs, roots, bin_dirs);
+        }
         let paths = self.watch.changed();
         if paths.is_empty() {
             return;
@@ -6049,7 +6142,8 @@ impl App {
         let sides = git_sides(&self.panels, &paths);
         for (side, stale) in stale.into_iter().enumerate() {
             let dir = &self.panels[side].dir;
-            let in_bin = coxswain_core::bin::is_bin(dir) && !coxswain_core::fs::changed_dirs(&bin_dirs, &paths).is_empty();
+            let bin_dirs = &self.watch_for.2;
+            let in_bin = !bin_dirs.is_empty() && coxswain_core::bin::is_bin(dir) && !coxswain_core::fs::changed_dirs(bin_dirs, &paths).is_empty();
             let reread = in_bin || !coxswain_core::fs::changed_dirs(std::slice::from_ref(dir), &paths).is_empty();
             if reread {
                 self.load(side, None);
@@ -6130,6 +6224,12 @@ impl App {
     fn tick(&mut self, last_state: &mut State) {
         self.poll_saving();
         self.poll_folders();
+        self.poll_later();
+        while let Ok((dir, place)) = self.place_rx.try_recv() {
+            for p in self.panels.iter_mut().filter(|p| p.place.as_ref().is_some_and(|(d, _)| *d == dir)) {
+                p.place = Some((dir.clone(), place.clone()));
+            }
+        }
         if let Some(Dialog::Replace(v)) = &mut self.dialog
             && let Some(done) = v.poll()
         {
@@ -8270,6 +8370,63 @@ mod tests {
         app.git_busy.lock().unwrap().insert(d.join("a"), false);
         app.refresh_git(&[0]);
         assert_eq!(app.git_busy.lock().unwrap().get(&d.join("a")), Some(&true));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A panel's title reads nothing while it draws: inside an archive the badge (read-only or
+    /// not, a container image's tag) comes from a thread, and the frame drawn while that
+    /// thread is held shows the folder alone; once it comes, the badge.
+    #[test]
+    fn a_title_badge_is_read_on_a_thread() {
+        let d = crate::test_dir("badge");
+        std::fs::write(d.join("a.txt"), "a").unwrap();
+        coxswain_core::archive::create(&d.join("pack.zip"), &[d.join("a.txt")]).unwrap();
+        let mut app = app(d.clone(), d.clone());
+        let hold = Arc::new(std::sync::RwLock::new(()));
+        let held = hold.write().unwrap();
+        app.place_hold = Some(hold.clone());
+        app.cd(0, d.join("pack.zip"));
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        let screen = |term: &ratatui::Terminal<ratatui::backend::TestBackend>| term.backend().buffer().content.iter().map(|c| c.symbol()).collect::<String>();
+        let badge = format!("[{}]", t!("archive.badge"));
+        term.draw(|f| ui::draw(f, &mut app)).unwrap();
+        assert!(matches!(app.panels[0].place, Some((_, ui::Place::Archive(false, None)))), "drawn before it was read");
+        assert!(!screen(&term).contains(&badge));
+        drop(held);
+        let (dir, place) = app.place_rx.recv_timeout(coxswain_core::test_limit(Duration::from_secs(10))).unwrap();
+        app.place_tx.send((dir, place)).unwrap();
+        let mut state = app.index.state();
+        app.tick(&mut state);
+        term.draw(|f| ui::draw(f, &mut app)).unwrap();
+        assert!(screen(&term).contains(&badge), "{}", screen(&term));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A branch switched to runs git on a thread: the key returns at once, the status line
+    /// says it is worked on, and what git said comes afterwards.
+    #[test]
+    fn a_branch_switch_runs_on_a_thread() {
+        let d = crate::test_dir("switch");
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&d).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap().status.success(), "git {args:?}");
+        git(&["init", "-q", "-b", "main"]);
+        std::fs::write(d.join("a.txt"), "a").unwrap();
+        git(&["add", "a.txt"]);
+        git(&["-c", "user.name=A", "-c", "user.email=a@example.org", "commit", "-qm", "one"]);
+        git(&["branch", "other"]);
+        let mut app = app(d.clone(), d.clone());
+        let list = history::path_of(&d, history::View::Branches);
+        app.dialog = Some(Dialog::Switch { title: t!("action.switch_branch"), text: String::new(), dir: list, entry: "other".into() });
+        app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
+        assert!(app.later.is_some(), "git runs on a thread");
+        assert_eq!(app.status, Some(t!("status.busy", "what" => t!("action.switch_branch"))));
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
+        while app.later.is_some() {
+            assert!(Instant::now() < end, "the switch never ended");
+            std::thread::sleep(Duration::from_millis(5));
+            app.poll_later();
+        }
+        assert!(app.dialog.is_none(), "git refused: {:?}", app.status);
+        assert_eq!(std::fs::read_to_string(d.join(".git/HEAD")).unwrap().trim(), "ref: refs/heads/other");
         let _ = std::fs::remove_dir_all(d);
     }
 
