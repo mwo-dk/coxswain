@@ -3928,12 +3928,10 @@ mod tests {
             }
         }
         let named: std::collections::BTreeSet<String> = ON_THE_MAIN_THREAD.iter().map(|n| n.to_string()).collect();
-        for c in plain.difference(&named) {
-            panic!("{c} runs on the main thread: make it `async` with its disk work in `blocking`, or name it in ON_THE_MAIN_THREAD if it only reads memory");
-        }
-        for c in named.difference(&plain) {
-            panic!("{c} is named in ON_THE_MAIN_THREAD but is not a plain command");
-        }
+        let unnamed: Vec<_> = plain.difference(&named).collect();
+        assert!(unnamed.is_empty(), "{unnamed:?} run on the main thread: make each `async` with its disk work in `blocking`, or name it in ON_THE_MAIN_THREAD if it only reads memory");
+        let stale: Vec<_> = named.difference(&plain).collect();
+        assert!(stale.is_empty(), "{stale:?} named in ON_THE_MAIN_THREAD but not plain commands");
     }
 
     /// Every command the page can call is either refused in pick mode or named here as one that
