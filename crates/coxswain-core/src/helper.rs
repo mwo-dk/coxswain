@@ -382,6 +382,12 @@ impl Waiting {
     }
 }
 
+/// Each test helper's queue of connections that have not said hello, by its folder: a test
+/// waits until the helper has taken a connection in, which the connect returning does not prove
+/// (the accept comes later, in an order the system does not promise, #1944).
+#[cfg(test)]
+static TAKEN_IN: Mutex<Vec<(PathBuf, Waiting)>> = Mutex::new(Vec::new());
+
 /// One connection that has not said hello yet, out of the queue when it says hello or ends.
 struct Ungreeted(u64, Waiting);
 
@@ -637,6 +643,8 @@ fn serve_in(
             text_roots.clone(),
         );
         let ungreeted = Waiting::default();
+        #[cfg(test)]
+        TAKEN_IN.lock().unwrap().push((dir.to_path_buf(), ungreeted.clone()));
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let stream = match stream {
@@ -2485,6 +2493,16 @@ mod tests {
         }
     }
 
+    /// How many connections the helper serving `dir` holds that have not said hello.
+    fn ungreeted_in(dir: &Path) -> usize {
+        TAKEN_IN
+            .lock()
+            .unwrap()
+            .iter()
+            .rfind(|(d, _)| d == dir)
+            .map_or(0, |(_, w)| w.0.lock().unwrap().1.len())
+    }
+
     /// Places for connections that have not said hello are full of strangers: an app still comes
     /// in, says hello and is answered, and the stranger waiting longest is closed for it while
     /// the others wait on; an app that said hello holds no place (#1804).
@@ -2504,8 +2522,19 @@ mod tests {
                 },
             )
         };
-        let strangers: Vec<TcpStream> =
-            (0..UNGREETED_MOST).map(|_| TcpStream::connect(at).unwrap()).collect();
+        // Each taken in before the next connects, so the helper's queue holds them in this
+        // order and is full when the app comes: a connect returning promises neither (#1944).
+        let strangers: Vec<TcpStream> = (0..UNGREETED_MOST)
+            .map(|i| {
+                let s = TcpStream::connect_timeout(&at, crate::test_limit(Duration::from_secs(5))).unwrap();
+                let wait = Instant::now();
+                while ungreeted_in(&dir) <= i {
+                    assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(5)), "stranger {i} not taken in");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                s
+            })
+            .collect();
         // A stranger the helper has taken in is closed by nothing but the helper.
         let open = |s: &TcpStream| {
             let mut buf = [0u8; 1];
