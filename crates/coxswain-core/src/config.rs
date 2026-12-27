@@ -217,8 +217,15 @@ actions! {
     TogglePanels = "toggle_panels", "Panels on/off", Panels, ["Ctrl+O"];
     NewTab = "new_tab", "New tab", Panels, ["Ctrl+T"];
     CloseTab = "close_tab", "Close tab", Panels, ["Ctrl+W"];
-    NextTab = "next_tab", "Next tab", Panels, ["Ctrl+Tab"];
-    PrevTab = "prev_tab", "Previous tab", Panels, ["Ctrl+Shift+Tab"];
+    // Alt+PageDown and Alt+PageUp too: most terminals send Ctrl+Tab as a plain Tab.
+    NextTab = "next_tab", "Next tab", Panels, ["Ctrl+Tab", "Alt+PageDown"];
+    PrevTab = "prev_tab", "Previous tab", Panels, ["Ctrl+Shift+Tab", "Alt+PageUp"];
+    // The tab shown one place along its tab line (`panel_tabs`): free in both apps, beside
+    // next and previous. Ctrl+Shift+PageUp is the terminals' own tab move.
+    MoveTabLeft = "move_tab_left", "Move tab left", Panels, ["Alt+Shift+PageUp"];
+    MoveTabRight = "move_tab_right", "Move tab right", Panels, ["Alt+Shift+PageDown"];
+    // To the other panel's tabs: from the action menu and F9, no key of its own.
+    MoveTabOther = "move_tab_other", "Move tab to the other panel", Panels, [];
     ToggleView = "toggle_view", "Details/columns/thumbnails", Panels, ["Alt+V"];
     ToggleSidebar = "toggle_sidebar", "Sidebar", Panels, ["Ctrl+B"];
     SortName = "sort_name", "Sort by name", Panels, ["Ctrl+F3"];
@@ -420,7 +427,7 @@ impl Action {
         use Action::*;
         matches!(
             self,
-            NewTab | CloseTab | NextTab | PrevTab | TogglePreview | FocusPreview | ToggleView | ToggleSidebar | EditPath | BatchRename | Tag | Notes | Back | Forward
+            TogglePreview | FocusPreview | ToggleView | ToggleSidebar | EditPath | BatchRename | Tag | Notes
                 | ClipCopy | ClipCut | Paste | Columns | Duplicates
         )
     }

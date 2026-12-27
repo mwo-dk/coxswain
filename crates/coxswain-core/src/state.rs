@@ -17,6 +17,9 @@ pub struct FavoriteGroup {
 pub struct AppState {
     /// Tabs, splits and view modes. Owned by the GUI; opaque here.
     pub session: serde_json::Value,
+    /// The terminal app's tabs (`panel_tabs`): only while a side has more than one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal_tabs: Option<crate::panel_tabs::Saved>,
     pub favorites: Vec<FavoriteGroup>,
     /// Path -> tag color name.
     pub tags: BTreeMap<PathBuf, String>,
@@ -73,6 +76,7 @@ impl Default for AppState {
     fn default() -> Self {
         AppState {
             session: serde_json::Value::Null,
+            terminal_tabs: None,
             // Named in the language in use when the state is first created.
             favorites: vec![FavoriteGroup {
                 name: crate::t!("state.favourites"),

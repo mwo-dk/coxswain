@@ -156,6 +156,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let status_h = status_text(app).map_or(1, |s| wrap(&s, f.area().width as usize).len().clamp(1, 4)) as u16;
     let [main, cmd, keys] = Layout::vertical([Constraint::Min(0), Constraint::Length(status_h), Constraint::Length(1)]).areas(f.area());
     let [l, r] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(main);
+    let (l, r) = (tab_line(f, app, 0, l), tab_line(f, app, 1, r));
     app.areas = [l, r];
     panel(f, app, 0, l);
     panel(f, app, 1, r);
@@ -201,6 +202,51 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             cell.set_symbol(if clean.is_empty() { " " } else { &clean });
         }
     }
+}
+
+/// The name a tab goes by: its folder's last part, the whole path at a top folder.
+pub fn tab_name(dir: &std::path::Path) -> String {
+    dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// A side with more than one tab: its tab line, ` 1 rocket │ 2 src `, the one shown in the
+/// theme's `tab_active` colours, the others in `tab`, each cut to share the width. The rest of
+/// `area` is the panel's. With one tab nothing is drawn: the panel is as it always was.
+fn tab_line(f: &mut Frame, app: &mut App, side: usize, area: Rect) -> Rect {
+    let (dirs, active) = app.tab_dirs(side);
+    if dirs.len() < 2 || area.height < 8 {
+        app.tab_hits[side] = None;
+        return area;
+    }
+    let t = &app.theme;
+    let (on, off) = (sty(&t.tab_active), sty(&t.tab));
+    let border = sty(&t.border).bg(sty(&t.panel).bg.unwrap_or(Color::Reset));
+    let n = dirs.len();
+    // Each tab its share, " 9 name ", and a bar between.
+    let share = (usize::from(area.width).saturating_sub(n - 1) / n).max(4);
+    let mut spans = vec![];
+    let mut hits = vec![];
+    let mut x = area.x;
+    for (i, d) in dirs.iter().enumerate() {
+        let label = format!(" {} {} ", i + 1, tab_name(d));
+        let w = label.width().min(share);
+        if usize::from(x - area.x) + w > usize::from(area.width) {
+            break;
+        }
+        let text = if label.width() > w { format!("{} ", fit(label.trim_end(), w - 1).trim_end()) } else { label };
+        let text = fit(&text, w);
+        spans.push(Span::styled(text, if i == active { on } else { off }));
+        hits.push((x, x + w as u16));
+        x += w as u16;
+        if i + 1 < n && x < area.x + area.width {
+            spans.push(Span::styled("│", border));
+            x += 1;
+        }
+    }
+    let row = Rect { height: 1, ..area };
+    f.render_widget(Paragraph::new(Line::from(spans)).style(sty(&t.panel)), row);
+    app.tab_hits[side] = Some((row, hits));
+    Rect { y: area.y + 1, height: area.height - 1, ..area }
 }
 
 /// What a panel's folder is, as its title's badge says: read from the disk once per folder.
