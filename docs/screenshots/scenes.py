@@ -545,9 +545,16 @@ scene("tui-neural-networks.png", args=["/home/demo/projects/vision/rocket-vision
 scene("tui-local-models-f3.png", args=["/home/demo/Downloads/llama-3.2-3b-q4.gguf", "/home/demo"], setup=mk_gguf(),
       keys=["wait:1", "F3", "wait:2", "BTab", "Right", "Tab", "Right", "Down", "Right", "wait:1"])
 
+# ---- tabs in each panel (#1899): three on the left (src shown), two on the right
+scene("tui-tabs.png", keys=["wait:1", "C-t", "type:cd src", "Enter", "wait:0.5", "C-t", "type:cd /home/demo/Documents", "Enter", "wait:0.5",
+                           "Tab", "C-t", "type:cd Music", "Enter", "wait:0.5", "Tab", "M-PPage", "wait:1"])
+
 # ---- GIFs: the first frame is saved beside as <name>.png
 scene("copy.gif", args=["/home/demo/Documents", "/home/demo/Backups"], record=5.5, setup=keep("Backups"),
       pre=["Down*12"], keys=["wait:0.5", "IC", "IC", "IC", "wait:0.5", "F5", "wait:1", "Enter", "wait:1.5"], size=(100, 22))
+scene("panels-tabs-terminal.gif", record=7.5, size=(100, 22),
+      keys=["wait:0.6", "C-t", "wait:0.7", "type:cd src", "Enter", "wait:0.8", "M-PPage", "wait:0.8", "M-NPage", "wait:0.8",
+            "M-S-PPage", "wait:0.9", "C-w", "wait:1"])
 scene("branches.gif", args=["/home/demo/projects/rocket", "/home/demo/projects/website"], record=6.5,
       keys=["wait:0.5", "M-b", "Down", "wait:0.5", "Enter", "wait:0.5", "Down", "Enter", "wait:1"], size=(100, 19))
 

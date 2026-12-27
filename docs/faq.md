@@ -83,7 +83,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 
 - **Can I run vim, less or ssh from the command line?** In the terminal app yes; in the desktop app no, commands get no input and their output is collected. [Answer](commands/command-line.md#can-i-run-vim-less-ssh-or-sudo-from-the-command-line)
 - **The output flashed by in the terminal app. Where is it?** Ctrl+O shows the terminal with the last output; wait = true in the user menu holds it. [Answer](commands/command-line.md#the-output-flashed-by-in-the-terminal-app-where-is-it)
-- **Why does cd - not work?** cd takes a folder; use Alt+Left (Back) in the desktop app. [Answer](commands/command-line.md#why-does-cd---not-work)
+- **Why does cd - not work?** cd takes a folder; use Alt+Left (Back), in both apps. [Answer](commands/command-line.md#why-does-cd---not-work)
 - **Where did the git entries of F2 go?** Git is built in: Ctrl+G for a file's history and diffs, Alt+B for branches, the git line for status; git status stays in F2 inside a repository. [Answer](commands/user-menu.md#where-did-the-git-entries-go)
 - **My user-menu entries replaced the built-in ones. How do I keep both?** Your [[user_menu]] replaces the whole list; F2, + writes them into config.toml commented out. [Answer](commands/user-menu.md#my-entries-replaced-the-built-in-ones-how-do-i-keep-both)
 - **Why is Open a terminal here not in F2?** No terminal was found, or there is no desktop (console, ssh), or it is Termux; set $TERMINAL. [Answer](commands/user-menu.md#why-is-open-a-terminal-here-not-in-my-menu)
@@ -274,7 +274,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 
 ## Reference
 
-- **What can the terminal app not do, and why?** No preview pane, tabs, sidebar, tags, clipboard, batch rename or duplicates: a terminal cannot draw them or has no room; their keys say "is available in the desktop app". [Answer](reference/terminal-app.md#what-only-the-desktop-app-has)
+- **What can the terminal app not do, and why?** No preview pane, sidebar, tags, clipboard, batch rename or duplicates: a terminal cannot draw them or has no room; their keys say "is available in the desktop app". [Answer](reference/terminal-app.md#what-only-the-desktop-app-has)
 - **How do I turn on search by meaning without the desktop app?** `coxswain --meaning on` or `coxswain --setup-search`, then Find: files found by meaning are under *About this*. [Answer](reference/terminal-app.md#how-do-i-turn-on-search-by-meaning-without-the-desktop-app)
 - **How do I find out which version I have?** `coxswain --version`, or the title of Help (F1) and the window title in the desktop app. [Answer](reference/command-line-flags.md#how-do-i-find-out-which-version-i-have)
 - **I edited config.toml and nothing changed.** Both apps read it at start (the desktop app also after Settings); restart, and `[search]` needs a new helper. [Answer](reference/configuration.md#i-edited-configtoml-and-nothing-changed)

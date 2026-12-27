@@ -22,7 +22,7 @@ Every key here is a default. Each one can be changed in `config.toml` under `[ke
 | [Quick search](quick-search.md) | Typing letters (desktop app) or **Alt+letter** jumps to a name in the panel; **Ctrl+K** is the command line |
 | [Marking files](marking.md) | **Insert**, `+`, `-`, `*`, marking with the mouse, what works on the marks |
 | [Sorting and hidden files](sorting.md) | **Ctrl+F3** to **Ctrl+F6**, sorting by column header, **Alt+.** |
-| [Tabs, back and forward, one pane or two](tabs-and-panes.md) | Tabs, history, **Ctrl+O**, the splitter |
+| [Tabs, back and forward, one pane or two](tabs-and-panes.md) | Tabs in each pane of both apps (**Ctrl+T**, **Alt+PageDown**, moving them), history, **Ctrl+O**, the splitter |
 | [Views: details, columns, thumbnails](views.md) | **Alt+V**, Miller columns, thumbnails, the columns menu, the age chip |
 | [Folder sizes](folder-sizes.md) | Sizes that fill in by themselves, the size of the folder above on `..`, where they come from, measuring again |
 | [Space: where the space goes](space.md) | **Alt+U**: a folder or a drive as a treemap, every file a rectangle by its size and coloured by its kind; the bytes by type, the largest files, zooming, clean-up with Delete |
