@@ -666,9 +666,12 @@ pub(crate) fn mountinfo(text: &[u8]) -> impl Iterator<Item = Mount> + '_ {
     })
 }
 
+/// Mount points, each with its file system's type.
+type MountTable = Vec<(PathBuf, String)>;
+
 thread_local! {
-    /// The mount points of the operation under way (`mounts_once`): `Some(None)` until read.
-    static ONCE: std::cell::RefCell<Option<Option<Vec<PathBuf>>>> = const { std::cell::RefCell::new(None) };
+    /// The mount table of the operation under way (`mounts_once`): `Some(None)` until read.
+    static ONCE: std::cell::RefCell<Option<Option<MountTable>>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(all(test, unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
@@ -695,6 +698,8 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
             ONCE.set(None);
             #[cfg(windows)]
             crate::os_bin::forget();
+            #[cfg(any(all(unix, not(any(target_os = "macos", target_os = "ios"))), all(test, unix)))]
+            crate::xdg_trash::forget();
         }
     }
     if ONCE.with_borrow(Option::is_some) {
@@ -705,14 +710,20 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Every mount point, the kernel's own file systems too, as the freedesktop.org bins are
-/// looked for (`bin::fd::bins`), read once in `mounts_once`.
+/// Every mount point, the kernel's own file systems too, as a put looks for its disk's top
+/// (`fs::put_bin`), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_points() -> Vec<PathBuf> {
+    mount_table().into_iter().map(|(p, _)| p).collect()
+}
+
+/// `mount_points`, each with its file system's type ("" where a test's table names none).
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+pub(crate) fn mount_table() -> Vec<(PathBuf, String)> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
         return m;
     }
-    let m = read_mount_points();
+    let m = read_mount_table();
     ONCE.with_borrow_mut(|o| {
         if let Some(slot @ None) = o {
             *slot = Some(m.clone());
@@ -721,21 +732,48 @@ pub(crate) fn mount_points() -> Vec<PathBuf> {
     m
 }
 
+/// What a file system of type `fstype` is to the bins: the kernel's own (proc, sysfs, cgroup,
+/// an automounter's trigger), which never holds a user's file, so no bin; one reached over the
+/// network or through a user-space program (NFS, SMB, FUSE: rclone, sshfs), whose server may
+/// be gone, so asked with a time limit; or a disk here.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MountKind {
+    Kernel,
+    Remote,
+    Local,
+}
+
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+pub(crate) fn mount_kind(fstype: &str) -> MountKind {
+    const KERNEL: &[&str] = &[
+        "proc", "procfs", "sysfs", "cgroup", "cgroup2", "devpts", "devtmpfs", "devfs", "securityfs", "debugfs", "tracefs", "bpf", "pstore", "mqueue", "hugetlbfs", "configfs", "fusectl", "binfmt_misc", "autofs", "efivarfs", "nsfs", "rpc_pipefs", "selinuxfs", "linprocfs", "linsysfs", "fdescfs", "kernfs", "ptyfs",
+    ];
+    const REMOTE: &[&str] = &["cifs", "smb3", "smbfs", "9p", "afs", "ceph", "glusterfs", "davfs", "ncpfs", "sshfs", "lustre", "gfs2", "ocfs2"];
+    if KERNEL.contains(&fstype) {
+        MountKind::Kernel
+    } else if REMOTE.contains(&fstype) || fstype.starts_with("nfs") || fstype.starts_with("fuse") {
+        MountKind::Remote
+    } else {
+        MountKind::Local
+    }
+}
+
 /// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
 /// (getmntinfo's is shared with other callers), without asking any file system (a
 /// dead network share would hang). None elsewhere.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-fn read_mount_points() -> Vec<PathBuf> {
+fn read_mount_table() -> Vec<(PathBuf, String)> {
     #[cfg(test)]
     {
         READS.set(READS.get() + 1);
         if let Some(t) = TABLE.with_borrow(Clone::clone) {
-            return t;
+            return t.into_iter().map(|p| (p, String::new())).collect();
         }
     }
     #[cfg(target_os = "linux")]
     return mountinfo(&read_mountinfo())
-        .map(|m| m.point)
+        .map(|m| (m.point, m.fstype))
         .collect();
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
     return {
@@ -777,8 +815,8 @@ fn read_mount_points() -> Vec<PathBuf> {
                 .iter()
                 // One with no device named has no bin.
                 .filter(|f| f.f_mntfromname[0] != 0)
-                // SAFETY: the name ends with a NUL inside its array.
-                .map(|f| PathBuf::from(std::ffi::OsStr::from_bytes(unsafe { CStr::from_ptr(f.f_mntonname.as_ptr()) }.to_bytes())))
+                // SAFETY: the names end with a NUL inside their arrays.
+                .map(|f| unsafe { (PathBuf::from(std::ffi::OsStr::from_bytes(CStr::from_ptr(f.f_mntonname.as_ptr()).to_bytes())), CStr::from_ptr(f.f_fstypename.as_ptr()).to_string_lossy().into_owned()) })
                 .collect();
         }
     };

@@ -118,8 +118,12 @@ fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) 
         encode(top.and_then(|t| path.strip_prefix(t).ok()).unwrap_or(&path)),
         crate::clock::now_local("%Y-%m-%dT%H:%M:%S")
     );
-    // The info file is made first and exclusively: it claims the name.
-    for n in crate::fs::name_candidates(&name) {
+    // The info file is made first and exclusively: it claims the name. In one operation, the
+    // names this bin was seen to hold for `name` are not tried again (`NEXT`).
+    let first = next_try(trash, &name);
+    for (k, n) in crate::fs::name_candidates(&name).enumerate().skip(first) {
+        #[cfg(test)]
+        TRIED.set(TRIED.get() + 1);
         if fs::symlink_metadata(files.join(&n)).is_ok() {
             continue;
         }
@@ -128,6 +132,7 @@ fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) 
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             r => r?,
         };
+        tried_up_to(trash, &name, k + 1);
         let mut left = false;
         let moved = f
             .write_all(body.as_bytes())
@@ -145,6 +150,38 @@ fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) 
         };
     }
     unreachable!("some name is free")
+}
+
+thread_local! {
+    /// Per bin and name, the first of its numbered names (`fs::name_candidates`) not yet seen
+    /// taken in the operation under way (`machine::mounts_once`): putting the k-th `index.js`
+    /// of one operation tries one name, not k. A name freed meanwhile is only passed over, for
+    /// a later one that is free: which name an item gets never decides whether it is listed.
+    static NEXT: std::cell::RefCell<std::collections::HashMap<(PathBuf, String), usize>> = std::cell::RefCell::default();
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The names a put tried on this thread.
+    pub(crate) static TRIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn next_try(trash: &Path, name: &str) -> usize {
+    if !crate::machine::in_mounts_once() {
+        return 0;
+    }
+    NEXT.with_borrow(|n| n.get(&(trash.to_path_buf(), name.to_string())).copied().unwrap_or(0))
+}
+
+fn tried_up_to(trash: &Path, name: &str, next: usize) {
+    if crate::machine::in_mounts_once() {
+        NEXT.with_borrow_mut(|n| n.insert((trash.to_path_buf(), name.to_string()), next));
+    }
+}
+
+/// The operation has ended (`machine::mounts_once`): what it learnt of the bins' names goes.
+pub(crate) fn forget() {
+    NEXT.with_borrow_mut(std::collections::HashMap::clear);
 }
 
 /// Put back what `put` moved in under `name` to `path`, where it was: moved back, never over
@@ -217,6 +254,32 @@ mod tests {
 
     fn info(trash: &Path, n: &str) -> String {
         fs::read_to_string(trash.join("info").join(format!("{n}.trashinfo"))).unwrap()
+    }
+
+    /// One operation putting many files of one name tries each name once: the k-th
+    /// `index.js` costs one try, not k (#1819). Every one is in the bin, each under its name.
+    #[test]
+    fn many_puts_of_one_name_in_one_operation_try_each_name_once() {
+        let d = tmp("one-name");
+        let trash = d.join("Trash");
+        let n = 30;
+        TRIED.set(0);
+        crate::machine::mounts_once(|| {
+            for k in 0..n {
+                let f = d.join(format!("p{k}/index.js"));
+                fs::create_dir_all(f.parent().unwrap()).unwrap();
+                fs::write(&f, k.to_string()).unwrap();
+                put_in(&trash, &f, same_fs).unwrap();
+            }
+        });
+        assert_eq!(TRIED.get(), n, "one try each");
+        assert_eq!(fs::read_dir(trash.join("info")).unwrap().count(), n);
+        assert_eq!(fs::read_to_string(trash.join(format!("files/index ({n}).js"))).unwrap(), (n - 1).to_string());
+        // The next operation looks afresh, from the name itself.
+        fs::write(d.join("index.js"), "again").unwrap();
+        TRIED.set(0);
+        crate::machine::mounts_once(|| put_in(&trash, &d.join("index.js"), same_fs)).unwrap();
+        assert_eq!(TRIED.get(), n + 1);
     }
 
     #[test]

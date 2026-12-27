@@ -2827,11 +2827,19 @@ fn set_held(held: &fs::File, to: fs::Permissions) -> io::Result<()> {
 /// no absolute form.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn real_place(path: &Path) -> Option<PathBuf> {
-    let path = std::path::absolute(path).ok()?;
-    Some(match (path.parent().and_then(|d| fs::canonicalize(d).ok()), path.file_name()) {
+    Some(resolved_in(&std::path::absolute(path).ok()?, &mut std::collections::HashMap::new()))
+}
+
+/// `path` with its folder resolved (every link in it followed), its own name kept, so a link is
+/// itself; as it is when its folder cannot be resolved. Each folder resolved once in
+/// `folders`, for a caller that resolves many paths. The one way a bin's place is resolved: the
+/// put's (`real_place`) and undo's (`undo::comparable`).
+pub(crate) fn resolved_in(path: &Path, folders: &mut std::collections::HashMap<PathBuf, Option<PathBuf>>) -> PathBuf {
+    let folder = path.parent().and_then(|d| folders.entry(d.to_path_buf()).or_insert_with(|| fs::canonicalize(d).ok()).clone());
+    match (folder, path.file_name()) {
         (Some(d), Some(n)) => d.join(n),
-        _ => path,
-    })
+        _ => path.to_path_buf(),
+    }
 }
 
 /// The top of the disk `path` (on device `dev`) is on, for its bin: the nearest mount point
@@ -3298,13 +3306,30 @@ thread_local! {
     pub(crate) static PROBED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// `name`, then `stem (2).ext`, `stem (3).ext`, ...
+/// `name`, then `stem (2).ext`, `stem (3).ext`, ... (`numbered`).
 pub(crate) fn name_candidates(name: &str) -> impl Iterator<Item = String> + '_ {
-    let (stem, ext) = match name.rfind('.') {
-        Some(i) if i > 0 => name.split_at(i),
-        _ => (name, ""),
+    std::iter::once(name.to_string()).chain(numbered(name.as_ref(), false).map(|n| n.to_string_lossy().into_owned()))
+}
+
+/// `stem (2).ext`, `stem (3).ext` … for `name`, split at its last dot (one that begins the name
+/// is part of the stem: `.bashrc (2)`); `whole`: the whole name as the stem, as Windows' shell
+/// numbers a folder. As bytes, so a name that is not UTF-8 keeps them. The one way every free
+/// name is made: a copy's, a restore's, a put's, and the names the shell is expected to give.
+pub(crate) fn numbered(name: &std::ffi::OsStr, whole: bool) -> impl Iterator<Item = std::ffi::OsString> + '_ {
+    let p = Path::new(name);
+    let (stem, ext) = match (p.file_stem(), p.extension()) {
+        (Some(s), e) if !whole => (s, e),
+        _ => (name, None),
     };
-    std::iter::once(name.to_string()).chain((2..).map(move |n| format!("{stem} ({n}){ext}")))
+    (2..).map(move |n| {
+        let mut s = stem.to_os_string();
+        s.push(format!(" ({n})"));
+        if let Some(e) = ext {
+            s.push(".");
+            s.push(e);
+        }
+        s
+    })
 }
 
 pub fn mkdir(path: &Path) -> io::Result<()> {

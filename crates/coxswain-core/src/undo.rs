@@ -157,38 +157,168 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
     let gone = || io::Error::new(io::ErrorKind::NotFound, t!("undo.not_in_trash"));
     // ponytail: two trashings of one path within a second are told apart by nothing; the newest
     // listed wins.
+    let item = LISTED.with_borrow_mut(|kept| -> io::Result<Option<Found>> {
+        Ok(match kept {
+            // In an undo (`Listing`): the bins listed once for all its items.
+            Some(listed) => match listed {
+                Some(l) => l.take(&want, since),
+                None => listed.insert(Listed::now()?).take(&want, since),
+            },
+            None => Listed::now()?.take(&want, since),
+        })
+    })?;
+    let item = item.ok_or_else(gone)?;
     #[cfg(not(windows))]
-    return {
-        let want = &want;
-        // Each bin's info files, read only (the bin's own list measures every folder in it).
-        let (info, _) = crate::bin::fd::bins()
-            .into_iter()
-            .flat_map(|b| {
-                let infos = std::fs::read_dir(b.dir.join("info")).into_iter().flatten().flatten();
-                infos.filter_map(move |e| {
-                    let info = e.path();
-                    if info.extension() != Some("trashinfo".as_ref()) {
-                        return None;
-                    }
-                    std::fs::symlink_metadata(b.dir.join("files").join(info.file_stem()?)).ok()?;
-                    let (origin, deleted) = crate::bin::fd::read_info(&info, b.top.as_deref())?;
-                    (deleted >= since && comparable(&origin) == *want).then_some((info, deleted))
-                })
-            })
-            .max_by_key(|(_, deleted)| *deleted)
-            .ok_or_else(gone)?;
-        restore_item(&info, want)
-    };
+    return restore_item(&item, &want);
+    // Never over anything at the place, a link to nothing included.
     #[cfg(windows)]
-    {
-        let item = crate::os_bin::list()?
-            .into_iter()
-            .filter(|i| i.deleted >= since && comparable(&i.parent.join(&i.name)) == want)
-            .max_by_key(|i| i.deleted)
-            .ok_or_else(gone)?;
-        // Never over anything at the place, a link to nothing included.
-        crate::os_bin::restore(&item, &item.name)
+    crate::os_bin::restore(&item, &item.name)
+}
+
+/// What an item found by its place is: its info file on the BSDs and Linux, the shell's entry
+/// on Windows.
+#[cfg(windows)]
+type Found = crate::os_bin::Entry;
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+type Found = PathBuf;
+
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+thread_local! {
+    /// The bins listed for the undo under way on this thread (`Listing`): `Some(None)` until
+    /// the first item found by its place needs them.
+    static LISTED: std::cell::RefCell<Option<Option<Listed>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The bins listed at most once in an undo, however many items it finds by their place: one
+/// listing per item read every info file of every bin (and on Windows asked the shell for the
+/// whole Recycle Bin) for each one. Items another program puts in the bin meanwhile are not
+/// among them, and each found is handed out once.
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+struct Listing;
+
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+impl Listing {
+    fn start() -> Option<Listing> {
+        LISTED.with_borrow_mut(|l| l.is_none().then(|| *l = Some(None))).map(|_| Listing)
     }
+}
+
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+impl Drop for Listing {
+    fn drop(&mut self) {
+        LISTED.set(None);
+    }
+}
+
+/// The bins' items by the place each came from (`comparable`), with when it was deleted.
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+#[derive(Default)]
+struct Listed(HashMap<PathBuf, Vec<(i64, Found)>>);
+
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+impl Listed {
+    /// Every item in the bins now, each folder resolved once.
+    fn now() -> io::Result<Listed> {
+        let mut folders = HashMap::new();
+        let mut listed = Listed::default();
+        #[cfg(test)]
+        LISTINGS.set(LISTINGS.get() + 1);
+        // Each bin's info files, read only (the bin's own list measures every folder in it).
+        #[cfg(not(windows))]
+        for b in crate::bin::fd::bins() {
+            for e in std::fs::read_dir(b.dir.join("info")).into_iter().flatten().flatten() {
+                let info = e.path();
+                if info.extension() != Some("trashinfo".as_ref()) {
+                    continue;
+                }
+                let Some(stem) = info.file_stem() else { continue };
+                if std::fs::symlink_metadata(b.dir.join("files").join(stem)).is_err() {
+                    continue;
+                }
+                let Some((origin, deleted)) = crate::bin::fd::read_info(&info, b.top.as_deref()) else { continue };
+                listed.0.entry(comparable_in(&origin, &mut folders)).or_default().push((deleted, info));
+            }
+        }
+        #[cfg(windows)]
+        for e in crate::os_bin::list()? {
+            let place = comparable_in(&e.parent.join(&e.name), &mut folders);
+            listed.0.entry(place).or_default().push((e.deleted, e));
+        }
+        Ok(listed)
+    }
+
+    /// The newest item from `want` deleted at `since` or later, taken out of the list.
+    fn take(&mut self, want: &Path, since: i64) -> Option<Found> {
+        let all = self.0.get_mut(want)?;
+        let newest = (0..all.len()).filter(|&i| all[i].0 >= since).max_by_key(|&i| all[i].0)?;
+        Some(all.swap_remove(newest).1)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often the bins were listed to find items by their place, on this thread.
+    static LISTINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The freedesktop.org bin's item whose info file is `info` (`<bin>/info/<name>.trashinfo`) put
@@ -245,13 +375,23 @@ fn restore(_path: &Path, _name: &Path, _since: i64) -> io::Result<()> {
     )
 ))]
 fn comparable(p: &Path) -> PathBuf {
-    let p = match (
-        p.parent().and_then(|d| fs::canonicalize(d).ok()),
-        p.file_name(),
-    ) {
-        (Some(d), Some(n)) => d.join(n),
-        _ => p.to_path_buf(),
-    };
+    comparable_in(p, &mut HashMap::new())
+}
+
+/// `comparable`, each folder resolved once in `folders`.
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+fn comparable_in(p: &Path, folders: &mut HashMap<PathBuf, Option<PathBuf>>) -> PathBuf {
+    let p = cfs::resolved_in(p, folders);
     #[cfg(windows)]
     let p = {
         let s = p.to_string_lossy();
@@ -486,6 +626,8 @@ impl Record {
     /// Undo it, the last item first; `at` hears which item is next. What is no longer as the
     /// operation left it is refused, each with a line saying why.
     pub fn undo(&self, mut at: impl FnMut(usize)) -> Undone {
+        #[cfg(any(windows, all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
+        let _listing = Listing::start();
         let mut refused = vec![];
         let mut done = 0;
         // What came back where it was, for the apps to put the cursor on.
@@ -1691,6 +1833,38 @@ mod tests {
         assert_eq!(restore(&f, Path::new(""), i64::MAX).unwrap_err().kind(), io::ErrorKind::NotFound);
         restore(&f, Path::new(""), 0).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "back");
+    }
+
+    /// An undo of many items put in the bin without a name lists the bins once, not once per
+    /// item; two puts of one place come back newest first, each once.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_of_many_unnamed_puts_lists_the_bins_once() {
+        let d = crate::fs::Scratch::named("undo-unnamed-many");
+        let d = fs::canonicalize(&*d).unwrap();
+        let home = crate::xdg_trash::dir().unwrap();
+        crate::xdg_trash::make(&home).unwrap();
+        let files: Vec<PathBuf> = (0..6).map(|i| d.join(format!("f{i}.txt"))).collect();
+        for f in &files {
+            fs::write(f, f.display().to_string()).unwrap();
+            crate::xdg_trash::put_in_bin(&home, f).unwrap();
+        }
+        LISTINGS.set(0);
+        {
+            let _listing = Listing::start();
+            for f in &files {
+                restore(f, Path::new(""), 0).unwrap();
+            }
+            assert!(Listing::start().is_none(), "one listing per undo, not nested");
+        }
+        assert_eq!(LISTINGS.get(), 1);
+        assert!(files.iter().all(|f| fs::read_to_string(f).unwrap() == f.display().to_string()));
+        // Outside an undo, each restore lists afresh.
+        fs::remove_file(&files[0]).unwrap();
+        fs::write(&files[0], "x").unwrap();
+        crate::xdg_trash::put_in_bin(&home, &files[0]).unwrap();
+        restore(&files[0], Path::new(""), 0).unwrap();
+        assert_eq!(LISTINGS.get(), 2);
     }
 
     /// Undo of a delete whose file went to the home bin from another disk: back across, with its
