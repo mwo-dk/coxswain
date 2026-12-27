@@ -59,6 +59,44 @@ export function highlightOff(src, lang) {
   });
 }
 
+/** Highlighting of a preview's chunks of lines on a worker of their own, one at a time, the
+ *  newest first, so a 1 MB line never takes the page's thread (#1823). A chunk no longer `live`
+ *  when its turn comes (scrolled away, its preview gone) is dropped: null. Null too when it has
+ *  no grammar or the worker fails. */
+let chunkWorker = null;
+let chunkBusy = false;
+const chunkJobs = [];
+export function highlightChunk(src, lang, live = () => true) {
+  return new Promise((resolve) => {
+    chunkJobs.push({ src, lang, live, resolve });
+    nextChunk();
+  });
+}
+function nextChunk() {
+  if (chunkBusy) return;
+  let job;
+  while ((job = chunkJobs.pop()) && !job.live()) job.resolve(null);
+  if (!job) return;
+  chunkBusy = true;
+  const done = (v) => {
+    chunkBusy = false;
+    job.resolve(v);
+    nextChunk();
+  };
+  try {
+    chunkWorker ??= new Worker(new URL("./hl.worker.js", import.meta.url), { type: "module" });
+  } catch {
+    return done(null);
+  }
+  chunkWorker.onmessage = (ev) => done(ev.data);
+  chunkWorker.onerror = () => {
+    chunkWorker.terminate();
+    chunkWorker = null;
+    done(null);
+  };
+  chunkWorker.postMessage({ chunk: [job.src, job.lang] });
+}
+
 // ------------------------------------------------------------ fonts
 
 let fontSeq = 0;

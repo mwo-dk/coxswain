@@ -73,10 +73,7 @@ mod boards {
     }
 }
 
-/// The longest text kept from a session: a note is at most 64 KiB.
-const LONGEST: usize = 64 * 1024;
-/// The longest link target.
-const LONGEST_LINK: usize = 2 * 1024;
+use pv::{Budget, LONGEST, LONGEST_LINK};
 /// How deep containers may nest.
 const DEEPEST: usize = 16;
 /// The most bytes of a picture file read to decode it.
@@ -192,40 +189,16 @@ fn part<'a, T>(v: &'a [T], r: &Range<u32>) -> &'a [T] {
     v.get(r.start as usize..r.end as usize).unwrap_or(&[])
 }
 
-/// What one view or chunk may take of the app's memory. A session's ranges may overlap, so a
-/// small arena could otherwise be copied out many times over: past the budget, texts come empty
-/// and lines short.
-struct Budget(std::cell::Cell<usize>);
-
-/// The bytes one view or chunk may take, and the most items of each kind.
-const BUDGET: usize = 32 * 1024 * 1024;
+/// The most items of each kind one view or chunk takes (the bytes: `pv::Budget`).
 const MOST_ITEMS: usize = 100_000;
 
-impl Budget {
-    fn new() -> Budget {
-        Budget(std::cell::Cell::new(BUDGET))
-    }
-    fn take(&self, n: usize) -> bool {
-        let left = self.0.get();
-        self.0.set(left.saturating_sub(n));
-        n <= left
-    }
-}
-
-/// A text of the arena, cut to `most` bytes on a character's edge.
+/// A text of the arena, cut to `most` bytes on a character's edge, within the budget.
 fn text(a: &Arena<'_>, t: &pv::Text<'_>, most: usize, b: &Budget) -> String {
     let s = match t {
         pv::Text::Borrowed(s) => *s,
         pv::Text::Made(r) => a.made.get(r.start as usize..r.end as usize).unwrap_or(""),
     };
-    let mut end = s.len().min(most);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    if !b.take(end + std::mem::size_of::<String>()) {
-        return String::new();
-    }
-    s[..end].to_string()
+    b.text(s, most).to_string()
 }
 
 fn styled(a: &Arena<'_>, r: &Range<u32>, b: &Budget) -> Styled {
