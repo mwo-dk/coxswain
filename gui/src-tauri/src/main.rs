@@ -3276,7 +3276,7 @@ fn user_line(user: usize, dir: &Path, file: Option<&Path>, selected: &[PathBuf],
 #[tauri::command]
 async fn user_ask(user: usize, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
     let line = user_line(user, &dir, file.as_deref(), &selected, &ctx)?;
-    Ok(line.ask.then(|| line.shown()))
+    Ok(line.ask.then(|| coxswain_core::menu_rule::visible(&line.shown())))
 }
 
 /// Run a user-menu entry (expanded) or a script file with the selection as arguments. An entry

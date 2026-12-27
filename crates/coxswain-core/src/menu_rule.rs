@@ -231,8 +231,8 @@ pub fn at_once(line: &str) -> bool {
     let Some(commands) = lex(line) else { return false };
     // A name goes into this command's input, through a pipe.
     let mut fed = false;
-    // A name was in an earlier pipeline, and this pipeline has one.
-    let (mut before, mut this) = (false, false);
+    // An earlier command had a name, in this pipeline or an earlier one.
+    let mut named = false;
     for c in &commands {
         let held = c.words.iter().any(|w| w.held);
         if held && !takes_names(&c.words) {
@@ -242,21 +242,28 @@ pub fn at_once(line: &str) -> bool {
             return false;
         }
         // After a name, any program might read a file it was written into (`echo %f > x; sh x`,
-        // `sort -o x %f; sh x`): only those that read no file follow.
-        if before && !program_at(&c.words).is_some_and(|p| AFTER.contains(&base(&c.words[p].text).as_str())) {
+        // `sort -o x %f; sh x`, `echo %f | tee x | sh x`): only those that read no file follow,
+        // or one that takes what comes in through the pipe as data (`reads_data`).
+        if named && !fed && !program_at(&c.words).is_some_and(|p| AFTER.contains(&base(&c.words[p].text).as_str())) {
             return false;
         }
-        this |= held || fed;
+        named |= held || fed;
         fed = c.piped && (fed || held);
-        if !c.piped {
-            before |= std::mem::take(&mut this);
-        }
     }
     true
 }
 
 /// Programs that may follow a command with a name: they read no file.
 const AFTER: &[&str] = &["echo", "printf", "true", "false", "notify-send", "sleep"];
+
+/// `line` (a command as `Line::shown` gives it) for the dialog that asks first: a control
+/// character or a mark that turns the direction of text (in a name: a line break, an escape
+/// sequence, U+202E) shown as `\u{…}`, so nothing in a name can hide a part of the command.
+pub fn visible(line: &str) -> String {
+    line.chars()
+        .map(|c| if c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{061c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}') { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() })
+        .collect()
+}
 
 /// Words that make a command of their own: no name goes to a program after them.
 const KEYWORDS: &[&str] = &["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function", "in", "!", "[[", "]]", "{", "}", "coproc"];
@@ -780,10 +787,6 @@ fn reads_data(words: &[Word]) -> bool {
     let Some(p) = program_at(words) else { return false };
     let name = base(&words[p].text);
     let args = &words[p + 1..];
-    // A script of the user's reads it (`| sh script.sh`, `| python3 tool.py`).
-    if listed(POSIX_SHELLS, &name) || listed(OTHER_SHELLS, &name) || listed(INTERPRETERS, &name) {
-        return script_first(&name, args);
-    }
     if !listed(PIPE_DATA, &name) || value_runs(&name, args, false) {
         return false;
     }
@@ -808,7 +811,7 @@ mod tests {
             "sudo -u bob vim %f", "timeout 30 vim %f", "make -f %f", "make -C %d", "make -C %d test", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
             "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f", "flock --shared l vim %f", "flock --timeout 5 l vim %f",
             "php x.php %f", "sudo --user=bob vim %f", "vim %f>log", "sort %f 2>err", "ls %d 2>&1 | sort", "vim %f 2>/dev/null", "grep sh %f", "grep -r make %d", "rg make %f",
-            "strace -o log vim %f", "exec -a x vim %f", "ls %d | grep sh", "echo %f | sh script.sh", "ls %d | sort | uniq", "echo %f || echo no", "rg pattern %f",
+            "strace -o log vim %f", "exec -a x vim %f", "ls %d | grep sh", "ls %d | sort | uniq", "echo %f || echo no", "rg pattern %f",
             "less %f", "tar czf x.tgz %s", "tar xf %f", "git log -- %f", "git -C %d status", "git clean -fdx %d", "man %f", "ls %d | cpio -pdm .", "ls %d | nice grep sh",
             "cat %f | bat -l sh", "git commit -m make %f", "ls %d | nice -n 5 sort", "ls %d | cut -d . -f 1", "ls %d | awk -F . '{print $1}'", "ls %d | tr . _", "sha256sum -- %f",
             "zip -r marked.zip %s", "nohup wezterm start --cwd %d >/dev/null 2>&1 &", "nohup foot --app-id x --working-directory=%d >/dev/null 2>&1 &", "open -a Terminal %d",
@@ -842,7 +845,7 @@ mod tests {
             "sed \"s/x/%f/\" file", "sed -e %f file", "sed -f %f file", "sed --expr=%f file", "awk %f file", "awk -e %f file", "awk \"{print %f}\" file", "julia -t 4 %f",
             "node -C dev %f", "php --define x=1 %f", "osascript -s h %f", "bash +o posix x %f", "fish -C 'echo hi' %f", "Rscript -e %f", "r %f", "*.sh %f", "./x* %f",
             // After a name, only a program that reads no file (`sort -o x %f; sh x`).
-            "sort -o x %f; sh x", "uniq %f out; sh out", "xxd %f out; sh out", "ls %d | cpio -o > a; sh a", "cp %f %f.bak; vim %f", "cd %d && make", "echo %f || sh -c 'echo no'",
+            "echo %f > x | sh x", "echo %f | tee x | sh x", "echo %f | sh script.sh", "ls %d | python3 tool.py", "sort -o x %f; sh x", "uniq %f out; sh out", "xxd %f out; sh out", "ls %d | cpio -o > a; sh a", "cp %f %f.bak; vim %f", "cd %d && make", "echo %f || sh -c 'echo no'",
             // A name as an option's value, for a program whose options are not all known.
             "kak -e %f", "feh --action %f x", "feh --action=%f x", "mpv --script=%f x", "mpv --input-conf %f x", "zathura -x %f x", "subl --command %f", "gimp -b %f",
             "vlc --lua-config %f", "emacs -nw %f", "mpv --sub-file=%f x", "vim -x%f",
@@ -861,6 +864,14 @@ mod tests {
         ] {
             assert!(!at_once(line), "{line}");
         }
+    }
+
+    /// The dialog shows every character of a name: a line break, an escape or a direction mark
+    /// cannot hide what follows.
+    #[test]
+    fn the_shown_command_hides_nothing() {
+        assert_eq!(visible("vim 'a\nb\u{1b}[2Jc\u{202e}d'"), "vim 'a\\u{a}b\\u{1b}[2Jc\\u{202e}d'");
+        assert_eq!(visible("vim 'ü 日本'"), "vim 'ü 日本'");
     }
 
     /// Lines with no name at all run at once, whatever they run: the user wrote all of it.
