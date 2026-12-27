@@ -1,0 +1,1 @@
+| **A dropped file with a Latin-1 name is taken.** A `file:///…/caf%E9.txt` dragged in from another program is no longer refused for a name that is not UTF-8; and a stray `%+A` in a draw.io diagram or a model mirror login is left as it is, not turned into a line feed. | [Drag and drop](files/drag-and-drop.md) |

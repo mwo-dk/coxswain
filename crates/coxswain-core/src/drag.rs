@@ -248,7 +248,7 @@ mod tests {
         d
     }
 
-    /// Past what a run's drags may keep, the earliest go first and the latest stay.
+    /// A Latin-1 file name in a dropped link is kept as its bytes, not refused.
     #[cfg(unix)]
     #[test]
     fn a_latin1_name_in_a_dropped_link_stays_its_bytes() {
@@ -256,6 +256,7 @@ mod tests {
         assert_eq!(decoded_path("/a/caf%E9.txt").as_os_str().as_bytes(), b"/a/caf\xE9.txt");
     }
 
+    /// Past what a run's drags may keep, the earliest go first and the latest stay.
     #[test]
     fn a_runs_drags_keep_at_most_their_room() {
         let d = scratch("drag-room");
