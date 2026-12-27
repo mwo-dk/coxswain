@@ -716,8 +716,8 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// Every mount point, the kernel's own file systems too, with its file system's type and what
-/// tells this mount from another made at the same point since (Linux's mount id, the BSDs'
-/// source; "" where a test's table names none), read once in `mounts_once`.
+/// tells this mount from another made at the same point since (Linux's mount id with its
+/// source, as ids are given out again; the BSDs' source; "" where a test's table names none), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn mount_table() -> Vec<(PathBuf, String, String)> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
@@ -758,7 +758,7 @@ fn read_mount_table() -> Vec<(PathBuf, String, String)> {
     }
     #[cfg(target_os = "linux")]
     return mountinfo(&read_mountinfo())
-        .map(|m| (m.point, m.fstype, m.id.to_string()))
+        .map(|m| (m.point, m.fstype, format!("{} {}", m.id, m.source)))
         .collect();
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
     return {

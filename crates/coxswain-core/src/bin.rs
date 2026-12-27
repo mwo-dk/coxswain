@@ -687,12 +687,14 @@ pub(crate) mod fd {
     /// The tops of the disks on this machine (`.0`) and the far ones (`.1`: NFS, SMB, FUSE;
     /// `machine::is_network`), whose bins are looked at under a time limit (`Far`). A top
     /// mounted more than once (one disk mounted over another) is far when any of its mounts is,
-    /// as a look at it may reach that one; each top once, with its last mount's identity, the
-    /// one in sight.
+    /// as a look at it may reach that one, and so is one mounted under a far disk, reached
+    /// through it; each top once, with its last mount's identity, the one in sight.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
     pub(crate) fn split_far(tops: Vec<(PathBuf, String, String)>) -> (Vec<PathBuf>, Vec<FarTop>) {
         let far_points: std::collections::HashSet<PathBuf> = tops.iter().filter(|t| crate::machine::is_network(&t.1)).map(|t| t.0.clone()).collect();
+        // A disk mounted under a far one is reached through it: far too.
+        let far_points: std::collections::HashSet<PathBuf> = tops.iter().map(|t| t.0.clone()).filter(|p| far_points.iter().any(|f| p.starts_with(f))).collect();
         let (mut near, mut far): (Vec<PathBuf>, Vec<FarTop>) = (vec![], vec![]);
         for (top, _, id) in tops {
             if far_points.contains(&top) {
@@ -717,9 +719,14 @@ pub(crate) mod fd {
     /// listing this wait once, not each time.
     pub(crate) const FAR_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
+    /// How long a far disk whose last look answered, but after its deadline (a slow share, not
+    /// a gone one), is given by the look after: listings meanwhile show that last answer at
+    /// once, and the disk is silent only when this look too runs past it.
+    pub(crate) const FAR_SLOW_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
     /// The looks at the far disks of this machine.
     pub(crate) fn far_looks() -> &'static Far {
-        static FAR: std::sync::LazyLock<Far> = std::sync::LazyLock::new(|| Far::new(FAR_LIMIT, std::sync::Arc::new(far_look)));
+        static FAR: std::sync::LazyLock<Far> = std::sync::LazyLock::new(|| Far::new(FAR_LIMIT, FAR_SLOW_LIMIT, std::sync::Arc::new(far_look)));
         &FAR
     }
 
@@ -748,6 +755,7 @@ pub(crate) mod fd {
     /// until that look ends (a hung look's thread is the only one left behind per disk).
     pub(crate) struct Far {
         limit: std::time::Duration,
+        slow_limit: std::time::Duration,
         look: std::sync::Arc<dyn Fn(&Path) -> Answer + Send + Sync>,
         disks: Mutex<HashMap<FarTop, std::sync::Arc<FarDisk>>>,
     }
@@ -764,8 +772,11 @@ pub(crate) mod fd {
         until: Option<std::time::Instant>,
         /// When the look under way, or the last one, began: seconds since 1970.
         since: u64,
-        /// The answer of the last look that ended, `None` while one is under way.
+        /// The answer of the last look that ended (`None` after one that ended with none).
         answer: Option<Answer>,
+        /// The last look ended with an answer after its deadline: a slow disk, whose answer
+        /// listings take while the next look is under way and on time.
+        late: bool,
         /// No thread could be started for the look: silent, and the next caller tries again.
         unstarted: bool,
         /// How many looks were started: a test's count.
@@ -780,14 +791,15 @@ pub(crate) mod fd {
         fn drop(&mut self) {
             let mut s = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
             s.answer = self.1.take();
+            s.late = s.answer.is_some() && s.until.is_some_and(|u| std::time::Instant::now() > u);
             s.until = None;
             self.0.done.notify_all();
         }
     }
 
     impl Far {
-        pub(crate) fn new(limit: std::time::Duration, look: std::sync::Arc<dyn Fn(&Path) -> Answer + Send + Sync>) -> Far {
-            Far { limit, look, disks: Mutex::new(HashMap::new()) }
+        pub(crate) fn new(limit: std::time::Duration, slow_limit: std::time::Duration, look: std::sync::Arc<dyn Fn(&Path) -> Answer + Send + Sync>) -> Far {
+            Far { limit, slow_limit, look, disks: Mutex::new(HashMap::new()) }
         }
 
         /// Each of `tops` as its look found it, or when the look it did not answer by its
@@ -810,9 +822,8 @@ pub(crate) mod fd {
             let mut s = d.state.lock().unwrap_or_else(|e| e.into_inner());
             if s.until.is_none() || s.unstarted {
                 let now = std::time::Instant::now();
-                s.until = Some(now + self.limit);
+                s.until = Some(now + if s.late { self.slow_limit.max(self.limit) } else { self.limit });
                 s.since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
-                s.answer = None;
                 s.unstarted = false;
                 s.started += 1;
                 let (disk, look, at) = (d.clone(), self.look.clone(), top.0.clone());
@@ -839,6 +850,12 @@ pub(crate) mod fd {
                 let now = std::time::Instant::now();
                 if now >= until {
                     return Err(s.since);
+                }
+                // A slow disk's last answer, while its next look is on time.
+                if s.late
+                    && let Some(a) = &s.answer
+                {
+                    return Ok(a.clone());
                 }
                 s = d.done.wait_timeout(s, until - now).unwrap_or_else(|e| e.into_inner()).0;
             }
@@ -3070,6 +3087,14 @@ mod tests {
         let (near, far) = split_far(bin_tops(table));
         assert_eq!(near, ["/", "/media/stick"].map(PathBuf::from));
         assert_eq!(far, vec![(PathBuf::from("/srv"), "4".to_string())]);
+        // A disk mounted under a share is reached through it: far.
+        let table = [("/", "ext4", "1"), ("/mnt/nas", "nfs", "2"), ("/mnt/nas/usb", "ext4", "3"), ("/mnt/nasty", "ext4", "4")]
+            .iter()
+            .map(|(p, t, i)| (PathBuf::from(p), t.to_string(), i.to_string()))
+            .collect();
+        let (near, far) = split_far(bin_tops(table));
+        assert_eq!(near, ["/", "/mnt/nasty"].map(PathBuf::from));
+        assert_eq!(far, [("/mnt/nas", "2"), ("/mnt/nas/usb", "3")].map(|(p, i)| (PathBuf::from(p), i.to_string())));
     }
 
     /// An info file named `..`, `.` or nothing names `files` or the bin itself: never an item.
@@ -3439,7 +3464,7 @@ mod tests {
         let top = (PathBuf::from("/mnt/nas"), "7".to_string());
         let bin = Bin::at(top.0.join(".Trash-1000"));
         let (look, heard, go) = held_look((vec![bin.clone()], None));
-        let far = std::sync::Arc::new(Far::new(crate::test_limit(std::time::Duration::from_secs(10)), look));
+        let far = std::sync::Arc::new(Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, look));
         let first = {
             let (far, top) = (far.clone(), top.clone());
             std::thread::spawn(move || far.answers(&[top]))
@@ -3465,7 +3490,7 @@ mod tests {
         let bin = Bin::at(top.0.join(".Trash-1000"));
         let (look, heard, go) = held_look((vec![bin.clone()], None));
         // A deadline already passed when it is looked at: no clock in the proof.
-        let far = Far::new(std::time::Duration::ZERO, look);
+        let far = Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, look);
         let Some(Err(since)) = far.answers(std::slice::from_ref(&top)).pop() else { panic!("answered") };
         heard.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).unwrap();
         assert!(far.silent(&top));
@@ -3513,10 +3538,10 @@ mod tests {
                 }
             })
         };
-        let far = Far::new(std::time::Duration::ZERO, real_look);
+        let far = Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, real_look);
         // The answering far disk is looked at by a look that ends at once: given the time a
         // look needs (no deadline passed yet), it is listed.
-        let far_ok = Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::sync::Arc::new(|t: &Path| judged(disk_candidates(std::iter::once(t.to_path_buf())))));
+        let far_ok = Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, std::sync::Arc::new(|t: &Path| judged(disk_candidates(std::iter::once(t.to_path_buf())))));
         let (l, refused) = looked_with(disk_candidates(std::iter::once(near_top.clone())), std::slice::from_ref(&far_top), &far_ok);
         assert_eq!((l.bins, l.silent, refused), (vec![far_bin.clone(), near.clone()], vec![], None));
         let (l, _) = looked_with(disk_candidates(std::iter::once(near_top)), std::slice::from_ref(&gone), &far);
@@ -3571,10 +3596,34 @@ mod tests {
                 (vec![], None)
             })
         };
-        let far = Far::new(crate::test_limit(std::time::Duration::from_secs(10)), look);
+        let far = Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, look);
         assert!(far.answers(std::slice::from_ref(&top))[0].is_err());
         assert!(!far.silent(&top));
         assert_eq!(far.answers(std::slice::from_ref(&top)), vec![Ok((vec![], None))]);
         assert_eq!(far.started(&top), 2);
+    }
+
+    /// A slow share, whose look answers after its deadline: the next listing shows that answer
+    /// at once while its next look runs, on a longer deadline, so it is listed, not silent.
+    #[test]
+    fn a_slow_far_disk_is_listed_with_its_last_answer() {
+        let top = (PathBuf::from("/mnt/slow"), String::new());
+        let bin = Bin::at(top.0.join(".Trash-1000"));
+        let (look, heard, go) = held_look((vec![bin.clone()], None));
+        let far = Far::new(std::time::Duration::ZERO, crate::test_limit(std::time::Duration::from_secs(10)), look);
+        assert!(far.answers(std::slice::from_ref(&top))[0].is_err());
+        heard.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).unwrap();
+        // It answers, late.
+        go.send(()).unwrap();
+        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        while far.silent(&top) {
+            assert!(std::time::Instant::now() < limit, "the look never ended");
+            std::thread::yield_now();
+        }
+        // The next look is under way (held), on its longer deadline: the last answer, at once.
+        assert_eq!(far.answers(std::slice::from_ref(&top)), vec![Ok((vec![bin], None))]);
+        assert_eq!(far.started(&top), 2);
+        assert!(!far.silent(&top));
+        drop(go);
     }
 }

@@ -346,6 +346,14 @@ thread_local! {
     static SILENT_BIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// The top of the far disk that did not answer the undo's look whose bin holds the item of info
+/// file `info`, if it is one.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn silent_top(info: &Path) -> Option<PathBuf> {
+    let top = crate::bin::fd::Bin::at(info.parent()?.parent()?.to_path_buf()).top?;
+    HELD.with_borrow(|h| h.as_ref().is_some_and(|h| h.silent.iter().any(|s| s.top == top))).then_some(top)
+}
+
 /// `HELD` for as long as the undo holds those bins' locks.
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
 struct Holding(#[allow(dead_code)] Vec<crate::bin::fd::Held>);
@@ -381,7 +389,7 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
     // Only out of a bin this undo holds (before its info file is read, which on a silent disk
     // would hang); outside an undo, its lock taken for this item alone.
     // One on a far disk that did not answer the undo's look stays for a later undo.
-    let held = HELD.with_borrow(|h| h.as_ref().map(|h| (h.bins.contains(&bin), bin.top.as_ref().filter(|t| h.silent.iter().any(|s| &s.top == *t)).cloned())));
+    let held = HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.contains(&bin))).map(|ok| (ok, silent_top(info)));
     let _own = match held {
         Some((true, _)) => None,
         Some((false, Some(top))) => {
@@ -742,6 +750,25 @@ impl Record {
             held => held,
         };
         if let Some(u) = self.sync.as_ref().filter(|_| self.kind == Kind::Sync) {
+            // Its folder aside in the bin of a far disk that did not answer the undo's look: the
+            // whole undo waits for a later one, the record kept.
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+            if let Some(top) = u.trashed().and_then(|i| silent_top(Path::new(i))) {
+                return Undone {
+                    label: self.label(),
+                    done: 0,
+                    refused: vec![t!("notice.bin_silent", "path" => top.display())],
+                    back: vec![],
+                    touched: vec![],
+                    again: Some(self.clone()),
+                    next: None,
+                    waits: None,
+                    renewed: HashMap::new(),
+                    dead: Dead { rec: self.bare(), last: false },
+                    found: vec![],
+                    freed: false,
+                };
+            }
             (done, refused) = u.undo(|path, name| restore(path, name, self.since));
         } else if self.kind == Kind::Rename {
             let (n, r) = self.undo_renames();
@@ -1926,6 +1953,8 @@ mod tests {
         let far_info = b.join("info/x.trashinfo");
         HELD.set(Some(crate::bin::fd::Looked { bins: vec![], silent: vec![crate::bin::fd::Silent { top: top.clone(), since: 0 }] }));
         SILENT_BIN.set(false);
+        // A sync's folder aside there makes the whole sync undo wait (`silent_top`).
+        assert_eq!(silent_top(&far_info), Some(top.clone()));
         let r = restore_item(&far_info, &top.join("x"));
         HELD.set(None);
         assert_eq!(r.unwrap_err().to_string(), t!("notice.bin_silent", "path" => top.display()));

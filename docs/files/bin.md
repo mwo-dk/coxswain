@@ -207,12 +207,16 @@ desktop app: *Settings → What's new*), once each time it stops answering; the 
 a restore, delete for good or Empty names it too. Nothing in it is deleted or changed. That look goes on
 by itself and no other is started on that share until it ends, so later listings do not wait
 again; once the server answers, the next listing shows the share's bin again. A file deleted
-on that share meanwhile goes to the home bin.
+on that share meanwhile goes to the home bin. A share that answers, only slowly, is listed with
+what its last look found while the next one runs. A disk mounted inside a share is looked at
+the same way, as it is reached through it. On illumos the disks' bins are not looked at this
+way yet.
 
 Restore, delete for good and Empty act on the bins their question counted, so Empty never
 deletes from a share that came back after you were asked, and an undo puts back only out of
 the bins it could lock when it began; an item in a share's bin that did not answer then
-stays in the bin, the undo says the disk did not answer, and **Ctrl+Z** tries it again later.
+stays in the bin, the undo says the disk did not answer, and **Ctrl+Z** tries it again later
+(for a sync whose folder set aside is in that bin, the whole undo waits).
 
 An NFS share answers some looks from its cache for a while after its server goes. The look
 reads one note in each of its bins, which NFS asks the server for, so a share that is gone is

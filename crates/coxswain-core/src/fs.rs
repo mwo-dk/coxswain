@@ -4988,12 +4988,12 @@ mod tests {
         std::fs::write(&item, "a").unwrap();
         TABLE.set(Some(vec![top.clone()]));
         super::OFF_HOME.set(true);
-        let answering = crate::bin::fd::Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::sync::Arc::new(|_: &Path| (vec![], None)));
+        let answering = crate::bin::fd::Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, std::sync::Arc::new(|_: &Path| (vec![], None)));
         let into = super::put_bin_by(&item, &answering);
         // A look that never answers, past its deadline at once.
         let (go, wait) = std::sync::mpsc::channel::<()>();
         let wait = std::sync::Mutex::new(wait);
-        let silent = crate::bin::fd::Far::new(std::time::Duration::ZERO, std::sync::Arc::new(move |_: &Path| {
+        let silent = crate::bin::fd::Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, std::sync::Arc::new(move |_: &Path| {
             let _ = wait.lock().unwrap().recv();
             (vec![], None)
         }));

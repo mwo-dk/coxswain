@@ -251,6 +251,12 @@ impl Undo {
     pub fn undo(&self, restore: impl Fn(&Path, &Path) -> std::io::Result<()>) -> (usize, Vec<String>) {
         imp::undo(self, restore)
     }
+
+    /// The folder aside's name in the bin, when it went there: its info file on the BSDs and
+    /// Linux.
+    pub fn trashed(&self) -> Option<&str> {
+        self.trashed.as_deref()
+    }
 }
 
 mod imp {
