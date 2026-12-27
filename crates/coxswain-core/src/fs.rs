@@ -1135,25 +1135,15 @@ impl MadeDir {
         self.give(&f, &m, mask, Cut::Nothing)
     }
 
-    /// A move's folder once all in it is over: what a rename keeps (`keep`: owner, group,
-    /// extended attributes), then its whole mode and its date (`set`), all through one handle
+    /// A move's folder once all in it is over: what a rename keeps of its original, held open as
+    /// `from` since before its files went (`keep_on`: owner, group, extended attributes), then its whole mode and its date (`set`), all through one handle
     /// found to be the folder made. Its owner is given after the check, so root moving another
     /// user's folder still sets it (#1897), and before its mode, which a change of owner would
     /// take set-user and set-group bits from.
     #[cfg(unix)]
-    fn keep_and_set(&self, src: &Path) -> io::Result<()> {
-        use std::os::unix::fs::OpenOptionsExt;
+    fn keep_and_set(&self, from: Option<&fs::File>) -> io::Result<()> {
         let (f, m) = self.open()?;
-        use std::os::unix::fs::MetadataExt;
-        // The original's attributes read through its own handle, not followed, and only while it
-        // is the folder moved: another user's folder put at its name gives nothing.
-        let from = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
-            .open(src)
-            .ok()
-            .filter(|from| from.metadata().is_ok_and(|n| (n.dev(), n.ino()) == (self.meta.dev(), self.meta.ino())));
-        let cut = keep_on(&self.meta, from.as_ref(), Onto::Handle(&f));
+        let cut = keep_on(&self.meta, from, Onto::Handle(&f));
         self.give(&f, &m, Some(0o7777), cut)
     }
 
@@ -1518,7 +1508,7 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::
     }
     #[cfg(not(windows))]
     {
-        let from = fs::File::open(src)?;
+        let from = opened_as(src, meta)?;
         // Made anew by `O_EXCL`, which fails on anything at the name, a link to nowhere too. Not
         // the APFS clone: on macOS `fclonefileat` succeeds with a link planted at the name (#1787).
         let mut new = fs::OpenOptions::new();
@@ -1559,6 +1549,23 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::
     }
 }
 
+/// `src` opened for reading, only while it is the file `meta` describes (device and inode on
+/// unix): one swapped in since it was looked at is refused, never copied as it.
+fn opened_as(src: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
+    let f = fs::File::open(src)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = f.metadata()?;
+        if (m.dev(), m.ino()) != (meta.dev(), meta.ino()) {
+            return Err(io::Error::other(crate::t!("err.move_check", "path" => src.display())));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = meta;
+    Ok(f)
+}
+
 /// A copy's mode: its original's permission bits, not its set-user or set-group ones, less what
 /// `cut` takes.
 #[cfg(unix)]
@@ -1584,7 +1591,7 @@ fn narrowed(mode: u32) -> u32 {
 fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool) -> io::Result<Id> {
     use std::io::{Read, Seek, Write};
     let tmp = beside(to);
-    let mut from = fs::File::open(src)?;
+    let mut from = opened_as(src, meta)?;
     // For this user alone while it is written: a private file's half copy is never readable
     // by others. Its own mode once it is whole, below.
     let mut new = fs::OpenOptions::new();
@@ -1943,6 +1950,18 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     // For this user alone until its files are in and it has its own mode, below.
     own_dir().create(to)?;
     let made = MadeDir::new(to, meta.clone());
+    // The original held from before its files go: its attributes are read through this handle
+    // once they are over, never from another folder put at its name meanwhile.
+    #[cfg(unix)]
+    let from = {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC)
+            .open(src)
+            .ok()
+            .filter(|f| f.metadata().is_ok_and(|n| (n.dev(), n.ino()) == (meta.dev(), meta.ino())))
+    };
     log.made.push(to.to_path_buf());
     let mark = log.done.len();
     let filled = fs::read_dir(src)
@@ -1963,7 +1982,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     // date. Its whole mode, as a rename keeps it; through a handle that is still the folder
     // made, not by its name (#1789, #1883).
     #[cfg(unix)]
-    let _ = made.keep_and_set(src);
+    let _ = made.keep_and_set(from.as_ref());
     #[cfg(not(unix))]
     let _ = (made, fs::set_permissions(to, meta.permissions()));
     fs::remove_dir(src)?;
@@ -2054,8 +2073,8 @@ thread_local! {
 /// `onto`: its owner and group (only root may give a file away; a user keeps a group they are
 /// in), then its extended attributes (ACLs and labels among them), each where the disk and the
 /// user's rights allow. Read from `from`, the original's open handle; without one (a link, or a
-/// folder no longer the one moved) none, and its mode is cut to its owner's. The owner first: a change of owner takes set-user and
-/// set-group bits and a file's capabilities away, and an ACL set while the copy still had this
+/// folder no longer the one moved) none, and its mode is cut to its owner's. The owner first: a
+/// change of owner takes set-user and set-group bits and a file's capabilities away, and an ACL set while the copy still had this
 /// user's group would give that group the original's group's rights. A file's or folder's mode
 /// is set after this by the caller, which a copy gets while it is still this user's alone
 /// (`0600`, `0700`), so attributes go even onto what ends read-only. What the disks refuse is
@@ -2065,7 +2084,7 @@ thread_local! {
 /// shows another group than the original's (a group this user may not give, a disk that keeps
 /// none), or the original has an ACL (its group bits are then the ACL's mask) that was not
 /// carried (FreeBSD, NetBSD and illumos keep ACLs outside extended attributes; a disk refuses
-/// it). So the copy is never wider than its original. Nothing for a link.
+/// it). So the copy is never wider than its original. For a link the cut is not used.
 #[cfg(unix)]
 fn keep_on(meta: &fs::Metadata, from: Option<&fs::File>, onto: Onto) -> Cut {
     use std::os::unix::fs::MetadataExt;
@@ -2138,6 +2157,8 @@ fn cut_mode(mode: u32, cut: Cut) -> u32 {
 
 /// Whether the original open as `from` has an ACL beyond its mode; not knowing counts as one.
 /// On Linux asked of the handle itself, which needs no /proc.
+// shortcut: on Linux only a POSIX ACL is seen; an NFSv4 mount's (`system.nfs4_acl`) is not
+// told from a trivial one, so one not carried does not cut the copy (#1923).
 #[cfg(unix)]
 fn has_acl(from: &fs::File) -> bool {
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -2168,11 +2189,11 @@ fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metada
         }
         Err(_) => {}
         Ok(names) => {
-            for n in names {
-                let is_acl = n.as_encoded_bytes().starts_with(b"system.posix_acl_") || n == "system.nfs4_acl" || n == "system.richacl";
-                if is_acl && !acl {
-                    continue;
-                }
+            // ACLs last: one set gives the copy its mode at once, and a read-only one would take
+            // no `user.*` attribute after it.
+            let is_acl = |n: &std::ffi::OsStr| n.as_encoded_bytes().starts_with(b"system.posix_acl_") || n == "system.nfs4_acl" || n == "system.richacl";
+            let (acls, rest): (Vec<_>, Vec<_>) = names.partition(|n| is_acl(n));
+            for n in rest.into_iter().chain(acls.into_iter().filter(|_| acl)) {
                 let space = (copy.dev(), refusal(&n));
                 if refused.set.contains(&space) {
                     continue;
@@ -2196,7 +2217,7 @@ fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metada
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
 fn link_chown(f: &fs::File, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
     use std::os::fd::AsRawFd;
-    let id = |v: Option<u32>| v.map_or(u32::MAX, |v| v) as libc::uid_t;
+    let id = |v: Option<u32>| v.unwrap_or(u32::MAX) as libc::uid_t;
     // SAFETY: an open handle, an empty NUL-ended name, and ids (-1: left as it is).
     let r = unsafe { libc::fchownat(f.as_raw_fd(), c"".as_ptr(), id(uid), id(gid) as libc::gid_t, libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW) };
     if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
@@ -4630,6 +4651,9 @@ mod tests {
                 eprintln!("no user attributes here: skipped");
                 return;
             }
+            // With an ACL too where there are POSIX ACLs: set last, so a read-only copy still
+            // takes the attribute.
+            let _ = std::process::Command::new("setfacl").args(["-m", "g:4242:r"]).arg(&src).status();
             std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o444)).unwrap();
             super::MEANWHILE.set(Some(|to| {
                 let prefix = format!(".{}.coxswain-tmp-", to.file_name().unwrap().to_string_lossy());

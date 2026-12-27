@@ -103,12 +103,13 @@ permissions, and as root its owner and group, once everything in it is over; a f
 owner, group and extended attributes while it is still closed to everyone else, before it has
 its name. A file or folder whose group the other disk or your rights do not take gives its group
 and others only what both had (`664` becomes `644`, `705` becomes `700`), and one whose ACL does
-not come over (on the BSDs and illumos an ACL is not carried yet, so a folder tree under ZFS
-inherited ACLs ends up so too) is its owner's alone (`600`, `700`), so it is never open to more
-people than its original, but for an ACL the folder it goes into gives what is made in it. A link
-gets its owner (run as root) and group on FreeBSD, Linux and macOS, and no extended attributes;
-on NetBSD, OpenBSD and illumos it is yours. On a disk that shows another owner for a folder just made, the folder stays yours alone
-(`700`). When root's move of
+not come over (on the BSDs and illumos an ACL is not carried yet, so a folder tree with
+inherited ZFS ACLs ends up so too) is its owner's alone (`600`, `700`), so it is never open to
+more people than its original, but for an ACL the folder it goes into gives what is made in it.
+On Linux an NFSv4 server's ACL is not seen, so one not carried does not cut the copy. A link gets
+its owner (run as root) and group on FreeBSD, Linux and macOS, and no extended attributes; on
+NetBSD, OpenBSD and illumos it is yours. On a disk that shows another owner for a folder just
+made, the folder stays yours alone (`700`). When root's move of
 another user's folder stops half way, that user cannot open the folder it left until it is undone
 or moved again. A
 file that also has a name outside what you move ends up as two files, one on each disk. A link's
