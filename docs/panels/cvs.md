@@ -47,6 +47,10 @@ As CVS does, from `CVS/Entries` and `CVS/Entries.Log`:
 A file only touched counts as modified, as it does for CVS itself, until `cvs update` sets its
 time again.
 
+A name in another encoding than UTF-8 (a Latin-1 `Jörg.txt` written by an older CVS) is read as
+its bytes: it still names its file, and the other records of that folder stay. The same goes
+for a `.cvsignore` line and `CVS/Tag`, whose odd characters show as `�`.
+
 ## History from the server
 
 CVS keeps the history on its server, and Coxswain contacts a server only when you say so.
