@@ -679,9 +679,10 @@ pub(crate) struct Refused {
 /// exactly `seen`; where its ctime moved since (by itself, `same_content`, or touched), also while
 /// it was being written, still when it has the content `sum` and the permissions it had. Tried
 /// twice more at most, as both can happen in one go: its ctime moves by itself before the first
-/// write, and another program touches it during the second. Every write asks for its ctime too,
-/// but where that moves by itself: there the file's size, time of last write, bits, group and
-/// flags tell. `may`: as `pinned::Place::rewrite_from` asks it.
+/// write, and another program touches it during the second. Four times where the ctime moves by
+/// itself (FreeBSD's UFS with soft updates): a move of its own can follow each change, so two
+/// tries per change. Every write asks for its ctime too, but where that moves by itself: there
+/// the file's size, time of last write, bits, group and flags tell. `may`: as `pinned::Place::rewrite_from` asks it.
 pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, seen: &pinned::Stat, sum: impl FnOnce() -> std::io::Result<String>, from: impl Fn() -> std::io::Result<R>, may: &dyn Fn() -> std::io::Result<()>) -> std::io::Result<Id> {
     let is_changed = |e: &std::io::Error| e.to_string() == t!("pinned.changed");
     let exact = !pinned::settles_ctime(path);
@@ -690,7 +691,9 @@ pub(crate) fn rewrite_same<R: std::io::Read>(p: &pinned::Place, path: &Path, see
         done => return done,
     };
     let sum = sum()?;
-    for _ in 0..2 {
+    // Each try is the same file with the same content and mode again.
+    let tries = if exact { 2 } else { 4 };
+    for _ in 0..tries {
         let now = same_content(p, &seen.id, &sum)?;
         if now.mode != seen.mode {
             break;

@@ -1118,6 +1118,11 @@ fn generate(l: &mut Loaded, text: &str, room: usize, most: usize, think: bool, p
 mod tests {
     use super::*;
 
+    /// Held by each test that loads the one built-in model: another's `unload` or load in the
+    /// middle would change what `loaded` tells. A new test that calls `ask`, `run` or `unload`
+    /// takes it too.
+    static ONE_MODEL: Mutex<()> = Mutex::new(());
+
     #[test]
     fn the_prompt_is_chatml_and_fits() {
         let sources = vec![
@@ -1438,6 +1443,7 @@ mod tests {
     /// A named model whose repository has no tokenizer.json loads with the one in its header.
     #[test]
     fn a_named_model_without_a_tokenizer_json_answers_with_its_own() {
+        let _one = ONE_MODEL.lock().unwrap_or_else(|e| e.into_inner());
         let (gguf, _) = crate::chat_hub::tests::tiny_model_with("qwen3", crate::chat_hub::tests::CHATML, crate::chat_hub::tests::own_tokenizer());
         let (url, _) = crate::chat_hub::tests::hub(vec![("org/own-GGUF", "aaaaaaaa11", vec![("own-F32.gguf", gguf, true)])]);
         let models = std::env::temp_dir().join(format!("coxswain-own-chat-{}", std::process::id()));
@@ -1461,6 +1467,7 @@ mod tests {
     /// by the test, its template its own), loads and answers: no download from the internet.
     #[test]
     fn a_named_model_downloads_loads_and_answers() {
+        let _one = ONE_MODEL.lock().unwrap_or_else(|e| e.into_inner());
         let (gguf, tok) = crate::chat_hub::tests::tiny_model("qwen3", crate::chat_hub::tests::CHATML);
         let (url, _) = crate::chat_hub::tests::hub(vec![("org/tiny-GGUF", "aaaaaaaa11", vec![("tiny-F32.gguf", gguf, true), ("tokenizer.json", tok, false)])]);
         let models = std::env::temp_dir().join(format!("coxswain-named-chat-{}", std::process::id()));
