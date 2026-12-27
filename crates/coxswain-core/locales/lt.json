@@ -6102,7 +6102,6 @@
  "backgammon.unread": "Perskaityta iki veiksmo {n}: likusios dalies negalima sužaisti, kaip parašyta",
  "backgammon.result": "Parašytas rezultatas skiriasi nuo lentos",
  "backgammon.too_long": "Skaitomi tik pirmieji {n} veiksmai",
- "backgammon.capped": "Skaitomi tik pirmieji {mb} MB failo",
  "backgammon.declined": "dvigubinimo atsisakyta",
  "backgammon.resigned": "pasidavė, {grade}",
  "feature.backgammon.title": "Backgammon mačai",

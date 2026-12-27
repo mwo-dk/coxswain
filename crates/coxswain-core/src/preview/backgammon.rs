@@ -5,8 +5,8 @@
 //! the score, the action shown, the cube, the pip counts, the bar and the checkers off, and
 //! buttons for the table and the other games. Reading only: nothing is played or analysed.
 //!
-//! The match is read and played out once, when the file opens (`backgammon::read`, at most
-//! `backgammon::MAX_BYTES`): every action keeps the position after it, so a step only draws.
+//! The match is read and played out once, when the file opens (`backgammon::read`, its first
+//! `backgammon::MAX_GAMES` games): every action keeps the position after it, so a step only draws.
 //!
 //! The board is drawn from White's side, numbered as White counts: White's home (points 1 to 6)
 //! at the bottom right, Black's at the top right. Its 14 columns are six points, the bar, six
@@ -191,7 +191,7 @@ impl Backgammon {
                     parts.push(error_text(e));
                 }
                 if self.capped {
-                    parts.push(crate::t!("backgammon.capped", "mb" => backgammon::MAX_BYTES >> 20));
+                    parts.push(crate::t!("chess.capped", "n" => m.games.len()));
                 }
                 parts.join(" · ")
             }

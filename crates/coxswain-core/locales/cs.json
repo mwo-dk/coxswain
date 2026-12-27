@@ -6105,7 +6105,6 @@
  "backgammon.unread": "Přečteno po akci {n}: zbytek nelze odehrát tak, jak je zapsán",
  "backgammon.result": "Zapsaný výsledek se liší od výsledku na desce",
  "backgammon.too_long": "Čte se jen prvních {n} akcí",
- "backgammon.capped": "Čte se jen prvních {mb} MB souboru",
  "backgammon.declined": "zdvojení odmítnuto",
  "backgammon.resigned": "vzdáno, {grade}",
  "feature.backgammon.title": "Zápasy v backgammonu",

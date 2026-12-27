@@ -6102,7 +6102,6 @@
  "backgammon.unread": "Nolasīts līdz darbībai {n}: pārējo nevar nospēlēt, kā rakstīts",
  "backgammon.result": "Rakstītais rezultāts atšķiras no dēļa",
  "backgammon.too_long": "Tiek lasītas tikai pirmās {n} darbības",
- "backgammon.capped": "Tiek lasīti tikai faila pirmie {mb} MB",
  "backgammon.declined": "dubultošana noraidīta",
  "backgammon.resigned": "padevās, {grade}",
  "feature.backgammon.title": "Backgammon mači",

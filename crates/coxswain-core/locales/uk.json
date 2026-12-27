@@ -6196,7 +6196,6 @@
  "backgammon.unread": "Прочитано до дії {n}: решту не можна зіграти так, як записано",
  "backgammon.result": "Записаний результат відрізняється від результату на дошці",
  "backgammon.too_long": "Читаються лише перші {n} дій",
- "backgammon.capped": "Читаються лише перші {mb} МБ файлу",
  "backgammon.declined": "подвоєння відхилено",
  "backgammon.resigned": "здався, {grade}",
  "feature.backgammon.title": "Матчі в бекгаммон",

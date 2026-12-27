@@ -6102,7 +6102,6 @@
  "backgammon.unread": "נקרא עד פעולה {n}: את השאר אי אפשר לשחק כפי שנכתב",
  "backgammon.result": "התוצאה הכתובה שונה מזו שעל הלוח",
  "backgammon.too_long": "נקראות רק {n} הפעולות הראשונות",
- "backgammon.capped": "נקראים רק {mb} ה-MB הראשונים של הקובץ",
  "backgammon.declined": "ההכפלה נדחתה",
  "backgammon.resigned": "נכנע, {grade}",
  "feature.backgammon.title": "מאצ'ים של שש-בש",

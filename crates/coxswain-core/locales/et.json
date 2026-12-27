@@ -6008,7 +6008,6 @@
  "backgammon.unread": "Loetud kuni toiminguni {n}: ülejäänut ei saa mängida nii, nagu kirjas",
  "backgammon.result": "Kirjas olev tulemus erineb laua omast",
  "backgammon.too_long": "Loetakse ainult esimesed {n} toimingut",
- "backgammon.capped": "Failist loetakse ainult esimesed {mb} MB",
  "backgammon.declined": "kahekordistamisest keelduti",
  "backgammon.resigned": "alla antud, {grade}",
  "feature.backgammon.title": "Backgammoni matšid",

@@ -6008,7 +6008,6 @@
  "backgammon.unread": "Läst till handling {n}: resten kan inte spelas som det står",
  "backgammon.result": "Det skrivna resultatet skiljer sig från brädets",
  "backgammon.too_long": "Bara de första {n} handlingarna läses",
- "backgammon.capped": "Bara filens första {mb} MB läses",
  "backgammon.declined": "dubblering avböjd",
  "backgammon.resigned": "gav upp, {grade}",
  "feature.backgammon.title": "Backgammonmatcher",

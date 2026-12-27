@@ -5914,7 +5914,6 @@
  "backgammon.unread": "アクション{n}まで読み込み：残りは書かれた通りに指せません",
  "backgammon.result": "書かれた結果が盤面と異なります",
  "backgammon.too_long": "最初の{n}アクションのみ読み込みます",
- "backgammon.capped": "ファイルの最初の{mb} MBのみ読み込みます",
  "backgammon.declined": "ダブルをパス",
  "backgammon.resigned": "投了、{grade}",
  "feature.backgammon.title": "バックギャモンのマッチ",

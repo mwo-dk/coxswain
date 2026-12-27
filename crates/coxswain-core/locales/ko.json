@@ -5914,7 +5914,6 @@
  "backgammon.unread": "동작 {n}까지 읽음: 나머지는 적힌 대로 둘 수 없습니다",
  "backgammon.result": "적힌 결과가 보드와 다릅니다",
  "backgammon.too_long": "처음 {n}개 동작만 읽습니다",
- "backgammon.capped": "파일의 처음 {mb}MB만 읽습니다",
  "backgammon.declined": "더블 거절",
  "backgammon.resigned": "기권, {grade}",
  "feature.backgammon.title": "백개먼 매치",

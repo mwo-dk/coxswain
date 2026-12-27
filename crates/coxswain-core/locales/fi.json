@@ -6008,7 +6008,6 @@
  "backgammon.unread": "Luettu toimintoon {n} asti: loppua ei voi pelata niin kuin se on kirjoitettu",
  "backgammon.result": "Kirjoitettu tulos eroaa laudan tuloksesta",
  "backgammon.too_long": "Vain ensimmäiset {n} toimintoa luetaan",
- "backgammon.capped": "Tiedostosta luetaan vain ensimmäiset {mb} Mt",
  "backgammon.declined": "tuplaus hylätty",
  "backgammon.resigned": "luovutti, {grade}",
  "feature.backgammon.title": "Backgammon-ottelut",
