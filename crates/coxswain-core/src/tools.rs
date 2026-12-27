@@ -2642,18 +2642,3 @@ mod tests {
         );
     }
 }
-#[cfg(test)]
-mod zz_probe {
-    #[test]
-    fn zz_probe() {
-        let lines = std::fs::read_to_string(std::env::var("PROBE").unwrap()).unwrap();
-        for l in lines.lines() {
-            let l = l.replace("\\n", "\n");
-            let r = std::panic::catch_unwind(|| super::names(&l));
-            match r {
-                Ok((n, runs)) => println!("{} runs={} :: {}", if n.iter().any(|n| n.refused) { "REFUSED" } else { "passes " }, runs as u8, l.replace('\n', "\\n")),
-                Err(_) => println!("PANIC :: {l}"),
-            }
-        }
-    }
-}
