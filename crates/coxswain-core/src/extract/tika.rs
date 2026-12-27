@@ -46,8 +46,10 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// How long a quick question to the runtime may take (whether the server runs, removing it):
 /// one stuck on a stale lock would hold every file's thread, and `start` its lock, for ever.
 const ASK_RUNTIME: Duration = if cfg!(test) { Duration::from_secs(5) } else { crate::tools::ASK_RUNTIME };
-/// How long `run -d` may take to give the server's container (the image is there: no pull).
-const RUN: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 60 });
+/// How long `run -d` may take to give the server's container (the image is there: no pull). As
+/// long as `tools::IMAGE_SIZE_LIMIT`: podman holds its storage lock while another pull writes a
+/// large layer, and a healthy runtime that waits for it is not a failed start.
+const RUN: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 300 });
 /// How long the server may take to start: Java and Tika's parsers load.
 const START: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 90 });
 /// After a server that would not start, how long no file is given to Tika before it is tried
@@ -300,7 +302,19 @@ fn run_args(t: &Tika, limits: bool) -> Vec<String> {
 }
 
 /// Start the server and wait until it answers. One start at a time: the others wait for it.
+/// What runs out of time here is the runtime, not the file this thread reads: its time limits
+/// (the bounds probe, a request while it starts) do not mark that file as taking too long.
 fn start(t: &Tika) -> Result<(), String> {
+    let before = crate::tools::took_too_long();
+    let started = start_server(t);
+    let _ = crate::tools::took_too_long();
+    if before {
+        crate::tools::note_too_long();
+    }
+    started
+}
+
+fn start_server(t: &Tika) -> Result<(), String> {
     static STARTING: Mutex<()> = Mutex::new(());
     let _one = STARTING.lock().unwrap();
     if LAST.lock().unwrap().is_some() && running(t) {
@@ -320,8 +334,14 @@ fn start(t: &Tika) -> Result<(), String> {
     // server then runs without those two, Java's own -Xmx still holding. Asked once, apart.
     let mut c = crate::tools::command(&t.rt);
     c.args(run_args(t, crate::images::bounds_work(&t.rt, &t.image)));
-    // A runtime that cannot be run, or hangs, is a failed start too: backed off like one.
-    let out = crate::tools::capture_aside(c, RUN, 64 << 10).map_err(|e| failed(format!("would not start: {e}")))?;
+    // A runtime that cannot be run, or hangs, is a failed start too: backed off like one. A
+    // container the timed-out `run` made goes, as its client going does not stop it.
+    let out = crate::tools::capture_aside(c, RUN, 64 << 10).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::TimedOut {
+            remove(t);
+        }
+        failed(format!("would not start: {e}"))
+    })?;
     if !out.status.success() {
         return Err(failed(format!("would not start: {}", String::from_utf8_lossy(&out.stderr).trim())));
     }
@@ -514,7 +534,8 @@ mod tests {
         assert!(may_start(&mut starts, now + Duration::from_secs(61)), "the minute gone by");
     }
 
-    /// The tests that use the back-off and the starts of the minute, one at a time.
+    /// The tests that use the back-off and the starts of the minute, one at a time. Together
+    /// they make three counted starts, `MOST_STARTS`: one more within a minute is refused.
     static SERIAL: Mutex<()> = Mutex::new(());
 
     #[test]
@@ -578,7 +599,8 @@ mod tests {
                         kill(&hung);
                         "killed".into()
                     }
-                    _ => format!("start {:?}", start(&hung)),
+                    // Its runtime ran out of time, not a file this thread reads.
+                    _ => format!("start {:?} {}", start(&hung), crate::tools::took_too_long()),
                 };
                 done.send(said).unwrap();
             });
@@ -587,11 +609,12 @@ mod tests {
         said.sort();
         assert_eq!(said[..2], ["killed".to_string(), "running false".to_string()]);
         // One start tried and failed; the other found it backing off, and was not started.
-        assert!(said[2..].iter().all(|s| s.starts_with("start Err(\"would not start: ")), "{said:?}");
+        assert!(said[2..].iter().all(|s| s.starts_with("start Err(\"would not start: ") && s.ends_with(" false")), "{said:?}");
         assert!(backing_off());
         let calls = std::fs::read_to_string(&log).unwrap();
         assert_eq!(calls.lines().filter(|l| *l == "run").count(), 2, "one bounds probe and one server: {calls}");
         assert!(calls.lines().any(|l| l == "container"), "{calls}");
+        assert!(calls.lines().filter(|l| *l == "rm").count() >= 3, "kill, before the start, after its run: {calls}");
         std::fs::remove_dir_all(&dir).unwrap();
         *FAILED.lock().unwrap() = None;
         *FAILED_AT.lock().unwrap() = None;
