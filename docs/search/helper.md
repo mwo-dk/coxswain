@@ -279,7 +279,8 @@ The helper took the search and had not answered after ten seconds: it was loadin
 embedding server starting, say) or reading a very large store. Find shows the names it found
 at once, and words and meaning are left out of this search. Select **Try again** (or type
 another letter) once the helper has settled. The search is not sent twice: the app closes the
-line, and the helper stops that search instead of finishing it for nobody.
+line, and the helper leaves out the rest of that search (words, then meaning) instead of
+finishing it for nobody.
 
 #### I changed `[search]` by hand. How do I make the helper take it?
 

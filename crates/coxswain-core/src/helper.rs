@@ -301,7 +301,18 @@ pub fn runs() -> bool {
 }
 
 fn runs_in(dir: &Path) -> bool {
-    let Ok(lock) = std::fs::File::open(dir.join("index.lock")) else {
+    held_in(dir, "index.lock")
+}
+
+/// Whether a helper is starting: it holds `starting.lock` from before it opens its store until
+/// it serves or leaves (#1803).
+fn starts_in(dir: &Path) -> bool {
+    held_in(dir, "starting.lock")
+}
+
+/// Whether a helper holds the lock file `name` in `dir`.
+fn held_in(dir: &Path, name: &str) -> bool {
+    let Ok(lock) = std::fs::File::open(dir.join(name)) else {
         return false;
     };
     // Got: let go at once, by `Held`, so no program started meanwhile keeps it (#802). Shared,
@@ -515,6 +526,11 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
     let config = Config { search: search.clone(), ..loaded.unwrap_or_default() };
     // First, or the store cannot be made on a machine that has no cache folder yet.
     std::fs::create_dir_all(&dir)?;
+    // Starting, for as long as this function runs: an app waits for this helper while it opens
+    // its store, rather than walking the disks by itself. Another helper starting holds it
+    // already, which says the same.
+    let starting = std::fs::File::create(dir.join("starting.lock"))?;
+    let _ = starting.try_lock();
     // A store locked for a moment (a helper still leaving, a compaction) is waited for, up to
     // half a minute: giving it up would leave reading off until the next restart.
     let open = || {
@@ -1268,7 +1284,7 @@ impl Client {
             max,
         }) {
             Asked::Reply(Reply::Results(r)) => r,
-            _ => Results::default(),
+            _ => names_here(q, max),
         };
         let off = match self.asked(&Request::Find {
             query: query.into(),
@@ -1395,7 +1411,14 @@ impl Client {
 
     /// Read the backlog of the files' text at full speed.
     pub fn index_now(&self) {
-        self.ask(&Request::IndexNow);
+        self.tell(Request::IndexNow);
+    }
+
+    /// A request whose answer nobody waits for, sent from a thread of its own: it may come from
+    /// the screen's thread, and sending may wait for the line or for a helper to start.
+    fn tell(&self, request: Request) {
+        let Some(me) = self.me.upgrade() else { return };
+        let _ = std::thread::Builder::new().spawn(move || me.ask(&request));
     }
 
     /// Transcribe `paths` in the helper's background: how many files were taken in, or None
@@ -1414,13 +1437,13 @@ impl Client {
 
     /// *Retry now*: every image waiting to be pulled again is pulled at once.
     pub fn retry_pulls(&self) {
-        self.ask(&Request::RetryPulls);
+        self.tell(Request::RetryPulls);
         *self.status.lock().unwrap() = None;
     }
 
     /// Pause transcribing or go on; `stop` lets every file waiting go.
     pub fn transcribe_pause(&self, pause: bool, stop: bool) {
-        self.ask(&Request::TranscribePause { pause, stop });
+        self.tell(Request::TranscribePause { pause, stop });
         *self.status.lock().unwrap() = None;
     }
 
@@ -1440,6 +1463,7 @@ impl Client {
     /// The built-in chat model is let go, in the helper and in this app.
     pub fn unload(&self) {
         crate::chat::unload();
+        // Waited for: a model's folder is deleted next (`models::delete`).
         self.ask(&Request::Unload);
     }
 
@@ -1457,9 +1481,17 @@ impl Client {
     /// nothing, so it may come from the screen's thread: the restart goes before the next
     /// request, or from a thread of its own (`reconnect`).
     pub fn restart(&self) {
-        *self.status.lock().unwrap() = None;
         self.restart_wanted.store(true, Ordering::SeqCst);
+        *self.status.lock().unwrap() = None;
         self.reconnect();
+    }
+
+    /// A restart still wanted is sent now, waiting for the line: for an app that quits, so a
+    /// Settings change made just before still reaches the helper.
+    pub fn flush(&self) {
+        if self.restart_wanted.load(Ordering::SeqCst) {
+            self.restart_now();
+        }
     }
 
     /// `restart`, sent before it returns, connecting first when no line is open (which starts a
@@ -1478,9 +1510,14 @@ impl Client {
         if line.is_none()
             && !self.on_own()
             && let Some(dir) = self.dir.as_deref()
-            && let Hi::Served(l) = self.hello(dir)
         {
-            *line = Some(l);
+            match self.hello(dir) {
+                Hi::Served(l) => *line = Some(l),
+                // A helper still starting may have read the settings before they changed: it is
+                // restarted once it answers.
+                _ if runs_in(dir) || starts_in(dir) => self.restart_wanted.store(true, Ordering::SeqCst),
+                _ => {}
+            }
         }
         if let Some(l) = line.as_mut() {
             let _ = exchange(l, &Request::Restart);
@@ -1591,8 +1628,10 @@ impl Client {
         let now = match self.ask_on(line, &Request::Status, dial) {
             Asked::Reply(Reply::Status(s)) => s,
             // A helper that is there but did not answer in time: the status from before.
-            _ if self.reachable.load(Ordering::Relaxed) && known.is_some() => {
-                return known.unwrap().1;
+            _ if self.reachable.load(Ordering::Relaxed) && let Some((_, known)) = known => {
+                // Kept as asked now, so the next frames do not ask (and connect) again at once.
+                *self.status.lock().unwrap() = Some((Instant::now(), known.clone()));
+                return known;
             }
             _ => Status {
                 state: self.fallback().map_or(State::Building, |own| own.state()),
@@ -1809,8 +1848,9 @@ impl Client {
         // A test's helper on a slow machine may take longer to come than a real one.
         #[cfg(test)]
         let patience = crate::test_limit(patience);
-        // A helper that holds the lock and has not said hello yet opens its store and loads its
-        // model: waited for longer, so the app does not walk the disks by itself meanwhile.
+        // A helper that is starting (opening its store, loading its index) or holds the lock and
+        // has not said hello yet: waited for longer, so the app does not walk the disks by
+        // itself meanwhile.
         let starting = STARTING.max(patience);
         loop {
             match self.hello(dir) {
@@ -1823,7 +1863,7 @@ impl Client {
                 }
                 Hi::Nobody => {}
             }
-            if wait.elapsed() > patience && (wait.elapsed() > starting || !runs_in(dir)) {
+            if wait.elapsed() > patience && (wait.elapsed() > starting || !(runs_in(dir) || starts_in(dir))) {
                 return None;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -3081,8 +3121,11 @@ mod tests {
         assert_eq!(c.status().state, State::Building, "said to be on its way");
         ready(&c);
         assert!(c.shared());
+        // The line held, as by a Find: restart and status still return at once.
+        let held = c.line.lock().unwrap();
         c.restart();
         assert_eq!(c.status().state, State::Building, "restarted: on its way again");
+        drop(held);
         ready(&c);
         assert!(c.shared(), "served by the new helper");
         let starts = starts.lock().unwrap();

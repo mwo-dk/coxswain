@@ -7380,6 +7380,8 @@ pub fn main() {
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
     ratatui::restore();
+    // A restart a Settings change asked for just before quitting still reaches the helper.
+    app.index.flush();
     coxswain_core::archive::clean_up();
     coxswain_core::spill::at_exit();
     if let Err(e) = res {
