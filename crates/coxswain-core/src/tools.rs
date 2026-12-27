@@ -696,8 +696,10 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
         return true;
     }
     // The program behind its wrappers, their options' values skipped (`nice -n 5 grep sh`,
-    // `exec -a grep sh` is sh). A wrapper not known ends the walk at itself.
+    // `exec -a grep sh` is sh). A wrapper not known ends the walk at itself. An option not known
+    // may take the next word: then what stands after it is not trusted to be the program.
     let mut p = first;
+    let mut unsure = false;
     while let Some(takes) = words.get(p).and_then(|w| wrapper_takes(&program_name(w))) {
         let wrapper = program_name(&words[p]);
         p += 1;
@@ -715,7 +717,9 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
                 break;
             }
             // A value joined (`-n5`, `--signal=x`) is in the word.
-            p += if takes.contains(&t) || (t.starts_with("--") && !t.contains('=') && long_option(t, &takes.iter().copied().filter(|o| o.starts_with("--")).collect::<Vec<_>>())) { 2 } else { 1 };
+            let value = takes.contains(&t) || (t.starts_with("--") && !t.contains('=') && long_option(t, &takes.iter().copied().filter(|o| o.starts_with("--")).collect::<Vec<_>>()));
+            unsure |= !value;
+            p += if value { 2 } else { 1 };
         }
         // timeout's duration.
         if wrapper == "timeout" {
@@ -730,7 +734,7 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
         if matches!(k.as_str(), "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed" | "make" | "gmake" | "bmake") && script_in(&words[p + 1..]) {
             return true;
         }
-        if PIPE_DATA.contains(&program_name(w).as_str()) && !words[p + 1..].iter().any(|a| matches!(a.text.as_str(), "." | "source")) {
+        if !unsure && PIPE_DATA.contains(&program_name(w).as_str()) && !words[p + 1..].iter().any(|a| matches!(a.text.as_str(), "." | "source")) {
             return false;
         }
     }
@@ -821,7 +825,10 @@ fn wrapper_takes(name: &str) -> Option<&'static [&'static str]> {
         "stdbuf" => &["-i", "-o", "-e"],
         "ionice" => &["-c", "-n", "-p"],
         "env" => &["-u", "-C", "--unset", "--chdir"],
-        "sudo" | "doas" => &["-u", "-g", "-C", "-D", "-h", "-p", "-U", "-r", "-t", "-T", "-R", "--user", "--group", "--chdir", "--chroot", "--host", "--prompt", "--other-user", "--role", "--type", "--close-from"],
+        "sudo" | "doas" => &[
+            "-u", "-g", "-C", "-D", "-h", "-p", "-U", "-r", "-t", "-T", "-R", "-a", "-c", "--user", "--group", "--chdir", "--chroot", "--host", "--prompt", "--other-user", "--role",
+            "--type", "--close-from", "--auth-type", "--login-class",
+        ],
         _ => return None,
     })
 }
@@ -2633,5 +2640,20 @@ mod tests {
             (None, Some(None)),
             "the rest as it is; what the AppImage set for its window goes"
         );
+    }
+}
+#[cfg(test)]
+mod zz_probe {
+    #[test]
+    fn zz_probe() {
+        let lines = std::fs::read_to_string(std::env::var("PROBE").unwrap()).unwrap();
+        for l in lines.lines() {
+            let l = l.replace("\\n", "\n");
+            let r = std::panic::catch_unwind(|| super::names(&l));
+            match r {
+                Ok((n, runs)) => println!("{} runs={} :: {}", if n.iter().any(|n| n.refused) { "REFUSED" } else { "passes " }, runs as u8, l.replace('\n', "\\n")),
+                Err(_) => println!("PANIC :: {l}"),
+            }
+        }
     }
 }

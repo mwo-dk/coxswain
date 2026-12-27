@@ -3084,7 +3084,7 @@ mod tests {
             "sed --expr=\"s/x/%f/\" file", "gdb -ex %f", "gnuplot -e %f", "dc -e %f",
             // Security review of #1871: wrapper values taken for the program, a quoted `case`,
             // `.` and `source` behind a wrapper, make behind another program.
-            "echo %f | exec -a grep sh", "echo %f | env -u grep sh", "echo %f | timeout -s grep 5 sh", "echo %f | nice -n 5 sh", "\"case\" %f in x | sh", "\\case %f in x | sh",
+            "echo %f | sudo -a grep sh", "echo %f | doas -a grep sh", "echo %f | sudo -X grep sh", "echo %f | exec -a grep sh", "echo %f | env -u grep sh", "echo %f | timeout -s grep 5 sh", "echo %f | nice -n 5 sh", "\"case\" %f in x | sh", "\\case %f in x | sh",
             "case %f in a|b", "echo %f | env . /dev/stdin", "echo %f | nice source /dev/stdin", "strace make %f", "flock l make %f", "nice make %f",
             "tmux new-window \"vim %f\"", "tmux split-window vim %f", "screen -X stuff %f", "sg grp \"vim %f\"", "gxargs vim %f", "gfind . -name %f -exec rm {} \\;",
         ] {
