@@ -4,7 +4,7 @@
   // every step, opened again from Help (F1) and Settings → Overview. Each choice is saved to
   // config.toml at once, as in Settings.
   import { onDestroy } from "svelte";
-  import { ui, setTheme, themeName } from "./app.svelte.js";
+  import { ui, withChanges, setTheme, themeName } from "./app.svelte.js";
   import { invoke } from "./lib.js";
   import { t, setLanguage } from "./i18n.svelte.js";
 
@@ -36,7 +36,7 @@
   async function save(changes) {
     error = "";
     try {
-      ui.cfg = await invoke("save_settings", { changes });
+      ui.cfg = withChanges(await invoke("save_settings", { changes }));
       setLanguage(ui.cfg);
     } catch (e) {
       error = String(e);

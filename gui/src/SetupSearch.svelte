@@ -2,7 +2,7 @@
   // The guided setup of search by meaning and Ask: each step says what it does and how it
   // stands, and any can be skipped. Nothing is downloaded until a button says so; the logic is
   // coxswain_core::setup's, shared with the terminal app's `coxswain --setup-search`.
-  import { ui } from "./app.svelte.js";
+  import { ui, withChanges } from "./app.svelte.js";
   import { invoke, size } from "./lib.js";
   import { t } from "./i18n.svelte.js";
   import CopyLine from "./CopyLine.svelte";
@@ -17,7 +17,7 @@
   async function set(changes) {
     error = "";
     try {
-      ui.cfg = await invoke("save_settings", { changes });
+      ui.cfg = withChanges(await invoke("save_settings", { changes }));
     } catch (e) {
       error = String(e);
     }

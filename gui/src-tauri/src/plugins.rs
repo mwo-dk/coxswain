@@ -162,6 +162,7 @@ pub struct Removed {
 #[tauri::command]
 pub async fn plugin_remove(id: String, app: tauri::AppHandle) -> Res<Removed> {
     with_ctx(app, move |ctx| {
+        let language_was = coxswain_core::i18n::language();
         install::remove(&id)?;
         changed();
         let warning = match config_path().and_then(|p| registry::forget(&p, &id)) {
@@ -171,7 +172,7 @@ pub async fn plugin_remove(id: String, app: tauri::AppHandle) -> Res<Removed> {
             }
             Err(e) => Some(e),
         };
-        Ok(Removed { cfg: crate::ui_config(ctx)?, warning })
+        Ok(Removed { cfg: crate::ui_changes(ctx, language_was)?, warning })
     })
     .await
 }
@@ -185,9 +186,11 @@ fn used(cfg: Config, held: &RwLock<Config>) -> Res<()> {
 }
 
 fn saved(cfg: Config, ctx: &Ctx) -> Res<UiConfig> {
+    // A plugin's choices leave the language as it is: the page keeps its texts.
+    let language = coxswain_core::i18n::language();
     used(cfg, &ctx.cfg)?;
     changed();
-    crate::ui_config(ctx)
+    crate::ui_changes(ctx, language)
 }
 
 fn config_path() -> Res<PathBuf> {

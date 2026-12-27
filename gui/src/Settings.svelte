@@ -4,7 +4,7 @@
   // its label and one-line explanation are `setting.<name>` texts), written to config.toml at
   // once (comments and layout kept) and applied without a restart.
   import { tick, untrack } from "svelte";
-  import { ui, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item } from "./app.svelte.js";
+  import { ui, withChanges, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item } from "./app.svelte.js";
   import { invoke, size, parent, without, setModulesOff } from "./lib.js";
   import { t, tn, setLanguage } from "./i18n.svelte.js";
   import CopyLine from "./CopyLine.svelte";
@@ -51,7 +51,7 @@
   async function save(changes) {
     error = "";
     try {
-      const cfg = await invoke("save_settings", { changes });
+      const cfg = withChanges(await invoke("save_settings", { changes }));
       ui.cfg = cfg;
       setLanguage(cfg);
       setModulesOff(cfg.viewer_modules, cfg.settings.modules_off, cfg.modules);
@@ -153,7 +153,7 @@
     pluginError = "";
     try {
       const r = await invoke("plugin_remove", { id: p.id });
-      ui.cfg = r.cfg;
+      ui.cfg = withChanges(r.cfg);
       pluginSaid = t("plugin.removed", { id: p.id });
       if (r.warning) pluginError = r.warning;
     } catch (e) {
@@ -165,7 +165,7 @@
   async function pluginSet(cmd, args) {
     pluginError = "";
     try {
-      ui.cfg = await invoke(cmd, args);
+      ui.cfg = withChanges(await invoke(cmd, args));
     } catch (e) {
       pluginError = String(e);
     }
