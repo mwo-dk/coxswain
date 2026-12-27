@@ -266,20 +266,37 @@ fn cvs(t: &Path) {
     std::fs::remove_file(b.join("f.txt")).unwrap();
 
     // The same repository served by `cvs pserver`, no password given (no `cvs login`): refused
-    // with cvs's own words, and nothing written.
-    // ada has a password there (a crypt(3) hash no password here gives).
-    std::fs::write(root.join("CVSROOT/passwd"), "ada:ab01FAX.bQRSU\n").unwrap();
-    let r = root.clone();
-    let server = serve(move || {
-        let mut c = Command::new("cvs");
-        c.arg("-f").arg(format!("--allow-root={}", r.display())).arg("pserver");
-        c
-    });
-    std::fs::write(b.join("CVS/Root"), format!(":pserver:ada@127.0.0.1:{}{}\n", server.port, root.display())).unwrap();
-    let e = go(&b, Op::Pull).unwrap_err().to_string();
-    // cvs 1.11 says "try \"cvs login\"", 1.12 "Empty password used - try 'cvs login'".
-    assert!(e.contains("cvs login") || e.contains("authorization failed"), "{e}");
-    assert!(!b.join("f.txt").exists());
+    // with cvs's own words, and nothing written. OpenBSD's cvs is built without the server (no
+    // `pserver` among its commands, whoever runs it): that step is skipped there, and says so.
+    let has_pserver = Command::new("cvs")
+        .arg("--help-commands")
+        .output()
+        .is_ok_and(|o| {
+            // The list goes to stderr in some versions, stdout in others.
+            [&o.stdout, &o.stderr].iter().any(|b| String::from_utf8_lossy(b).split_whitespace().any(|w| w == "pserver"))
+        });
+    let server = if has_pserver {
+        // ada has a password there (a crypt(3) hash no password here gives).
+        std::fs::write(root.join("CVSROOT/passwd"), "ada:ab01FAX.bQRSU\n").unwrap();
+        let r = root.clone();
+        let server = serve(move || {
+            let mut c = Command::new("cvs");
+            c.arg("-f").arg(format!("--allow-root={}", r.display())).arg("pserver");
+            c
+        });
+        std::fs::write(b.join("CVS/Root"), format!(":pserver:ada@127.0.0.1:{}{}\n", server.port, root.display())).unwrap();
+        let e = go(&b, Op::Pull).unwrap_err().to_string();
+        // cvs 1.11 says "try \"cvs login\"", 1.12 "Empty password used - try 'cvs login'".
+        assert!(e.contains("cvs login") || e.contains("authorization failed"), "{e}");
+        assert!(!b.join("f.txt").exists());
+        Some(server)
+    } else {
+        eprintln!("SKIPPED: CVS pserver step (this cvs has no pserver command)");
+        // Nobody listens on this port once the listener is gone.
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        std::fs::write(b.join("CVS/Root"), format!(":pserver:ada@127.0.0.1:{port}{}\n", root.display())).unwrap();
+        None
+    };
 
     drop(server);
     let e = go(&b, Op::Pull).unwrap_err().to_string();
