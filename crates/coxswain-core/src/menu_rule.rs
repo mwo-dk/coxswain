@@ -25,7 +25,11 @@
 //! name. What runs beside one can, so a line with a name asks when something runs in the
 //! background before its end (`&`), and every stage of a pipeline in front of a name must read
 //! no file or take its input as data. A program that starts one of its own and returns
-//! (`setsid`, a daemon) is the user's choice of program, outside what this reads.
+//! (`setsid`, a daemon) is the user's choice of program, outside what this reads; a command
+//! that keeps code for later (`trap`, `alias`, `eval`, `set`) makes a line with a name ask.
+//!
+//! Windows is outside this: cmd.exe runs every entry at once, with each name in a variable of
+//! its own (`%COXSWAIN_0%`); an entry that gives a name to PowerShell's `-c`, say, runs it.
 
 /// One word of a command: its text without quotes, placeholders as `%f`, `%s`, `%d`.
 #[derive(Default)]
@@ -35,6 +39,14 @@ struct Word {
     held: bool,
     /// Has `*`, `?` or `[` outside quotes: the shell makes names of the folder of it.
     glob: bool,
+}
+
+impl Word {
+    /// Stands for names: a placeholder, or a pattern that makes the folder's names (`./*`),
+    /// which reach the program as surely as `%s` does.
+    fn named(&self) -> bool {
+        self.held || self.glob
+    }
 }
 
 struct Command {
@@ -255,7 +267,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
 /// or as an option of its own (see the module's documentation). `false` asks first.
 pub fn at_once(line: &str) -> bool {
     let Some(commands) = lex(line) else { return false };
-    let holds = |c: &Command| c.name_in || c.name_out || c.words.iter().any(|w| w.held);
+    let holds = |c: &Command| c.name_in || c.name_out || c.words.iter().any(|w| w.named());
     // A pattern makes names of the folder's files, and a name that starts with `-` or `+` is
     // read as an option (`tar cf x.tar *` with a file `--checkpoint-action=exec=…`): only a
     // pattern that starts with a path runs at once (`./*`, `/tmp/*.log`, `~/notes/*`), and
@@ -266,6 +278,12 @@ pub fn at_once(line: &str) -> bool {
     // Something in the background runs beside the commands after it (`sh x & echo %f > x`):
     // what it reads cannot be put in order with them.
     if commands.iter().any(holds) && commands.iter().rev().skip(1).any(|c| c.background) {
+        return false;
+    }
+    // A command that keeps code to run later, after the name is in (`trap 'sh x' EXIT; echo %f
+    // > x`), or that changes how the commands after it are read.
+    const LATER: &[&str] = &["trap", "coproc", "alias", "set", "export", "eval", ".", "source", "shopt", "enable", "hash", "command", "builtin"];
+    if commands.iter().any(holds) && commands.iter().any(|c| c.words.first().is_some_and(|w| LATER.contains(&w.text.as_str()))) {
         return false;
     }
     // The stages of a pipeline run at once (`tail -f x | sh | echo %f > x`): in one with a
@@ -288,7 +306,7 @@ pub fn at_once(line: &str) -> bool {
     // An earlier command had a name, in this pipeline or an earlier one.
     let mut named = false;
     for c in &commands {
-        let held = c.words.iter().any(|w| w.held);
+        let held = c.words.iter().any(|w| w.named());
         if held && !takes_names(&c.words) {
             return false;
         }
@@ -311,7 +329,7 @@ pub fn at_once(line: &str) -> bool {
 
 /// Whether the program of `words` is one that reads no file (`AFTER`).
 fn after(words: &[Word]) -> bool {
-    program_at(words).is_some_and(|p| AFTER.contains(&base(&words[p].text).as_str()))
+    program_at(words).is_some_and(|p| AFTER.contains(&words[p].text.as_str()))
 }
 
 /// Programs that may follow a command with a name: they read no file.
@@ -322,7 +340,8 @@ const AFTER: &[&str] = &["echo", "printf", "true", "false", "notify-send", "slee
 /// a zero-width space, a tag) shown as `\u{…}`, so nothing in a name can hide a part of the
 /// command.
 pub fn visible(line: &str) -> String {
-    line.chars().map(|c| if crate::invisible(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect()
+    // (A `\u{` of the name's own is shown as `\\u{`, so it never looks like an escape.)
+    line.replace("\\u{", "\\\\u{").chars().map(|c| if crate::invisible(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect()
 }
 
 /// Words that make a command of their own: no name goes to a program after them.
@@ -421,7 +440,9 @@ fn opts(name: &str) -> Option<Opts> {
         "cut" => o("sz", &[], &[], &["-d", "-f", "-c", "-b"]),
         "tr" => o("dsc", &[], &[], &[]),
         "column" => o("tx", &[], &[], &["-s"]),
-        "nl" | "fold" | "fmt" | "rev" | "paste" | "expand" | "unexpand" | "strings" | "od" | "hexdump" | "xxd" => o("s", &[], &[], &["-w", "-d"]),
+        "nl" | "fold" | "fmt" => o("", &[], &[], &["-w"]),
+        "paste" => o("s", &[], &[], &["-d"]),
+        "rev" | "expand" | "unexpand" | "strings" | "od" | "hexdump" | "xxd" => BARE,
         "tee" => o("a", &[], &[], &[]),
         "base64" => o("d", &[], &[], &["-w"]),
         "sha256sum" | "sha1sum" | "md5sum" | "b2sum" => o("bctwz", &[], &[], &[]),
@@ -438,7 +459,8 @@ fn opts(name: &str) -> Option<Opts> {
         // Archivers: their options that run a program (tar's `-I`, `-F`, `--to-command`, zip's
         // `-TT`) and read names from a file (tar's `-T`) are not among these.
         "zip" => o("rqvjyDX0123456789", &[], &[], &[]),
-        "unzip" => Opts { letters: "olnqvjCaL", paths: &["-d"], ..BARE },
+        // (Not `-o`: unzip reads a name as a pattern, and `*.zip` would overwrite from every zip.)
+        "unzip" => Opts { letters: "lnqvjCaL", paths: &["-d"], ..BARE },
         "tar" | "gtar" | "bsdtar" => Opts { letters: "cxtrujzJvpkaSOmwWh", takes: "fC", dashless: true, paths: &["--file", "--directory"], values: &["--exclude", "--strip-components"], ..BARE },
         // make: a name only as its makefile or folder (`make -f %f`, `make -C %d test`); as a
         // target or a variable (`X=$(shell …)`) it would be read.
@@ -513,7 +535,7 @@ fn program_at(words: &[Word]) -> Option<usize> {
     let mut i = 0;
     loop {
         let w = words.get(i)?;
-        if w.held || w.glob || assignment(&w.text) || KEYWORDS.contains(&w.text.as_str()) {
+        if w.named() || w.glob || assignment(&w.text) || KEYWORDS.contains(&w.text.as_str()) {
             return None;
         }
         let name = base(&w.text);
@@ -526,7 +548,7 @@ fn program_at(words: &[Word]) -> Option<usize> {
         loop {
             let o = words.get(i)?;
             let t = o.text.as_str();
-            if o.held || o.glob {
+            if o.named() || o.glob {
                 return None;
             }
             if t == "--" {
@@ -543,7 +565,7 @@ fn program_at(words: &[Word]) -> Option<usize> {
             let joined = spec.values.iter().any(|v| if v.starts_with("--") { t.strip_prefix(v).is_some_and(|r| r.starts_with('=')) } else { t.len() > v.len() && t.starts_with(v) });
             let flag = spec.flags.contains(&t) || spec.flags.iter().any(|f| f.starts_with("--") && t.strip_prefix(f).is_some_and(|r| r.starts_with('=')));
             if spec.values.contains(&t) {
-                if words.get(i + 1).is_none_or(|v| v.held || v.glob) {
+                if words.get(i + 1).is_none_or(|v| v.named() || v.glob) {
                     return None;
                 }
                 i += 2;
@@ -554,7 +576,7 @@ fn program_at(words: &[Word]) -> Option<usize> {
             }
         }
         for _ in 0..spec.words {
-            if words.get(i).is_none_or(|w| w.held || w.glob) {
+            if words.get(i).is_none_or(|w| w.named() || w.glob) {
                 return None;
             }
             i += 1;
@@ -600,23 +622,30 @@ fn options(o: &Opts, args: &[Word], bare: bool) -> bool {
     while let Some(a) = args.get(k) {
         let t = a.text.as_str();
         k += 1;
-        if a.held && bare {
+        if a.named() && bare {
             return false;
         }
+        // A value: a file or a folder (a name, but not a pattern, which may make several words),
+        // never a word that reads as an option.
+        let value = |v: &Word| !v.glob && (v.held || !v.text.starts_with(['-', '+']));
         if takes > 0 {
-            // The value of a letter that takes one: a file or a folder.
+            if !value(a) {
+                return false;
+            }
             takes -= 1;
             continue;
         }
         let dashless = k == 1 && o.dashless && !t.starts_with('-');
         if operands || (!dashless && !t.starts_with(['-', '+'])) || t == "-" {
-            if a.held && !o.names {
+            // (After `--` too, a fixed word that reads as an option asks: not every program
+            // ends its options there.)
+            if (a.named() && !o.names) || (operands && !a.named() && t.starts_with(['-', '+']) && t != "-") {
                 return false;
             }
             continue;
         }
         if t.starts_with('+') {
-            if o.plus && !a.held {
+            if o.plus && !a.named() {
                 continue;
             }
             return false;
@@ -627,7 +656,7 @@ fn options(o: &Opts, args: &[Word], bare: bool) -> bool {
         }
         let long_value = |list: &[&str]| list.iter().any(|v| v.len() > 2 && t.strip_prefix(v).is_some_and(|r| r.starts_with('=')));
         let short_value = |list: &[&str]| list.iter().any(|v| v.len() == 2 && t.len() > 2 && t.starts_with(v));
-        if a.held {
+        if a.named() {
             // A name joined to an option: only as a path's value (`--directory=%d`).
             if long_value(o.paths) || short_value(o.paths) {
                 continue;
@@ -638,14 +667,14 @@ fn options(o: &Opts, args: &[Word], bare: bool) -> bool {
             continue;
         }
         if o.paths.contains(&t) {
-            if args.get(k).is_none() {
+            if !args.get(k).is_some_and(value) {
                 return false;
             }
             k += 1;
             continue;
         }
         if o.values.contains(&t) {
-            if args.get(k).is_none_or(|v| v.held) {
+            if args.get(k).is_none_or(|v| v.named() || v.text.starts_with(['-', '+'])) {
                 return false;
             }
             k += 1;
@@ -672,7 +701,7 @@ fn options(o: &Opts, args: &[Word], bare: bool) -> bool {
 /// printf: its format first, with only `%s` in it (ksh93's `%d` reads its value as arithmetic,
 /// which runs `$(…)`), then the names.
 fn printf(args: &[Word]) -> bool {
-    args.first().is_some_and(|a| !a.held && !a.text.starts_with('-') && a.text.split('%').skip(1).all(|r| r.is_empty() || r.starts_with(['s', '%'])))
+    args.first().is_some_and(|a| !a.named() && !a.text.starts_with('-') && a.text.split('%').skip(1).all(|r| r.is_empty() || r.starts_with(['s', '%'])))
 }
 
 /// macOS's `open -a App --args …` for a terminal: what follows `--args` is the terminal's.
@@ -680,7 +709,7 @@ fn open_terminal(args: &[Word]) -> bool {
     let Some(at) = args.iter().position(|a| a.text == "--args") else { return false };
     let (own, rest) = (&args[..at], &args[at + 1..]);
     let app = own.iter().zip(own.iter().skip(1)).find(|(o, _)| o.text == "-a" || o.text == "-na").map(|(_, v)| v);
-    app.is_some_and(|v| !v.held && TERMINALS.contains(&v.text.to_ascii_lowercase().as_str())) && options(&Opts { letters: "ng", values: &["-a", "-na"], ..BARE }, own, true) && terminal(&app.unwrap().text.to_ascii_lowercase(), rest)
+    app.is_some_and(|v| !v.named() && TERMINALS.contains(&v.text.to_ascii_lowercase().as_str())) && options(&Opts { letters: "ng", values: &["-a", "-na"], ..BARE }, own, true) && terminal(&app.unwrap().text.to_ascii_lowercase(), rest)
 }
 
 /// A script of the user's as the first word (`python3 tool.py %f`): the names go to it.
@@ -688,15 +717,15 @@ fn script_first(name: &str, args: &[Word]) -> bool {
     // deno and bun: `run` and the script; Windows PowerShell's and R's first word is a command.
     let args = match kind(name).as_str() {
         "deno" | "bun" => match args.split_first() {
-            Some((run, rest)) if run.text == "run" && !run.held => rest,
+            Some((run, rest)) if run.text == "run" && !run.named() => rest,
             _ => return false,
         },
         "powershell" | "r" => return false,
         // PowerShell takes `/c` for `-Command`: only a script by its name.
-        "pwsh" => return args.first().is_some_and(|a| !a.held && !a.glob && a.text.to_ascii_lowercase().ends_with(".ps1") && !a.text.starts_with(['-', '/'])),
+        "pwsh" => return args.first().is_some_and(|a| !a.named() && !a.glob && a.text.to_ascii_lowercase().ends_with(".ps1") && !a.text.starts_with(['-', '/'])),
         _ => args,
     };
-    args.first().is_some_and(|a| !a.held && !a.glob && !a.text.starts_with(['-', '+']) && !STDIN_FILES.contains(&a.text.as_str()))
+    args.first().is_some_and(|a| !a.named() && !a.glob && !a.text.starts_with(['-', '+']) && !STDIN_FILES.contains(&a.text.as_str()))
 }
 
 /// A terminal: a name only as the folder it opens in (`--working-directory=%d`, `-D %d`), and
@@ -715,7 +744,7 @@ fn terminal(name: &str, args: &[Word]) -> bool {
     let joined = |t: &str| DIR.iter().any(|o| t.strip_prefix(o).is_some_and(|r| r.starts_with('=')));
     let dir = |t: &str| DIR.contains(&t) || short.contains(&t);
     let runs = |t: &str| RUNS.contains(&t) || t.starts_with("--command=") || t.starts_with("--exec");
-    !args.iter().any(|a| runs(&a.text)) && args.iter().enumerate().all(|(j, a)| !a.held || joined(&a.text) || (j > 0 && !args[j - 1].held && dir(&args[j - 1].text)))
+    !args.iter().any(|a| runs(&a.text)) && args.iter().enumerate().all(|(j, a)| !a.named() || joined(&a.text) || (j > 0 && !args[j - 1].named() && dir(&args[j - 1].text)))
 }
 
 /// git: a name only as a path or a message, for a command that reads, adds or commits. Paths
@@ -727,7 +756,7 @@ fn git(args: &[Word]) -> bool {
     let mut literal = false;
     while let Some(a) = args.get(k) {
         let t = a.text.as_str();
-        if a.held {
+        if a.named() {
             return false;
         }
         match t {
@@ -746,7 +775,7 @@ fn git(args: &[Word]) -> bool {
     let rest = &args[k + 1..];
     let o = |letters, flags: &'static [&'static str], values| Opts { letters, flags, values, ..BARE };
     let opts = match command.text.as_str() {
-        _ if command.held => return false,
+        _ if command.named() => return false,
         "status" => o("sb", &["--short"], &[]),
         "log" => o("p", &["--oneline", "--stat", "--follow"], &["-n"]),
         "diff" => o("", &["--stat", "--cached", "--staged", "--word-diff"], &[]),
@@ -766,7 +795,7 @@ fn git(args: &[Word]) -> bool {
 fn reads_data(words: &[Word]) -> bool {
     let Some(p) = program_at(words) else { return false };
     let name = base(&words[p].text);
-    PIPE_DATA.contains(&name.as_str()) && opts(&name).is_some_and(|o| options(&o, &words[p + 1..], true))
+    !words[p].text.contains('/') && PIPE_DATA.contains(&name.as_str()) && opts(&name).is_some_and(|o| options(&o, &words[p + 1..], true))
 }
 
 #[cfg(test)]
@@ -784,13 +813,13 @@ mod tests {
             "git --literal-pathspecs clean -fdx %d", "echo \"x %f y\"", "ls %d | sort", "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f",
             "flock --shared l vim %f", "flock --timeout 5 l vim %f", "sudo --user=bob vim %f", "vim %f>log", "sort %f 2>err", "ls %d 2>&1 | sort", "vim %f 2>/dev/null",
             "grep sh %f", "grep -r make %d", "grep -f %f x", "rg make %f", "strace -o log vim %f", "exec -a x vim %f", "ls %d | grep sh", "ls %d | sort | uniq", "echo %f || echo no",
-            "less %f", "tar czf x.tgz %s", "tar xf %f", "tar -xzf %f", "tar -xf %f -C %d", "unzip -o %f", "unzip %f -d %d", "man %f", "ls %d | nice grep sh", "cat %f | bat -l sh",
+            "less %f", "tar czf x.tgz %s", "tar xf %f", "tar -xzf %f", "tar -xf %f -C %d", "unzip %f -d %d", "man %f", "ls %d | nice grep sh", "cat %f | bat -l sh",
             "ls %d | nice -n 5 sort", "ls %d | cut -d . -f 1", "ls %d | tr . _", "sha256sum -- %f", "shasum -a 256 -- %f", "sha256 -- %f", "cksum -a sha256 -- %f",
             "digest -v -a sha256 -- %f", "zip -r marked.zip %s", "nohup wezterm start --cwd %d >/dev/null 2>&1 &", "nohup foot --app-id x --working-directory=%d >/dev/null 2>&1 &",
             "open -a Terminal %d", "open -na Ghostty --args --working-directory=%d", "open -na WezTerm --args start --cwd %d", "nohup footclient -D %d 100%% >/dev/null 2>&1 &",
             "mpv %f &", "printf '%%s\\n' %s", "vim %f; echo done", "rm -rf %d/%f", "cp -a %f %d", "chmod +x %f", "feh %f", "mpv %f", "zathura %f", "vim -R %f", "vim %f -R",
             "./script.sh %f", "~/bin/thumbs %s", "vim %f 2>/dev/null; echo done", "ptyxis --working-directory=%d", "kgx --working-directory=%d", "urxvt -cd %d", "date +%F",
-            "eval echo hi; vim %f", "vim ./*.txt", "tar cf ../out.tar ./*", "ls /tmp/*.log", "cat < %f", "sort %f > out.txt", "cat x | grep -c y | echo %f", "cat < %f | sort",
+            "vim ./*.txt", "tar cf ../out.tar ./*", "ls /tmp/*.log", "cat < %f", "sort %f > out.txt", "cat x | grep -c y | echo %f", "cat < %f | sort",
             "head -n 5 %f", "tail -f %f", "wc -l %s", "ls -la %d", "du -sh %d", "diff -u %f %d/x", "xdg-open %f", "notify-send done %f", "echo %f | wl-copy -n",
         ] {
             assert!(at_once(line), "{line}");
@@ -851,6 +880,14 @@ mod tests {
             "vim1 %f", "Sort %f", "VIM %f", "open3 %f", "SH x.sh %f", "sh9 x.sh %f", "Python3 x.py %f",
             // printf with a name: only `%s` (ksh93 reads `%d` as arithmetic).
             "printf '%%d\\n' %f", "printf '%%5.2f' %f",
+            // A pattern stands for names as `%s` does (`make ./*` with a file `X:=$(shell …)`).
+            "perl -ne 'print' ./*", "perl -pe 's/a/b/' ./*", "make ./*", "make -n ./*", "sh ./*", "python3 ./*", "find ./* -delete", "tar xf ./*", "sort -o ./* x",
+            // Code kept for later, after the name is in.
+            "trap 'sh x' EXIT; echo %f > x", "trap 'sh ./log' 0; ls %f > log", "eval echo hi; vim %f", "set -e; vim %f",
+            // After a name or in its pipe, a program by its path is not the one known.
+            "vim %f; ./echo", "echo %f > x; /tmp/evil/sleep 1", "echo %f | ./sort",
+            // A value that reads as an option, or a fixed option after `--`.
+            "head -n -x %f", "mplayer -- -x %f", "less -- +cmd %f", "unzip -o %f", "strings -d --anything %f",
         ] {
             assert!(!at_once(line), "{line}");
         }
@@ -862,6 +899,8 @@ mod tests {
     fn the_shown_command_hides_nothing() {
         assert_eq!(visible("vim 'a\nb\u{1b}[2Jc\u{202e}d'"), "vim 'a\\u{a}b\\u{1b}[2Jc\\u{202e}d'");
         assert_eq!(visible("vim 'ü 日本'"), "vim 'ü 日本'");
+        // A name's own `\u{a}` never looks like an escaped line break.
+        assert_eq!(visible("vim 'a\\u{a}b\nc'"), "vim 'a\\\\u{a}b\\u{a}c'");
         assert_eq!(visible("vim 'a\u{2028}b\u{2029}c\u{200b}d\u{feff}e\u{e0041}f\u{a0}g\u{e000}'"), "vim 'a\\u{2028}b\\u{2029}c\\u{200b}d\\u{feff}e\\u{e0041}f\\u{a0}g\\u{e000}'");
     }
 

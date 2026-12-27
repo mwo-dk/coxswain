@@ -817,7 +817,7 @@
           <p class="host"><bdi>{m.link.host}</bdi></p>
           <p class="address"><bdi>{m.link.href}</bdi></p>
         {:else}<p>{m.text}</p>{/if}
-        {#if m.command}<p class="address command" use:whole={m}><bdi>{m.command}</bdi></p>{/if}
+        {#if m.command}<p class="address command" dir="ltr" use:whole={m}><bdi>{m.command}</bdi></p>{/if}
         <div class="buttons">
           <button class="primary" class:danger={!m.safe} disabled={m.command && !m.seen} bind:this={input} onclick={() => confirm(m)}>{m.ok}</button>
           <button onclick={close}>{t("common.cancel")}</button>
