@@ -28,6 +28,18 @@ pub(super) fn unbind(dir: &Path, endpoint: &str) {
     let _ = (dir, endpoint);
 }
 
+/// Whether the helper's socket is gone from its place (a cleaner of the temporary folder took
+/// it): no app can reach this helper any more.
+pub(super) fn gone(dir: &Path, endpoint: &str) -> bool {
+    #[cfg(unix)]
+    return std::fs::symlink_metadata(dir.join(endpoint)).is_err();
+    #[cfg(windows)]
+    {
+        let _ = (dir, endpoint);
+        false
+    }
+}
+
 /// The helper whose `index.addr` in `dir` names `endpoint`, waiting at most `wait` for a place.
 pub(super) fn connect(dir: &Path, endpoint: &str, wait: Duration) -> io::Result<Stream> {
     imp::connect(dir, endpoint, wait)
@@ -71,10 +83,14 @@ mod imp {
         // long for one: a folder of this user's elsewhere, named in `index.addr`.
         let Err(e) = first else { return first };
         for at in places {
-            if let Ok(listener) = private(at.parent().unwrap()).and_then(|()| bind_at(at)) {
-                crate::helper::note_once(format!("the helper's socket cannot be in the cache folder ({e}): it is {}", at.display()));
-                let endpoint = at.to_str().ok_or_else(|| io::Error::other("not UTF-8"))?.to_string();
-                return Ok((listener, endpoint));
+            let Some(endpoint) = at.to_str() else { continue };
+            match private(at.parent().unwrap()).and_then(|()| bind_at(at)) {
+                Ok(listener) => {
+                    crate::helper::note_once(format!("the helper's socket cannot be in the cache folder ({e}): it is {endpoint}"));
+                    return Ok((listener, endpoint.to_string()));
+                }
+                // Another user's folder of that name, say: refused, and said why.
+                Err(why) => crate::helper::note_once(format!("the helper's socket cannot be in {}: {why}", at.display())),
             }
         }
         Err(e)
@@ -92,6 +108,7 @@ mod imp {
             .map(|r| Path::new(&r).join("coxswain"))
             .into_iter()
             .chain([std::env::temp_dir().join(format!("coxswain-{uid}"))])
+            .filter(|d| d.is_absolute())
             .map(|d| d.join(&name))
             .collect()
     }
@@ -175,17 +192,29 @@ mod imp {
         let (addr, len) = address(path)?;
         // SAFETY: a socket of our own, owned at once; the address lives through the call.
         unsafe {
+            // Close-on-exec from birth where the system can, so no program another thread
+            // starts keeps the line open (the helper would never see the app go).
+            #[cfg(not(target_vendor = "apple"))]
+            let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK, 0);
+            #[cfg(target_vendor = "apple")]
             let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
             if fd < 0 {
                 return Err(io::Error::last_os_error());
             }
             let fd = OwnedFd::from_raw_fd(fd);
             let raw = fd.as_raw_fd();
-            let flags = libc::fcntl(raw, libc::F_GETFL);
-            if flags < 0
-                || libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) < 0
-                || libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0
+            #[cfg(target_vendor = "apple")]
             {
+                let on: libc::c_int = 1;
+                if libc::fcntl(raw, libc::F_SETFD, libc::FD_CLOEXEC) < 0
+                    || libc::fcntl(raw, libc::F_SETFL, libc::fcntl(raw, libc::F_GETFL) | libc::O_NONBLOCK) < 0
+                    || libc::setsockopt(raw, libc::SOL_SOCKET, libc::SO_NOSIGPIPE, (&raw const on).cast(), size_of::<libc::c_int>() as libc::socklen_t) != 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            let flags = libc::fcntl(raw, libc::F_GETFL);
+            if flags < 0 {
                 return Err(io::Error::last_os_error());
             }
             if libc::connect(raw, (&raw const addr).cast(), len) != 0 {
@@ -193,12 +222,22 @@ mod imp {
                 if e.raw_os_error() != Some(libc::EINPROGRESS) {
                     return Err(e);
                 }
-                let mut poll = libc::pollfd { fd: raw, events: libc::POLLOUT, revents: 0 };
-                let ms = wait.as_millis().clamp(1, libc::c_int::MAX as u128) as libc::c_int;
-                match libc::poll(&mut poll, 1, ms) {
-                    0 => return Err(io::ErrorKind::TimedOut.into()),
-                    n if n < 0 => return Err(io::Error::last_os_error()),
-                    _ => {}
+                let until = std::time::Instant::now() + wait;
+                loop {
+                    let mut poll = libc::pollfd { fd: raw, events: libc::POLLOUT, revents: 0 };
+                    let left = until.saturating_duration_since(std::time::Instant::now());
+                    let ms = left.as_millis().clamp(1, libc::c_int::MAX as u128) as libc::c_int;
+                    match libc::poll(&mut poll, 1, ms) {
+                        0 => return Err(io::ErrorKind::TimedOut.into()),
+                        n if n > 0 => break,
+                        _ => {
+                            let e = io::Error::last_os_error();
+                            // A signal: again, with the time left.
+                            if e.kind() != io::ErrorKind::Interrupted || left.is_zero() {
+                                return Err(e);
+                            }
+                        }
+                    }
                 }
                 let (mut err, mut l) = (0 as libc::c_int, size_of::<libc::c_int>() as libc::socklen_t);
                 if libc::getsockopt(raw, libc::SOL_SOCKET, libc::SO_ERROR, (&raw mut err).cast(), &mut l) != 0 {
@@ -208,7 +247,7 @@ mod imp {
                     return Err(io::Error::from_raw_os_error(err));
                 }
             }
-            if libc::fcntl(raw, libc::F_SETFL, flags) < 0 {
+            if libc::fcntl(raw, libc::F_SETFL, flags & !libc::O_NONBLOCK) < 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(UnixStream::from(fd))
@@ -661,6 +700,9 @@ mod tests {
 
     /// A listener whose queue is full and that never accepts (a helper that is stopped): a
     /// connection is refused at once, never waited on (#1850). The limit guards a hang only.
+    /// Linux alone: there a blocking connect sleeps, and a queue of 0 holds one (the BSDs and
+    /// macOS refuse at once and raise a small queue to a hundred or more).
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn a_full_queue_is_refused_not_waited_on() {
         let d = crate::fs::Scratch::named("helper-q");
@@ -684,10 +726,11 @@ mod tests {
                 }
                 Err(e) => Some(e),
             });
+            drop(held);
             let _ = tx.send(refused.map(|e| e.kind()));
         });
         let refused = rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("a connection waited on a full queue");
-        assert!(refused.is_some(), "the queue never filled");
+        assert_eq!(refused, Some(io::ErrorKind::WouldBlock), "refused as full");
         drop(listener);
     }
 

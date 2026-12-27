@@ -705,6 +705,12 @@ fn serve_in(
             REPLACED.store(true, Ordering::SeqCst);
             break;
         }
+        // Its socket removed (a cleaner of the temporary folder): it leaves, and the next app
+        // starts one that can be reached.
+        if turns % 25 == 0 && socket::gone(dir, &endpoint) {
+            note(format_args!("helper leaves: its socket was removed"));
+            break;
+        }
     }
     stop.store(true, Ordering::SeqCst);
     let _ = std::fs::remove_file(addr);
@@ -1741,7 +1747,14 @@ fn dial(dir: &Path) -> Option<Dialled> {
         return Some(Dialled::OnTcp(port, token));
     }
     let proof = lines.next().map(str::to_string);
-    let stream = socket::connect(dir, endpoint, Duration::from_millis(300)).ok()?;
+    let stream = socket::connect(dir, endpoint, Duration::from_millis(300))
+        .inspect_err(|e| {
+            static TOLD: AtomicBool = AtomicBool::new(false);
+            if e.kind() == io::ErrorKind::InvalidData && !TOLD.swap(true, Ordering::Relaxed) {
+                app_note(dir, format_args!("the helper's address names {endpoint}, which is not a place this app dials: it indexes by itself"));
+            }
+        })
+        .ok()?;
     // Hello is answered at once: an app looking again from its screen's thread never waits
     // long for a helper that is stuck (`ANSWER_WAIT` once it serves). A deadline for the whole
     // answer, not a wait for each read.

@@ -71,7 +71,10 @@ Nothing of its own while it works. Signs of it:
   When the cache folder cannot hold a socket (a path too long for one, or a disk such as exFAT or
   a network share), the socket goes in a folder of yours alone in the session's runtime folder
   (`$XDG_RUNTIME_DIR/coxswain`) or the temporary folder (`coxswain-<your user id>`), and
-  `helper.log` says where. On top of that, two random tokens are in a file only you can read
+  `helper.log` says where (and why a place was refused: such a folder that another user made
+  first, or that others may enter, is never used). A helper whose socket is removed there (by a
+  cleaner of the temporary folder) leaves within seconds, and the next app starts one. On top of
+  that, two random tokens are in a file only you can read
   (`index.addr` beside it, with the socket's or pipe's name): a connection without the first
   token is dropped, and the helper answers with the second, so an app never takes another
   program for its helper. A connection has 5 seconds in all to bring the token, and at most 16
