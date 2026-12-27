@@ -5393,6 +5393,7 @@
  "sidebar.bin_tip": "Otwiera Kosz w panelu; prawy przycisk, by go opróżnić",
  "bin.empty": "Pusty",
  "bin.ask_restore": "Odłożyć {what} ({size}) tam, gdzie było? Cofnij tego nie odwróci.",
+ "bin.asked_gone": "{path}: tego kosza już nie ma lub nie da się go już używać; niczego w nim nie ruszono.",
  "bin.ask_delete": "Usunąć {what} ({size}) na zawsze? Tego nie można cofnąć.",
  "bin.ask_empty": "Opróżnij Kosz: usunąć {what} ({size}) na zawsze? Tego nie można cofnąć.",
  "bin.taken": "Miejsce {what} zajmuje teraz inny plik. Przywrócić obok pod wolną nazwą, np. „nazwa (2)”?",

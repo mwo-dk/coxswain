@@ -5302,6 +5302,7 @@
  "sidebar.bin_tip": "Atveria šiukšlinę skydelyje; dešiniuoju spustelėjimu ją išvalysite",
  "bin.empty": "Tuščia",
  "bin.ask_restore": "Grąžinti {what} ({size}) ten, kur buvo? Anuliuoti to neatšauks.",
+ "bin.asked_gone": "{path}: šios šiukšlinės nebėra arba jos nebegalima naudoti; nieko joje neliesta.",
  "bin.ask_delete": "Galutinai ištrinti {what} ({size})? To negalima atšaukti.",
  "bin.ask_empty": "Išvalyti šiukšlinę: galutinai ištrinti {what} ({size})? To negalima atšaukti.",
  "bin.taken": "{what} vietą dabar užima kitas failas. Atkurti šalia laisvu pavadinimu, pvz., „pavadinimas (2)“?",

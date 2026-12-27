@@ -5211,6 +5211,7 @@
  "sidebar.bin_tip": "Zakarrontzia panel batean irekitzen du; eskuineko klikak husten du",
  "bin.empty": "Hutsik",
  "bin.ask_restore": "{what} ({size}) zegoen lekura itzuli? Desegin-ek ez du hau atzera botatzen.",
+ "bin.asked_gone": "{path}: zakarrontzi hau ez dago jada edo ezin da jada erabili; ez da bertan ezer ukitu.",
  "bin.ask_delete": "{what} ({size}) betiko ezabatu? Ezin da desegin.",
  "bin.ask_empty": "Hustu zakarrontzia: {what} ({size}) betiko ezabatu? Ezin da desegin.",
  "bin.taken": "Beste fitxategi batek du orain {what}(r)en lekua. Ondoan leheneratu izen libre batekin, «izena (2)» bezala?",

@@ -5222,6 +5222,7 @@
  "sidebar.bin_tip": "Opens the bin as a panel; right-click to empty it",
  "bin.empty": "Empty",
  "bin.ask_restore": "Put {what} ({size}) back where it was? Undo does not take this back.",
+ "bin.asked_gone": "{path}: this bin is no longer there or no longer usable; nothing in it was touched.",
  "bin.ask_delete": "Delete {what} ({size}) for good? This cannot be undone.",
  "bin.ask_empty": "Empty the bin: delete {what} ({size}) for good? This cannot be undone.",
  "bin.taken": "Another file has the place of {what} now. Restore it beside that one, under a free name such as “name (2)”?",

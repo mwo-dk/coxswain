@@ -5302,6 +5302,7 @@
  "sidebar.bin_tip": "Obre la paperera en un plafó; clic dret per buidar-la",
  "bin.empty": "Buida",
  "bin.ask_restore": "Tornar {what} ({size}) on era? Desfés no ho reverteix.",
+ "bin.asked_gone": "{path}: aquesta paperera ja no hi és o ja no es pot fer servir; no s'ha tocat res del que conté.",
  "bin.ask_delete": "Suprimir {what} ({size}) definitivament? No es pot desfer.",
  "bin.ask_empty": "Buida la paperera: suprimir {what} ({size}) definitivament? No es pot desfer.",
  "bin.taken": "Un altre fitxer ocupa ara el lloc de {what}. El restaures al costat amb un nom lliure com «nom (2)»?",

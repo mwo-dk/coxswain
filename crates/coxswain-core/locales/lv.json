@@ -5302,6 +5302,7 @@
  "sidebar.bin_tip": "Atver atkritni panelī; ar labo klikšķi to iztukšo",
  "bin.empty": "Tukša",
  "bin.ask_restore": "Likt {what} ({size}) atpakaļ, kur tas bija? Atsaukt to neatcels.",
+ "bin.asked_gone": "{path}: šīs miskastes vairs nav vai to vairs nevar izmantot; nekas tajā netika aiztikts.",
  "bin.ask_delete": "Dzēst {what} ({size}) neatgriezeniski? To nevar atsaukt.",
  "bin.ask_empty": "Iztukšot atkritni: dzēst {what} ({size}) neatgriezeniski? To nevar atsaukt.",
  "bin.taken": "{what} vietā tagad ir cits fails. Atjaunot blakus ar brīvu nosaukumu, piem., “nosaukums (2)”?",

@@ -5131,6 +5131,7 @@
  "sidebar.bin_tip": "把垃圾桶當作面板開啟；按右鍵可清空它",
  "bin.empty": "空",
  "bin.ask_restore": "要把 {what}（{size}）放回原處嗎？復原不會把它收回。",
+ "bin.asked_gone": "{path}：此資源回收筒已不存在或無法再使用；其中的內容未被變更。",
  "bin.ask_delete": "要永久刪除 {what}（{size}）嗎？此動作無法復原。",
  "bin.ask_empty": "清空垃圾桶：要永久刪除 {what}（{size}）嗎？此動作無法復原。",
  "bin.taken": "{what} 的位置現在有另一個檔案。要把它還原到那個檔案旁邊，用一個空閒的名稱，例如「name (2)」嗎？",

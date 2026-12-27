@@ -5131,6 +5131,7 @@
  "sidebar.bin_tip": "把回收站作为面板打开；右键单击可清空它",
  "bin.empty": "空",
  "bin.ask_restore": "要把 {what}（{size}）放回原处吗？撤销不会把它收回。",
+ "bin.asked_gone": "{path}：此回收站已不存在或无法再使用；其中的内容未被更改。",
  "bin.ask_delete": "要永久删除 {what}（{size}）吗？此操作无法撤销。",
  "bin.ask_empty": "清空回收站：要永久删除 {what}（{size}）吗？此操作无法撤销。",
  "bin.taken": "{what} 的位置现在有另一个文件。要把它还原到那个文件旁边，用一个空闲的名称，例如“name (2)”吗？",

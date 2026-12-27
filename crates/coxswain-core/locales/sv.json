@@ -5211,6 +5211,7 @@
  "sidebar.bin_tip": "Öppnar papperskorgen som panel; högerklicka för att tömma den",
  "bin.empty": "Tom",
  "bin.ask_restore": "Lägga tillbaka {what} ({size}) där det var? Ångra tar inte tillbaka detta.",
+ "bin.asked_gone": "{path}: den här papperskorgen finns inte längre eller kan inte längre användas; inget i den rördes.",
  "bin.ask_delete": "Radera {what} ({size}) för gott? Det går inte att ångra.",
  "bin.ask_empty": "Töm papperskorgen: radera {what} ({size}) för gott? Det går inte att ångra.",
  "bin.taken": "En annan fil har nu platsen för {what}. Återställa den bredvid under ett ledigt namn som ”namn (2)”?",

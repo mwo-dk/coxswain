@@ -5211,6 +5211,7 @@
  "sidebar.bin_tip": "Öffnet den Papierkorb als Bereich; Rechtsklick leert ihn",
  "bin.empty": "Leer",
  "bin.ask_restore": "{what} ({size}) an den alten Ort zurücklegen? Rückgängig macht das nicht ungeschehen.",
+ "bin.asked_gone": "{path}: Dieser Papierkorb ist nicht mehr da oder nicht mehr nutzbar; nichts darin wurde angetastet.",
  "bin.ask_delete": "{what} ({size}) endgültig löschen? Das lässt sich nicht rückgängig machen.",
  "bin.ask_empty": "Papierkorb leeren: {what} ({size}) endgültig löschen? Das lässt sich nicht rückgängig machen.",
  "bin.taken": "Am Ort von {what} liegt jetzt eine andere Datei. Daneben unter einem freien Namen wie „Name (2)“ wiederherstellen?",

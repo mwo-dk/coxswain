@@ -5211,6 +5211,7 @@
  "sidebar.bin_tip": "Avaa roskakorin paneeliksi; tyhjennä oikealla napsautuksella",
  "bin.empty": "Tyhjä",
  "bin.ask_restore": "Palautetaanko {what} ({size}) paikalleen? Kumoa ei peru tätä.",
+ "bin.asked_gone": "{path}: tätä roskakoria ei enää ole tai sitä ei voi enää käyttää; mihinkään siinä ei koskettu.",
  "bin.ask_delete": "Poistetaanko {what} ({size}) pysyvästi? Tätä ei voi kumota.",
  "bin.ask_empty": "Tyhjennä roskakori: poistetaanko {what} ({size}) pysyvästi? Tätä ei voi kumota.",
  "bin.taken": "Kohteen {what} paikalla on nyt toinen tiedosto. Palautetaanko se viereen vapaalla nimellä, kuten ”nimi (2)”?",

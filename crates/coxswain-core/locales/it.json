@@ -5302,6 +5302,7 @@
  "sidebar.bin_tip": "Apre il cestino in un pannello; clic destro per svuotarlo",
  "bin.empty": "Vuoto",
  "bin.ask_restore": "Rimettere {what} ({size}) dov’era? Annulla non lo riporta indietro.",
+ "bin.asked_gone": "{path}: questo cestino non c'è più o non è più utilizzabile; nulla al suo interno è stato toccato.",
  "bin.ask_delete": "Eliminare {what} ({size}) definitivamente? Non si può annullare.",
  "bin.ask_empty": "Svuota il cestino: eliminare {what} ({size}) definitivamente? Non si può annullare.",
  "bin.taken": "Al posto di {what} ora c’è un altro file. Ripristinarlo accanto con un nome libero come «nome (2)»?",

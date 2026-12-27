@@ -5211,6 +5211,7 @@
  "sidebar.bin_tip": "Opnar papirkorga som panel; høgreklikk for å tømma ho",
  "bin.empty": "Tom",
  "bin.ask_restore": "Leggja {what} ({size}) tilbake der det var? Angre tek ikkje dette tilbake.",
+ "bin.asked_gone": "{path}: denne papirkorga er ikkje lenger der eller kan ikkje lenger brukast; ingenting i ho vart rørt.",
  "bin.ask_delete": "Sletta {what} ({size}) for godt? Dette kan ikkje angrast.",
  "bin.ask_empty": "Tøm papirkorga: sletta {what} ({size}) for godt? Dette kan ikkje angrast.",
  "bin.taken": "Ei anna fil har no plassen til {what}. Gjenoppretta ho ved sida av under eit ledig namn som «namn (2)»?",

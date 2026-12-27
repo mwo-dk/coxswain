@@ -5211,6 +5211,7 @@
  "sidebar.bin_tip": "Åbner papirkurven som panel; højreklik for at tømme den",
  "bin.empty": "Tom",
  "bin.ask_restore": "Læg {what} ({size}) tilbage, hvor det var? Fortryd tager det ikke tilbage.",
+ "bin.asked_gone": "{path}: denne papirkurv er der ikke længere eller kan ikke længere bruges; intet i den blev rørt.",
  "bin.ask_delete": "Slet {what} ({size}) endeligt? Det kan ikke fortrydes.",
  "bin.ask_empty": "Tøm papirkurven: slet {what} ({size}) endeligt? Det kan ikke fortrydes.",
  "bin.taken": "En anden fil har nu pladsen for {what}. Gendan den ved siden af under et ledigt navn som “navn (2)”?",

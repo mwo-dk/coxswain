@@ -324,8 +324,10 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     }
     // A far disk (NFS, SMB, FUSE) that did not answer the last listing in time: its bin is left
     // out, not waited for. Named, so nothing is hidden.
-    for p in crate::bin::SILENT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        all.push(Notice::new(format!("bin-silent:{}", p.display()), t!("notice.bin_silent", "path" => p.display()), None));
+    // Each silence its own notice (when its look began), so a share that is gone again next
+    // week is named again.
+    for s in crate::bin::SILENT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        all.push(Notice::new(format!("bin-silent:{}:{}", s.top.display(), s.since), t!("notice.bin_silent", "path" => s.top.display()), None));
     }
     // The folder compiled plugins are kept in is not this user's alone: plugins load without it.
     // Once, whatever the reason.

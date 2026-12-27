@@ -299,7 +299,7 @@ impl Listed {
         // Each bin's info files, read only (the bin's own list measures every folder in it): the
         // bins this undo holds, else the bins now.
         #[cfg(not(windows))]
-        for b in HELD.with_borrow(Clone::clone).unwrap_or_else(crate::bin::fd::bins) {
+        for b in HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.clone())).unwrap_or_else(crate::bin::fd::bins) {
             for e in std::fs::read_dir(b.dir.join("info")).into_iter().flatten().flatten() {
                 let info = e.path();
                 if info.extension() != Some("trashinfo".as_ref()) {
@@ -340,7 +340,10 @@ thread_local! {
     /// The bins whose locks the undo under way on this thread holds (`Holding`), found by one
     /// look: the only bins it lists and restores from, so no item comes out of a bin unlocked
     /// (one on a disk that did not answer when the undo began is refused).
-    static HELD: std::cell::RefCell<Option<Vec<crate::bin::fd::Bin>>> = const { std::cell::RefCell::new(None) };
+    static HELD: std::cell::RefCell<Option<crate::bin::fd::Looked>> = const { std::cell::RefCell::new(None) };
+    /// Set when the last restore was refused as its bin's disk did not answer the undo's look:
+    /// the item is still in the bin, so the record keeps it for a later undo.
+    static SILENT_BIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// `HELD` for as long as the undo holds those bins' locks.
@@ -351,9 +354,9 @@ struct Holding(#[allow(dead_code)] Vec<crate::bin::fd::Held>);
 impl Holding {
     /// The bins of one look, waited for (until Stop).
     fn wait() -> io::Result<Holding> {
-        let bins = crate::bin::fd::bins();
-        let held = crate::bin::fd::wait(&bins)?;
-        HELD.set(Some(bins));
+        let looked = crate::bin::fd::looked();
+        let held = crate::bin::fd::wait(&looked.bins)?;
+        HELD.set(Some(looked));
         Ok(Holding(held))
     }
 }
@@ -375,18 +378,25 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
         return Err(gone());
     };
     let bin = crate::bin::fd::Bin::at(bin.to_path_buf());
+    // Only out of a bin this undo holds (before its info file is read, which on a silent disk
+    // would hang); outside an undo, its lock taken for this item alone.
+    // One on a far disk that did not answer the undo's look stays for a later undo.
+    let held = HELD.with_borrow(|h| h.as_ref().map(|h| (h.bins.contains(&bin), bin.top.as_ref().filter(|t| h.silent.iter().any(|s| &s.top == *t)).cloned())));
+    let _own = match held {
+        Some((true, _)) => None,
+        Some((false, Some(top))) => {
+            SILENT_BIN.set(true);
+            return Err(io::Error::new(io::ErrorKind::TimedOut, t!("notice.bin_silent", "path" => top.display())));
+        }
+        Some((false, None)) => return Err(gone()),
+        None => Some(crate::bin::fd::wait(std::slice::from_ref(&bin))?),
+    };
     // Put back where the bin's info file says, which must be the place undo asks for (an info
     // file with a relative path is read against its disk's top).
     let origin = crate::bin::fd::read_info(info, bin.top.as_deref());
     if origin.is_none_or(|(o, _)| comparable(&o) != want) {
         return Err(gone());
     }
-    // Only out of a bin this undo holds; outside an undo, its lock taken for this item alone.
-    let _own = match HELD.with_borrow(|h| h.as_ref().map(|h| h.contains(&bin))) {
-        Some(true) => None,
-        Some(false) => return Err(gone()),
-        None => Some(crate::bin::fd::wait(std::slice::from_ref(&bin))?),
-    };
     let at = bin.dir.join("files").join(name);
     let done = crate::bin::fd::restore_held(&[bin], &[at], false);
     if done.done == 1 {
@@ -755,7 +765,14 @@ impl Record {
                     // another, the file it took is gone for good, whatever number the new one got.
                     self.write_back(item).map(|(now, own)| renewed.extend(took(item).zip(item.took).map(|(t, taken)| (t, (taken, own.then_some(now))))))
                 } else {
-                    self.undo_one(item).map_err(|why| (why, false))
+                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+                    SILENT_BIN.set(false);
+                    // A far disk that did not answer: its item waits for a later undo.
+                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+                    let waits = || self.kind == Kind::Trash && SILENT_BIN.replace(false);
+                    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"))))]
+                    let waits = || false;
+                    self.undo_one(item).map_err(|why| (why, waits()))
                 };
                 match r {
                     Err((_, true)) => {
@@ -1898,11 +1915,21 @@ mod tests {
         let n = crate::xdg_trash::put_in_bin(&home, &f).unwrap();
         let info = home.join("info").join(format!("{n}.trashinfo"));
         // Its one look found no bin: none held.
-        HELD.set(Some(vec![]));
+        HELD.set(Some(crate::bin::fd::Looked::default()));
         let r = restore(&f, &info, 0);
         HELD.set(None);
         assert_eq!(r.unwrap_err().kind(), io::ErrorKind::NotFound);
         assert!(fs::symlink_metadata(&f).is_err() && home.join("files").join(&n).exists());
+        // A disk's bin whose disk did not answer: said so, and kept for a later undo.
+        let (top, b) = (d.join("top"), d.join("top/.Trash-1"));
+        fs::create_dir_all(b.join("info")).unwrap();
+        let far_info = b.join("info/x.trashinfo");
+        HELD.set(Some(crate::bin::fd::Looked { bins: vec![], silent: vec![crate::bin::fd::Silent { top: top.clone(), since: 0 }] }));
+        SILENT_BIN.set(false);
+        let r = restore_item(&far_info, &top.join("x"));
+        HELD.set(None);
+        assert_eq!(r.unwrap_err().to_string(), t!("notice.bin_silent", "path" => top.display()));
+        assert!(SILENT_BIN.replace(false));
         {
             let _held = Holding::wait().unwrap();
             restore(&f, &info, 0).unwrap();

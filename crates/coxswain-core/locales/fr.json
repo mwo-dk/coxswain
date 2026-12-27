@@ -5302,6 +5302,7 @@
  "sidebar.bin_tip": "Ouvre la corbeille dans un panneau ; clic droit pour la vider",
  "bin.empty": "Vide",
  "bin.ask_restore": "Remettre {what} ({size}) à sa place ? Annuler ne revient pas dessus.",
+ "bin.asked_gone": "{path} : cette corbeille n'existe plus ou n'est plus utilisable ; rien n'y a été touché.",
  "bin.ask_delete": "Supprimer {what} ({size}) définitivement ? C’est irréversible.",
  "bin.ask_empty": "Vider la corbeille : supprimer {what} ({size}) définitivement ? C’est irréversible.",
  "bin.taken": "Un autre fichier occupe maintenant la place de {what}. Le restaurer à côté, sous un nom libre comme « nom (2) » ?",

@@ -5302,6 +5302,7 @@
  "sidebar.bin_tip": "Abre la papelera en un panel; clic derecho para vaciarla",
  "bin.empty": "Vacía",
  "bin.ask_restore": "¿Devolver {what} ({size}) a donde estaba? Deshacer no lo revierte.",
+ "bin.asked_gone": "{path}: esta papelera ya no está o ya no se puede usar; no se tocó nada de lo que hay en ella.",
  "bin.ask_delete": "¿Eliminar {what} ({size}) definitivamente? No se puede deshacer.",
  "bin.ask_empty": "Vaciar la papelera: ¿eliminar {what} ({size}) definitivamente? No se puede deshacer.",
  "bin.taken": "Otro archivo ocupa ahora el lugar de {what}. ¿Restaurarlo al lado con un nombre libre como «nombre (2)»?",

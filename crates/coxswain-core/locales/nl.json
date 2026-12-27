@@ -5211,6 +5211,7 @@
  "sidebar.bin_tip": "Opent de prullenbak als paneel; rechtsklik om hem te legen",
  "bin.empty": "Leeg",
  "bin.ask_restore": "{what} ({size}) terugzetten waar het was? Ongedaan maken draait dit niet terug.",
+ "bin.asked_gone": "{path}: deze prullenbak is er niet meer of is niet meer bruikbaar; er is niets in aangeraakt.",
  "bin.ask_delete": "{what} ({size}) definitief verwijderen? Dit kan niet ongedaan worden.",
  "bin.ask_empty": "Prullenbak legen: {what} ({size}) definitief verwijderen? Dit kan niet ongedaan worden.",
  "bin.taken": "Op de plaats van {what} staat nu een ander bestand. Ernaast terugzetten onder een vrije naam zoals ‘naam (2)’?",

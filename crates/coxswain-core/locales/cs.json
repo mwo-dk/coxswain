@@ -5305,6 +5305,7 @@
  "sidebar.bin_tip": "Otevře koš v panelu; pravým kliknutím ho vysypete",
  "bin.empty": "Prázdný",
  "bin.ask_restore": "Vrátit {what} ({size}) tam, kde bylo? Zpět to nevrátí.",
+ "bin.asked_gone": "{path}: tento koš už neexistuje nebo ho už nelze použít; ničeho v něm se nikdo nedotkl.",
  "bin.ask_delete": "Trvale smazat {what} ({size})? Nelze to vrátit.",
  "bin.ask_empty": "Vysypat koš: trvale smazat {what} ({size})? Nelze to vrátit.",
  "bin.taken": "Místo {what} teď zabírá jiný soubor. Obnovit vedle něj pod volným názvem, třeba „název (2)“?",
