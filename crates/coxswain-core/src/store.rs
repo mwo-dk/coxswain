@@ -1715,7 +1715,11 @@ impl Store {
     /// path -> (size, date, left in the cloud), and the folders in it that have files below
     /// them. One range of paths, in their order, the rows below each folder in it passed over
     /// with one step: a walk compares folder by folder, never holding every file at once.
-    fn children(&self, dir: &str) -> rusqlite::Result<(HashMap<String, Known>, HashSet<String>)> {
+    ///
+    /// Rows spelled another way below it (`C:/x/sub/f` where a walk writes `C:/x/sub\f`,
+    /// `/r//f`), written by a root set so, are no file of it: their ranges come back in
+    /// `foreign`, for `gone_after` to judge against the roots.
+    fn children(&self, dir: &str, foreign: &mut Vec<(String, String)>) -> rusqlite::Result<(HashMap<String, Known>, HashSet<String>)> {
         let (from, to) = under(dir);
         let db = self.db.lock().unwrap();
         let mut q = db.prepare_cached(
@@ -1738,11 +1742,15 @@ impl Store {
                     if i == 0 {
                         // A path with an empty part (`/r//f`, from a root set so): no folder
                         // of this listing; passed over with all that share it.
+                        foreign.push((format!("{from}{sep}"), next(&from)));
                         lower = next(&from);
                         continue 'range;
                     }
                     // A folder's rows: the next row looked at is the first after them.
                     let sub = format!("{from}{}", &rest[..i]);
+                    if under(&sub).0 != format!("{sub}{sep}") {
+                        foreign.push((format!("{sub}{sep}"), next(&sub)));
+                    }
                     lower = next(&sub);
                     dirs.insert(sub);
                     continue 'range;
@@ -1796,6 +1804,16 @@ impl Store {
                 .collect();
             let walked = |p: &str| inner.iter().any(|(f, t)| p > f.as_str() && p < t.as_str());
             rows_in(&from, Some(&to), &|p| p == from || p == to || walked(p) || held(kept, p))?;
+        }
+        // Spelled another way below a folder listed: gone unless a root spelled so (which wrote
+        // them: its rows start with the same spelling) or `kept` holds them.
+        let in_root: Vec<(String, String)> = roots.iter().map(|r| under(r)).collect();
+        let mut foreign = found.foreign.clone();
+        foreign.sort();
+        foreign.dedup();
+        for (from, to) in &foreign {
+            let wrote: Vec<&(String, String)> = in_root.iter().filter(|(f, _)| f.starts_with(from.as_str())).collect();
+            rows_in(from, Some(to), &|p| p == from || p == to || wrote.iter().any(|(f, t)| p > f.as_str() && p < t.as_str()) || held(kept, p))?;
         }
         // Outside every root: the ranges between them (a root's rows are those strictly
         // between its `under`), from the first path to the last; commits and what `kept` holds
@@ -3903,6 +3921,9 @@ struct Walk {
     /// the folders of the store below which the walk no longer went (`Store::gone_after`).
     gone: Vec<String>,
     gone_dirs: Vec<String>,
+    /// With `compare`: ranges of rows spelled another way than the walk writes them, found
+    /// below the folders listed (`Store::children`).
+    foreign: Vec<(String, String)>,
 }
 
 /// Folders a test takes for ones another disk is mounted on.
@@ -4042,7 +4063,7 @@ fn walk(
         };
         // What the store knows here, taken off as it is met; a folder whose rows cannot be
         // read now keeps them, as one that cannot be listed.
-        let (mut known, mut known_dirs) = match dir.to_str().filter(|_| compare).map(|d| store.children(d)) {
+        let (mut known, mut known_dirs) = match dir.to_str().filter(|_| compare).map(|d| store.children(d, &mut found.foreign)) {
             None => Default::default(),
             Some(Ok(k)) => k,
             // Nothing below it compared, changed or gone: it is held as one not listed.
@@ -6422,12 +6443,18 @@ mod tests {
         };
         scan(&store, &cfg, &go).unwrap();
         let first = state();
-        assert_eq!(first.1, 0);
+        // The top, a, b and logs (by the root inside the folder left out), and b again as the
+        // root with the empty part writes it.
+        assert_eq!(first, (5, 0));
         for _ in 0..2 {
             scan(&store, &cfg, &go).unwrap();
             assert_eq!(state(), first, "nothing dropped, nothing read again");
         }
-        assert!(store.search("quasar", None, 10).total >= 4, "every file, the root in a folder left out too");
+        assert_eq!(store.search("quasar", None, 10).total, 5, "every file, the root in a folder left out too");
+        // The root with the empty part no longer read: its rows go, the rest stay.
+        let cfg = SearchConfig { text_roots: cfg.text_roots.iter().filter(|r| !r.to_string_lossy().contains(&format!("{sep}{sep}"))).cloned().collect(), ..cfg };
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(state(), (4, 0));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
