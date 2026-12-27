@@ -8,6 +8,10 @@ on:
         description: The Mac runner (`changes`, below)
         type: string
         default: macos-26-intel
+      mac_only:
+        description: Only the Mac test and plugins jobs (nightly.yml's Apple silicon run)
+        type: boolean
+        default: false
   pull_request:
   # By hand on a branch (`gh workflow run ci.yml --ref <branch>`): the full run, macOS and the ARM
   # machines included, for a change a pull request cannot test (pull requests run no macOS).
@@ -54,6 +58,7 @@ jobs:
       # ran out (27 Dec 2026, "not acquired ... even after multiple attempts" six times in a day),
       # and a Release run cannot wait for them. The nightly run tests Apple silicon (nightly.yml).
       macos: ${{ inputs.macos || 'macos-26-intel' }}
+      mac_only: ${{ inputs.mac_only == true }}
     steps:
       - id: files
         env:
@@ -108,9 +113,10 @@ jobs:
       fail-fast: false
       # The ARM machines run on every push to master and every release (called from release.yml),
       # not on pull requests; a pull request of texts only runs Linux, and macOS never (`changes`).
+      # The nightly run's Apple silicon call (`mac_only`) runs the Mac alone.
       # A skipped matrix entry is simply absent, so "CI result" is unaffected.
       matrix:
-        os: ${{ fromJSON(format(github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "{0}", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "{0}", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]', needs.changes.outputs.macos)) }}
+        os: ${{ fromJSON(format(needs.changes.outputs.mac_only == 'true' && '["{0}"]' || github.event_name != 'pull_request' && '["ubuntu-24.04", "ubuntu-24.04-arm", "{0}", "windows-latest", "windows-11-arm"]' || needs.changes.outputs.native == 'true' && needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "{0}", "windows-latest"]' || needs.changes.outputs.native == 'true' && '["ubuntu-24.04", "windows-latest"]' || '["ubuntu-24.04"]', needs.changes.outputs.macos)) }}
     runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
     env:
       # ARM Linux links with lld: a debug program with DuckDB has more code than an ARM64 call
@@ -155,9 +161,10 @@ jobs:
       # Saved from master only, and not for the ARM Linux and Windows machines, which run only on
       # master: a pull request's copy and those two (a gigabyte or two each) would push the
       # nightly systems' caches (.github/actions/target-cache) out of the repository's 10 GB.
+      # Not from the nightly's Apple silicon run either (`mac_only`): Intel Macs keep the one.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/master' && (runner.arch == 'X64' || runner.os == 'macOS') }}
+          save-if: ${{ github.ref == 'refs/heads/master' && needs.changes.outputs.mac_only != 'true' && (runner.arch == 'X64' || runner.os == 'macOS') }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -579,14 +586,15 @@ jobs:
           fi
 
       # The other Mac: releases build for both aarch64- and x86_64-apple-darwin, with candle's
-      # Metal on, so the target this runner is not has to build before a release finds out.
+      # Metal and SQL (DuckDB's C++) on, so the target this runner is not has to build, as the
+      # release builds it, before a release finds out.
       - name: The other Mac's build
         if: runner.os == 'macOS'
         env:
           OTHER: ${{ runner.arch == 'X64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin' }}
         run: |
           rustup target add "$OTHER"
-          cargo build -p coxswain --target "$OTHER" --locked
+          cargo build -p coxswain --features sql --target "$OTHER" --locked
 
       # crates.io builds the core from its packaged files alone: anything it reads from
       # outside the crate (the README's changelog) has to come along, before a release finds out.
@@ -600,6 +608,7 @@ jobs:
   # config.toml keys, flags) is checked by crates/coxswain-core/tests/docs.rs, in `test` above.
   docs:
     needs: changes
+    if: needs.changes.outputs.mac_only != 'true'
     runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -646,7 +655,7 @@ jobs:
   modules:
     name: Modules left out
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.mac_only != 'true'
     runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -703,7 +712,7 @@ jobs:
       fail-fast: false
       # macOS never on a pull request (`changes`); master, nightly and Release runs test it.
       matrix:
-        os: ${{ fromJSON(format(needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "{0}", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]', needs.changes.outputs.macos)) }}
+        os: ${{ fromJSON(format(needs.changes.outputs.mac_only == 'true' && '["{0}"]' || needs.changes.outputs.mac == 'true' && '["ubuntu-24.04", "{0}", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]', needs.changes.outputs.macos)) }}
     runs-on: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -720,7 +729,7 @@ jobs:
           workspaces: |
             . -> target
             plugins -> target
-          save-if: ${{ github.ref == 'refs/heads/master' }}
+          save-if: ${{ github.ref == 'refs/heads/master' && needs.changes.outputs.mac_only != 'true' }}
       # The sample plugin (plugins/sample), a real component the host's tests run.
       - name: Sample plugin
         shell: bash
@@ -1014,9 +1023,11 @@ jobs:
           PLUGINS: ${{ needs.plugins.result }}
           DOCS: ${{ needs.docs.result }}
           MAC: ${{ needs.changes.outputs.mac }}
+          MAC_ONLY: ${{ needs.changes.outputs.mac_only }}
           EVENT: ${{ github.event_name }}
         run: |
           # macOS may be left out only on a pull request; master and every Release run test it.
           if [ "$EVENT" != pull_request ] && [ "$MAC" != true ]; then echo "::error::macOS was left out of a run that is no pull request"; exit 1; fi
           echo "changes: $CHANGES, test: $TEST, modules: $MODULES, plugins: $PLUGINS, docs: $DOCS"
-          [ "$CHANGES" = success ] && [ "$DOCS" = success ] && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; } && { [ "$PLUGINS" = success ] || [ "$PLUGINS" = skipped ]; }
+          # The nightly's Apple silicon call (`mac_only`) runs no docs job.
+          [ "$CHANGES" = success ] && { [ "$DOCS" = success ] || { [ "$DOCS" = skipped ] && [ "$MAC_ONLY" = true ]; }; } && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; } && { [ "$PLUGINS" = success ] || [ "$PLUGINS" = skipped ]; }
