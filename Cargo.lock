@@ -440,9 +440,9 @@ dependencies = [
 
 [[package]]
 name = "bragd-gamefiles"
-version = "0.3.2"
+version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db38606e70ef5f6bd7cc4b429c89b087328272d7759af4e645e2aed7e14e20d0"
+checksum = "8ede32a916602b70dc3d6aa2d74b07f315dee3fe06e7e8cfaa2f5bd18657c7bf"
 dependencies = [
  "blake3",
  "encoding_rs",
