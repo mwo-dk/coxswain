@@ -367,12 +367,17 @@ fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, m
         }
         r.consume(used);
         taken += used as u64;
-        if cr && r.fill_buf()?.first() == Some(&b'\n') {
+        // CR LF, and the CR CR LF some programs write, end one line, not two.
+        while cr && let Some(&next) = r.fill_buf()?.first() {
+            if next != b'\r' && next != b'\n' {
+                break;
+            }
             r.consume(1);
             taken += 1;
             if let Some(raw) = raw.as_deref_mut().filter(|raw| raw.len() < TEXT_LINE) {
-                raw.push(b'\n');
+                raw.push(next);
             }
+            cr = next == b'\r';
         }
         if done {
             end(&mut field, &mut cut, &mut cells);
@@ -808,7 +813,7 @@ impl Tables {
                         first = end;
                     }
                     self.files.work().made(by.len() as u64);
-                } else if self.by_offset(t) {
+                } else if !by.is_empty() && self.by_offset(t) {
                     // Rows found only by OFFSET: the screen's span in one query, not a query a run.
                     let (first, last) = (by[0].0, by[by.len() - 1].0);
                     let mut k = 0;
@@ -843,6 +848,10 @@ impl Tables {
     /// when that takes longer than [`ORDER`].
     fn order(&mut self, t: usize, sorted: Option<(u32, bool)>, query: &str) -> Result<(), Error> {
         let (order, kept) = self.ordered(t, sorted, &query.to_lowercase())?;
+        // One table's rows kept at a time: [`KEPT`] holds for the session, not for each table.
+        if kept.is_some() {
+            self.tables.iter_mut().for_each(|t| t.kept = None);
+        }
         let table = &mut self.tables[t];
         (table.sorted, table.query, table.order, table.kept) = (sorted, query.to_string(), order, kept);
         table.revision += 1;
@@ -928,12 +937,13 @@ impl Tables {
     /// cells are made, each handed to `each`.
     fn scan(&mut self, t: usize, from: u64, take: u64, budget: Duration, mut pick: impl FnMut(u64) -> Option<usize>, mut each: impl FnMut(usize, Vec<String>)) -> Result<(), Error> {
         let Data::Sqlite(db) = &self.data else { return Ok(()) };
-        let sql = format!("SELECT * FROM {} LIMIT ?1 OFFSET ?2", quoted(&self.tables[t].name));
+        // As `read` asks, so a row's number is the same in both.
+        let sql = format!("SELECT * FROM {} WHERE ?1 = ?1 LIMIT ?2 OFFSET ?3", quoted(&self.tables[t].name));
         let db = db.lock().unwrap_or_else(|e| e.into_inner());
         let mut q = db.arm(budget).prepare_cached(&sql).map_err(failed)?;
         let n = q.column_count();
         queried();
-        let mut it = q.query(rusqlite::params![take.min(i64::MAX as u64) as i64, from.min(i64::MAX as u64) as i64]).map_err(failed)?;
+        let mut it = q.query(rusqlite::params![0, take.min(i64::MAX as u64) as i64, from.min(i64::MAX as u64) as i64]).map_err(failed)?;
         let (mut at, mut made) = (from, 0u64);
         while let Some(r) = it.next().map_err(failed)? {
             if let Some(i) = pick(at) {
@@ -1310,9 +1320,10 @@ impl Preview for Tables {
                     let mut got = vec![];
                     let take = r.end.saturating_sub(r.start).min(super::MAX_LINES);
                     self.text_lines(r.start, take, |_, raw| {
-                        let line = raw.strip_suffix(b"\n").unwrap_or(raw);
-                        let line = line.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(line);
-                        let line = line.strip_suffix(b"\r").unwrap_or(line);
+                        let mut line = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw);
+                        while let Some(rest) = line.strip_suffix(b"\n").or_else(|| line.strip_suffix(b"\r")) {
+                            line = rest;
+                        }
                         let mut text: String = crate::view::decode_line(line, utf8).chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
                         if raw.len() >= TEXT_LINE {
                             text.push('…');
@@ -1842,6 +1853,15 @@ mod tests {
         s.chunk(&mut a);
         let lines: Vec<&str> = a.lines.iter().map(|l| a.str(&a.spans[l.start as usize].text)).collect();
         assert_eq!(lines, ["city;people", "Aarhus;370000", "Odense;210000", "Aalborg;220000"]);
+        drop(s);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        // CR CR LF, as some programs write: one line end, not a blank row after each.
+        let p = temp("crcrlf.csv");
+        std::fs::write(&p, "a,b\r\r\n1,2\r\r\n3,4\r\r\n").unwrap();
+        let mut s = open(&p, "sheet");
+        s.event(Event::Tick).unwrap();
+        assert_eq!(s.count_of(0).0, Count::Exact(2));
+        assert_eq!(rows(&mut s, 1, 0..2), [["1", "2"], ["3", "4"]]);
         drop(s);
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
         // No line end at all: each record is read to the bound, and the next goes on from there.

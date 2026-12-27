@@ -197,6 +197,7 @@ impl Drop for Query {
 
 /// A value as a cell shows it, here and in the table previews (`preview::tables`): on one line,
 /// cut to `CELL` characters. No tab or newline is left in it, which the child's answer relies on.
+#[cfg_attr(not(any(feature = "data", all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))), allow(dead_code))]
 pub(crate) fn cell(s: &str) -> String {
     let mut out: String = s.chars().take(CELL + 1).map(|c| if c.is_control() { ' ' } else { c }).collect();
     if out.chars().count() > CELL {
@@ -206,6 +207,7 @@ pub(crate) fn cell(s: &str) -> String {
 }
 
 /// A text as an SQL string literal.
+#[cfg_attr(not(any(feature = "data", all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))), allow(dead_code))]
 pub(crate) fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
