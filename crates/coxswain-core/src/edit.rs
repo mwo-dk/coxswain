@@ -170,8 +170,9 @@ pub fn changed(path: &Path, stamp: &Stamp) -> bool {
 /// it would be in place: a rename never gets round that. Written beside the file and renamed
 /// over it, so a failed save leaves the file as it was; written in place instead, so it stays
 /// the very file with all it carries, when it has other hard links, is another user's, has an
-/// ACL or extended attributes (or that cannot be told), or its folder takes no new file. The
-/// new stamp.
+/// ACL or extended attributes (or that cannot be told), a file flag a new file could not carry
+/// (on the BSDs and macOS: all but nodump, archive, hidden, tracked), or its folder takes no new
+/// file or would give one an ACL the old file has not. The new stamp.
 pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Option<&Stamp>) -> Result<Stamp, SaveError> {
     let bytes = encode(text, encoding, crlf).map_err(SaveError::Unencodable)?;
     let io = |e: std::io::Error| SaveError::Io(e.to_string());
@@ -191,16 +192,21 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
         Err(e) => return Err(io(e)),
     };
     let old = existing.as_ref().map(|f| f.metadata()).transpose().map_err(io)?;
-    // Its file flags (nodump, hidden), which the file written beside is given.
-    let flags = existing.as_ref().map(crate::pinned::stat_of).transpose().map_err(io)?.map_or(0, |s| s.flags);
+    // Its file flags: those a new file carries (nodump, hidden) it is given; any other (nounlink,
+    // the system's own) and the file is written in place.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly"))]
+    let (flags, foreign) = existing.as_ref().map(crate::pinned::stat_of).transpose().map_err(io)?.map_or((0, false), |s| (s.flags, crate::pinned::foreign_flags(&s)));
+    #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly")))]
+    let (flags, foreign) = (0, false);
     let in_place = match (&existing, &old) {
-        (Some(f), Some(m)) => !renamed_over_safely(f, m),
+        (Some(f), Some(m)) => foreign || !renamed_over_safely(f, m),
         _ => false,
     };
     if !in_place {
         match beside(&target, &bytes, old.as_ref(), flags) {
             Ok(()) => return std::fs::metadata(&target).map(|m| Stamp::of(&m)).map_err(io),
-            // No new file there, or its group cannot be given to one: in place, below.
+            // No new file there, its group or flags cannot be given to one, or the folder gives it
+            // an ACL: in place, below.
             Err((_, true)) => {}
             // Anything else (a full disk, a quota) is said, the file left as it was.
             Err((e, false)) => return Err(io(e)),
@@ -217,14 +223,14 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
     std::fs::metadata(&target).map(|m| Stamp::of(&m)).map_err(io)
 }
 
-/// Whether a new file renamed over `f` would be the same to its user: no other hard links,
+/// Whether a new file renamed over `f` would be the same to its user: a regular file, no other hard links,
 /// this user's own, no ACL and no extended attributes but the labels the system puts on files
 /// by itself (the check find and replace makes too, `pinned::extra_permissions`).
 #[cfg(unix)]
 fn renamed_over_safely(f: &std::fs::File, m: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions.
-    m.nlink() == 1 && m.uid() == unsafe { libc::geteuid() } && !crate::pinned::extra_permissions(f)
+    m.file_type().is_file() && m.nlink() == 1 && m.uid() == unsafe { libc::geteuid() } && !crate::pinned::extra_permissions(f)
 }
 
 #[cfg(not(unix))]
@@ -1038,6 +1044,37 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A file flag a new file could not carry (nounlink: a rename over it is refused) leaves the
+    /// file to be written in place, and nothing beside it.
+    #[cfg(target_os = "freebsd")]
+    #[test]
+    fn a_nounlink_file_is_written_in_place() {
+        use std::os::unix::fs::MetadataExt;
+        let d = dir("nounlink");
+        let p = d.join("notes.txt");
+        std::fs::write(&p, "as it was\n").unwrap();
+        let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+        // UF_NOUNLINK.
+        // SAFETY: a path and flags.
+        assert_eq!(unsafe { libc::chflags(c.as_ptr(), 0x10) }, 0, "{}", std::io::Error::last_os_error());
+        let was = std::fs::metadata(&p).unwrap().ino();
+        let saved = save(&p, "new\n", Encoding::Utf8, false, None);
+        let (ino, text) = (std::fs::metadata(&p).unwrap().ino(), std::fs::read_to_string(&p).unwrap());
+        let litter: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).filter(|n| n.to_string_lossy().ends_with(".tmp")).collect();
+        // Cleared again before anything is asserted, so the folder can be removed.
+        // SAFETY: as above.
+        unsafe { libc::chflags(c.as_ptr(), 0) };
+        for n in &litter {
+            let t = std::ffi::CString::new(d.join(n).as_os_str().as_encoded_bytes()).unwrap();
+            // SAFETY: as above.
+            unsafe { libc::chflags(t.as_ptr(), 0) };
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+        saved.unwrap();
+        assert_eq!((ino, text.as_str()), (was, "new\n"), "in place");
+        assert!(litter.is_empty(), "left beside: {litter:?}");
+    }
+
     /// A folder whose default ACL would give a new file more than the old one has: the file is
     /// written in place, keeping its own permissions, not renamed over by one others may read.
     #[cfg(target_os = "linux")]
@@ -1048,10 +1085,13 @@ mod tests {
         let p = d.join("notes.txt");
         std::fs::write(&p, "as it was\n").unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
-        // A default ACL in the kernel's form: version 2, then (tag, perm, id): the owner rw, user
-        // 65534 r, the group and the mask r, others nothing.
+        // A default ACL in the kernel's form: version 2, then (tag, perm, id): the owner rw, a
+        // named user (this one: an id a user namespace always maps) r, the group nothing, the mask
+        // r, others nothing.
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
         let mut acl = 2u32.to_le_bytes().to_vec();
-        for (tag, perm, id) in [(0x01u16, 6u16, u32::MAX), (0x02, 4, 65534), (0x04, 0, u32::MAX), (0x10, 4, u32::MAX), (0x20, 0, u32::MAX)] {
+        for (tag, perm, id) in [(0x01u16, 6u16, u32::MAX), (0x02, 4, me), (0x04, 0, u32::MAX), (0x10, 4, u32::MAX), (0x20, 0, u32::MAX)] {
             acl.extend(tag.to_le_bytes());
             acl.extend(perm.to_le_bytes());
             acl.extend(id.to_le_bytes());
@@ -1060,8 +1100,8 @@ mod tests {
         // SAFETY: a path, a name and a value of the length given.
         if unsafe { libc::setxattr(c.as_ptr(), c"system.posix_acl_default".as_ptr(), acl.as_ptr().cast(), acl.len(), 0) } != 0 {
             let e = std::io::Error::last_os_error();
-            // A file system without ACLs: nothing to inherit.
-            assert_eq!(e.raw_os_error(), Some(libc::EOPNOTSUPP), "{e}");
+            // A file system without ACLs, or a sandbox that refuses them: nothing to inherit.
+            assert!(matches!(e.raw_os_error(), Some(libc::EOPNOTSUPP | libc::EINVAL | libc::EPERM)), "{e}");
             std::fs::remove_dir_all(&d).unwrap();
             return;
         }
