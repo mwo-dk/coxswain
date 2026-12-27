@@ -726,7 +726,8 @@ impl Buffer {
 
     /// Replace every `q` (case aside) with `with`, in one undo step; how many. Each line with
     /// a hit is built anew once, left to right, and is one change of the step: a line of 50,000
-    /// hits costs its length, not 50,000 copies of what follows each hit.
+    /// hits costs its length, not 50,000 copies of what follows each hit. Undo keeps each such
+    /// line whole, before and after.
     pub fn replace_all(&mut self, q: &str, with: &str) -> usize {
         if q.is_empty() {
             return 0;
@@ -1175,6 +1176,12 @@ mod tests {
         assert!(b.redo());
         assert_eq!(b.text(), "x\ny-b-x\ny\nnone\nx\ny");
         assert!(b.undo() && !b.undo(), "one step");
+        // Several hits on a line, case set aside over characters of other lengths.
+        let mut b = Buffer::new("ẞa ẞA ss\nmaße");
+        assert_eq!(b.replace_all("ẞa", "Q"), 2);
+        assert_eq!(b.text(), "Q Q ss\nmaße");
+        assert!(b.undo());
+        assert_eq!(b.text(), "ẞa ẞA ss\nmaße");
     }
 
     #[test]
