@@ -3,7 +3,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { listen } from "@tauri-apps/api/event";
-  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual } from "./app.svelte.js";
+  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, subjectCursor, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { invoke, textWindowIn, watchList, keyString, basename, parent, quote, isArchive, diskName, packFormat, LOCKED, inside, keyOwner, fkeyAction, setModulesOff, moduleOff } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
@@ -855,7 +855,7 @@
   /** The actions that fit the marked entries (or the one under the cursor), under the
    *  headings of F1 and F9, each with its key: Enter runs one, Esc closes. */
   async function actionMenu() {
-    const groups = await invoke("action_menu", { subject: subject() }).catch(() => []);
+    const groups = await invoke("action_menu", { subject: subject(), cursor: subjectCursor() }).catch(() => []);
     const preview = previewItems();
     if (!groups.length && !preview.length) return void (ui.status = t("menu.none"));
     const paths = await targets();
@@ -879,15 +879,22 @@
   // typing, in quick search, a dialog, or with something on the status line.
   let hint = $state(null);
   let hintFor = null;
+  let hintSubject = null;
   $effect(() => {
     if (!ready || !ui.cfg.settings.hints) return void (hint = null);
     if (ui.modal || ui.status || ui.cmd || ui.quick !== null) return;
     const s = subject();
-    if (JSON.stringify(s) === JSON.stringify(hintFor)) return;
+    const cursor = subjectCursor();
+    const key = JSON.stringify([s, cursor]);
+    if (key === hintFor) return;
+    hintFor = key;
+    // The subject the hint on show was picked for, as the backend counted it.
     const shown = untrack(() => hint?.[0]);
-    const last = hintFor && shown ? [hintFor, shown] : null;
-    hintFor = s;
-    invoke("hint", { subject: s, last }).then((h) => (hint = h), () => {});
+    const last = hintSubject && shown ? [hintSubject, shown] : null;
+    invoke("hint", { subject: s, cursor, last }).then(
+      ([h, counted]) => key === hintFor && ((hint = h), (hintSubject = counted)),
+      () => {},
+    );
   });
 
   // What Enter does on the entry under the cursor (`enter::label`): "Enter: Open games".

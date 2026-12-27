@@ -478,20 +478,43 @@ async fn search_level(level: coxswain_core::settings::Level, ctx: tauri::State<'
 
 // ---------------------------------------------------------------- action menu and hints
 
-/// The action menu for what is under the cursor: each heading with its actions' names.
-#[tauri::command]
-fn action_menu(mut subject: coxswain_core::menu::Subject, ctx: tauri::State<Ctx>) -> Vec<(String, Vec<&'static str>)> {
-    subject.jump = ctx.cfg().type_to_jump(true);
-    coxswain_core::menu::actions(&subject, true).into_iter().map(|(g, v)| (g.label(), v.into_iter().map(Action::name).collect())).collect()
+/// The entry under the cursor, sent with the page's subject when nothing is marked.
+#[derive(serde::Deserialize)]
+struct Cursor {
+    path: PathBuf,
+    is_dir: bool,
 }
 
-/// The hint for what is under the cursor: its id and text. `last`: the subject the hint on show
-/// was picked for, and its id.
-#[tauri::command(async)]
-fn hint(subject: coxswain_core::menu::Subject, last: Option<(coxswain_core::menu::Subject, String)>, ctx: tauri::State<Ctx>) -> Option<(&'static str, String)> {
+/// The page's subject (where it is, the marked entries' counts), with the entry under the cursor
+/// counted here as marked ones are (`Subject::counting`): a disk image, a Polyglot book or a
+/// model's blob is known by its bytes, on a blocking thread.
+async fn counted(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>) -> Res<coxswain_core::menu::Subject> {
+    let Some(c) = cursor else { return Ok(subject) };
+    blocking(move || Ok(subject.counting(&[&Entry { path: c.path, is_dir: c.is_dir, ..Default::default() }]))).await
+}
+
+/// The action menu for what is under the cursor: each heading with its actions' names.
+#[tauri::command]
+async fn action_menu(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>, ctx: tauri::State<'_, Ctx>) -> Res<Vec<(String, Vec<&'static str>)>> {
+    let mut subject = counted(subject, cursor).await?;
+    subject.jump = ctx.cfg().type_to_jump(true);
+    Ok(coxswain_core::menu::actions(&subject, true).into_iter().map(|(g, v)| (g.label(), v.into_iter().map(Action::name).collect())).collect())
+}
+
+/// The hint for what is under the cursor: its id and text, and the subject as counted, which the
+/// page sends back as `last` with the id of the hint on show.
+#[tauri::command]
+async fn hint(
+    subject: coxswain_core::menu::Subject,
+    cursor: Option<Cursor>,
+    last: Option<(coxswain_core::menu::Subject, String)>,
+    ctx: tauri::State<'_, Ctx>,
+) -> Res<(Option<(&'static str, String)>, coxswain_core::menu::Subject)> {
+    let subject = counted(subject, cursor).await?;
     // The counts in memory, shared with `hint_once`: state.json is read and written only when
     // one changes (or another app wrote it), not each time the cursor moves.
-    coxswain_core::menu::hint(&subject, &ctx.cfg(), last.as_ref().map(|(s, id)| (s, id.as_str())))
+    let h = coxswain_core::menu::hint(&subject, &ctx.cfg(), last.as_ref().map(|(s, id)| (s, id.as_str())));
+    Ok((h, subject))
 }
 
 /// Whether the hint `id` that shows in place (Find's scope) is still to be shown; counted.
@@ -3922,7 +3945,7 @@ mod tests {
         // The open compare and folder compare, held in memory.
         "compare_close", "compare_state", "compare_undo", "folders_close", "folders_diff_only", "folders_state",
         // Words, settings and texts built in or already loaded.
-        "inside_forget", "chess_looks", "chess_memory", "action_menu", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
+        "inside_forget", "chess_looks", "chess_memory", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
         "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",
         "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull",
         // The window and its views: they need the main thread.

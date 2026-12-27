@@ -140,6 +140,25 @@ impl Subject {
         }
     }
 
+    /// `self`'s place and the rest the page knows (marked, git, Space's `big` …), with the
+    /// counts of `list` as `of` makes them: the desktop app counts the entry under the cursor
+    /// here, as the marked ones, so both menus and hints agree with the terminal app's.
+    pub fn counting(self, list: &[&crate::fs::Entry]) -> Subject {
+        Subject {
+            one: self.one,
+            marked: self.marked,
+            place: self.place,
+            git: self.git,
+            zfs: self.zfs,
+            fetches: self.fetches,
+            packages: self.packages,
+            big: self.big,
+            whisper: self.whisper,
+            jump: self.jump,
+            ..Subject::of(list)
+        }
+    }
+
     /// What kind of entries these are, for when a hint comes up anew.
     fn kind(&self) -> (Place, bool, bool, bool, bool) {
         (
@@ -691,6 +710,22 @@ mod tests {
         let shown: BTreeMap<String, u32> = HINTS.iter().take_while(|(id, _)| *id != "page_scripts").map(|(id, _)| (id.to_string(), TIMES)).collect();
         let hint = pick(&page, &Config::default(), &shown);
         assert_eq!(hint.map(|(id, _)| id == "page_scripts"), Some(crate::preview::PAGE_SCRIPTS));
+    }
+
+    /// The desktop app's cursor subject: where it is from the page, what it is from `of`, so
+    /// a log or a page under the cursor offers what it offers when marked.
+    #[test]
+    fn the_cursor_is_counted_as_a_marked_entry() {
+        let page = Subject { one: true, place: Place::Disk, git: true, big: true, whisper: true, jump: true, ..Default::default() };
+        let log = crate::fs::Entry { path: "/w/app.log".into(), ..Default::default() };
+        let s = page.clone().counting(&[&log]);
+        assert_eq!((s.files, s.logs), (1, 1));
+        assert_eq!(Subject { files: 0, logs: 0, ..s.clone() }, page, "the page's fields kept");
+        assert!(names(&s, true).contains(&"follow_log"));
+        let html = crate::fs::Entry { path: "/w/page.html".into(), ..Default::default() };
+        let s = page.counting(&[&html]);
+        assert_eq!(s.pages, 1);
+        assert_eq!(names(&s, true).contains(&"page_scripts"), crate::preview::PAGE_SCRIPTS);
     }
 
     fn names(s: &Subject, gui: bool) -> Vec<&'static str> {
