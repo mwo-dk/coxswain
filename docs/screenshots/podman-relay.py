@@ -18,6 +18,8 @@ sandbox while it runs, so it lets only a few calls through and changes two thing
 - only what the app asks to see and run: `run`, `kill`, `info`, `version`, `images`, `ps`,
   `inspect` and `image inspect`/`exists`/`ls`; never a pull or a removal, which would change the
   user's own image store (pull what the pictures need yourself, and remove after only what you pulled);
+- the other verbs take only `-a` and `--format`, the options the app gives them: podman reads
+  its global flags (`--root`, `--runtime`, `--conmon`) after the verb too;
 - `run` takes only the options the app gives (`RUN_FLAGS`, `RUN_VALUES`), up to the image, and
   gets `--pull=never` (any other `--pull` is refused): an image that is not there fails rather
   than being pulled; `kill` takes one container's name;
@@ -65,6 +67,11 @@ RUN_VALUES = {
     "-w": lambda v: v.startswith("/"),
     "--mount": None,
 }
+# The other verbs' options as the app gives them (`ps -a`, `--format` in images.rs and tools.rs).
+# Podman reads its global flags after the verb too (`--root`, `--runtime`, `--conmon`, which
+# would have it run a program the app wrote), so every other option is refused.
+OTHER_FLAGS = {"-a"}
+OTHER_VALUES = {"--format"}
 
 
 def mount(value, demo):
@@ -102,6 +109,18 @@ def outside(args, demo):
             return "podman-relay: kill takes one container's name"
         return list(args)
     if verb != "run":
+        i = 2 if verb == "image" else 1
+        while i < len(args):
+            a = args[i]
+            if a.startswith("-") and a not in OTHER_FLAGS:
+                flag, eq, value = a.partition("=")
+                if flag not in OTHER_VALUES or (not eq and i + 1 >= len(args)):
+                    return f"podman-relay: {verb} {a} is not let through"
+                if not eq:
+                    value, i = args[i + 1], i + 1
+                if value.startswith("-"):
+                    return f"podman-relay: {verb} {flag} {value} is not let through"
+            i += 1
         return list(args)
     out, i = ["run", "--pull=never"], 1
     while i < len(args) and args[i].startswith("-"):
@@ -199,12 +218,18 @@ def check():
                 ["run", "--privileged", "img"], ["run", "--device", "/dev/sda", "img"], ["run", "--volumes-from", "c", "img"], ["run", "--pid=host", "img"],
                 ["run", "--pull=always", "img"], ["run", "--pull", "always", "img"], ["run", "--network=host", "img"], ["run", "--security-opt", "seccomp=unconfined", "img"],
                 ["run", "--rm"], ["kill", "--all"], ["kill", "-a"], ["kill", "--cidfile", "/x"], ["kill", "a", "b"],
-                ["--url", "x", "run", "img"], ["pull", "img"], ["image", "rm", "img"], ["image", "pull", "img"], ["system", "reset"]):
+                ["--url", "x", "run", "img"], ["--root", "/x", "info"], ["info", "--root", "/x"], ["info", "--conmon=/home/demo/x"],
+                ["ps", "-a", "--runtime", "/home/demo/x"], ["version", "--url", "x"], ["images", "--storage-driver=vfs"], ["inspect", "--", "c"],
+                ["image", "inspect", "--root", "/x", "img"], ["image", "exists", "--root=/x", "img"], ["info", "--format"], ["info", "--format", "--root"],
+                ["pull", "img"], ["image", "rm", "img"], ["image", "pull", "img"], ["system", "reset"]):
         assert isinstance(outside(bad, demo), str), bad
     assert outside(["run", "--pull=never", "img"], demo) == ["run", "--pull=never", "img"]
     assert outside(["kill", "n"], demo) == ["kill", "n"]
     assert isinstance(outside(["run", "--mount", "type=bind,source=/home/demo/a\nb", "img"], demo), str)
     assert outside(["image", "inspect", "img"], demo) == ["image", "inspect", "img"]
+    for ok in (["ps", "-a", "--format", "{{.ID}} {{.Names}} {{.State}}"], ["info", "--format", "{{.Host.Security.Rootless}}"],
+               ["image", "inspect", "--format", "{{json .RepoDigests}}", "img"], ["image", "inspect", "--format={{.Id}}", "img"], ["version"]):
+        assert outside(ok, demo) == ok, ok
     print("podman-relay: check passed")
 
 

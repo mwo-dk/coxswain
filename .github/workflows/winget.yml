@@ -30,17 +30,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      # Whether it is set; the token itself goes only to the step that uses it.
+      HAS_TOKEN: ${{ secrets.WINGET_TOKEN != '' }}
     steps:
-      - if: env.WINGET_TOKEN == ''
+      - if: env.HAS_TOKEN != 'true'
         run: echo "::notice::WINGET_TOKEN is not set, so WinGet is not updated. See packaging/README.md."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.WINGET_TOKEN != ''
+        if: env.HAS_TOKEN == 'true'
         with:
           persist-credentials: false
       - name: File winget-pkgs pull requests, close the ones they supersede
-        if: env.WINGET_TOKEN != ''
+        if: env.HAS_TOKEN == 'true'
         env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
