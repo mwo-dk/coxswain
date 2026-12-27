@@ -192,6 +192,10 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
         Err(e) => return Err(io(e)),
     };
     let old = existing.as_ref().map(|f| f.metadata()).transpose().map_err(io)?;
+    // A pipe, device or folder is never written into or replaced by a file.
+    if old.as_ref().is_some_and(|m| !m.file_type().is_file()) {
+        return Err(SaveError::Io(crate::t!("editor.not_a_file")));
+    }
     // Its file flags: those a new file carries (nodump, hidden) it is given; any other (nounlink,
     // the system's own) and the file is written in place.
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly"))]
@@ -223,14 +227,14 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
     std::fs::metadata(&target).map(|m| Stamp::of(&m)).map_err(io)
 }
 
-/// Whether a new file renamed over `f` would be the same to its user: a regular file, no other hard links,
+/// Whether a new file renamed over `f` would be the same to its user: no other hard links,
 /// this user's own, no ACL and no extended attributes but the labels the system puts on files
 /// by itself (the check find and replace makes too, `pinned::extra_permissions`).
 #[cfg(unix)]
 fn renamed_over_safely(f: &std::fs::File, m: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions.
-    m.file_type().is_file() && m.nlink() == 1 && m.uid() == unsafe { libc::geteuid() } && !crate::pinned::extra_permissions(f)
+    m.nlink() == 1 && m.uid() == unsafe { libc::geteuid() } && !crate::pinned::extra_permissions(f)
 }
 
 #[cfg(not(unix))]
@@ -1044,6 +1048,28 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A named pipe (one with a reader) is neither written into nor replaced by a file.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_not_saved_over() {
+        let d = dir("pipe");
+        let p = d.join("notes.txt");
+        let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a path and a mode.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "{}", std::io::Error::last_os_error());
+        use std::os::unix::fs::OpenOptionsExt;
+        let reader = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&p).unwrap();
+        assert!(save(&p, "new\n", Encoding::Utf8, false, None).is_err());
+        use std::os::unix::fs::FileTypeExt;
+        assert!(std::fs::symlink_metadata(&p).unwrap().file_type().is_fifo(), "still the pipe");
+        let mut got = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut &reader, &mut got);
+        assert!(got.is_empty(), "nothing written into it");
+        assert!(std::fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        drop(reader);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// A file flag a new file could not carry (nounlink: a rename over it is refused) leaves the
     /// file to be written in place, and nothing beside it.
     #[cfg(target_os = "freebsd")]
@@ -1059,11 +1085,11 @@ mod tests {
         assert_eq!(unsafe { libc::chflags(c.as_ptr(), 0x10) }, 0, "{}", std::io::Error::last_os_error());
         let was = std::fs::metadata(&p).unwrap().ino();
         let saved = save(&p, "new\n", Encoding::Utf8, false, None);
-        let (ino, text) = (std::fs::metadata(&p).unwrap().ino(), std::fs::read_to_string(&p).unwrap());
-        let litter: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).filter(|n| n.to_string_lossy().ends_with(".tmp")).collect();
-        // Cleared again before anything is asserted, so the folder can be removed.
+        // Cleared at once, so a panic below still leaves a folder that can be removed.
         // SAFETY: as above.
         unsafe { libc::chflags(c.as_ptr(), 0) };
+        let (ino, text) = (std::fs::metadata(&p).unwrap().ino(), std::fs::read_to_string(&p).unwrap());
+        let litter: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).filter(|n| n.to_string_lossy().ends_with(".tmp")).collect();
         for n in &litter {
             let t = std::ffi::CString::new(d.join(n).as_os_str().as_encoded_bytes()).unwrap();
             // SAFETY: as above.
