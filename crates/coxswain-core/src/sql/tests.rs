@@ -530,12 +530,26 @@ mod with_duckdb {
         let a = ask(&p, book, "SELECT typeof(name), typeof(n), typeof(day), typeof(ok), typeof(mixed), typeof(empty) FROM data LIMIT 1").unwrap();
         assert_eq!(a.rows, [["VARCHAR", "DOUBLE", "DATE", "BOOLEAN", "VARCHAR", "VARCHAR"]]);
         let a = ask(&p, book, "SELECT sum(n), max(day), count(*) FROM data").unwrap();
+        let stamps = sheet_text(&d, "stamps.xls", "seen\tcode\n2026-03-14 10:30:00\t02134\n2026-03-15 23:59\t7\n");
+        assert_eq!(ask(&stamps, book, "SELECT typeof(max(seen)), max(seen), min(code) FROM data").unwrap().rows, [["TIMESTAMP", "2026-03-15 23:59:00", "02134"]], "a time kept, a code's zero too");
         let whole = sheet_text(&d, "whole.xls", "n\n3\n-4\n");
         assert_eq!(ask(&whole, book, "SELECT typeof(n), sum(n) FROM data GROUP BY ALL").unwrap().rows, [["BIGINT", "-1"]]);
         assert_eq!(a.rows, [["7.5", "2026-05-01", "3"]], "empty rows left out, an empty cell NULL");
         // Names made apart, case aside.
         let p = sheet_text(&d, "twice.xls", "a\tA\ta\n1\t2\t3\n");
         assert_eq!(ask(&p, book, "SELECT * FROM data").unwrap().columns, ["a", "A_2", "a_3"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_workbook_at_its_bound_loads() {
+        let d = dir("at-bound");
+        // As many places as may be, every one of them NULL but the last column's.
+        let mut text = format!("{}x\n", "\t".repeat(4095));
+        text.push_str(&"1\n".repeat(book::PLACES / 4096 - 1));
+        let p = sheet_text(&d, "full.xls", &text);
+        let a = ask(&p, Format::Workbook { header: false }, "SELECT count(*) FROM data").unwrap();
+        assert_eq!(a.rows, [[(book::PLACES / 4096).to_string()]]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -589,7 +603,7 @@ mod with_sqlite {
         let p = db("answer");
         let a = ask(&p, "SELECT name, price, pic FROM items ORDER BY id;").unwrap();
         assert_eq!(a.columns, ["name", "price", "pic"]);
-        assert_eq!(a.rows, [["tea", "2.5", "<3 bytes>"], ["jam", "", ""], ["bread", "3", ""]]);
+        assert_eq!(a.rows, [["tea", "2.5", "<3 bytes>"], ["jam", "", ""], ["bread", "3.0", ""]]);
         assert_eq!(ask(&p, "SELECT * FROM cheap").unwrap().rows, [["tea"]], "a view");
         assert_eq!(ask(&p, r#"SELECT a FROM "we""ird""#).unwrap().rows, [["1"]]);
         assert_eq!(ask(&p, &first("we\"ird")).unwrap().rows, [["1"]], "the first query names its table quoted");
@@ -602,6 +616,9 @@ mod with_sqlite {
         let a = ask(&p, &format!("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT {}) SELECT x FROM c", MOST_ROWS + 5)).unwrap();
         assert!(a.cut && a.rows.len() == MOST_ROWS, "a large answer cut");
         assert!(ask(&p, "SELECT nothing FROM items").unwrap_err().contains("nothing"));
+        assert_eq!(ask(&p, "SELECT 1e300, 0.00001, -2.0").unwrap().rows, [["1.0e+300", "1.0e-05", "-2.0"]], "reals as SQLite writes them");
+        assert_eq!(ask(&p, "SELECT 1; -- a note").unwrap().rows, [["1"]], "a comment after the statement");
+        assert_eq!(ask(&p, "SELECT * FROM pragma_module_list").unwrap_err(), crate::t!("sql.only_select"));
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 

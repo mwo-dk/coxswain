@@ -570,6 +570,9 @@ fn sqlite_answer(path: &Path, sql: &str) -> Result<Answer, Refusal> {
     let mut conn = crate::wc::untrusted_sqlite(path).ok_or_else(|| Refusal::Duck(crate::t!("preview.not_a_database")))?;
     // SAFETY: the connection's own handle, used while it is open, for one limit.
     unsafe { rusqlite::ffi::sqlite3_limit(conn.handle(), rusqlite::ffi::SQLITE_LIMIT_ATTACHED, 0) };
+    // A sort or a temporary index is held in memory, where the child's limit bounds it, never
+    // spilled to a file (the bundled SQLite's default).
+    conn.execute_batch("PRAGMA temp_store = MEMORY").map_err(|e| Refusal::Duck(e.to_string()))?;
     let refused = Arc::new(AtomicBool::new(false));
     let r = refused.clone();
     conn.authorizer(Some(move |ctx: rusqlite::hooks::AuthContext<'_>| {
@@ -600,14 +603,16 @@ fn sqlite_answer(path: &Path, sql: &str) -> Result<Answer, Refusal> {
     gather.answer.columns = q.column_names().into_iter().map(cell).collect();
     let width = gather.answer.columns.len();
     let mut rows = q.raw_query();
-    while let Some(row) = rows.next().map_err(|e| Refusal::Duck(e.to_string()))? {
+    // A table-valued pragma or function is authorized as it first runs: refused, it ends here.
+    let failed = |e: rusqlite::Error| if refused.load(Ordering::SeqCst) { Refusal::NotSelect } else { Refusal::Duck(e.to_string()) };
+    while let Some(row) = rows.next().map_err(failed)? {
         let mut cells = Vec::with_capacity(width);
         for i in 0..width {
             use rusqlite::types::ValueRef;
             cells.push(match row.get_ref(i).map_err(|e| Refusal::Duck(e.to_string()))? {
                 ValueRef::Null => String::new(),
                 ValueRef::Integer(v) => v.to_string(),
-                ValueRef::Real(v) => v.to_string(),
+                ValueRef::Real(v) => real(v),
                 ValueRef::Text(v) => cell(&String::from_utf8_lossy(&v[..v.len().min(4 * (CELL + 1))])),
                 ValueRef::Blob(v) => format!("<{} bytes>", v.len()),
             });
@@ -617,6 +622,22 @@ fn sqlite_answer(path: &Path, sql: &str) -> Result<Answer, Refusal> {
         }
     }
     Ok(gather.answer)
+}
+
+/// A real number as SQLite writes one: `3.0`, `2.5`, `1.0e+300`.
+fn real(v: f64) -> String {
+    let a = v.abs();
+    if v.is_finite() && a != 0.0 && !(1e-4..1e15).contains(&a) {
+        let e = format!("{v:e}");
+        let (m, x) = e.split_once('e').unwrap_or((&e, "0"));
+        let m = if m.contains('.') { m.to_string() } else { format!("{m}.0") };
+        let x = x.strip_prefix('-').map_or(format!("+{x:0>2}"), |x| format!("-{x:0>2}"));
+        format!("{m}e{x}")
+    } else if v.is_finite() && v.fract() == 0.0 {
+        format!("{v:.1}")
+    } else {
+        v.to_string()
+    }
 }
 
 #[cfg(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))))]
@@ -696,30 +717,127 @@ fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 mod book {
     use super::{VIEW, cell, duck::Db, ident};
+    use std::collections::HashSet;
     use std::path::Path;
-
-    /// The types a column is given, the first that every value in it takes: else it stays text.
-    const TYPES: [&str; 5] = ["BIGINT", "DOUBLE", "DATE", "TIMESTAMP", "BOOLEAN"];
 
     /// The most columns of a sheet, as the preview shows them: past them a cell is left out.
     const COLUMNS: usize = 4096;
 
     /// The most places a workbook's tables may hold, its empty cells between full ones too (a row
     /// of one cell in its last column holds as many as the sheet is wide): past them nothing runs.
-    pub(super) const PLACES: usize = 32 << 20;
+    /// Well inside what the child's memory holds.
+    pub(super) const PLACES: usize = 8 << 20;
+
+    /// The places added before the appender writes them to its table, so its buffer stays small.
+    const FLUSH: usize = 1 << 20;
+
+    /// What a value of a column looks like, read strictly: a type is given only when no value of
+    /// the column would change by it.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Kind {
+        /// Digits, a sign before them, no leading zero, within 64 bits.
+        Whole,
+        /// A number with a point or an exponent (or a whole one of the above).
+        Number,
+        /// `2026-03-14`, a real day.
+        Date,
+        /// `2026-03-14 10:30` or with seconds (and their fraction), `T` or a blank between.
+        Stamp,
+        /// `TRUE` or `FALSE`, case aside.
+        Bool,
+        Text,
+    }
+
+    fn kind(v: &str) -> Kind {
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        let unsigned = v.strip_prefix(['+', '-']).unwrap_or(v);
+        if digits(unsigned) {
+            // `02134` is a code, not a number; past 64 bits an id would lose its digits.
+            let leading = unsigned.len() > 1 && unsigned.starts_with('0');
+            return if !leading && v.parse::<i64>().is_ok() { Kind::Whole } else { Kind::Text };
+        }
+        if v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false") {
+            return Kind::Bool;
+        }
+        // A day before a number: `2026-03-14` is made of a number's characters too.
+        match date(v) {
+            Some("") => return Kind::Date,
+            Some(rest) if rest.starts_with([' ', 'T']) && time(&rest[1..]) => return Kind::Stamp,
+            Some(_) => return Kind::Text,
+            None => {}
+        }
+        if v.bytes().all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b)) && v.bytes().any(|b| b.is_ascii_digit()) {
+            let lead = unsigned.split(['.', 'e', 'E']).next().unwrap_or("");
+            let leading = lead.len() > 1 && lead.starts_with('0');
+            return if !leading && v.parse::<f64>().is_ok_and(f64::is_finite) { Kind::Number } else { Kind::Text };
+        }
+        Kind::Text
+    }
+
+    /// `YYYY-MM-DD` at the start, a day the calendar has: what follows it.
+    fn date(v: &str) -> Option<&str> {
+        let b = v.as_bytes();
+        if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
+            return None;
+        }
+        let num = |r: std::ops::Range<usize>| v.get(r).filter(|s| s.bytes().all(|c| c.is_ascii_digit()))?.parse::<u32>().ok();
+        let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+        let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        let days = match m {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return None,
+        };
+        (y >= 1 && (1..=days).contains(&d)).then(|| &v[10..])
+    }
+
+    /// `HH:MM`, `HH:MM:SS` or `HH:MM:SS.ffffff`, a time of day.
+    fn time(v: &str) -> bool {
+        let (hms, frac) = v.split_once('.').map_or((v, None), |(a, b)| (a, Some(b)));
+        let parts: Vec<&str> = hms.split(':').collect();
+        let two = |s: &str, most: u32| s.len() == 2 && s.bytes().all(|c| c.is_ascii_digit()) && s.parse::<u32>().is_ok_and(|n| n <= most);
+        let ok = match parts.as_slice() {
+            [h, m] => frac.is_none() && two(h, 23) && two(m, 59),
+            [h, m, s] => two(h, 23) && two(m, 59) && two(s, 59),
+            _ => false,
+        };
+        ok && frac.is_none_or(|f| (1..=6).contains(&f.len()) && f.bytes().all(|c| c.is_ascii_digit()))
+    }
+
+    /// The type a column of these kinds takes, the first that every value fits: else text.
+    fn column_type(kinds: &[Kind]) -> &'static str {
+        let all = |ok: &[Kind]| !kinds.is_empty() && kinds.iter().all(|k| ok.contains(k));
+        if all(&[Kind::Whole]) {
+            "BIGINT"
+        } else if all(&[Kind::Whole, Kind::Number]) {
+            "DOUBLE"
+        } else if all(&[Kind::Date]) {
+            "DATE"
+        } else if all(&[Kind::Date, Kind::Stamp]) {
+            "TIMESTAMP"
+        } else if all(&[Kind::Bool]) {
+            "BOOLEAN"
+        } else {
+            "VARCHAR"
+        }
+    }
 
     /// Each sheet of the workbook at `path` as a table named as the sheet (`sheetN` when it has
     /// no name, the N its place from 1), read by Coxswain's own reader (`extract::sheet::grid`,
     /// held to its bounds); the first sheet also the view `data`, unless a sheet has that name.
     /// With `header`, a sheet's first row names its columns (one with none keeps its letter);
-    /// without, the columns are A, B, C. Every cell goes in as text, then each column takes the
-    /// first of [`TYPES`] that all its values take.
+    /// without, the columns are A, B, C. Each column takes the type all its values fit
+    /// ([`column_type`], read strictly), and the appender casts the text into it.
     pub(super) fn load(db: &Db, path: &Path, header: bool) -> Result<(), String> {
         let grid = crate::extract::sheet::grid(path).ok_or_else(|| crate::t!("sql.not_a_workbook"))?;
         let mut names: Vec<String> = vec![];
         let mut places = 0usize;
         for (i, mut sheet) in grid.sheets.into_iter().enumerate() {
-            let name = if sheet.name.trim().is_empty() { format!("sheet{}", i + 1) } else { sheet.name.clone() };
+            // As a cell shows it: no control character (a NUL would end the name in C).
+            let name = cell(&sheet.name);
+            let name = if name.trim().is_empty() { format!("sheet{}", i + 1) } else { name };
             // DuckDB's names are the same in any case: a second sheet of one name is left out.
             if names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
                 continue;
@@ -727,61 +845,48 @@ mod book {
             sheet.cells.retain(|c| (c.1 as usize) < COLUMNS);
             sheet.cells.sort_unstable_by_key(|c| (c.0, c.1));
             let width = sheet.cells.iter().map(|c| c.1 as usize + 1).max().unwrap_or(1);
+            let mut columns: Vec<String> = (0..width as u32).map(letters).collect();
+            let from = u32::from(header);
+            if header {
+                for (_, c, text) in sheet.cells.iter().take_while(|c| c.0 == 0) {
+                    if !text.trim().is_empty() {
+                        columns[*c as usize] = cell(text);
+                    }
+                }
+            }
+            unique(&mut columns);
+            let body: Vec<&(u32, u32, String)> = sheet.cells.iter().filter(|c| c.0 >= from).collect();
             // An empty row is left out: only the rows that hold a cell take room.
-            let rows = sheet.cells.chunk_by(|a, b| a.0 == b.0).count();
+            let rows = body.chunk_by(|a, b| a.0 == b.0).count();
             places = places.saturating_add(rows.saturating_mul(width));
             if places > PLACES {
                 return Err(crate::t!("sql.book_too_large", "cells" => PLACES));
             }
-            let mut columns: Vec<String> = (0..width as u32).map(letters).collect();
-            let mut from = 0;
-            if header {
-                for (_, c, text) in sheet.cells.iter().take_while(|c| c.0 == 0) {
-                    let text = cell(text.trim());
-                    if !text.is_empty() {
-                        columns[*c as usize] = text;
-                    }
-                }
-                from = 1;
+            let mut kinds: Vec<Vec<Kind>> = vec![vec![]; width];
+            for (_, c, text) in &body {
+                kinds[*c as usize].push(kind(text.trim()));
             }
-            unique(&mut columns);
-            let table = ident(&name);
-            let list: Vec<String> = columns.iter().map(|c| format!("{} VARCHAR", ident(c))).collect();
-            db.exec(&format!("CREATE TABLE {table} ({})", list.join(", ")))?;
+            let types: Vec<&str> = kinds.iter().map(|k| column_type(k)).collect();
+            let list: Vec<String> = columns.iter().zip(&types).map(|(c, t)| format!("{} {t}", ident(c))).collect();
+            db.exec(&format!("CREATE TABLE {} ({})", ident(&name), list.join(", ")))?;
             let mut app = db.appender(&name)?;
-            let mut cells = sheet.cells.iter().filter(|c| c.0 >= from).peekable();
             let mut row = vec![None::<&str>; width];
-            while let Some(r) = cells.peek().map(|c| c.0) {
+            let mut since = 0;
+            for one in body.chunk_by(|a, b| a.0 == b.0) {
                 row.iter_mut().for_each(|c| *c = None);
-                while let Some((_, c, text)) = cells.next_if(|c| c.0 == r) {
-                    row[*c as usize] = Some(text.as_str());
+                for (_, c, text) in one {
+                    let c = *c as usize;
+                    // A typed value goes in without the blanks around it, which its type would refuse.
+                    row[c] = Some(if types[c] == "VARCHAR" { text.as_str() } else { text.trim() });
                 }
                 app.row(&row)?;
+                since += width;
+                if since >= FLUSH {
+                    app.flush()?;
+                    since = 0;
+                }
             }
             app.close()?;
-            // Each type tried on every column still open in one query: how many of its values it
-            // does not take. A column with no value stays text.
-            let quoted: Vec<String> = columns.iter().map(|c| ident(c)).collect();
-            let filled = db.counts(&format!("SELECT {} FROM {table}", quoted.iter().map(|c| format!("count({c})")).collect::<Vec<_>>().join(", ")))?;
-            let mut open: Vec<usize> = (0..quoted.len()).filter(|&i| filled.get(i).is_some_and(|n| *n > 0)).collect();
-            for t in TYPES {
-                if open.is_empty() {
-                    break;
-                }
-                // DuckDB would round `4.5` into a whole number: one takes only digits.
-                let digits = if t == "BIGINT" { " OR NOT regexp_full_match({0}, '\\s*[+-]?[0-9]+\\s*')" } else { "" };
-                let miss = |c: &str| format!("count_if({c} IS NOT NULL AND (TRY_CAST({c} AS {t}) IS NULL{}))", digits.replace("{0}", c));
-                let misses = db.counts(&format!("SELECT {} FROM {table}", open.iter().map(|&i| miss(&quoted[i])).collect::<Vec<_>>().join(", ")))?;
-                let mut still = vec![];
-                for (k, &i) in open.iter().enumerate() {
-                    if misses.get(k) == Some(&0) {
-                        db.exec(&format!("ALTER TABLE {table} ALTER {0} TYPE {t} USING TRY_CAST({0} AS {t})", quoted[i]))?;
-                    } else {
-                        still.push(i);
-                    }
-                }
-                open = still;
-            }
             names.push(name);
         }
         match names.first() {
@@ -804,17 +909,49 @@ mod book {
 
     /// Column names made apart, case aside, as DuckDB tells them: a second `x` is `x_2`.
     fn unique(columns: &mut [String]) {
-        let mut seen: Vec<String> = vec![];
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut next: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
         for c in columns.iter_mut() {
-            let mut name = c.clone();
-            let mut n = 1;
-            while seen.iter().any(|s| s.eq_ignore_ascii_case(&name)) {
-                n += 1;
-                name = format!("{c}_{n}");
+            let base = c.to_lowercase();
+            if seen.insert(base.clone()) {
+                continue;
             }
-            *c = name.clone();
-            seen.push(name);
+            let n = next.entry(base).or_insert(1);
+            let name = loop {
+                *n += 1;
+                let name = format!("{c}_{n}");
+                if seen.insert(name.to_lowercase()) {
+                    break name;
+                }
+            };
+            *c = name;
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn values_are_typed_strictly() {
+        let t = |vals: &[&str]| column_type(&vals.iter().map(|v| kind(v)).collect::<Vec<_>>());
+        assert_eq!(t(&["3", "-4"]), "BIGINT");
+        assert_eq!(t(&["3", "4.5", "1e3"]), "DOUBLE");
+        assert_eq!(t(&["02134", "7"]), "VARCHAR", "a leading zero is a code");
+        assert_eq!(t(&["123456789012345678901", "1"]), "VARCHAR", "past 64 bits an id keeps its digits");
+        assert_eq!(t(&["2026-03-14", "2024-02-29"]), "DATE");
+        assert_eq!(t(&["2026-02-29"]), "VARCHAR", "no such day");
+        assert_eq!(t(&["2026-03-14 10:30:00", "2026-03-15"]), "TIMESTAMP", "a time is kept");
+        assert_eq!(t(&["2026-03-14T23:59", "2026-03-14 10:30:00.25"]), "TIMESTAMP");
+        assert_eq!(t(&["2026-03-14 24:00"]), "VARCHAR");
+        assert_eq!(t(&["TRUE", "false"]), "BOOLEAN");
+        assert_eq!(t(&["yes", "no"]), "VARCHAR");
+        assert_eq!(t(&["inf"]), "VARCHAR");
+        assert_eq!(t(&["12.5%"]), "VARCHAR");
+        assert_eq!(t(&[]), "VARCHAR");
+        let mut names: Vec<String> = ["a", "A", "a", "a_2"].map(String::from).to_vec();
+        unique(&mut names);
+        assert_eq!(names, ["a", "A_2", "a_3", "a_2_2"]);
+        let mut many = vec!["x".to_string(); 4096];
+        unique(&mut many);
+        assert_eq!((many[1].as_str(), many[4095].as_str()), ("x_2", "x_4096"));
     }
 }
 
@@ -898,24 +1035,6 @@ mod duck {
             }
         }
 
-        /// The first row of `sql`'s answer, each value as a number (NULL as 0): for counts.
-        pub(super) fn counts(&self, sql: &str) -> Result<Vec<i64>, String> {
-            let q = c(sql)?;
-            // SAFETY: as `exec`; values are read only below the result's column and row counts.
-            unsafe {
-                let mut r: ffi::duckdb_result = std::mem::zeroed();
-                let got = if ffi::duckdb_query(self.conn, q.as_ptr(), &mut r) != ffi::DuckDBSuccess {
-                    Err(text(ffi::duckdb_result_error(&mut r)))
-                } else if ffi::duckdb_row_count(&mut r) == 0 {
-                    Ok(vec![])
-                } else {
-                    Ok((0..ffi::duckdb_column_count(&mut r)).map(|i| ffi::duckdb_value_int64(&mut r, i, 0)).collect())
-                };
-                ffi::duckdb_destroy_result(&mut r);
-                got
-            }
-        }
-
         /// An appender to the table `name` in the main schema, which adds rows of text.
         pub(super) fn appender(&self, name: &str) -> Result<Appender<'_>, String> {
             let table = c(name)?;
@@ -996,6 +1115,15 @@ mod duck {
                 if ffi::duckdb_appender_end_row(self.a) != ffi::DuckDBSuccess {
                     return Err(self.error());
                 }
+            }
+            Ok(())
+        }
+
+        /// The rows added so far, written to the table.
+        pub(super) fn flush(&mut self) -> Result<(), String> {
+            // SAFETY: an appender made without error.
+            if unsafe { ffi::duckdb_appender_flush(self.a) } != ffi::DuckDBSuccess {
+                return Err(self.error());
             }
             Ok(())
         }

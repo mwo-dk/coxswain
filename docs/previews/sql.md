@@ -62,6 +62,8 @@ run a query of its own to find them, which is a second statement.
 
 ## Workbooks
 
+![The desktop app's preview pane on budget.xlsx: the SQL… button and Name the columns A, B, C on one line above the tabs 2026 · 6 and SQL · 6, the SQL tab open with Month and per_launch, January 920.0 first, and the status line The query gave 6 rows: they are in the SQL tab](../screenshots/gui-previews-sql-workbook.png)
+
 A workbook's sheets are read by Coxswain's own reader, the one its preview uses, held to the
 same bounds (at most 256 sheets, four million cells and 256 MB of text). Each sheet becomes a
 table named as the sheet, so `SELECT * FROM "Budget 2026"` reads that sheet (quote a name with
@@ -73,13 +75,15 @@ a sheet is named `data`. A sheet without a name is `sheet1`, `sheet2`, by its pl
   its letter (`C`); with *Name the columns A, B, C*, the columns are `A`, `B`, `C` and the first
   row is data. Two columns of one name (case aside) become `name`, `name_2`.
 - **Values** are what the preview shows: a formula's value as last saved, a number as a person
-  reads it (`1840`, `12.5%`, `2026-03-14`). Each column then takes the first type that every
-  value in it fits: whole numbers (`BIGINT`), numbers (`DOUBLE`), dates, times with a date,
-  `TRUE`/`FALSE`; else it stays text. So `SELECT sum(amount) FROM data` adds numbers, and a
-  column with `12.5%` in it stays text (`replace(share, '%', '')::DOUBLE` makes it a number).
+  reads it (`1840`, `12.5%`, `2026-03-14`). Each column then takes a type only when no value in
+  it would change by it: whole numbers (`BIGINT`), numbers (`DOUBLE`), dates (`2026-03-14`,
+  `DATE`), dates with a time (`2026-03-14 10:30`, `TIMESTAMP`), `TRUE`/`FALSE` (`BOOLEAN`); else
+  it stays text. So `SELECT sum(amount) FROM data` adds numbers, while a column with `12.5%`, a
+  code with a leading zero (`02134`) or an id too long for a whole number in it stays text
+  (`replace(share, '%', '')::DOUBLE` makes a share a number).
 - **Empty rows** are left out, and an empty cell is `NULL`. Columns past the 4,096th are left
   out, as in the preview.
-- A workbook whose sheets would make more than 33,554,432 places (its rows that hold a cell,
+- A workbook whose sheets would make more than 8,388,608 places (its rows that hold a cell,
   times its width, every sheet together) is refused: *This workbook is too large for SQL*.
 
 The workbook is read again for each query, so a query over a large one takes a moment before it
@@ -104,10 +108,11 @@ and triggers cannot call functions with side effects), and with writes refused
 | An authorizer that lets the query read tables and call functions, and nothing else | `ATTACH` (which would open another file), `DETACH`, `VACUUM INTO` (which would write one) and every `PRAGMA` but `table_info`, `table_xinfo`, `table_list`, `index_list`, `index_info`, `index_xinfo` and `foreign_key_list` are refused: *Only a query that reads can run* |
 | No database may be attached | Even a way round the authorizer finds none |
 | `load_extension` refused | No library is loaded |
+| `temp_store` in memory | A large sort or a temporary index is held in the process's memory, bounded as below, never written to a file |
 
 What another program has written only to the database's write-ahead log is not seen, as in the
-preview. A value is shown as text, a number as SQLite gives it, a blob as its size
-(`<3 bytes>`).
+preview. A value is shown as text, a number as SQLite writes it (`3.0`, `1.0e+300`), a blob as
+its size (`<3 bytes>`).
 
 ## What a query can reach
 
@@ -150,11 +155,11 @@ with both, and relies on the settings above alone.
 
 ## What you see
 
-- Above the tabs: **SQL…** (key **Q**), or **Stop the query** (key **Esc**) while one runs.
+- Above the tabs: **SQL…** (key **Q**), or **Stop the query** (key **Esc**) while one runs. A workbook has its header choice (**H**) on the same line, after it.
 - The **SQL** tab, last among the tabs. Before the first query it says what to press; after a
   query it holds the answer as a table, its columns named as the query names them, empty cells
   for NULL. A value longer than 200 characters is cut with **…**. A mistake (a misspelt column,
-  a syntax error) is shown in red in its place, in DuckDB's words.
+  a syntax error) is shown in red in its place, in DuckDB's words (SQLite's for a database).
 - The status line: *The query gave 7 rows: they are in the SQL tab*. An answer of more than
   100,000 rows, more than two million cells or more than 64 MB of text keeps the first ones and
   says so: *The query gave more rows than are kept*. Add a `LIMIT` or a `WHERE` to see the rest.
@@ -181,6 +186,8 @@ notice once that SQL is not in that build (a SQLite preview keeps its button):
   it carries the fix.
 
 ## In the terminal app
+
+![The terminal app full screen on launches.db in Classic blue: the [q] SQL… button, the tabs crew, launch, telemetry, failures (view), Schema and SQL · 2, the SQL tab open with outcome, launches and first for early cut-off and nominal, and the status line The query gave 2 rows: they are in the SQL tab](../screenshots/tui-sql.png)
 
 The same button, keys and tab, in the [full-screen preview](blocks.md) **F3** opens. The query
 is typed on the bottom line, as a filter is. The desktop app shows the button and the tab in

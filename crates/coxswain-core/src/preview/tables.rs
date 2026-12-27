@@ -184,7 +184,7 @@ pub struct Tables {
     lines: Option<Vec<String>>,
     text_hits: Vec<u64>,
     status: String,
-    /// SQL over a Parquet or CSV file, in a build that has it.
+    /// SQL over the file, in a build that runs it for its format.
     sql: Option<Sql>,
 }
 
