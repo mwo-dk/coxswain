@@ -331,17 +331,17 @@ pub async fn pdf_scanned(path: PathBuf) -> bool {
 
 
 /// A media preview made without asking (`coxswain_core::convert::thumbnail`): for the
-/// thumbnails. One at a time. A grid asks for its tiles in view as a batch, numbered `gen` in
+/// thumbnails. One at a time. A grid asks for its tiles in view as a batch, numbered `round` in
 /// its own `lane`: a job of an older batch of that lane whose turn comes after a newer batch
 /// was asked for starts no program, and says `convert::SUPERSEDED`.
 #[tauri::command]
-pub async fn media_thumbnail(path: PathBuf, tool: String, lane: Option<u64>, gen: Option<u64>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Option<PathBuf>> {
+pub async fn media_thumbnail(path: PathBuf, tool: String, lane: Option<u64>, round: Option<u64>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Option<PathBuf>> {
     crate::here(&path)?;
-    let batch = lane.zip(gen);
-    if let Some((lane, gen)) = batch {
-        newest(lane, gen);
+    let batch = lane.zip(round);
+    if let Some((lane, round)) = batch {
+        newest(lane, round);
     }
-    let wanted = move || batch.is_none_or(|(lane, gen)| newest(lane, 0) <= gen);
+    let wanted = move || batch.is_none_or(|(lane, round)| newest(lane, 0) <= round);
     if !wanted() {
         return Err(coxswain_core::convert::SUPERSEDED.into());
     }
@@ -349,12 +349,12 @@ pub async fn media_thumbnail(path: PathBuf, tool: String, lane: Option<u64>, gen
     tauri::async_runtime::spawn_blocking(move || coxswain_core::convert::thumbnail_while(&cfg, &path, &tool, &wanted)).await.map_err(|e| e.to_string())?
 }
 
-/// The newest batch of thumbnails asked for in `lane`, `gen` counted first.
-fn newest(lane: u64, gen: u64) -> u64 {
+/// The newest batch of thumbnails asked for in `lane`, `round` counted first.
+fn newest(lane: u64, round: u64) -> u64 {
     static NEWEST: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
     let mut all = NEWEST.lock().unwrap_or_else(|e| e.into_inner());
     let n = all.entry(lane).or_default();
-    *n = (*n).max(gen);
+    *n = (*n).max(round);
     *n
 }
 

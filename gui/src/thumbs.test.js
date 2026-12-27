@@ -28,7 +28,7 @@ test("scrolling through 3,000 videos asks only for the tiles in view once it set
   await settle();
   assert.equal(asked.length, 30, "jobs started stay at the count in view");
   assert.deepEqual(asked.map((a) => a.args.path), jobs(2970, 30).map((j) => j.args.path));
-  assert.ok(asked.every((a) => a.args.gen === 1 && a.args.lane === q.lane));
+  assert.ok(asked.every((a) => a.args.round === 1 && a.args.lane === q.lane));
 });
 
 test("a newer batch supersedes the older one; its tiles still in view are asked again", async () => {
@@ -38,7 +38,7 @@ test("a newer batch supersedes the older one; its tiles still in view are asked 
   q.want(jobs(2, 4));
   await settle();
   assert.equal(asked.length, 8);
-  assert.ok(asked.slice(4).every((a) => a.args.gen === 2));
+  assert.ok(asked.slice(4).every((a) => a.args.round === 2));
   // The first batch's jobs come back superseded: nothing known, the newer ones stand.
   asked.slice(0, 4).forEach((a) => a.reject(SUPERSEDED));
   asked[4].resolve("/cache/2.png");
@@ -67,6 +67,10 @@ test("only tiles whose picture the backend makes get a job; an old picture keeps
   q.want([job]);
   await settle();
   assert.deepEqual(asked[0].args, { path: "/p/a.pcx", page: 0, side: 256 }, "no batch number: not media_thumbnail");
+  // Still being made at the next settle: not asked again, as no batch supersedes it.
+  q.want([job]);
+  await settle();
+  assert.equal(asked.length, 1);
   asked[0].resolve({ file: "/cache/a.png", pages: 1 });
   await new Promise((r) => setImmediate(r));
   assert.equal(known.get(job.key), "/cache/a.png");

@@ -47,7 +47,8 @@
   /** The newest window asked for: a reply to an older one, come late, is dropped. */
   let asked = 0;
   $effect(() => {
-    if (!commits) return void (graph = {});
+    // A reply still on its way is dropped too.
+    if (!commits) return void (++asked, (graph = {}));
     // Asked again when the list is read again (its graph is new then).
     t.items.listed;
     const [dir, from, mine] = [t.dir, Math.max(0, win - 16), ++asked];

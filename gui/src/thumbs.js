@@ -41,10 +41,11 @@ export class Thumbs {
   batch(jobs) {
     const gen = ++this.gen;
     for (const { key, cmd, args, pick } of jobs) {
-      if (this.known.has(key)) continue;
-      // Still waiting from an older batch: asked again in this one, which supersedes it.
+      // Known, or still being made by a job no batch can supersede: not asked again. A
+      // media_thumbnail job of an older batch is asked again in this one, which supersedes it.
+      if (this.known.has(key) || (cmd !== "media_thumbnail" && this.pending.has(key))) continue;
       this.pending.set(key, gen);
-      const extra = cmd === "media_thumbnail" ? { lane: this.lane, gen } : {};
+      const extra = cmd === "media_thumbnail" ? { lane: this.lane, round: gen } : {};
       Promise.resolve(this.ask(cmd, { ...args, ...extra })).then(
         (r) => this.answer(key, gen, (pick ? pick(r) : r) ?? null),
         (err) => this.answer(key, gen, String(err) === SUPERSEDED ? undefined : null),
