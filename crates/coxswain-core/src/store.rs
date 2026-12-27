@@ -7105,9 +7105,9 @@ mod tests {
         let deep = outer.join("inner.zip").join("l2.zip").join("l3.zip");
         assert_eq!(known(&deep.join("l4.zip")), 1, "in the third: found by name");
         assert_eq!(known(&deep.join("l4.zip").join("bottom.txt")), 0, "the fourth is not looked into");
-        // No copy is left behind.
-        let left = crate::helper::folder().map(|f| f.join("search-nested")).and_then(|f| std::fs::read_dir(f).ok());
-        assert!(left.into_iter().flatten().flatten().all(|run| std::fs::read_dir(run.path()).is_ok_and(|mut d| d.next().is_none())));
+        // No copy of these archives is left behind (other tests' copies come and go there).
+        let ours = ["inner.tar.gz", "inner.zip", "l2.zip", "l3.zip", "l4.zip"];
+        assert_eq!(crate::archive::tests::copies_named(&["search-nested"], &ours), (0, 0), "a copy left in the cache");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
