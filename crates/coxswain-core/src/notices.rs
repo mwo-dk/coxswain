@@ -322,6 +322,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if let Some(p) = crate::bin::UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("bin-untrusted:{}", p.display()), t!("notice.bin_untrusted", "path" => p.display()), None));
     }
+    // A far disk (NFS, SMB, FUSE) that did not answer the last listing in time: its bin is left
+    // out, not waited for. Named, so nothing is hidden.
+    for p in crate::bin::SILENT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        all.push(Notice::new(format!("bin-silent:{}", p.display()), t!("notice.bin_silent", "path" => p.display()), None));
+    }
     // The folder compiled plugins are kept in is not this user's alone: plugins load without it.
     // Once, whatever the reason.
     #[cfg(wasmtime)]

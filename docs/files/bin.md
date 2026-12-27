@@ -73,6 +73,11 @@ All three ask first, naming how many items and their size, and say that it canno
 The status line then says *Restored 3 items*, *Deleted 2 items for good* or *The bin is empty*.
 What could not be done (a file in use, no permission) is listed in a dialog with its name.
 
+On the BSDs and Linux each of the three acts only on the bins its question counted: a network
+share that did not answer when you were asked is not emptied when it answers a moment later,
+and one that answered then but not now is named in that dialog and left as it is
+([below](#why-is-a-network-shares-bin-not-listed)).
+
 In the bin nothing is moved, renamed or made: **F6**, **Shift+F6** and **F7** say *Nothing is
 moved, renamed or made in the bin: restore it, or copy it out*. **F5** copies files out of it. Nothing goes in: **F5**, **F6**, *Extract*, *Pack* or a drop onto the bin's panel say the same, and nothing is made. To put files in the bin, delete them with **F8**.
 
@@ -190,6 +195,27 @@ mode is wrong, `chmod 700` it and its `files` and `info`, and the notice goes at
 A disk mounted so that everyone may write its top (NTFS or FAT mounted without `dmask=022` or
 `umask=022`), or one that shows another owner (sshfs without `idmap=user`), has no bin Coxswain
 uses: mount it with those options, and its bin is listed again.
+
+#### Why is a network share's bin not listed?
+
+Its server did not answer in time. On FreeBSD, the other BSDs and Linux the bins on disks that
+answer from another machine (NFS, SMB, and FUSE disks such as sshfs or rclone) are looked at
+on a thread of their own, for at most 2 seconds; a share whose server is gone would otherwise
+hang the listing, and with it the terminal app. One that has not answered by then is left out,
+and the notice *The disk … did not answer in time* names it (terminal app: the status line;
+desktop app: *Settings → What's new*). Nothing in it is deleted or changed. That look goes on
+by itself and no other is started on that share until it ends, so later listings do not wait
+again; once the server answers, the next listing shows the share's bin again. A file deleted
+on that share meanwhile goes to the home bin.
+
+Restore, delete for good and Empty act on the bins their question counted, so Empty never
+deletes from a share that came back after you were asked, and an undo puts back only out of
+the bins it could lock when it began; an item in a share's bin that did not answer then
+stays in the bin and the undo says it is not there.
+
+An NFS share answers from its cache for up to a minute after its server goes, so its bin may
+still be listed for that time; a restore or Empty on it then waits for the server as any other
+program would.
 
 #### Why does a restore say the place lies outside its disk?
 

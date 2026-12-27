@@ -2558,9 +2558,13 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     if dev_home && home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
         return Some(home);
     }
-    // Among the tops the bins are listed at (`bin::fd::bin_tops`), so nothing goes into a bin no
-    // list shows.
-    let top = disk_top(&path, dev, &crate::bin::fd::bin_tops(crate::machine::mount_table()), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
+    // Among the tops the bins are listed at (`bin::fd::bin_tops`), and not a far disk a listing
+    // finds silent (`bin::fd::Far`), so nothing goes into a bin no list shows.
+    let tops: Vec<PathBuf> = crate::bin::fd::bin_tops(crate::machine::mount_table()).into_iter().map(|t| t.0).collect();
+    let top = disk_top(&path, dev, &tops, |p| fs::metadata(p).ok().map(|m| m.dev()))?;
+    if crate::bin::fd::far_looks().silent(&top) {
+        return None;
+    }
     // SAFETY: getuid cannot fail.
     disk_bin(&top, unsafe { libc::getuid() }, dev)
 }

@@ -279,10 +279,12 @@ pub fn mounted() -> Vec<Mounted> {
         .collect()
 }
 
-/// A file system that may answer from another machine, slowly or not at all.
-#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
-fn is_network(fstype: &str) -> bool {
-    fstype.starts_with("nfs") || fstype == "smbfs" || fstype.starts_with("fuse")
+/// A file system that may answer from another machine, slowly or not at all: NFS, SMB, the
+/// cluster file systems, and FUSE (sshfs, rclone, a daemon that may hang).
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+pub(crate) fn is_network(fstype: &str) -> bool {
+    const FAR: &[&str] = &["cifs", "smb3", "smbfs", "9p", "afs", "ceph", "glusterfs", "lustre", "davfs", "ncpfs", "coda", "sshfs"];
+    fstype.starts_with("nfs") || fstype.starts_with("fuse") || FAR.contains(&fstype)
 }
 
 /// `m`'s size and free space as they are now, from statvfs(2), as `df` counts them.
