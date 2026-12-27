@@ -6339,14 +6339,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
+        // Rows as a walk writes them, on every system (`\h\a.bin` on Windows).
+        let p = |path: &str| key(Path::new(path)).unwrap();
         let add = |path: &str, size: i64, modified: i64| {
-            store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, ?2, ?3, 1)", params![path, size, modified]).unwrap();
+            store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, ?2, ?3, 1)", params![p(path), size, modified]).unwrap();
         };
         let mut hashed = vec![];
         for i in 0..1000 {
             let path = format!("/h/{i}.txt");
             add(&path, 5, 1);
-            hashed.push((PathBuf::from(path), 5, 1, "h".to_string()));
+            hashed.push((PathBuf::from(p(&path)), 5, 1, "h".to_string()));
         }
         store.put_hashes(&hashed).unwrap();
         let probe = || {
@@ -6364,11 +6366,11 @@ mod tests {
         add("/h/d.bin", 9, 1);
         assert_eq!(probe(), (true, 1));
         // Tried and unreadable: no longer work waiting.
-        let tried = [(PathBuf::from("/h/c.bin"), 9, 1), (PathBuf::from("/h/d.bin"), 9, 1)];
+        let tried = [(PathBuf::from(p("/h/c.bin")), 9, 1), (PathBuf::from(p("/h/d.bin")), 9, 1)];
         store.note_unhashable(&tried, &[]);
         assert_eq!(probe(), (false, 2));
         // One of them changed: it is work again.
-        store.db.lock().unwrap().execute("UPDATE files SET modified = 2 WHERE path = '/h/c.bin'", []).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET modified = 2 WHERE path = ?1", [p("/h/c.bin")]).unwrap();
         assert!(probe().0);
         let _ = std::fs::remove_dir_all(&d);
     }
