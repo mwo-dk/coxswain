@@ -114,7 +114,9 @@ A file is saved the way it was read, so a change of one line changes one line:
 - **What it carries.** A file you may not write (read-only, or another user's without write
   for you) is refused, as it would be anywhere. One that is another user's, or has an ACL or
   extended attributes, is written in place, so it stays the very file with its owner, group,
-  ACL and attributes. So is a file in a folder that takes no new file.
+  ACL and attributes. So is a file in a folder that takes no new file. The labels the system
+  puts on every file by itself (SELinux's, and on macOS where a file came from and when it was
+  last used) do not count: a new file gets them again, so such a file is still written beside.
 
 ## What it opens
 

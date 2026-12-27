@@ -216,129 +216,13 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
 }
 
 /// Whether a new file renamed over `f` would be the same to its user: no other hard links,
-/// this user's own, no ACL and no extended attributes.
+/// this user's own, no ACL and no extended attributes but the labels the system gives a new
+/// file by itself (the check find and replace makes too).
 #[cfg(unix)]
 fn renamed_over_safely(f: &std::fs::File, m: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions.
-    m.nlink() == 1 && m.uid() == unsafe { libc::geteuid() } && !extra_permissions(f)
-}
-
-// ponytail: the same test as find and replace's (pinned.rs in #377); one copy once both are in.
-/// The file has permissions beyond its bits (an ACL) or extended attributes: written anew it
-/// would lose them. It fails closed: an error, or a system where this cannot be told, counts
-/// as extra. SELinux's own label is no reason; a file system that cannot hold extended
-/// attributes at all has none to lose.
-#[cfg(unix)]
-fn extra_permissions(f: &std::fs::File) -> bool {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        // ACLs are the xattrs `system.posix_acl_*` here: listed with the rest.
-        xattrs_listed(f)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        unsafe extern "C" {
-            fn acl_get_fd(fd: libc::c_int) -> *mut libc::c_void;
-            fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
-        }
-        // SAFETY: an open file; the ACL got is freed at once.
-        let acl = unsafe { acl_get_fd(std::os::fd::AsRawFd::as_raw_fd(f)) };
-        if !acl.is_null() {
-            // SAFETY: as above.
-            unsafe { acl_free(acl) };
-            return true;
-        }
-        // No extended ACL is ENOENT; anything else is not knowing.
-        std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT) || xattrs_listed(f)
-    }
-    #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
-    {
-        unsafe extern "C" {
-            fn acl_get_fd_np(fd: libc::c_int, kind: libc::c_int) -> *mut libc::c_void;
-            fn acl_is_trivial_np(acl: *const libc::c_void, trivial: *mut libc::c_int) -> libc::c_int;
-            fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
-        }
-        // ACL_TYPE_NFS4 (ZFS), else ACL_TYPE_ACCESS (POSIX.1e, UFS): whichever it has.
-        let mut acl = std::ptr::null_mut();
-        for kind in [4, 2] {
-            // SAFETY: an open file and an ACL type.
-            acl = unsafe { acl_get_fd_np(std::os::fd::AsRawFd::as_raw_fd(f), kind) };
-            if !acl.is_null() {
-                break;
-            }
-        }
-        if acl.is_null() {
-            // No ACL support on this file system at all is no ACL; anything else is not knowing.
-            if std::io::Error::last_os_error().raw_os_error() != Some(libc::EOPNOTSUPP) {
-                return true;
-            }
-        } else {
-            let mut trivial = 0;
-            // SAFETY: the ACL got above, freed at once.
-            let ok = unsafe { acl_is_trivial_np(acl, &mut trivial) } == 0;
-            // SAFETY: as above.
-            unsafe { acl_free(acl) };
-            if !ok || trivial != 1 {
-                return true;
-            }
-        }
-        // SAFETY: an open file; no buffer, only the length is asked for.
-        let n = unsafe { libc::extattr_list_fd(std::os::fd::AsRawFd::as_raw_fd(f), libc::EXTATTR_NAMESPACE_USER, std::ptr::null_mut(), 0) };
-        n > 0 || n < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EOPNOTSUPP)
-    }
-    // OpenBSD has neither ACLs nor extended attributes: nothing to lose.
-    #[cfg(target_os = "openbsd")]
-    {
-        let _ = f;
-        false
-    }
-    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
-    {
-        #[link(name = "sec")]
-        unsafe extern "C" {
-            fn facl_get(fd: libc::c_int, flag: libc::c_int, aclp: *mut *mut libc::c_void) -> libc::c_int;
-            fn acl_free(acl: *mut libc::c_void);
-        }
-        /// `facl_get` gives no ACL (a null one) when the file's is trivial: its mode bits alone.
-        const ACL_NO_TRIVIAL: libc::c_int = 0x2;
-        let mut acl = std::ptr::null_mut();
-        // SAFETY: an open file and a place for the ACL got, freed at once.
-        if unsafe { facl_get(std::os::fd::AsRawFd::as_raw_fd(f), ACL_NO_TRIVIAL, &mut acl) } != 0 {
-            return true;
-        }
-        if !acl.is_null() {
-            // SAFETY: as above.
-            unsafe { acl_free(acl) };
-            return true;
-        }
-        // Extended attributes other than the system's own: 1 when there are, -1 not knowing.
-        // SAFETY: an open file.
-        unsafe { libc::fpathconf(std::os::fd::AsRawFd::as_raw_fd(f), libc::_PC_XATTR_EXISTS) != 0 }
-    }
-    // Elsewhere it cannot be told here: left as it is.
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris")))]
-    {
-        let _ = f;
-        true
-    }
-}
-
-/// Extended attributes on the file, SELinux's label aside; an error but "none possible here"
-/// counts as some.
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
-fn xattrs_listed(f: &std::fs::File) -> bool {
-    let mut names = vec![0u8; 64 * 1024];
-    // SAFETY: an open file and a buffer of the length given.
-    #[cfg(target_os = "macos")]
-    let n = unsafe { libc::flistxattr(std::os::fd::AsRawFd::as_raw_fd(f), names.as_mut_ptr().cast(), names.len(), 0) };
-    // SAFETY: as above.
-    #[cfg(not(target_os = "macos"))]
-    let n = unsafe { libc::flistxattr(std::os::fd::AsRawFd::as_raw_fd(f), names.as_mut_ptr().cast(), names.len()) };
-    if n < 0 {
-        return std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOTSUP);
-    }
-    names[..n as usize].split(|&b| b == 0).any(|name| !name.is_empty() && name != b"security.selinux")
+    m.nlink() == 1 && m.uid() == unsafe { libc::geteuid() } && !crate::pinned::extra_permissions(f)
 }
 
 #[cfg(not(unix))]
@@ -1084,6 +968,34 @@ mod tests {
             }
         }
         assert!(std::fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The labels macOS puts on files by itself, which a new file gets again, are no reason to
+    /// write in place (#1841): the file is written beside and renamed over, so a save that fails
+    /// half way leaves it as it was.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_systems_own_labels_still_save_beside() {
+        use std::os::unix::fs::MetadataExt;
+        let d = dir("labels");
+        for (i, name) in [c"com.apple.lastuseddate#PS", c"com.apple.provenance"].into_iter().enumerate() {
+            let p = d.join(format!("notes{i}.txt"));
+            std::fs::write(&p, "as it was\n").unwrap();
+            let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+            let value = [0u8; 16];
+            // SAFETY: a path, a name and a value of the length given.
+            if unsafe { libc::setxattr(c.as_ptr(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0, 0) } != 0 {
+                let e = std::io::Error::last_os_error();
+                // The system keeps provenance to itself on some versions; the other always sets.
+                assert!(i == 1 && e.raw_os_error() == Some(libc::EPERM), "{name:?}: {e}");
+                continue;
+            }
+            let was = std::fs::metadata(&p).unwrap().ino();
+            save(&p, "new\n", Encoding::Utf8, false, None).unwrap();
+            assert_ne!(std::fs::metadata(&p).unwrap().ino(), was, "{name:?}: renamed over");
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), "new\n");
+        }
         std::fs::remove_dir_all(&d).unwrap();
     }
 
