@@ -114,7 +114,13 @@ A file is saved the way it was read, so a change of one line changes one line:
 - **What it carries.** A file you may not write (read-only, or another user's without write
   for you) is refused, as it would be anywhere. One that is another user's, or has an ACL or
   extended attributes, is written in place, so it stays the very file with its owner, group,
-  ACL and attributes. So is a file in a folder that takes no new file.
+  ACL and attributes. So is a file in a folder that takes no new file, or one whose folder
+  would give the new file an ACL the old one has not. Labels the system adds by itself
+  (SELinux's; on macOS which app wrote the file and when it was last opened) do not count: such
+  a file is still written beside. A downloaded file's quarantine mark does count. On the BSDs
+  and macOS the flags a new file can carry go with the file written beside (nodump; hidden on
+  FreeBSD and macOS; archive on FreeBSD); a file with any other flag (FreeBSD's nounlink, the
+  system's own) is written in place.
 
 ## What it opens
 
