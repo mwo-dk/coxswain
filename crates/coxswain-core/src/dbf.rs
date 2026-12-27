@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::LazyLock;
 
 use encoding_rs::Encoding;
 
@@ -39,22 +40,33 @@ pub struct Table {
 #[derive(Debug, Clone, Copy)]
 enum Decode {
     Utf8OrAnsi,
-    Dos(&'static str),
+    Dos(&'static LazyLock<[char; 128]>),
     Other(&'static Encoding),
 }
 
 /// Code page 437's characters from 0x80, then code page 850's: `encoding_rs` has neither.
-const CP437: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
-const CP850: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u{ad}±‗¾¶§÷¸°¨·¹³²■\u{a0}";
+const CP437_TEXT: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
+const CP850_TEXT: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u{ad}±‗¾¶§÷¸°¨·¹³²■\u{a0}";
+static CP437: LazyLock<[char; 128]> = LazyLock::new(|| high(CP437_TEXT));
+static CP850: LazyLock<[char; 128]> = LazyLock::new(|| high(CP850_TEXT));
+
+/// A code page's characters from 0x80, as a table made once.
+fn high(text: &str) -> [char; 128] {
+    let mut table = ['\u{fffd}'; 128];
+    for (slot, c) in table.iter_mut().zip(text.chars()) {
+        *slot = c;
+    }
+    table
+}
 
 /// The code page of a language driver byte (dBase's and Visual FoxPro's ids).
 fn code_page(id: u8) -> (&'static str, Decode) {
     use encoding_rs::*;
     let other = |name, e| (name, Decode::Other(e));
     match id {
-        0x01 => ("437", Decode::Dos(CP437)),
+        0x01 => ("437", Decode::Dos(&CP437)),
         // DOS code pages without a table here read as 850, their nearest.
-        0x02 | 0x64 | 0x66 | 0x67 | 0x6a | 0x6b => ("850", Decode::Dos(CP850)),
+        0x02 | 0x64 | 0x66 | 0x67 | 0x6a | 0x6b => ("850", Decode::Dos(&CP850)),
         0x03 | 0x57 | 0x58 | 0x59 => other("1252", WINDOWS_1252),
         0x04 => other("Mac Roman", MACINTOSH),
         0x65 | 0x26 => other("866", IBM866),
@@ -80,14 +92,8 @@ fn text(bytes: &[u8], how: Decode) -> String {
             Ok(s) => s.to_string(),
             Err(_) => encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes).0.into_owned(),
         },
-        Decode::Dos(high) if bytes.is_ascii() => {
-            let _ = high;
-            String::from_utf8_lossy(bytes).into_owned()
-        }
-        Decode::Dos(high) => {
-            let high: Vec<char> = high.chars().collect();
-            bytes.iter().map(|&b| if b < 0x80 { b as char } else { high[usize::from(b - 0x80)] }).collect()
-        }
+        Decode::Dos(_) if bytes.is_ascii() => String::from_utf8_lossy(bytes).into_owned(),
+        Decode::Dos(high) => bytes.iter().map(|&b| if b < 0x80 { b as char } else { high[usize::from(b - 0x80)] }).collect(),
         Decode::Other(e) => e.decode_without_bom_handling(bytes).0.into_owned(),
     };
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
