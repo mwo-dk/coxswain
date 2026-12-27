@@ -738,7 +738,7 @@ pub(crate) mod fd {
         #[cfg(unix)]
         let (ok, refused) = judged(disk_candidates(std::iter::once(top.to_path_buf())));
         #[cfg(not(unix))]
-        let (ok, refused) = (vec![], { let _ = top; None });
+        let (ok, refused): Answer = (vec![], { let _ = top; None });
         for b in &ok {
             let first = fs::read_dir(b.dir.join("info")).ok().and_then(|mut rd| rd.find_map(|e| e.ok()));
             if let Some(e) = first {
