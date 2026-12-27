@@ -723,7 +723,7 @@ mod imp {
         let open = |p: &Path, want: Option<Stat>| -> Result<Dir, String> {
             let d = Dir::root(p).map_err(|e| format!("{}: {e}", p.display()))?;
             let now = d.stat().map_err(|e| e.to_string())?;
-            if !want.is_some_and(|w| now.id.same_file(&w.id)) {
+            if !want.is_some_and(|w| now.id.same_not_reused(&w.id)) {
                 return Err(format!("{}: {}", p.display(), crate::pinned::changed()));
             }
             Ok(d)
@@ -874,8 +874,8 @@ mod imp {
             } else {
                 // Only while the target's path still leads to the very folder held, and the
                 // name in it to the very folder aside.
-                let same = Dir::root(to).and_then(|r| r.stat()).is_ok_and(|now| now.id.same_file(&st_root(plan)))
-                    && root.stat_at(&name).is_ok_and(|now| now.id.same_file(&st.id));
+                let same = Dir::root(to).and_then(|r| r.stat()).is_ok_and(|now| now.id.same_not_reused(&st_root(plan)))
+                    && root.stat_at(&name).is_ok_and(|now| now.id.same_not_reused(&st.id));
                 match if same { trash(&path).ok() } else { None } {
                     // Gone from the target's top, and not to another place in it.
                     Some(n) if root.stat_at(&name).is_err() && (a.parent_is_not(&root) || a.stat().is_ok_and(|s| s.nlink == 0)) => {
@@ -903,7 +903,7 @@ mod imp {
         let mut done = 0;
         let path = |rel: &[OsString]| rel.iter().fold(u.to.clone(), |p, n| p.join(n));
         let root = match Dir::root(&u.to) {
-            Ok(r) if r.stat().is_ok_and(|s| u.dirs.get(&vec![]).is_some_and(|w| s.id.same_file(w))) => r,
+            Ok(r) if r.stat().is_ok_and(|s| u.dirs.get(&vec![]).is_some_and(|w| s.id.same_not_reused(w))) => r,
             Ok(_) => return (0, vec![format!("{}: {}", u.to.display(), crate::pinned::changed())]),
             Err(e) => return (0, vec![format!("{}: {e}", u.to.display())]),
         };
@@ -1262,6 +1262,37 @@ mod tests {
         assert!(!r.join("ro").exists());
         fs::set_permissions(l.join("ro"), fs::Permissions::from_mode(0o755)).unwrap();
         fs::set_permissions(l.join("ro/in"), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Undo takes away no folder that got the number of the one the run made after that one was
+    /// deleted: where the system tells when each was made, the later birth time tells it. The
+    /// very folder, or one whose birth time was pulled back, is taken away.
+    #[cfg(unix)]
+    #[test]
+    fn undo_takes_away_no_folder_that_got_a_made_ones_number() {
+        use crate::pinned::dir::Dir;
+        let (_d, _l, r) = pair("sync-born");
+        // The made folder's birth time moved by `shift` seconds, or not known (`None`).
+        let undo_with = |shift: Option<i64>| {
+            fs::create_dir_all(r.join("d")).unwrap();
+            let root = Dir::root(&r).unwrap();
+            let mut made = root.stat_at(std::ffi::OsStr::new("d")).unwrap();
+            made.id.born = shift.and_then(|k| made.id.born.map(|(s, n)| (s + k, n)));
+            let u = Undo { to: r.clone(), dirs: HashMap::from([(vec![], root.stat().unwrap().id)]), made: vec![(vec![OsString::from("d")], made)], kept: vec![], aside: None, trashed: None };
+            let (done, refused) = imp::undo(&u, |_, _| Ok(()));
+            (done, refused, r.join("d").exists())
+        };
+        if Dir::root(&r).unwrap().stat().unwrap().id.born.is_some() {
+            // The folder there now was made after the one the run made.
+            let (done, refused, there) = undo_with(Some(-1));
+            assert!(done == 0 && refused.len() == 1 && there, "{refused:?}");
+            let (done, refused, there) = undo_with(Some(1));
+            assert!(done == 1 && refused.is_empty() && !there, "a birth time pulled back: {refused:?}");
+        }
+        let (done, refused, there) = undo_with(Some(0));
+        assert!(done == 1 && refused.is_empty() && !there, "{refused:?}");
+        let (done, refused, there) = undo_with(None);
+        assert!(done == 1 && refused.is_empty() && !there, "no birth time: {refused:?}");
     }
 
     /// A long name set aside is cut between characters, never inside one.

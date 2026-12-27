@@ -424,7 +424,7 @@ pub(crate) fn undo(path: &Path, pin: Pin, before: Was, after: Was) -> std::io::R
     }
     for again in [false, true] {
         let stat = place.stat()?;
-        if !stat.id.same_file(&pin.file) || !matches!(stat.kind, Entry::File | Entry::Dir) || (stat.mode, stat.modified) != (after.mode, after.modified) {
+        if !stat.id.same_not_reused(&pin.file) || !matches!(stat.kind, Entry::File | Entry::Dir) || (stat.mode, stat.modified) != (after.mode, after.modified) {
             return Err(pinned::changed());
         }
         let now = Was::of(&stat);
@@ -505,7 +505,7 @@ fn change(plan: &Plan, node: &Node) -> Result<Option<(Was, Was, Id)>, String> {
             // Its ctime moved by itself between the walk and the open: once more, as it is now.
             Err(e) if !again && e.to_string() == t!("pinned.changed") => {
                 let now = node.place.stat().map_err(|e| e.to_string())?;
-                if !now.id.same_file(&stat.id) || now.kind != stat.kind {
+                if !now.id.same_not_reused(&stat.id) || now.kind != stat.kind {
                     return Err(e.to_string());
                 }
                 stat = now;
