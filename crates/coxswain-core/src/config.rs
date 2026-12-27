@@ -3090,6 +3090,17 @@ mod tests {
             "echo %f | sudo -u bob -s", "echo %f | perl -MFile::Find", "echo %f | ruby -rdate", "echo %f | python3 -Wonce", "echo %f | nice",
             "echo %f | sudo -a grep sh", "echo %f | doas -a grep sh", "echo %f | sudo -X grep sh", "echo %f | exec -a grep sh", "echo %f | env -u grep sh", "echo %f | timeout -s grep 5 sh", "echo %f | nice -n 5 sh", "\"case\" %f in x | sh", "\\case %f in x | sh",
             "case %f in a|b", "echo %f | command . /dev/stdin", "echo %f | builtin source /dev/stdin", "strace make %f", "flock l make %f", "nice make %f",
+            // Third round: an option not listed, `.` behind `command -p`, loop variables read in
+            // a substitution, a here-document, arithmetic or a second variable.
+            "echo %f | julia -t 4", "echo %f | node -C dev", "echo %f | php --define x=1", "echo %f | osascript -s h", "echo %f | python3 -i tool.py", "echo %f | bash +o posix",
+            "echo %f | fish -C 'echo hi'", "echo %f | tclsh -encoding x", "echo %f | command -p . /dev/stdin", "echo %f | builtin -- source /dev/stdin", "echo %f | nice -X sh",
+            "for f in %s; do echo \"$(eval $f)\"; done", "for f in %s; do echo \"`eval $f`\"; done", "for f in %s; do echo \"${x:-$(eval $f)}\"; done",
+            "for f in %s; do sh < <(echo \"$f\"); done", "for f in %s; do sh <<< \"$f\"; done", "for f in %s; do read g <<< \"$f\"; eval \"$g\"; done",
+            "for f in %s; do sh <<EOF\necho \"$f\"\nEOF\ndone", "for f in %s; do cat <<EOF | sh\necho \"$f\"\nEOF\ndone", "for f in %s; do echo \"$f\"; done > >(sh)",
+            "{ echo %f; } > >(sh)", "for f in %s; do for g in \"$f\"; do eval \"$g\"; done; done", "set -- %s; for g; do eval \"$g\"; done",
+            "for f in %s; do set -- \"$f\"; eval \"$1\"; done", "for f in %s; do echo $((f)); done", "for f in %s; do echo \"$((f+1))\"; done", "for f in %s; do (( f )); done",
+            "for f in %s; do [[ \"$f\" -eq 1 ]]; done", "for f in %s; do printf -v \"$f\" x; done", "for f in %s; do echo \"${!f}\"; done", "for f in %s; do echo \"${f@P}\"; done",
+            "for f in %s; do echo \"${x:$f}\"; done",
             "tmux new-window \"vim %f\"", "tmux split-window vim %f", "screen -X stuff %f", "sg grp \"vim %f\"", "gxargs vim %f", "gfind . -name %f -exec rm {} \\;",
         ] {
             let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
@@ -3111,7 +3122,8 @@ mod tests {
             "ls %d | cut -d . -f 1", "ls %d | awk -F . '{print $1}'", "ls %d | tr . _", "ls %d | sort -t . -k 2", "cat %f | perl -0777 -pe 's/a/b/'", "cat %f | perl -n -e 'print'",
             "cat %f | ruby -n -e 'print'", "cat %f | perl -w script.pl", "cat %f | php -f x.php", "cat %f | node --no-warnings script.js", "cat %f | python3 -W ignore tool.py",
             "cat %f | bash -o pipefail script.sh", "for f in %s; do cp \"$f\" out/\"$f\".bak; done", "if true; then case %f in *.a|*.b) echo x;; esac; fi", "{ case %f in *.a|*.b) echo x;; esac; }",
-            "echo %f | sudo -E grep sh",
+            "echo %f | sudo -E grep sh", "cat %f | julia -q script.jl", "cat %f | node -r ts-node/register x.ts", "cat %f | php --no-php-ini x.php", "cat %f | Rscript --vanilla x.R",
+            "for f in %s; do cp \"${f%%.*}.a\" \"${f##*/}\"; done",
         ] {
             assert!(quoted(good).is_ok(), "{good}");
         }

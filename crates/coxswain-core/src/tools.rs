@@ -593,40 +593,69 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     // `set -- %s`) are names too: every word that uses them holds those names, so every rule
     // below applies to them (`eval "$f"`, `echo "$f" | sh`); used outside quotes, where the
     // shell splits them and reads patterns in them, they are refused.
-    let mut taken: Vec<(String, Vec<usize>)> = vec![];
-    for command in &commands {
-        let held: Vec<usize> = command.iter().flat_map(|w| w.names.iter().copied()).collect();
-        if held.is_empty() {
-            continue;
-        }
-        let at = |k: &[&str]| command.iter().position(|w| k.contains(&w.raw.as_str()));
-        if let Some(f) = at(&["for", "select"]) {
-            if let Some(v) = command.get(f + 1) {
-                taken.push((v.text.clone(), held));
-            }
-        } else if at(&["set"]).is_some() {
-            for v in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*"] {
-                taken.push((v.to_string(), held.clone()));
-            }
-        }
-    }
-    for (var, held) in &taken {
-        let mut outside = false;
-        for w in commands.iter_mut().flatten() {
-            let found = uses_of(&w.raw, var);
-            if found.is_empty() {
+    // A variable that took names passes them on (`for g in "$f"`, `set -- "$f"`): taken again
+    // until nothing more is.
+    let mut taken: std::collections::BTreeMap<String, Vec<usize>> = Default::default();
+    let mut loose = false;
+    loop {
+        let mut grew = false;
+        for command in &commands {
+            let held: Vec<usize> = command.iter().flat_map(|w| w.names.iter().copied()).collect();
+            let at = |k: &[&str]| command.iter().position(|w| k.contains(&w.raw.as_str()));
+            let vars: Vec<String> = if let Some(f) = at(&["for", "select"]) {
+                // `for g; do` takes the positional parameters, whatever they hold.
+                loose |= command.get(f + 2).is_none_or(|w| w.raw != "in");
+                command.get(f + 1).map(|v| vec![v.text.clone()]).unwrap_or_default()
+            } else if at(&["set"]).is_some() {
+                ["1", "2", "3", "4", "5", "6", "7", "8", "9", "@", "*"].map(String::from).to_vec()
+            } else {
+                vec![]
+            };
+            if held.is_empty() {
                 continue;
             }
-            outside |= found.iter().any(|&quoted| !quoted);
-            for &n in held {
-                if !w.names.contains(&n) {
-                    w.names.push(n);
+            for v in vars {
+                let t = taken.entry(v).or_default();
+                for &n in &held {
+                    if !t.contains(&n) {
+                        t.push(n);
+                        grew = true;
+                    }
                 }
             }
         }
-        if outside {
-            for &n in held {
-                names[n].refused = true;
+        for (var, held) in &taken {
+            for w in commands.iter_mut().flatten() {
+                if !uses_of(&w.raw, var).is_empty() {
+                    for &n in held {
+                        if !w.names.contains(&n) {
+                            w.names.push(n);
+                        }
+                    }
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    // What the rules below cannot follow a variable through refuses every name it took: a use
+    // outside quotes, where the shell splits it and reads patterns; a substitution, a
+    // here-document or here-string, a process substitution or arithmetic on the line (the
+    // shell reads a variable there by its bare name, or as code: `$((f))`, `[[ $f -eq 1 ]]`);
+    // a builtin that takes it as a variable's name (`printf -v "$f"`, `declare "$f"`); and a
+    // loop that takes whatever the positional parameters hold (#1871).
+    if !taken.is_empty() {
+        let builtins = ["let", "declare", "typeset", "local", "export", "readonly", "unset", "printf", "read", "test", "[", "[[", "eval", "source", ".", "mapfile", "readarray", "getopts", "shift"];
+        let line_wide = loose
+            || ["$(", "`", "<<", "<(", ">(", "((", "$["].iter().any(|s| line.contains(s))
+            || commands.iter().flatten().any(|w| builtins.contains(&w.raw.as_str()));
+        for (var, held) in &taken {
+            let outside = commands.iter().flatten().any(|w| uses_of(&w.raw, var).iter().any(|&quoted| !quoted));
+            if line_wide || outside {
+                for &n in held {
+                    names[n].refused = true;
+                }
             }
         }
     }
@@ -661,9 +690,12 @@ pub fn names(line: &str) -> (Vec<Name>, bool) {
     }
     // A process substitution writing into a program (`tee >(sh)`, `> >(sh)`) is a pipe whose
     // program is not followed: no name on that command.
-    for command in &commands {
+    // Behind a group, an `if` or a loop it takes what all of it writes (`done > >(sh)`).
+    for (i, command) in commands.iter().enumerate() {
         if command.iter().any(|w| w.text.contains(">(")) {
-            for n in command.iter().flat_map(|w| w.names.iter()) {
+            let closes = command_words(command).first().is_none_or(|w| matches!(w.text.as_str(), "}" | "fi" | "done" | "esac"));
+            let from = if closes { 0 } else { i };
+            for n in commands[from..=i].iter().flatten().flat_map(|w| w.names.iter()) {
                 names[*n].refused = true;
             }
         }
@@ -678,6 +710,7 @@ fn uses_of(raw: &str, var: &str) -> Vec<bool> {
     let ident = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let v: Vec<char> = var.chars().collect();
     let (mut single, mut double, mut esc) = (false, false, false);
+    let mut depth = 0usize;
     let mut out = vec![];
     for k in 0..chars.len() {
         let c = chars[k];
@@ -697,10 +730,21 @@ fn uses_of(raw: &str, var: &str) -> Vec<bool> {
                     let r = if matches!(r.first(), Some('#' | '!')) { &r[1..] } else { r };
                     name_at(r)
                 };
+                // Only `${f}`, `${#f}` and `${f%…}`, `${f#…}`, `${f/…}`, `${f^…}`, `${f,…}` are
+                // followed; `${!f}`, `${f@P}`, `${f:…}` and a use inside another `${…}`
+                // (`${x:$f}`, an offset the shell reads as arithmetic) count as outside quotes.
+                let plain = !braced || {
+                    let r = &rest[1..];
+                    r.first() != Some(&'!') && r.get(v.len() + usize::from(r.first() == Some(&'#'))).is_some_and(|c| "}%#/^,".contains(*c))
+                };
                 if braced || name_at(rest) {
-                    out.push(double);
+                    out.push(double && plain && depth == 0);
+                }
+                if rest.first() == Some(&'{') {
+                    depth += 1;
                 }
             }
+            '}' if !single && depth > 0 => depth -= 1,
             _ => {}
         }
     }
@@ -731,7 +775,8 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
     }
     // The program behind its wrappers, their options' values skipped (`nice -n 5 grep sh`,
     // `exec -a grep sh` is sh). A wrapper not known ends the walk at itself. An option not known
-    // may take the next word: then what stands after it is not trusted to be the program.
+    // may take the next word: then what stands after it is not trusted to be the program, and
+    // the command counts as reading the pipe.
     let mut p = first;
     let mut unsure = false;
     while let Some(takes) = words.get(p).and_then(|w| wrapper_takes(&program_name(w))) {
@@ -765,6 +810,14 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
             p += 1;
         }
     }
+    // An option not known: which word is the program cannot be told (#1871).
+    if unsure {
+        return true;
+    }
+    // `.` or `source` behind `command` or `builtin` (`command -p . /dev/stdin`).
+    if words.get(p).is_some_and(|w| matches!(w.text.as_str(), "." | "source")) {
+        return true;
+    }
     let kind = |w: &RuleWord| program_name(w).trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-').to_string();
     // A script read from the pipe (`awk -f -`, `sed -f /dev/stdin`, `make -f -`).
     let script_in = |after: &[RuleWord]| after.windows(2).any(|w| matches!(w[0].text.as_str(), "-f" | "--file") && STDIN_FILES.contains(&w[1].text.as_str())) || after.iter().any(|a| a.text.strip_prefix("--file=").is_some_and(|f| STDIN_FILES.contains(&f)));
@@ -773,7 +826,7 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
         if matches!(k.as_str(), "awk" | "gawk" | "mawk" | "nawk" | "sed" | "gsed" | "make" | "gmake" | "bmake") && script_in(&words[p + 1..]) {
             return true;
         }
-        if !unsure && PIPE_DATA.contains(&program_name(w).as_str()) {
+        if PIPE_DATA.contains(&program_name(w).as_str()) {
             return false;
         }
     } else if p > first {
@@ -806,21 +859,14 @@ fn reads_pipe(words: &[RuleWord]) -> bool {
 /// Whether the shell or interpreter `kind`, with `args` after it, runs a program of its own
 /// (a script, or code after `-c` or `-e`) rather than reading one from its input. Each
 /// option's value is skipped, joined or the next word (`bash -o posix x.sh`, `perl -MFoo -e …`,
-/// `python3 -W ignore tool.py`); `sh -s`, `-` and `/dev/stdin` read the input.
+/// `python3 -W ignore tool.py`); `sh -s`, `-` and `/dev/stdin` read the input. An option not
+/// listed for the interpreter is not trusted: it may take the word after it, or read the input
+/// (`python3 -i`), so it counts as reading the input (#1871).
 fn own_program(kind: &str, args: &[RuleWord]) -> bool {
     let shell = SHELLS_RUN.contains(&kind);
-    // Letters that run code, take the next word (or the rest of the cluster), take only the rest
-    // of the cluster; long options that take the next word.
-    let (code, value, rest, long): (&str, &str, &str, &[&str]) = match kind {
-        _ if shell => ("c", "oO", "", &["--rcfile", "--init-file"]),
-        "python" | "pypy" => ("cm", "WXQ", "", &["--check-hash-based-pycs"]),
-        "perl" => ("eE", "IMm", "0CilxFd", &[]),
-        "ruby" => ("e", "rIEC", "0iFxKTWU", &["--encoding", "--external-encoding", "--internal-encoding", "--enable", "--disable", "--dump"]),
-        "node" | "nodejs" | "bun" | "deno" => ("ep", "r", "", &["--require", "--import", "--loader", "--experimental-loader", "--input-type", "--title", "--env-file", "--conditions"]),
-        "php" => ("rRBEF", "dcz", "", &[]),
-        "lua" | "luajit" => ("e", "l", "", &[]),
-        "julia" | "rscript" | "r" | "osascript" => ("e", "lL", "", &[]),
-        _ => ("", "", "", &[]),
+    let Some(o) = interpreter_options(kind) else {
+        // An interpreter whose options are not listed: only a script with none before it.
+        return args.first().is_some_and(|a| !a.text.starts_with(['-', '+']) && !STDIN_FILES.contains(&a.text.as_str()));
     };
     let mut k = 0;
     while let Some(a) = args.get(k) {
@@ -829,44 +875,145 @@ fn own_program(kind: &str, args: &[RuleWord]) -> bool {
         if t == "--" {
             return args.get(k).is_some_and(|a| !STDIN_FILES.contains(&a.text.as_str()));
         }
-        if let Some(name) = t.strip_prefix("--") {
-            let name = name.split('=').next().unwrap_or(name);
-            if matches!(name, "eval" | "print" | "command") {
+        if let Some(long) = t.strip_prefix("--") {
+            let (name, joined) = long.split_once('=').map_or((long, false), |(n, _)| (n, true));
+            if o.long_code.contains(&name) {
                 return true;
             }
-            if long.iter().any(|o| o[2..] == *name) && !t.contains('=') {
-                k += 1;
+            if o.long_script.contains(&name) {
+                // The script named (`--file=x.R`), which may be the input.
+                let script = if joined { long.split_once('=').map(|(_, v)| v) } else { args.get(k).map(|a| a.text.as_str()) };
+                return script.is_some_and(|s| !STDIN_FILES.contains(&s));
             }
-            continue;
+            if o.long_value.contains(&name) {
+                if !joined {
+                    k += 1;
+                }
+                continue;
+            }
+            if o.long_flag.contains(&name) {
+                continue;
+            }
+            return false;
         }
-        if t.starts_with('-') && !STDIN_FILES.contains(&t) {
-            // php's `-f` names its script.
-            if kind == "php" && t == "-f" {
-                return true;
-            }
+        // A shell's `+o name`, `+x`.
+        let plus = shell && t.starts_with('+') && t.len() > 1;
+        if (t.starts_with('-') && t.len() > 1 && !STDIN_FILES.contains(&t)) || plus {
             for (n, l) in t[1..].char_indices() {
-                if code.contains(l) {
+                let last = n + l.len_utf8() == t.len() - 1;
+                if o.code.contains(l) {
                     return true;
                 }
                 if shell && l == 's' {
                     return false;
                 }
-                if value.contains(l) {
+                if o.script.contains(l) {
+                    let script = if last { args.get(k).map(|a| a.text.as_str()) } else { Some(&t[n + 2..]) };
+                    return script.is_some_and(|s| !STDIN_FILES.contains(&s));
+                }
+                if o.value.contains(l) {
                     // Joined (`-MFoo`), or the next word (`-W ignore`).
-                    if n + l.len_utf8() == t.len() - 1 {
+                    if last {
                         k += 1;
                     }
                     break;
                 }
-                if rest.contains(l) {
+                if o.rest.contains(l) {
                     break;
+                }
+                if !o.flags.contains(l) {
+                    return false;
                 }
             }
             continue;
         }
+        if t.starts_with('+') {
+            return false;
+        }
         return !STDIN_FILES.contains(&t);
     }
     false
+}
+
+/// An interpreter's options, each kind listed: letters that run code, name the script, take
+/// the next word (or the rest of the cluster), take only the rest of the cluster, or take
+/// nothing; long options the same.
+struct Options {
+    code: &'static str,
+    script: &'static str,
+    value: &'static str,
+    rest: &'static str,
+    flags: &'static str,
+    long_code: &'static [&'static str],
+    long_script: &'static [&'static str],
+    long_value: &'static [&'static str],
+    long_flag: &'static [&'static str],
+}
+
+/// The options of the interpreter `kind`, when they are listed. (Not listed: an interactive
+/// mode, which reads the input, such as `-i`.)
+fn interpreter_options(kind: &str) -> Option<Options> {
+    let none: &'static [&'static str] = &[];
+    let o = |code, script, value, rest, flags| Options { code, script, value, rest, flags, long_code: none, long_script: none, long_value: none, long_flag: none };
+    Some(match kind {
+        "sh" | "bash" | "dash" | "zsh" | "ksh" | "mksh" | "oksh" | "pdksh" | "yash" | "ash" => Options {
+            long_value: &["rcfile", "init-file"],
+            long_flag: &["posix", "norc", "noprofile", "login", "restricted", "noediting", "verbose", "debugger", "version", "help"],
+            ..o("c", "", "oO", "", "aefhkmnpuvxBCEHPTlr")
+        },
+        "fish" => Options {
+            // (`-C` runs its value first, then reads the input.)
+            long_code: &["command"],
+            long_value: &["init-command", "debug", "debug-output", "profile", "features"],
+            long_flag: &["login", "no-execute", "private", "no-config", "version", "help"],
+            ..o("c", "", "Cdopf", "", "lnPNvh")
+        },
+        "csh" | "tcsh" => o("c", "", "", "", "befnvxVXlmqdF"),
+        "python" | "pypy" => Options {
+            long_value: &["check-hash-based-pycs"],
+            long_flag: &["help", "help-env", "help-xoptions", "help-all", "version"],
+            ..o("cm", "", "WXQ", "", "bBdEhIOPqsSuvVxR3")
+        },
+        "perl" => o("eE", "", "IMm", "0CilxFdDV", "acnpsStTuUvwWXh"),
+        "ruby" => Options {
+            long_value: &["encoding", "external-encoding", "internal-encoding", "enable", "disable", "dump"],
+            long_flag: &["version", "verbose", "help", "copyright", "jit", "yjit"],
+            ..o("e", "", "rIEC", "0iFxKTW", "acdhlnpsSvwyU")
+        },
+        "node" | "nodejs" | "bun" | "deno" => Options {
+            long_code: &["eval", "print"],
+            long_value: &["require", "import", "loader", "experimental-loader", "input-type", "title", "env-file", "conditions"],
+            long_flag: &[
+                "no-warnings", "trace-warnings", "enable-source-maps", "experimental-vm-modules", "no-deprecation", "trace-deprecation", "check", "version", "help", "watch",
+                "inspect", "inspect-brk", "trace-uncaught",
+            ],
+            ..o("ep", "", "rC", "", "hvc")
+        },
+        "php" => Options {
+            // (`-B` and `-E` run with `-R` or `-F`, which take the input as data.)
+            long_code: &["run", "process-code", "process-file"],
+            long_script: &["file"],
+            long_value: &["php-ini", "define", "docroot", "zend-extension", "process-begin", "process-end"],
+            long_flag: &["no-php-ini", "no-header", "hide-args", "version", "help", "info", "modules", "syntax-check", "strip"],
+            ..o("rRF", "f", "dcztSBE", "", "nqlswhvimH")
+        },
+        "lua" | "luajit" => o("e", "", "l", "", "vEW"),
+        "julia" => Options {
+            long_code: &["eval", "print"],
+            long_value: &["threads", "procs", "sysimage", "cpu-target", "home", "load", "machine-file"],
+            long_flag: &["quiet", "project", "startup-file", "history-file", "color", "banner", "compile", "depwarn", "optimize", "version", "help"],
+            ..o("eE", "", "LtpJCH", "Og", "qvh")
+        },
+        "rscript" | "r" => Options {
+            long_code: &["eval"],
+            long_script: &["file"],
+            long_value: &["default-packages"],
+            long_flag: &["vanilla", "no-save", "no-restore", "no-environ", "no-site-file", "no-init-file", "quiet", "silent", "slave", "verbose", "version", "help"],
+            ..o("e", "f", "", "", "qsv")
+        },
+        "osascript" => o("e", "", "ls", "", ""),
+        _ => return None,
+    })
 }
 
 /// The options that take a value, of a program that runs the command after it (`nice -n 5`);
