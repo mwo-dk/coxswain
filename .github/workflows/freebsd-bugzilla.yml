@@ -14,7 +14,7 @@ on:
         required: true
         type: string
       run:
-        description: The id of the Release run, or of the FreeBSD run by hand, whose freebsd-port artifact holds port.diff
+        description: The id of the Release run, or of the FreeBSD run started by hand on master (after the fix has merged), whose freebsd-port artifact holds port.diff
         required: true
         type: string
 
@@ -55,9 +55,11 @@ jobs:
             { echo "::error::run $RUN is not a run of master in $GITHUB_REPOSITORY"; exit 1; }
           case "$path" in
             .github/workflows/release.yml)
-              tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" -q .sha)
               [ "$event" = push ] || [ "$event" = workflow_dispatch ] ||
                 { echo "::error::Release run $RUN was started by $event, not by a push or by hand"; exit 1; }
+              # The tag itself (git/ref/tags), never a branch of the same name.
+              tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" -q 'if .object.type == "tag" then .object.url else .object.sha end')
+              case "$tagged" in https://*) tagged=$(gh api "$tagged" -q .object.sha) ;; esac
               [ "$sha" = "$tagged" ] ||
                 { echo "::error::Release run $RUN built $sha, not $TAG ($tagged)"; exit 1; }
               gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n freebsd-port -D port ;;

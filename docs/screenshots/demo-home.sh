@@ -6,6 +6,7 @@
 #   docs/screenshots/demo-home.sh DIR
 set -euo pipefail
 d="${1:?usage: demo-home.sh DIR}"
+d="${d%/}" # a symlink given as link/ is still seen as one
 here="$(cd "$(dirname "$0")" && pwd)"
 # DIR is made again from nothing, so it is removed first, but only when this script made it
 # (its marker file is there) or it is empty: a real folder given by mistake is left alone.
@@ -16,7 +17,7 @@ if [ -e "$d" ] || [ -L "$d" ]; then
   elif [ -d "$d" ] && [ ! -L "$d" ] && [ -z "$(ls -A "$d")" ]; then
     rmdir "$d"
   else
-    echo "demo-home.sh: $d exists and is not a demo home made by this script (no $marker in it): nothing removed" >&2
+    echo "demo-home.sh: $d exists and is not a demo home made by this script (no $marker in it): nothing removed. A demo home made before the marker: remove it yourself, then run this again" >&2
     exit 1
   fi
 fi

@@ -18,4 +18,4 @@ python3 -m venv "$work/venv"
 # checkout as a module, not installed, so nothing unhashed comes in.
 "$work/venv/bin/pip" install -q --require-hashes -r "$here/requirements.txt"
 "$work/venv/bin/python" "$work/tools/cargo/flatpak-cargo-generator.py" "$src/Cargo.lock" -o "$out/cargo-sources.json"
-PYTHONPATH="$work/tools/node" "$work/venv/bin/python" -m flatpak_node_generator npm "$src/gui/package-lock.json" -o "$out/node-sources.json"
+(cd "$work/tools/node" && "$work/venv/bin/python" -m flatpak_node_generator npm "$src/gui/package-lock.json" -o "$out/node-sources.json")
