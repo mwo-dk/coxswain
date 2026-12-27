@@ -89,6 +89,7 @@ pub mod manual;
 pub mod meaning;
 pub mod media;
 pub mod menu;
+pub mod menu_rule;
 pub mod migrate;
 pub mod mosaic;
 pub mod models;

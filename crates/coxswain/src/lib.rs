@@ -580,6 +580,9 @@ pub enum Dialog {
     Bin { title: String, text: String, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool },
     /// Switch to the branch `entry` of the list of branches `dir`.
     Switch { title: String, text: String, dir: PathBuf, entry: String },
+    /// Run the F2 entry `line` in `dir`, which may give a file's name to a program that reads
+    /// it as code? `text` shows the exact command (#1871).
+    RunUser { title: String, text: String, line: Line, dir: PathBuf, wait: bool },
     /// Read the history at `to` from the Subversion or CVS server `server`? Asked once per server.
     Server { title: String, text: String, server: String, to: PathBuf, feature: &'static str },
     /// Find: the query, the kind chip, whether it is limited to the panel's folder (`here`),
@@ -716,6 +719,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Export { op, .. } => export_feature(*op),
         Dialog::VirusScan { .. } | Dialog::Viruses(_) => "virus_scan",
         Dialog::Switch { .. } => "git_branches",
+        Dialog::RunUser { .. } => "user_menu",
         Dialog::Server { feature, .. } => feature,
         Dialog::Menu { feature, .. } => feature,
         Dialog::Search { .. } => "find_file",
@@ -5412,6 +5416,11 @@ impl App {
                 _ => self.dialog = Some(Dialog::VirusScan { title, text, targets }),
             },
             Dialog::Viruses(v) => self.viruses_key(v, key.code, ch, esc),
+            Dialog::RunUser { title, text, line, dir, wait } => match (key.code, ch) {
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.run = Some(Run::Shell { line, typed: false, dir, wait }),
+                _ if esc || matches!(ch, Some('n' | 'N')) => {}
+                _ => self.dialog = Some(Dialog::RunUser { title, text, line, dir, wait }),
+            },
             Dialog::Switch { title, text, dir, entry } => match (key.code, ch) {
                 // On a thread: a checkout of a big tree takes minutes, and the keys go on.
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.later(title, move || {
@@ -5981,6 +5990,11 @@ impl App {
         let file = p.current().filter(|e| !e.is_parent()).map(|e| e.path);
         let marked: Vec<PathBuf> = p.marked_entries().into_iter().map(|e| e.path).collect();
         match u.expand(&p.dir, file.as_deref(), &marked) {
+            // A name may reach a program that reads it as code: the command is shown first.
+            Ok(line) if line.ask => {
+                let text = format!("{}\n\n{}", t!("usermenu.ask"), line.shown());
+                self.dialog = Some(Dialog::RunUser { title: u.label.clone(), text, line, dir: p.dir.clone(), wait: u.wait });
+            }
             Ok(line) => self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait }),
             Err(e) => self.status = Some(e),
         }

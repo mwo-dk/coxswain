@@ -794,6 +794,7 @@
           <p class="host"><bdi>{m.link.host}</bdi></p>
           <p class="address"><bdi>{m.link.href}</bdi></p>
         {:else}<p>{m.text}</p>{/if}
+        {#if m.command}<p class="address command"><bdi>{m.command}</bdi></p>{/if}
         <div class="buttons">
           <button class="primary" class:danger={!m.safe} bind:this={input} onclick={() => confirm(m)}>{m.ok}</button>
           <button onclick={close}>{t("common.cancel")}</button>
@@ -1660,6 +1661,10 @@
   .host {
     font-weight: bold;
     word-break: break-all;
+  }
+  .command {
+    white-space: pre-wrap;
+    max-height: 12em;
   }
   .address {
     font-family: var(--mono-font);

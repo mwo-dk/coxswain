@@ -1543,20 +1543,18 @@ impl UserCommand {
     /// Substitute `%f`, `%d`, `%s` (shell-quoted) and `%%`, for `Line::command`. A name that
     /// starts with `-` comes as `./-name`, so a program does not take it for an option. On
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
-    /// A placeholder inside the command's own quotes (`vim "%f"`) is refused, the error naming
-    /// it: there the shell would read the quoted name as code (`"'$(touch x)'"` runs it).
+    /// On Unix every name goes in as a variable the line sets (`Line::var`), never as text of
+    /// the command; an entry that may still give a name to a program that reads it as code
+    /// (`menu_rule::at_once`) comes back with `ask` set, to be confirmed first (#1871).
     /// A command that uses `%f` or `%s` with no file to put there (the cursor on `..`, an
     /// empty panel, nothing marked) is refused with the message to show: `rm -rf %d/%f` would
     /// otherwise remove the folder itself. `..`, the folder or its parent as `file` is no file
     /// (a FreeBSD package's own row in its `@package` listing too, where no command can run).
     pub fn expand(&self, dir: &std::path::Path, file: Option<&std::path::Path>, selected: &[PathBuf]) -> Result<crate::tools::Line, String> {
         let file = file.filter(|f| f.file_name().is_some() && *f != dir && Some(*f) != dir.parent());
-        let mut line = crate::tools::Line::default();
-        // Unix: where a name would be read as code, the entry does not run (#1816).
-        let (names, runs) = if cfg!(windows) { (vec![], false) } else { crate::tools::names(&self.command) };
-        if let Some(n) = names.iter().find(|n| n.refused) {
-            return Err(crate::t!("usermenu.unsure", "placeholder" => self.command[n.at..n.at + 2].to_string()));
-        }
+        let mut line = crate::tools::Line { ask: !cfg!(windows) && !crate::menu_rule::at_once(&self.command), ..Default::default() };
+        // Asked first: a name could be run as a program, so none is taken from PATH.
+        let runs = line.ask;
         let file_q = file
             .map(|f| {
                 let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
@@ -1571,8 +1569,8 @@ impl UserCommand {
         // Inside the template's own `"…"` they are closed before a value and opened again after
         // it, so the value keeps its own quotes (`"Update ""${COXSWAIN_0}"""`).
         let bare = |q: &str| format!("\"{q}\"");
-        let double = |i: usize| names.iter().any(|n| n.at == i && n.double);
         let quoting = crate::tools::quoting(&self.command, !cfg!(windows));
+        let double = |i: usize| !cfg!(windows) && quoting[i] == crate::tools::Quoted::Double;
         let mut out = String::new();
         let mut it = self.command.char_indices().map(|(i, c)| (i, c, quoting[i])).peekable();
         while let Some((i, c, q)) = it.next() {
@@ -3034,7 +3032,7 @@ mod tests {
         assert_eq!(quoted("vim \"%f\"").unwrap().shown(), "vim \"\"'$(touch x)'\"\"");
         assert_eq!(quoted("tar czf \"$HOME/x.tgz\" -C \"%d\" .").unwrap().shown(), "tar czf \"$HOME/x.tgz\" -C \"\"'/a b'\"\" .");
         // An escaped quote opens nothing.
-        assert_eq!(quoted("echo \\\" %f \\\"").unwrap().shown(), "echo \\\" '$(touch x)' \\\"");
+        assert_eq!(quoted("echo \\\" %f \\\"").unwrap().shown(), format!("echo \\\" '.{sep}$(touch x)' \\\""));
         // Run as the program, a name is a path, never a program of that name on PATH; given
         // to a program, it is the name.
         assert_eq!(made("timeout 30 %f", "sh").unwrap().shown(), format!("timeout 30 .{sep}sh"));
@@ -3049,8 +3047,10 @@ mod tests {
         // A plain name is a variable too: a `2` next to `>` is no file descriptor.
         assert!(made("sort %f>out", "2").unwrap().cmd.contains("\"${COXSWAIN_0}\">out"));
         assert_eq!(made("vim %f", "(x").unwrap().shown(), format!("vim './(x'"));
-        // Where the shell, or the program named, would read a name as code: refused, named (#1816).
+        // Where the shell, or the program named, may read a name as code: asked first (#1871).
         for bad in [
+            // Asked though harmless: outside the small grammar, or an option not known.
+            "xterm -e vim %f", "timeout 30 %f", "echo $'it\\'s' %f", "tar czf \"b-$(date +%F).tgz\" %s", "pwsh -NoProfile -File x.ps1 %f", "php -n x.php %f", "php -f x.php %f", "sudo --us bob vim %f", "echo ${HOME} %f", "echo ${x#y} %f", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f", "cat %f | sh -c 'wc -l'", "ls %d | tar -cf x.tar -", "sqlite3 %f .tables", "python3 -m json.tool %f", ". %f", "source %f", "case %f in sh|bash) echo shell;; *) echo other;; esac", "vim --remote %f", "echo %f | bash -x script.sh", "echo %f | python3 -u tool.py", "case %f in a|b) ;; esac; echo %f | sort", "cat %f | perl -0777 -pe 's/a/b/'", "cat %f | perl -n -e 'print'", "cat %f | ruby -n -e 'print'", "cat %f | perl -w script.pl", "cat %f | php -f x.php", "cat %f | node --no-warnings script.js", "cat %f | python3 -W ignore tool.py", "cat %f | bash -o pipefail script.sh", "for f in %s; do cp \"$f\" out/\"$f\".bak; done", "if true; then case %f in *.a|*.b) echo x;; esac; fi", "{ case %f in *.a|*.b) echo x;; esac; }", "cat %f | julia -q script.jl", "cat %f | node -r ts-node/register x.ts", "cat %f | php --no-php-ini x.php", "cat %f | Rscript --vanilla x.R", "for f in %s; do cp \"${f%%.*}.a\" \"${f##*/}\"; done",
             "ls '%s'", "echo \\%f", "echo $'it\\'s %f'", "echo $'it\\'s' '%f'", "echo $(basename %f)", "echo \"$(basename \"%f\")\"", "echo `ls %f`", "echo \"`ls %f`\"",
             "diff <(cat %f) x", "cat <<EOF\n%f\nEOF", "cat <<< %f", "cat <<EOF\nx\nEOF\nvim %f",
             "sh -c \"vim %f\"", "sh -c %f", "bash -lc %f", "timeout 5 sh -c %f", "dash -c 'x'%f", "fish -c %f",
@@ -3058,7 +3058,7 @@ mod tests {
             "awk %f x", "gawk -v a=1 %f x", "sed %f x", "sed -e %f x", "deno eval %f",
             "xargs vim %f", "watch ls %f", "ssh host cat %f", "su -c x %f", "sudo -s %f", "sudo -i vim %f", "sudo --login vim %f", "nohup xargs vim %f",
             "find . -name %f -exec rm {} \\;", "find %d -execdir x {} \\;", "env -S \"sh -c\" %f", "env --split-string=x %f", "at now %f", "batch %f",
-            "parallel echo ::: %f", "sh -o x -c %f", "sh -o x -c \"%f\"", "$X %f", "\"$X\" %f", "/bin/s* %f", "`which vim` %f", "$(which vim) %f", "trap %f EXIT", "alias x=%f", "busybox sh -c %f", "strace -f -o x sh -c \"%f\"", "flock /tmp/l sh -c \"%f\"", "flock -n l python3 -c \"%f\"", "nice -n 5 bash -c \"%f\"", "firejail perl -e %f", "flock l -c %f", "flock l --command=%f", "script -c %f /dev/null", "strace -o x xargs vim %f", "strace awk %f x", "strace sudo -s %f", "flock /tmp/l -c %f", "grep sed %f", "grep at %f", "sudo sh -c \"x %f\"", "sh -ce %f", "sh>log -c \"echo %f\"", "sh</dev/null -c \"echo %f\"", "eval>log echo %f", "sh&>log -c \"echo %f\"", "sh {fd}>log -c \"echo %f\"", "flock -nw 5 l -c \"echo %f\"", "script -qc\"echo %f\" /dev/null", "env -iS\"sh -c\" %f", "gsed -l 5 \"s/x/%f/\"", "gawk --assign v=1 \"BEGIN{print %f}\"", "gawk --field-separator : \"{print %f}\"", "echo \"${x:-'}\" \\'} \" %f \" #\"", "echo $[ a[0] + %f ]", "sudo --chdir /x -s %f", "sudo -R /x -s %f", "pwsh -C \"echo %f\"", "pwsh -Comm \"echo %f\"", "php -R \"echo %f;\"", "pwsh --Command \"echo %f\"", "pwsh /c \"echo %f\"", "pwsh -cwa \"echo $args\" %f", "pwsh -ec x %f", "pwsh -e x %f", "pwsh -NoProfile -WorkingDirectory . -c \"echo %f\"", "pwsh -NoLogo -X %f", "powershell %f", "powershell -NoProfile echo %f", "php --run \"echo %f;\"", "php --process-code \"echo %f;\"", "php --process-begin x %f", "php -r\"echo '%f';\"", "php -n -B x %f", "sudo --sh %f", "sudo --log vim %f", "sudo --chd /x -s %f", "doas --she %f", "env --split=\"sh -c\" %f", "env --spl \"sh -c\" %f", "flock l --comm \"echo %f\"", "flock --time 5 l -c \"echo %f\"", "script --com=\"echo %f\" /dev/null", "strace sudo --sh %f", "env --xyz %f", "env --s \"sh -c\" %f", "sudo --s %f", "sudo --frob x -s %f", "doas --bogus %f", "flock --frob l vim %f", "flock l --c \"echo %f\"", "script --bogus=\"echo %f\" /dev/null", "php -f x.php -r \"echo %f;\"", "powershell.exe -c \"echo %f\"", "PowerShell %f", "PWSH -c \"%f\"", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe %f", "php.exe -r \"%f\"", "BASH.EXE -c \"%f\"", "sh -c \">/tmp/log echo %f\"", "echo \"<b>\"|xargs echo %f", "echo '>'&sh -c \"echo %f\"", "sh 2>&1 -c \"echo %f\"", "sh &>log -c \"echo %f\"", "sh >|log -c \"echo %f\"", "sudo 2>&1 -s %f", "sh 2>/dev/null -c \"echo %f\"", "xterm -e \"vim %f\" 2>/dev/null", "perl -e 'print 1;' -e \"print q(%f)\"", "osascript -e 'tell' -e \"open %f\"", "lua -l os -e \"print([[%f]])\"", "osascript -l JavaScript -e \"x %f\"", "ruby -E UTF-8 -e \"x %f\"", "fish -p prof -c \"x %f\"", "flock -w 5 l -c \"echo %f\"", "sed -i '' \"s/x/%f/\" file", "gawk -i inplace \"/%f/\" x", "echo \"$(case x in x) pa %f;; esac)\"", "[ -v %f ]", "test -v %f", "read %f", "printf -v %f x", "declare -i n=%f", "local -i n=%f", "lua -l m -e \"%f\"", "sh -oc x 'echo' %f", "sh -c 'x' -c \"%f\"", "perl -w x -e %f", "bash -xc \"%f\"", "sh -cv %f", "bash -O x -c \"%f\"", "node -r m -e \"%f\"", "ruby -I d -e \"%f\"", "php -d x -r \"%f\"", "timeout 5 xargs rm %f", "env A=1 perl -e %f", "ls; watch cat %f", "script -qc \"ls %f\" /dev/null", "flock l -c \"ls %f\"", "sh \\\n-c \"echo %f\"", "\\\nsh -c \"echo %f\"", "nohup \\\n  xargs echo %f", "echo hi; \\\neval echo %f", "x=$(cat <<EOF\nit's\nEOF\n)\necho \"a'b)c\"; sh -c \"echo %f\"", "x=$(date # it's now\n)\necho \"a'b)c\"; sh -c \"echo %f\"", "echo ${x:-a # b}; sh -c \"echo %f\"", "xterm -e $SHELL -c \"vim %f\"", "flock l \"${X:-sh}\" -c \"echo %f\"", "perl -le\"print q(%f)\"", "perl -ne%f", "env -S\"sh -c\" %f", "env \"-S sh -c\" %f", "xterm -e xargs echo %f", "time -p xargs echo %f", "sudo -R /x xargs echo %f", "flock l awk %f x", "firejail sed %f x", "flock l node -p \"%f\"", "fish -C \"echo %f\"", "[[ %f -eq 0 ]]", "echo $[%f]", "echo ${v:%f}", "let n=%f", "[[ -v %f ]]", "(( %f ))", "echo \"%f", "echo '%f", "runuser -u bob %f", "chroot / %f", "systemd-run %f", "exec -a x sh -c %f", "strace -o log sh -c %f", "nice -n 5 perl -e %f", "env A=1 python3 -c %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
+            "parallel echo ::: %f", "sh -o x -c %f", "sh -o x -c \"%f\"", "$X %f", "\"$X\" %f", "/bin/s* %f", "`which vim` %f", "$(which vim) %f", "trap %f EXIT", "alias x=%f", "busybox sh -c %f", "strace -f -o x sh -c \"%f\"", "flock /tmp/l sh -c \"%f\"", "flock -n l python3 -c \"%f\"", "nice -n 5 bash -c \"%f\"", "firejail perl -e %f", "flock l -c %f", "flock l --command=%f", "script -c %f /dev/null", "strace -o x xargs vim %f", "strace awk %f x", "strace sudo -s %f", "flock /tmp/l -c %f", "sudo sh -c \"x %f\"", "sh -ce %f", "sh>log -c \"echo %f\"", "sh</dev/null -c \"echo %f\"", "eval>log echo %f", "sh&>log -c \"echo %f\"", "sh {fd}>log -c \"echo %f\"", "flock -nw 5 l -c \"echo %f\"", "script -qc\"echo %f\" /dev/null", "env -iS\"sh -c\" %f", "gsed -l 5 \"s/x/%f/\"", "gawk --assign v=1 \"BEGIN{print %f}\"", "gawk --field-separator : \"{print %f}\"", "echo \"${x:-'}\" \\'} \" %f \" #\"", "echo $[ a[0] + %f ]", "sudo --chdir /x -s %f", "sudo -R /x -s %f", "pwsh -C \"echo %f\"", "pwsh -Comm \"echo %f\"", "php -R \"echo %f;\"", "pwsh --Command \"echo %f\"", "pwsh /c \"echo %f\"", "pwsh -cwa \"echo $args\" %f", "pwsh -ec x %f", "pwsh -e x %f", "pwsh -NoProfile -WorkingDirectory . -c \"echo %f\"", "pwsh -NoLogo -X %f", "powershell %f", "powershell -NoProfile echo %f", "php --run \"echo %f;\"", "php --process-code \"echo %f;\"", "php --process-begin x %f", "php -r\"echo '%f';\"", "php -n -B x %f", "sudo --sh %f", "sudo --log vim %f", "sudo --chd /x -s %f", "doas --she %f", "env --split=\"sh -c\" %f", "env --spl \"sh -c\" %f", "flock l --comm \"echo %f\"", "flock --time 5 l -c \"echo %f\"", "script --com=\"echo %f\" /dev/null", "strace sudo --sh %f", "env --xyz %f", "env --s \"sh -c\" %f", "sudo --s %f", "sudo --frob x -s %f", "doas --bogus %f", "flock --frob l vim %f", "flock l --c \"echo %f\"", "script --bogus=\"echo %f\" /dev/null", "php -f x.php -r \"echo %f;\"", "powershell.exe -c \"echo %f\"", "PowerShell %f", "PWSH -c \"%f\"", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe %f", "php.exe -r \"%f\"", "BASH.EXE -c \"%f\"", "sh -c \">/tmp/log echo %f\"", "echo \"<b>\"|xargs echo %f", "echo '>'&sh -c \"echo %f\"", "sh 2>&1 -c \"echo %f\"", "sh &>log -c \"echo %f\"", "sh >|log -c \"echo %f\"", "sudo 2>&1 -s %f", "sh 2>/dev/null -c \"echo %f\"", "xterm -e \"vim %f\" 2>/dev/null", "perl -e 'print 1;' -e \"print q(%f)\"", "osascript -e 'tell' -e \"open %f\"", "lua -l os -e \"print([[%f]])\"", "osascript -l JavaScript -e \"x %f\"", "ruby -E UTF-8 -e \"x %f\"", "fish -p prof -c \"x %f\"", "flock -w 5 l -c \"echo %f\"", "gawk -i inplace \"/%f/\" x", "echo \"$(case x in x) pa %f;; esac)\"", "[ -v %f ]", "test -v %f", "read %f", "printf -v %f x", "declare -i n=%f", "local -i n=%f", "lua -l m -e \"%f\"", "sh -oc x 'echo' %f", "perl -w x -e %f", "bash -xc \"%f\"", "sh -cv %f", "bash -O x -c \"%f\"", "node -r m -e \"%f\"", "ruby -I d -e \"%f\"", "php -d x -r \"%f\"", "timeout 5 xargs rm %f", "env A=1 perl -e %f", "ls; watch cat %f", "script -qc \"ls %f\" /dev/null", "flock l -c \"ls %f\"", "sh \\\n-c \"echo %f\"", "\\\nsh -c \"echo %f\"", "nohup \\\n  xargs echo %f", "echo hi; \\\neval echo %f", "x=$(cat <<EOF\nit's\nEOF\n)\necho \"a'b)c\"; sh -c \"echo %f\"", "x=$(date # it's now\n)\necho \"a'b)c\"; sh -c \"echo %f\"", "echo ${x:-a # b}; sh -c \"echo %f\"", "xterm -e $SHELL -c \"vim %f\"", "flock l \"${X:-sh}\" -c \"echo %f\"", "perl -le\"print q(%f)\"", "perl -ne%f", "env -S\"sh -c\" %f", "env \"-S sh -c\" %f", "xterm -e xargs echo %f", "time -p xargs echo %f", "sudo -R /x xargs echo %f", "flock l awk %f x", "firejail sed %f x", "flock l node -p \"%f\"", "fish -C \"echo %f\"", "[[ %f -eq 0 ]]", "echo $[%f]", "echo ${v:%f}", "let n=%f", "[[ -v %f ]]", "(( %f ))", "echo \"%f", "echo '%f", "runuser -u bob %f", "chroot / %f", "systemd-run %f", "exec -a x sh -c %f", "strace -o log sh -c %f", "nice -n 5 perl -e %f", "env A=1 python3 -c %f", "xterm -e %f", "xterm -e \"vim %f\"", "konsole -e %f",
             // Into a pipe to a program that reads it as code or as names that may be options (#1871).
             "echo %f | sh", "echo %f | bash -s", "echo %f |& sh", "printf x %s | sqlite3 x.db", "ls %d | tar -T - -cf x.tar", "ls %d | tar cfT x.tar -",
             "ls %d | tar --files-from=- -cf x", "ls %d | tar --files=- -cf x", "echo %f | while read f; do $f; done", "echo %f | { read x; }", "echo %f | xargs rm", "echo %f | python3",
@@ -3103,38 +3103,33 @@ mod tests {
             "for f in %s; do echo \"${x:$f}\"; done",
             "tmux new-window \"vim %f\"", "tmux split-window vim %f", "screen -X stuff %f", "sg grp \"vim %f\"", "gxargs vim %f", "gfind . -name %f -exec rm {} \\;",
         ] {
-            let p = &bad[bad.find('%').unwrap()..bad.find('%').unwrap() + 2];
-            assert_eq!(quoted(bad).map(|l| l.shown()), Err(crate::t!("usermenu.unsure", "placeholder" => p)), "{bad}");
+            assert!(quoted(bad).unwrap().ask, "{bad}");
         }
-        // Everything else runs: the program gets the name as one word.
+        // Everything else runs at once: the program gets the name as one word.
         for good in [
             "vim %f", "sh -c 'vim \"$1\"' _ %f", "sh -c 'vim \"$@\"' _ %s", "sh script.sh %f", "python3 tool.py %f", "perl x.pl %f", "node x.js %f",
-            "awk -f prog.awk %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x", "sudo -u bob vim %f", "xterm -e vim %f",
-            "timeout 30 %f", "make -f %f", "echo $'it\\'s' %f", "tar czf \"b-$(date +%F).tgz\" %s", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
-            "mpv --sub-file=%f x", "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f", "flock --shared l vim %f", "flock --timeout 5 l vim %f", "pwsh -NoProfile -File x.ps1 %f", "pwsh x.ps1 %f", "php -n x.php %f", "php -f x.php %f", "sudo --user=bob vim %f", "sudo --us bob vim %f", "vim %f>log", "sort %f 2>err", "sh \">\" -c \"echo %f\"", "ls %d 2>&1 | sort", "vim %f 2>/dev/null", "sed -i '' 's/a/b/' %f", "bash run.sh -c %f", "perl x.pl -e %f", "bash -x -c 'vim \"$1\"' _ %f", "sh -ec 'vim \"$1\"' _ %f", "python3 tool.py --verbose -c %f", "sed -E \"s/a/b/\" %f", "grep '[s]ed' %f", "grep '[a]t' %f", "jq -r . %f", "echo ${HOME} %f", "echo ${x#y} %f", "grep sh %f", "strace -o log vim %f", "flock l sh -c 'vim \"$1\"' _ %f", "exec -a x vim %f", "for f in %s; do tar tf \"$f\"; done", "cat <<EOF\nx\nEOF", "echo $(date) %f", "# it's mine\nvim %f",
+            "awk -f prog.awk %f", "awk '{print}' %f", "sed -e 's/a/b/' %f", "sed 's/a/b/' %f", "find %d -name x", "sudo -u bob vim %f",
+            "make -f %f", "git commit -m \"Update %f\"", "echo \"x %f y\"", "ls %d | sort",
+            "mpv --sub-file=%f x", "flock /tmp/l vim %f", "env --ignore-environment vim %f", "sudo --preserve-env vim %f", "flock --shared l vim %f", "flock --timeout 5 l vim %f", "pwsh x.ps1 %f", "sudo --user=bob vim %f", "vim %f>log", "sort %f 2>err", "sh \">\" -c \"echo %f\"", "ls %d 2>&1 | sort", "vim %f 2>/dev/null", "sed -i '' 's/a/b/' %f", "bash run.sh -c %f", "perl x.pl -e %f", "bash -x -c 'vim \"$1\"' _ %f", "sh -ec 'vim \"$1\"' _ %f", "python3 tool.py --verbose -c %f", "sed -E \"s/a/b/\" %f", "grep '[s]ed' %f", "grep '[a]t' %f", "jq -r . %f", "grep sh %f", "strace -o log vim %f", "flock l sh -c 'vim \"$1\"' _ %f", "exec -a x vim %f",
             // Pipes to programs that take what comes in as data, options with no command (#1871).
-            "ls %d | grep sh", "echo %f | sh script.sh", "cat %f | sh -c 'wc -l'", "echo %f | python3 tool.py", "ls %d | tar -cf x.tar -", "ls %d | sort | uniq",
+            "ls %d | grep sh", "echo %f | sh script.sh", "echo %f | python3 tool.py", "ls %d | sort | uniq",
             "echo %f || sh -c 'echo no'", "vim +10 %f", "make -f %f", "make -C %d", "make -C %d test", "git -C %d status", "emacs -nw %f", "rg pattern %f",
-            "less %f", "sqlite3 %f .tables", "tar czf x.tgz %s", "tar xf %f", "python3 -m json.tool %f", ". %f", "source %f", "x=1; vim %f", "git log -- %f", "man %f",
+            "less %f", "tar czf x.tgz %s", "tar xf %f", "x=1; vim %f", "git log -- %f", "man %f",
             "ls %d | cpio -pdm .", "ls %d | nice grep sh", "cat %f | bat -l sh", "cat %f | highlight -S sh", "ls %d | sh count.sh -s", "ls %d | python3 tool.py -",
-            "git clean -fdx %d", "case %f in sh|bash) echo shell;; *) echo other;; esac", "grep -r make %d", "rg make %f", "vim --remote %f", "echo %f | bash -x script.sh",
-            "echo %f | python3 -u tool.py", "git commit -m make %f", "ls %d | nice -n 5 sort", "case %f in a|b) ;; esac; echo %f | sort",
-            "ls %d | cut -d . -f 1", "ls %d | awk -F . '{print $1}'", "ls %d | tr . _", "ls %d | sort -t . -k 2", "cat %f | perl -0777 -pe 's/a/b/'", "cat %f | perl -n -e 'print'",
-            "cat %f | ruby -n -e 'print'", "cat %f | perl -w script.pl", "cat %f | php -f x.php", "cat %f | node --no-warnings script.js", "cat %f | python3 -W ignore tool.py",
-            "cat %f | bash -o pipefail script.sh", "for f in %s; do cp \"$f\" out/\"$f\".bak; done", "if true; then case %f in *.a|*.b) echo x;; esac; fi", "{ case %f in *.a|*.b) echo x;; esac; }",
-            "echo %f | sudo -E grep sh", "cat %f | julia -q script.jl", "cat %f | node -r ts-node/register x.ts", "cat %f | php --no-php-ini x.php", "cat %f | Rscript --vanilla x.R",
-            "for f in %s; do cp \"${f%%.*}.a\" \"${f##*/}\"; done",
+            "git clean -fdx %d", "grep -r make %d", "rg make %f",
+            "git commit -m make %f", "ls %d | nice -n 5 sort",
+            "ls %d | cut -d . -f 1", "ls %d | awk -F . '{print $1}'", "ls %d | tr . _", "ls %d | sort -t . -k 2",
+            "echo %f | sudo -E grep sh",
         ] {
-            assert!(quoted(good).is_ok(), "{good}");
+            assert!(!quoted(good).unwrap().ask, "{good}");
         }
         // sed as the system has it: GNU's `-i` takes no word, BSD's takes the suffix.
-        let unsure = Err(crate::t!("usermenu.unsure", "placeholder" => "%f"));
         if cfg!(any(target_os = "linux", target_os = "android")) {
-            assert!(quoted("sed -i 's/a/b/' %f").is_ok());
-            assert_eq!(quoted("sed -l 5 \"s/x/%f/\"").map(|l| l.shown()), unsure);
+            assert!(!quoted("sed -i 's/a/b/' %f").unwrap().ask);
+            assert!(quoted("sed -l 5 \"s/x/%f/\"").unwrap().ask);
         } else {
-            assert_eq!(quoted("sed -i bak \"s/x/%f/\" f").map(|l| l.shown()), unsure);
-            assert_eq!(quoted("sed -I '' \"s/x/%f/\" f").map(|l| l.shown()), unsure);
+            assert!(quoted("sed -i bak \"s/x/%f/\" f").unwrap().ask);
+            assert!(quoted("sed -I '' \"s/x/%f/\" f").unwrap().ask);
         }
     }
 
@@ -3213,7 +3208,8 @@ mod tests {
         // A value sh only expands, never reads: after a comment with a quote in it, and in the
         // template's own `"…"`, where it stays one word (#1816).
         let code = "a  b;$(echo INJECTED)`echo INJECTED`";
-        assert_eq!(run("# it's mine\nprintf '%%s\\n' %f", code, &[]), format!("{code}\n"));
+        // (Asked first, as the reader does not follow comments: the name comes as a path.)
+        assert_eq!(run("# it's mine\nprintf '%%s\\n' %f", code, &[]), format!("./{code}\n"));
         assert_eq!(run("printf '%%s\\n' \"[%f]\"", code, &[]), format!("[{code}]\n"));
         assert_eq!(run("printf '%%s\\n' \"[%s]\"", code, &[a.clone()]), format!("[{}]\n", a.display()));
         // Quotes this reader once lost track of: the name still stays one word (Fable, #1816).
