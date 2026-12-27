@@ -1310,21 +1310,33 @@ fn an_installed_program_is_handed_a_file_it_claims() {
     std::fs::create_dir_all(&pkg_dir).unwrap();
     std::fs::copy(&built, pkg_dir.join(&exe)).unwrap();
     let toml = format!(
-        "[plugin]\nid = \"claimed-program\"\nname = \"Claimed program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"{exe}\"\narch = [\"{}\"]\n[[reads]]\nid = \"lines\"\nname = \"Lines\"\nextensions = [\"txt\"]\n",
+        "[plugin]\nid = \"claimed-program\"\nname = \"Claimed program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"{exe}\"\narch = [\"{}\"]\n[[reads]]\nid = \"lines\"\nname = \"Lines\"\nextensions = [\"cxprg\"]\n",
         std::env::consts::ARCH
     );
     std::fs::write(pkg_dir.join("plugin.toml"), toml).unwrap();
+    // Gone however the test ends, so no later test finds it installed or chosen.
+    struct Installed(PathBuf);
+    impl Drop for Installed {
+        fn drop(&mut self) {
+            registry::set(&crate::config::PluginsConfig::default());
+            let _ = install::remove("claimed-program");
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _installed = Installed(src.clone());
     let pkg = install::Package::read(&pkg_dir).unwrap();
     pkg.load().unwrap();
     pkg.install(true, None).unwrap();
-    let f = src.join("notes.txt");
+    // A type no other test has: the registry is the process's, and a scan running meanwhile
+    // hands the program what it claims.
+    let f = src.join("notes.cxprg");
     let body = "first line\nsecond line\n";
     std::fs::write(&f, body).unwrap();
     assert!(registry::claim(&f).is_none(), "text: Coxswain's until its type is given to the program");
     let mut cfg = crate::config::PluginsConfig::default();
-    cfg.types.insert("txt".into(), "claimed-program/lines".into());
+    cfg.types.insert("cxprg".into(), "claimed-program/lines".into());
     registry::set(&cfg);
-    let c = registry::claim(&f).expect("the program claims it, chosen for .txt");
+    let c = registry::claim(&f).expect("the program claims it, chosen for .cxprg");
     assert_eq!((c.manifest.id.as_str(), c.manifest.kind, c.read.as_str()), ("claimed-program", manifest::Kind::Program, "lines"));
     let got = crate::preview::Session::open(Files::path(&f), &kind_of("claimed-program"), &terminal(), None);
     match sandbox::ready() {
@@ -1341,9 +1353,6 @@ fn an_installed_program_is_handed_a_file_it_claims() {
         // No sandbox here: untrusted, it does not run, and the preview says why.
         Err(why) => assert!(got.is_err(), "ran with no sandbox ({why})"),
     }
-    registry::set(&crate::config::PluginsConfig::default());
-    install::remove("claimed-program").unwrap();
-    let _ = std::fs::remove_dir_all(&src);
 }
 
 /// #1199: the sample installed (in the tests' own home) shows a sample file once its type is

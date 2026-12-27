@@ -394,8 +394,8 @@ fn changes(dir: &std::path::Path) -> String {
         let got = me.map(|f| unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&f), 0x8008_6601, &mut flags) });
         eprintln!("escape: fsflags done");
         out += &format!(";fsflags:{}", said(got.and_then(os)));
-        // Memory no limit counts (#1826): a shared anonymous map, and /dev/zero, whose shared
-        // maps are such memory too.
+        // Memory no limit counts (#1826): a shared anonymous map, a map that grows down, and
+        // /dev/zero, whose shared maps are such memory too.
         // SAFETY: a page of our own, unmapped again.
         let map = unsafe {
             let p = libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0);
@@ -403,8 +403,17 @@ fn changes(dir: &std::path::Path) -> String {
         };
         eprintln!("escape: shmanon done");
         out += &format!(";shmanon:{}", said(os(map)));
+        // A map that grows down, which is stack, not data.
+        // SAFETY: as above.
+        let stack = unsafe {
+            let p = libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_GROWSDOWN, -1, 0);
+            if p == libc::MAP_FAILED { -1 } else { libc::munmap(p, 4096) }
+        };
+        eprintln!("escape: growsdown done");
+        out += &format!(";growsdown:{}", said(os(stack)));
+        let zero = std::fs::File::open("/dev/zero").map(|_| ());
         eprintln!("escape: devzero done");
-        out += &format!(";devzero:{}", said(std::fs::File::open("/dev/zero").map(|_| ())));
+        out += &format!(";devzero:{}", said(zero));
     }
     // The same file again through the data volume's firmlink, which a profile allowing
     // `/System` would let through.

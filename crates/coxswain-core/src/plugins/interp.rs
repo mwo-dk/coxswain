@@ -397,8 +397,9 @@ impl<'a> Reader<'a> {
     }
 
     /// Refused unless the core function `i` is a core instance's export: the one a `realloc`, a
-    /// post-return or a destructor must be, as every toolchain makes them (`cabi_realloc` and
-    /// the rest), never a function the component lowers or makes itself (#1826).
+    /// post-return or a destructor is, as every toolchain makes them (`cabi_realloc` and the
+    /// rest), not a function the component lowers or makes itself here (#1826). An export of a
+    /// bag can still name one: `MAX_LINKS` is what bounds how deep that goes.
     fn core_export(&self, i: Option<u32>, what: &str) -> Result<(), String> {
         match i.map(|i| self.plan.funcs.get(i as usize)) {
             None | Some(Some(CoreFunc::Export(..))) => Ok(()),

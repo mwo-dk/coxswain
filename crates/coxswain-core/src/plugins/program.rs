@@ -37,10 +37,14 @@ use std::time::{Duration, Instant};
 /// Linux its anonymous and shared memory is watched too (`footprint`), as shared memory is not
 /// private and the sandbox's refusals of it are not the only way to get some (#1826).
 pub const MEMORY: u64 = 1 << 30;
-/// The most handles a program may hold open on Unix: each pipe or socket of its own holds kernel
-/// memory no memory limit counts (#1826).
+/// The most handles a sandboxed program may hold open on Unix: each pipe or socket of its own
+/// holds kernel memory no memory limit counts (#1826). A trusted one keeps the user's limit.
 #[cfg(unix)]
 const HANDLES: u64 = 64;
+/// A program's main stack on Linux, its soft and hard limit, as most systems set its soft one:
+/// stack memory is not data, so `RLIMIT_DATA` does not count it (#1826).
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const STACK: u64 = 8 << 20;
 /// One answer at most, as JSON: a 32 MiB tile written as numbers fits.
 pub const MAX_ANSWER: u64 = 160 * 1024 * 1024;
 /// What the program writes to stderr is kept up to this, its last part, for `coxswain --plugin
@@ -262,6 +266,7 @@ impl Program {
         let mut sandbox = if self.sandboxed { Some(super::sandbox::Prepared::new(&self.dir, fd)?) } else { None };
         #[cfg(target_os = "linux")]
         let parent = std::process::id();
+        let sandboxed = self.sandboxed;
         // SAFETY: the closure runs in the child between fork and exec and calls only
         // async-signal-safe functions (setrlimit, fcntl, lseek, getrlimit, prctl, getppid, procctl, the
         // sandbox's system calls, execveat, fexecve), allocating nothing.
@@ -269,7 +274,7 @@ impl Program {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
                 // First: its fallback reads the handle limit, which `limit_self` lowers.
                 close_others();
-                limit_self();
+                limit_self(sandboxed);
                 // Stopped when Coxswain ends, however it ends: on Linux when the thread that
                 // started it ends, which is why every program is started from one that lives as
                 // long as Coxswain (`spawn`); FreeBSD's is the process's.
@@ -375,9 +380,11 @@ unsafe extern "C" {
 }
 
 /// The program's footprint as the watchdog holds it to `MEMORY`: on macOS its physical
-/// footprint; on Linux its resident anonymous and shared memory (`RssAnon`, `RssShmem`), which
-/// counts what `RLIMIT_DATA` does not, a shared map's. None once it is gone (`RLIMIT_DATA` is
-/// Linux's limit, this its second; macOS's watch fails open as it did).
+/// footprint; on Linux its anonymous and shared memory, resident (`RssAnon`, `RssShmem`) or
+/// swapped out (`VmSwap`), and its page tables (`VmPTE`), which count what `RLIMIT_DATA` does
+/// not: a shared map's, a stack's, a million maps' tables. None once it is gone, or when `/proc`
+/// cannot be read: the watch then fails open, as `RLIMIT_DATA` is Linux's limit and this its
+/// second (macOS's watch fails open as it did, #1934).
 #[cfg(target_os = "macos")]
 fn footprint(pid: u32) -> Option<u64> {
     super::sandbox::footprint(pid)
@@ -387,7 +394,8 @@ fn footprint(pid: u32) -> Option<u64> {
 fn footprint(pid: u32) -> Option<u64> {
     let s = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     let kib = |key: &str| s.lines().find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok());
-    Some(kib("RssAnon:")?.saturating_add(kib("RssShmem:").unwrap_or(0)).saturating_mul(1024))
+    let more = ["RssShmem:", "VmSwap:", "VmPTE:"].iter().map(|k| kib(k).unwrap_or(0));
+    Some(more.fold(kib("RssAnon:")?, u64::saturating_add).saturating_mul(1024))
 }
 
 /// The calls of `preview.wit`'s session, as the program reads them: the function's name in
@@ -958,16 +966,21 @@ fn drain(mut e: impl Read, into: &Mutex<(Vec<u8>, u64)>) {
     }
 }
 
-/// In the child before exec: no core file, `MEMORY`, and `HANDLES`.
+/// In the child before exec: no core file, `MEMORY`, on Linux `STACK`, and in the sandbox
+/// `HANDLES`. Each a hard limit too, so the program cannot raise it again.
 #[cfg(unix)]
-fn limit_self() {
+fn limit_self(sandboxed: bool) {
     let set = |what, n: u64| {
         let r = libc::rlimit { rlim_cur: n as libc::rlim_t, rlim_max: n as libc::rlim_t };
         // SAFETY: setrlimit reads the struct it is given.
         unsafe { libc::setrlimit(what, &r) };
     };
     set(libc::RLIMIT_CORE, 0);
-    set(libc::RLIMIT_NOFILE, HANDLES);
+    if sandboxed {
+        set(libc::RLIMIT_NOFILE, HANDLES);
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    set(libc::RLIMIT_STACK, STACK);
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "openbsd"))]
     set(libc::RLIMIT_DATA, MEMORY);
     #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "openbsd")))]
@@ -1122,6 +1135,17 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn a_program_past_its_memory_in_shared_maps_is_stopped() {
+        // It needs 1.5 GiB for real, charged to this process's memory group: on a machine or
+        // in a container with less to spare, or one that refuses to overcommit, nothing to prove.
+        let room = |path: &str, key: &str| std::fs::read_to_string(path).ok()?.lines().find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()).map(|k| k << 10);
+        let group = std::fs::read_to_string("/proc/self/cgroup").ok().and_then(|c| c.lines().find_map(|l| l.strip_prefix("0::").map(str::to_string)));
+        let cap = group.and_then(|g| std::fs::read_to_string(format!("/sys/fs/cgroup{g}/memory.max")).ok()).and_then(|m| m.trim().parse::<u64>().ok());
+        let strict = std::fs::read_to_string("/proc/sys/vm/overcommit_memory").is_ok_and(|v| v.trim() == "2");
+        let free = room("/proc/meminfo", "MemAvailable:").unwrap_or(0).min(cap.unwrap_or(u64::MAX));
+        if strict || free < 3 << 30 {
+            eprintln!("skipped: {} MiB to spare, overcommit strict: {strict}", free >> 20);
+            return;
+        }
         let limits = Limits { deadline: crate::test_limit(Duration::from_secs(60)), ..Limits::default() };
         let (_f, l) = open("shared", "x\n", &limits);
         match l {
@@ -1339,7 +1363,7 @@ mod tests {
             want.push("vfork");
         }
         if cfg!(target_os = "linux") {
-            want.extend(["fsflags", "shmanon", "devzero"]);
+            want.extend(["fsflags", "shmanon", "growsdown", "devzero"]);
         }
         if cfg!(target_os = "macos") {
             want.extend(["firmlink", "belowroot", "volumes", "library", "procargs", "proc", "parentenv", "env", "marker", "secret", "nametomib", "uname", "bootargs"]);
