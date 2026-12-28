@@ -7010,7 +7010,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
                 Some(name) => {
                     // What it takes, said and asked before anything is fetched.
                     if let Some(notice) = coxswain_core::hub_models::embedding_download_notice(name).unwrap_or_else(|e| fail(e)) {
-                        eprint!("{notice} {} ", t!("tui.meaning_change_ask"));
+                        eprint!("{notice} [y/N] ");
                         let mut answer = String::new();
                         let _ = std::io::stdin().read_line(&mut answer);
                         if !matches!(answer.trim(), "y" | "Y") {

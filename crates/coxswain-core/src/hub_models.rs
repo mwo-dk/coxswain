@@ -42,7 +42,7 @@ const MOST_SMALL: u64 = 1 << 20;
 const MOST_TOKENIZER: u64 = 64 << 20;
 const MOST_SAFETENSORS_HEADER: u64 = 16 << 20;
 /// The fewest positions a model for search by meaning can have.
-const MOST_POSITIONS_LEAST: usize = 8;
+const LEAST_POSITIONS: usize = 8;
 /// How many times the weights' header is read before it is refused: once, then once more at
 /// the length it says (and a third time should it say another length).
 const HEADER_READS: usize = 3;
@@ -368,7 +368,7 @@ fn weights_header(size: u64, mut read: impl FnMut(u64) -> Result<Vec<u8>, String
             want = (n + 8).min(size);
             continue;
         }
-        return safetensors_values(&bytes, size).map_err(|e| refused(WEIGHTS, e));
+        return safetensors_values(&bytes, size).map_err(|e| refused(WEIGHTS, t!("models.why_detail", "detail" => e)));
     }
     Err(refused(WEIGHTS, t!("models.why_unreadable")))
 }
@@ -383,13 +383,13 @@ fn bert_sane(c: &candle_transformers::models::bert::Config) -> Result<(), String
     range("intermediate_size", c.intermediate_size, 16384)?;
     range("vocab_size", c.vocab_size, 1 << 20)?;
     // Fewer than eight positions is no model that reads a passage.
-    range_from("max_position_embeddings", c.max_position_embeddings, MOST_POSITIONS_LEAST, 8192)?;
+    range_from("max_position_embeddings", c.max_position_embeddings, LEAST_POSITIONS, 8192)?;
     range("type_vocab_size", c.type_vocab_size, 16)?;
     if c.hidden_size % c.num_attention_heads != 0 {
-        return Err("hidden_size is not a whole number of heads".into());
+        return Err(t!("models.why_value", "name" => "hidden_size / num_attention_heads", "value" => format!("{} / {}", c.hidden_size, c.num_attention_heads)));
     }
     if c.pad_token_id >= c.vocab_size {
-        return Err("pad_token_id is outside the vocabulary".into());
+        return Err(t!("models.why_value", "name" => "pad_token_id", "value" => c.pad_token_id));
     }
     Ok(())
 }
@@ -462,7 +462,7 @@ pub(crate) struct Checked {
 /// A BERT model's `config.json`, as candle reads it, refused when it is another family or its
 /// sizes are outside any real model.
 fn bert_config(text: &[u8]) -> Result<candle_transformers::models::bert::Config, String> {
-    let c: candle_transformers::models::bert::Config = serde_json::from_slice(text).map_err(|e| refused(CONFIG, e))?;
+    let c: candle_transformers::models::bert::Config = serde_json::from_slice(text).map_err(|e| refused(CONFIG, t!("models.why_detail", "detail" => e)))?;
     // Only BERT: another family (RoBERTa's positions start after the padding) would give vectors
     // that are not the model's.
     if c.model_type.as_deref() != Some("bert") {
@@ -549,12 +549,12 @@ pub(crate) struct Hparams {
 /// Reads a Whisper model's header: the magic, then eleven numbers, each in the range of any
 /// real model. The file is run by whisper.cpp, a program of its own, which reads the rest.
 pub(crate) fn whisper_header(head: &[u8]) -> Result<Hparams, String> {
-    let num = |i: usize| head.get(4 * i..4 * i + 4).map(|b| i32::from_le_bytes(b.try_into().unwrap_or_default())).ok_or("it ends within its header");
+    let num = |i: usize| head.get(4 * i..4 * i + 4).map(|b| i32::from_le_bytes(b.try_into().unwrap_or_default())).ok_or_else(|| t!("models.why_unreadable"));
     if head.get(..4) != Some(&0x6767_6d6cu32.to_le_bytes()) {
         return Err(t!("models.why_not_ggml"));
     }
     let (vocab, a_ctx, a_state, a_head, a_layer, t_ctx, t_state, t_head, t_layer, mels, ftype) = (num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, num(6)?, num(7)?, num(8)?, num(9)?, num(10)?, num(11)?);
-    let within = |name: &str, v: i32, most: i32| if (1..=most).contains(&v) { Ok(()) } else { Err(format!("{name} is {v}")) };
+    let within = |name: &str, v: i32, most: i32| if (1..=most).contains(&v) { Ok(()) } else { Err(t!("models.why_value", "name" => name, "value" => v)) };
     within("n_vocab", vocab, 1 << 17)?;
     within("n_audio_ctx", a_ctx, 4096)?;
     within("n_audio_state", a_state, 8192)?;
@@ -565,12 +565,14 @@ pub(crate) fn whisper_header(head: &[u8]) -> Result<Hparams, String> {
     within("n_text_head", t_head, 128)?;
     within("n_text_layer", t_layer, 128)?;
     within("n_mels", mels, 256)?;
-    if a_state % a_head != 0 || t_state % t_head != 0 {
-        return Err("a state is not a whole number of heads".into());
+    for (name, state, heads) in [("n_audio_state / n_audio_head", a_state, a_head), ("n_text_state / n_text_head", t_state, t_head)] {
+        if state % heads != 0 {
+            return Err(t!("models.why_value", "name" => name, "value" => format!("{state} / {heads}")));
+        }
     }
     // 0 is 32-bit, 1 16-bit, the quantised types follow; 1000 times the quantisation's version.
     if !(0..10_000).contains(&ftype) || ftype % 1000 > 64 {
-        return Err(format!("ftype is {ftype}"));
+        return Err(t!("models.why_value", "name" => "ftype", "value" => ftype));
     }
     Ok(Hparams { audio_state: a_state, audio_layers: a_layer, text_state: t_state, text_layers: t_layer, vocab })
 }
@@ -672,9 +674,7 @@ pub fn download_embedding_at(repo: &str, revision: &str, p: &Progress) -> io::Re
     }
     let hub = crate::meaning::hub();
     let (newest_revision, _) = newest(&hub, repo)?;
-    if !newest_revision.to_lowercase().starts_with(&revision.to_lowercase()) {
-        return Err(io::Error::other(refused(&format!("{repo}@{revision}"), t!("models.why_gone", "newest" => &newest_revision[..8.min(newest_revision.len())]))));
-    }
+    same_revision(repo, revision, &newest_revision).map_err(io::Error::other)?;
     download_embedding_from(&hub, &models, repo, false, p)
 }
 
@@ -699,23 +699,39 @@ pub(crate) fn download_embedding_from(hub: &str, models: &Path, repo: &str, newe
     fetch_into(hub, models, &embed_prefix(repo), record, &wanted, &|dir| verify_embedding(dir, &config), p)
 }
 
+/// The revision the settings name is the Hub's newest: another cannot be downloaded again.
+fn same_revision(repo: &str, named: &str, newest: &str) -> Result<(), String> {
+    if newest.to_lowercase().starts_with(&named.to_lowercase()) {
+        return Ok(());
+    }
+    Err(refused(&format!("{repo}@{named}"), t!("models.why_gone", "newest" => &newest[..8.min(newest.len())])))
+}
+
 /// What downloading the model for search by meaning `input` names takes, said for the user to
 /// agree to first, or None when it is downloaded already. The repository is listed and checked
 /// as the download does, so a model that is refused is refused here, before anything is fetched.
 pub fn embedding_download_notice(input: &str) -> Result<Option<String>, String> {
-    embedding_notice_from(&crate::meaning::hub(), crate::models::folder().as_deref(), input)
+    embedding_notice_from(&crate::meaning::hub(), crate::models::folder().as_deref(), input, false)
 }
 
-pub(crate) fn embedding_notice_from(hub: &str, models: Option<&Path>, input: &str) -> Result<Option<String>, String> {
+/// The same for the model the settings name, whose revision is downloaded again while it is the
+/// Hub's newest (`meaning::download_for`).
+pub fn embedding_again_notice(key: &str) -> Result<Option<String>, String> {
+    embedding_notice_from(&crate::meaning::hub(), crate::models::folder().as_deref(), key, true)
+}
+
+pub(crate) fn embedding_notice_from(hub: &str, models: Option<&Path>, input: &str, again: bool) -> Result<Option<String>, String> {
     let n = Embedding::parse(input)?;
     if models.and_then(|m| embedding_in(m, &n)).is_some() {
         return Ok(None);
     }
-    if n.revision.is_some() {
+    if n.revision.is_some() && !again {
         return Err(refused(input, t!("models.why_not_downloaded")));
     }
     let (repo, revision, files) = newest_as(hub, &n.repo).map_err(|e| e.to_string())?;
-    if models.is_some_and(|m| !embeddings_of(m, &repo).is_empty()) {
+    if let Some(named) = &n.revision {
+        same_revision(&n.repo, named, &revision)?;
+    } else if models.is_some_and(|m| !embeddings_of(m, &repo).is_empty()) {
         return Ok(None);
     }
     let Checked { wanted, .. } = check_embedding(hub, &repo, &revision, &files)?;
@@ -1108,13 +1124,16 @@ mod tests {
         let all = config.len() + tok.len() + weights.len();
         let (url, asked) = hub(vec![("org/tiny-e5", "aaaaaaaa11", vec![("config.json", config, false), ("tokenizer.json", tok, false), ("model.safetensors", weights, true), ("README.md", vec![0; 5000], false)])]);
         let models = scratch("notice");
-        let said = embedding_notice_from(&url, Some(&models), "org/tiny-e5").unwrap().expect("a notice");
+        let said = embedding_notice_from(&url, Some(&models), "org/tiny-e5", false).unwrap().expect("a notice");
         assert!(said.contains("org/tiny-e5") && said.contains(&crate::settings::human(all as u64)), "{said}");
         assert!(!asked.try_iter().any(|p| p.contains("README")), "only the files wanted are counted");
         download_embedding_from(&url, &models, "org/tiny-e5", false, &Progress::default()).unwrap();
-        assert_eq!(embedding_notice_from(&url, Some(&models), "org/tiny-e5").unwrap(), None, "downloaded: nothing to say");
-        assert!(embedding_notice_from(&url, Some(&models), "org/tiny-e5@dddddddd").is_err());
-        assert!(embedding_notice_from(&url, Some(&models), "nonsense").is_err());
+        assert_eq!(embedding_notice_from(&url, Some(&models), "org/tiny-e5", false).unwrap(), None, "downloaded: nothing to say");
+        assert!(embedding_notice_from(&url, Some(&models), "org/tiny-e5@dddddddd", false).is_err());
+        assert!(embedding_notice_from(&url, Some(&models), "nonsense", false).is_err());
+        // The settings' model, gone from the disk: its size again while it is the newest, else why not.
+        assert_eq!(embedding_notice_from(&url, None, "org/tiny-e5@aaaaaaaa", true).unwrap(), Some(said));
+        assert!(embedding_notice_from(&url, None, "org/tiny-e5@dddddddd", true).unwrap_err().contains("aaaaaaaa"));
         let _ = std::fs::remove_dir_all(&models);
     }
 

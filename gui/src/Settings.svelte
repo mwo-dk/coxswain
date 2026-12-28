@@ -425,27 +425,30 @@
     if (embedHub) return;
     setVectors(el, "meaning_builtin", value);
   }
-  // What the download takes, said first: the next click on Download goes on.
-  let embedAsked = $state("");
+  // What the download takes, said on the button first: the next click on it goes on.
+  let embedAsked = $state(null);
+  let embedBusy = $state(false);
+  const embedNotice = $derived(embedAsked?.name === embedName.trim() ? embedAsked.notice : "");
   async function embedDownload() {
+    if (embedBusy) return;
+    embedBusy = true;
     embedSaid = "";
     error = "";
     try {
-      const typed = embedName.trim();
-      if (embedAsked !== typed) {
-        const notice = await invoke("meaning_named_notice", { repo: typed });
-        if (notice) {
-          embedAsked = typed;
-          return void (embedSaid = notice);
-        }
+      const name = embedName.trim();
+      if (!embedNotice) {
+        const notice = await invoke("meaning_named_notice", { repo: name });
+        if (notice) return void (embedAsked = { name, notice });
       }
-      embedAsked = "";
-      const key = await invoke("meaning_named", { repo: embedName.trim() });
+      embedAsked = null;
+      const key = await invoke("meaning_named", { repo: name });
       embedHub = false;
       embedName = "";
       await setVectors(null, "meaning_builtin", key);
     } catch (e) {
       embedSaid = String(e);
+    } finally {
+      embedBusy = false;
     }
     loadMeaning();
   }
@@ -1104,10 +1107,10 @@
                 {#if embedHub}
                   <div class="folder">
                     <input id="in-meaning_hub" bind:value={embedName} spellcheck="false" placeholder="BAAI/bge-small-en-v1.5" onkeydown={(e) => e.key === "Enter" && embedName.trim() && !meaning?.downloading && embedDownload()} />
-                    <button class="primary" disabled={!embedName.trim() || !!meaning?.downloading} onclick={embedDownload}>{t("settings.ask_hub_download")}</button>
+                    <button class="primary" disabled={!embedName.trim() || embedBusy || !!meaning?.downloading} onclick={embedDownload}>{embedNotice || t("settings.ask_hub_download")}</button>
                   </div>
                   <p class="hint">{meaning?.hub_hint ?? ""}</p>
-                  {#if embedSaid}<p class={embedAsked ? "hint" : "err"}>{embedSaid}</p>{/if}
+                  {#if embedSaid}<p class="err">{embedSaid}</p>{/if}
                 {/if}
               {/snippet}
               {@render field("meaning_builtin", builtinModel)}
