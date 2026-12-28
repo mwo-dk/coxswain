@@ -80,15 +80,16 @@
     await set(changes);
   }
   // A model named from Hugging Face that is not downloaded: the first press says what it takes.
-  let named = $state("");
+  let asked = $state(null);
+  const named = $derived(asked?.name === s.meaning_builtin ? asked.notice : "");
   async function useBuiltin() {
     if (s.meaning_builtin && !meaning?.installed && !named) {
       try {
-        named = (await invoke("meaning_named_notice")) ?? "";
+        const notice = await invoke("meaning_named_notice");
+        if (notice) return void (asked = { name: s.meaning_builtin, notice });
       } catch (e) {
         return void (error = String(e));
       }
-      if (named) return;
     }
     const why = s.search_meaning && s.meaning_engine !== "builtin" ? await invoke("meaning_change", { name: "meaning_engine", value: "builtin" }).catch(() => null) : null;
     if (why && !vectorsChange) return (vectorsChange = { why, builtin: true });

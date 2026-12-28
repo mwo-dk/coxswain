@@ -638,7 +638,7 @@ fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted
     std::fs::create_dir_all(&dir)?;
     // One download into a folder at a time, by any Coxswain: another could be writing the files
     // that are deleted below. Where the disk has no locks it goes on without.
-    let lock = std::fs::File::create(dir.join(LOCK))?;
+    let lock = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(LOCK))?;
     let _held = match crate::fs::Held::try_lock(lock) {
         Err(std::fs::TryLockError::WouldBlock) => return Err(io::Error::other(refused(&record.repo, t!("models.why_busy")))),
         held => held.ok(),
