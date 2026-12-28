@@ -1140,13 +1140,9 @@
   .body.logs {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
   }
-  /* Blocks as high as their content (a map with its facts) are never squeezed: where they are
-     higher than the pane, the whole body scrolls (#1998). */
+  /* A picture sized to the pane's width must not flicker as the scrollbar comes and goes. */
   .body.logs:has(> :global(.blocks.fit)) {
-    overflow: auto;
-    /* A picture sized to the pane's width must not flicker as the scrollbar comes and goes. */
     scrollbar-gutter: stable;
   }
   /* Under blocks: a long list scrolls on its own, the blocks keep the rest. */
@@ -1160,6 +1156,11 @@
     flex-direction: column;
     overflow: hidden;
     padding: 0;
+  }
+  /* Where blocks and what is under them are higher than the pane (a small window, a map with its
+     facts), the body scrolls: nothing is squeezed under or over the rest (#1998). */
+  .body.logs {
+    overflow: auto;
   }
   /* As high as the picture: what is under it (a photo's camera and place) stays in sight. */
   .media {

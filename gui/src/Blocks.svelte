@@ -510,11 +510,11 @@
 </div>
 
 <style>
-  .blocks { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; box-sizing: border-box; padding: 0.4em; gap: 0.3em; }
+  .blocks { position: relative; display: flex; flex-direction: column; height: 100%; min-height: min(100%, 14em); box-sizing: border-box; padding: 0.4em; gap: 0.3em; overflow: auto; }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   /* A picture, a player or a note with its facts: as high as they are, so what the preview shows
      under them (Convert or edit pictures) sits right below, as in 2.40 (#1573). */
-  .blocks.fit { height: auto; flex-shrink: 0; }
+  .blocks.fit { height: auto; min-height: 0; flex-shrink: 0; }
   .blocks.fit .body, .blocks.fit :global(.blk), .blocks.fit :global(.part), .blocks.fit :global(.split) { flex: none !important; }
   h4 { margin: 0; }
   .status { margin: 0; color: var(--hidden-fg); font-size: 0.9em; display: flex; gap: 1em; }

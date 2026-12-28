@@ -492,9 +492,11 @@ MEASURE = """(async () => {
     if (title() === name && [...document.querySelectorAll(".preview .body " + ready)].some((e) => e.textContent.includes(text) && e.checkVisibility({ visibilityProperty: true }) && tall(e))) {
       const ms = Math.round(performance.now() - t0);
       await sleep(500);
-      // Blocks higher than their box are drawn over what is under them (#1998).
-      const k = document.querySelector(".preview .body > .blocks");
+      // Blocks higher than their box are drawn over what is under them, and a body that does not
+      // scroll keeps what is under them out of reach (#1998).
+      const k = document.querySelector(".preview .body > .blocks"), b = k?.parentElement;
       if (k && k.scrollHeight > k.clientHeight + 1 && getComputedStyle(k).overflowY === "visible") return `blocks ${k.scrollHeight} px high in a box of ${k.clientHeight} px: drawn over what is under them`;
+      if (b && b.scrollHeight > b.clientHeight + 1 && getComputedStyle(b).overflowY === "hidden") return `${b.scrollHeight} px of preview in a body of ${b.clientHeight} px that does not scroll`;
       return ms;
     }
     await sleep(20);
