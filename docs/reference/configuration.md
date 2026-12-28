@@ -236,6 +236,7 @@ flags start a new one.
 | `name_roots` | list of paths | `[]` | The folders in the name index (1.x: `roots`). Empty: `/` everywhere but Windows (FreeBSD, the other BSDs, illumos, Linux, macOS), every fixed drive on Windows |
 | `name_exclude` | list of strings | `["/proc", "/sys", "/dev", "/run", "/tmp/.X11-unix"]` | Left out of the name index: a path skips that tree, a bare name skips every folder of that name (1.x: `exclude`). On the BSDs `["/proc", "/dev", "/tmp/.X11-unix"]`, on illumos `["/proc", "/dev", "/devices", "/system", "/tmp/.X11-unix"]`: the trees each system's kernel makes up |
 | `max_results` | number | `10000` | Most name hits per search (the desktop app shows 500 at most) |
+| `background` | string | `"idle"` | When the search helper reads what has piled up: `"idle"` (once other programs leave the machine alone), `"gentle"` (all the time, with rests) or `"full"` (without rests) ([Reading when the machine is idle](../search/idle-reading.md)) |
 | `watch` | bool | `true` | Follow changes live with the file watcher; `false`: only the hourly rebuild |
 | `text` | bool | `true` | Keep the text of files, for Find's *In files* group ([Text in files](../search/text.md)) |
 | `text_roots` | list of paths | `[]` | The folders whose files are read. Empty: your home folder ([Choosing the folders](../search/folders.md)) |
@@ -459,6 +460,7 @@ An area's own name opens it too: `overview`, `search`, `previews`, `modules`, `g
 | | *Left out everywhere* | `text_exclude` | `[search] text_exclude` |
 | | *Where names are found* | `name_roots` | `[search] name_roots` |
 | | *Never indexed* | `name_exclude` | `[search] name_exclude` |
+| | *Background reading* | `search_background` | `[search] background` |
 | | *Follow changes as they happen* | `watch` | `[search] watch` |
 | *Finding files → Details → Meaning* | *Turn on*, *Turn off*, *Download the model and turn on* | `search_meaning` | `[search] meaning` |
 | | *Made by* | `meaning_engine` | `[search] meaning_engine` |

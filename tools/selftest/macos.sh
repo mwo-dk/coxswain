@@ -295,6 +295,7 @@ name_roots = ["$FHOME"]
 text_roots = ["$FHOME"]
 name_exclude = ["$FHOME/Library/CloudStorage", "$FHOME/Library/Mobile Documents"]
 text_exclude = ["CloudStorage", "Mobile Documents"]
+background = "gentle"
 EOF
   done
 }

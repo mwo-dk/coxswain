@@ -185,7 +185,7 @@ touch -d "2019-06-01 12:00" "$d/Backups/old-laptop-2019/debrief.docx"
 mkdir -p "$d/Backups/read-only" && chmod 555 "$d/Backups/read-only"
 
 # No "new version" notice in the pictures.
-mkdir -p "$d/.config/coxswain" && printf 'check_updates = false\n\n# The name index of the demo home only: / in the sandbox is the host'"'"'s root.\n[search]\nname_roots = ["/home/demo"]\n' > "$d/.config/coxswain/config.toml"
+mkdir -p "$d/.config/coxswain" && printf 'check_updates = false\n\n# The name index of the demo home only: / in the sandbox is the host'"'"'s root.\n[search]\nname_roots = ["/home/demo"]\n# Not waiting for an idle machine: the pictures need the files read.\nbackground = "full"\n' > "$d/.config/coxswain/config.toml"
 # A git config of the demo user's own, for the Git config view (Alt+C): an include, a password
 # it hides, and an email the repository sets again.
 printf '[user]\n\tname = Demo User\n\temail = demo@example.com\n[init]\n\tdefaultBranch = master\n[sendemail]\n\tsmtpServer = smtp.example.com\n\tsmtpPass = launch-day-42\n[include]\n\tpath = .gitconfig-aliases\n' > "$d/.gitconfig"

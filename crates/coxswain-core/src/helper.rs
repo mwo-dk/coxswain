@@ -258,6 +258,12 @@ pub struct Status {
     /// Reading waits until other programs leave the machine alone (`gentle`).
     #[serde(default)]
     pub idle_wait: bool,
+    /// Paused by hand until then, in seconds since 1970; 0 until resumed. Read by the app itself.
+    #[serde(default)]
+    pub by_hand: Option<u64>,
+    /// Since when files wait for an idle machine, in seconds since 1970, until all is read.
+    #[serde(default)]
+    pub waits_since: Option<u64>,
     /// The folders read, each with where it is now (none while its disk is not plugged in)
     /// and its bytes and files.
     #[serde(default)]
@@ -1004,7 +1010,11 @@ fn answer(
                 transcript: store.and_then(|s| s.transcript(&path)),
             },
             Request::IndexNow => {
-                store.inspect(|s| s.hurry.store(true, Ordering::Relaxed));
+                store.inspect(|s| {
+                    // The app took the pause by hand away first.
+                    s.gate.look_by_hand();
+                    s.hurry.store(true, Ordering::Relaxed);
+                });
                 *counted.lock().unwrap() = None;
                 Reply::Done
             }
@@ -1086,6 +1096,8 @@ fn answer(
                         |s| s.error.lock().unwrap().clone(),
                     ),
                     paused: store.is_some_and(|s| s.paused.load(Ordering::Relaxed)),
+                    by_hand: None,
+                    waits_since: store.map(|s| s.waits_since.load(Ordering::Relaxed)).filter(|t| (1..u64::MAX).contains(t)),
                     idle_wait: store.is_some_and(|s| s.idle_wait.load(Ordering::Relaxed)),
                     roots,
                     gone,
@@ -1365,7 +1377,14 @@ impl Client {
 
     /// Read the backlog of the files' text at full speed.
     pub fn index_now(&self) {
+        let _ = self.pause_reading(None);
         self.ask(&Request::IndexNow);
+    }
+
+    /// Background reading paused by hand until `until` (0: until resumed), or with `None` resumed.
+    pub fn pause_reading(&self, until: Option<u64>) -> io::Result<()> {
+        *self.status.lock().unwrap() = None;
+        self.dir.as_deref().map_or(Ok(()), |d| crate::gentle::pause::set_in(d, until))
     }
 
     /// Transcribe `paths` in the helper's background: how many files were taken in, or None
@@ -1471,7 +1490,7 @@ impl Client {
             );
         };
         let now = match self.ask_on(&mut line, &Request::Status) {
-            Some(Reply::Status(s)) => s,
+            Some(Reply::Status(s)) => Status { by_hand: self.dir.as_deref().and_then(crate::gentle::pause::now_in), ..s },
             // A helper that is there but did not answer in time: the status from before.
             _ if self.reachable.load(Ordering::Relaxed) && known.is_some() => {
                 return known.unwrap().1;

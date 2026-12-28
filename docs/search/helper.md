@@ -46,6 +46,8 @@ It then starts at login and stays, so the backlog is read before any window is o
 it (or `off`) removes the registration and stops the running one; the helper goes back to
 starting with the first app and leaving ten minutes after the last.
 
+When it reads what has piled up, and pausing it: [Reading when the machine is idle](idle-reading.md).
+
 ## What you see
 
 Nothing of its own while it works. Signs of it:
@@ -255,4 +257,4 @@ Make any change in Settings, or close every window and wait ten minutes; with th
 `coxswain --index-service off` then `on`.
 
 ---
-[← Previous: Built-in models](models.md) · [Next: Battery →](battery.md)
+[← Previous: Built-in models](models.md) · [Next: Reading when the machine is idle →](idle-reading.md)

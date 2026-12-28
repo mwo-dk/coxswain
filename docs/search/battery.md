@@ -88,4 +88,4 @@ back.
 Asking costs a little each time, and a pause that starts half a minute late costs nothing.
 
 ---
-[← Previous: The search helper](helper.md) · [Next: Search settings →](settings.md)
+[← Previous: Reading when the machine is idle](idle-reading.md) · [Next: Search settings →](settings.md)

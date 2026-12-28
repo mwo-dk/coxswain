@@ -320,6 +320,8 @@ actions! {
     // What search keeps of a folder's long files, Sample or Everything (`long_files`): from
     // the action menu on a folder and F9, no key of its own.
     LongFiles = "long_files", "Long files: sample or everything…", Search, [];
+    // The search helper reads nothing until told, or for a time (`gentle::pause`).
+    PauseReading = "pause_reading", "Pause background reading…", Search, [];
     // Git, the most used first.
     History = "history", "Git history", Git, ["Ctrl+G"];
     // In a history: every branch's commits in the graph, or this branch's again. A for all.

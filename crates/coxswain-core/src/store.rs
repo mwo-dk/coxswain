@@ -210,6 +210,11 @@ pub struct Store {
     left_unread: AtomicBool,
     /// A scan is wanted at once (a folder read that went, a reader that came).
     pub rescan: AtomicBool,
+    /// A scan ended before its walk was done, for the machine was no longer idle.
+    interrupted: AtomicBool,
+    /// Since when the backlog waits for an idle machine (`waits`); 0 when it does not, the most
+    /// before that was looked up.
+    pub(crate) waits_since: AtomicU64,
     /// Files that could not be read for their hash (path, size, date): until they change, they
     /// are no work waiting for the mains (`has_backlog`). Read again with the rest on the mains.
     unhashable: Mutex<HashSet<(String, u64, u64)>>,
@@ -519,6 +524,8 @@ impl Store {
             changes: Mutex::new(None),
             left_unread: AtomicBool::new(false),
             rescan: AtomicBool::new(false),
+            interrupted: AtomicBool::new(false),
+            waits_since: AtomicU64::new(u64::MAX),
             unhashable: Mutex::default(),
             configured: Mutex::default(),
             meaning: AtomicBool::new(false),
@@ -672,10 +679,36 @@ impl Store {
         self.take_turn(&|| stop.load(Ordering::Relaxed));
     }
 
-    /// Whether the backlog is to wait: the machine is not idle, and neither is *Read now* on nor
-    /// what the watcher saw being read.
+    /// Whether to wait: the machine is not idle, and neither is *Read now* on nor what the watcher
+    /// saw being read; or a pause by hand, which holds for those too.
     pub(crate) fn held(&self) -> bool {
-        self.gate.waits() && !self.hurry.load(Ordering::Relaxed) && !self.following.load(Ordering::Relaxed)
+        self.gate.by_hand() || self.gate.waits() && !self.hurry.load(Ordering::Relaxed) && !self.following.load(Ordering::Relaxed)
+    }
+
+    /// Keeps since when the backlog waits for an idle machine, or that it is done: over the
+    /// helper's restarts, for the one notice about it.
+    fn waits(&self, on: bool) -> rusqlite::Result<()> {
+        let known = self.waits_since.load(Ordering::Relaxed);
+        if known != u64::MAX && on == (known > 0) {
+            return Ok(());
+        }
+        let db = self.db.lock().unwrap();
+        let since = if on {
+            db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('waits_since', ?1)", [now().to_string()])?;
+            db.query_row("SELECT value FROM meta WHERE key = 'waits_since'", [], |r| r.get::<_, String>(0))?.parse().unwrap_or(0)
+        } else {
+            db.execute("DELETE FROM meta WHERE key = 'waits_since'", [])?;
+            0
+        };
+        self.waits_since.store(since, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Holds on for as long as it is paused by hand.
+    fn while_by_hand(&self, stop: &AtomicBool) {
+        while self.gate.by_hand() && !stop.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
     }
 
     /// Between two pieces of the backlog: waits while the machine is not idle, and for as long as
@@ -686,6 +719,9 @@ impl Store {
         self.follow(stop);
         while (self.held() || still()) && !stop() && !self.cleared.load(Ordering::Relaxed) {
             self.idle_wait.store(self.held(), Ordering::Relaxed);
+            if self.held() && !self.gate.by_hand() {
+                report(self, self.waits(true));
+            }
             std::thread::sleep(Duration::from_millis(500));
             self.follow(stop);
         }
@@ -697,6 +733,9 @@ impl Store {
     /// Reads what the watcher saw change, every few seconds, each half minute while the machine is
     /// not idle: the files that changed, and nothing of the backlog. Returns whether it did.
     fn follow(&self, stop: &dyn Fn() -> bool) {
+        if self.gate.by_hand() {
+            return;
+        }
         let Some(c) = self.changes.lock().unwrap().clone() else { return };
         if self.following.swap(true, Ordering::Relaxed) {
             return;
@@ -4141,9 +4180,19 @@ fn walk(
     // Each folder with its parent's disk, so a folder's own is the one stat a mount takes.
     let mut stack: Vec<(PathBuf, Option<u64>)> =
         dirs.into_iter().map(|d| { let up = d.parent().and_then(device); (d, up) }).collect();
+    let idle = !store.held();
     while let Some((dir, up)) = stack.pop() {
         if stop.load(Ordering::Relaxed) {
             return None;
+        }
+        if compare {
+            // The scan is begun again later; the first after a start goes on on a busy machine.
+            if store.gate.by_hand() || idle && store.held() {
+                store.interrupted.store(true, Ordering::Relaxed);
+                return None;
+            }
+        } else {
+            store.while_by_hand(stop);
         }
         let here = device(&dir);
         // Kept as `below` and `held` take them: a root set as `/mnt/x/` is `/mnt/x`.
@@ -4660,6 +4709,9 @@ fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlit
                 return Ok(false);
             }
             store.mains_wait.store(true, Ordering::Relaxed);
+            if !battery && !store.gate.by_hand() {
+                store.waits(true)?;
+            }
         }
         store.paused.store(battery, Ordering::Relaxed);
         store.idle_wait.store(!battery, Ordering::Relaxed);
@@ -4670,10 +4722,48 @@ fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlit
     store.paused.store(false, Ordering::Relaxed);
     store.idle_wait.store(false, Ordering::Relaxed);
     let until = slice.map(|s| Instant::now() + s);
-    if hash(store, stop, until)? {
+    if hash_by_turns(store, stop, until)? {
         return Ok(!stop.load(Ordering::Relaxed));
     }
-    embed(store, stop, until)
+    let more = embed(store, stop, until)?;
+    if !more && !stop.load(Ordering::Relaxed) {
+        store.waits(false)?;
+    }
+    Ok(more)
+}
+
+/// `hash` as the backlog's: a file it is in the middle of holds on where it is while the machine
+/// is not idle, for a large one may never get through in one go. What the watcher sees is read
+/// meanwhile.
+fn hash_by_turns(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::Result<bool> {
+    if !store.gate.watched() || store.hurry.load(Ordering::Relaxed) {
+        return crate::gentle::yielding(&store.gate, true, || hash(store, stop, until));
+    }
+    /// Ends the thread beside it, however the hashing ends.
+    struct Done<'a>(&'a AtomicBool, std::thread::Thread);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+            self.1.unpark();
+        }
+    }
+    let over = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let beside = s.spawn(|| {
+            while !over.load(Ordering::Relaxed) {
+                std::thread::park_timeout(Duration::from_millis(500));
+                store.idle_wait.store(store.held(), Ordering::Relaxed);
+                if store.held() && !over.load(Ordering::Relaxed) {
+                    if !store.gate.by_hand() {
+                        report(store, store.waits(true));
+                    }
+                    store.follow(&|| stop.load(Ordering::Relaxed));
+                }
+            }
+        });
+        let _done = Done(&over, beside.thread().clone());
+        crate::gentle::backlog(&store.gate, || hash(store, stop, until))
+    })
 }
 
 /// Whether there are files to hash, or (with search by meaning on) to give their vectors: a
@@ -5575,7 +5665,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, only: Option<&Hash
                     };
                     let read = || if games { read_stoppably(&halt, read) } else { read() };
                     let backlog = only.is_none() && !store.hurry.load(Ordering::Relaxed);
-                    let text = if backlog { crate::gentle::backlog(&store.gate, read) } else { read() };
+                    let text = crate::gentle::yielding(&store.gate, !backlog, read);
                     left.fetch_or(crate::gentle::was_cut_short(), Ordering::Relaxed);
                     #[cfg(feature = "plugins")]
                     let by = crate::extract::by_plugin();
@@ -5784,7 +5874,7 @@ fn read_inside(
             let mut read: HashSet<i64> = HashSet::new();
             let mut left_off = false;
             let mut each = |names: &[&str], from: &mut dyn std::io::Read| {
-                left_off = backlog && store.held();
+                left_off = store.held() && (backlog || store.gate.by_hand());
                 if left_off {
                     return false;
                 }
@@ -5826,7 +5916,7 @@ fn read_inside(
                 true
             };
             let mut all = || crate::archive::search_read(archive, size, &wanted, &inside, &mut each);
-            let _ = if backlog && !store.hurry.load(Ordering::Relaxed) { crate::gentle::backlog(&store.gate, &mut all) } else { all() };
+            let _ = crate::gentle::yielding(&store.gate, !backlog || store.hurry.load(Ordering::Relaxed), &mut all);
             ((rows, whole), read, left_off)
         },
         put,
@@ -6301,8 +6391,10 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
         if PANIC_IN_LOOP.lock().unwrap().contains(&store.path) {
             panic!("a test's panic");
         }
+        store.while_by_hand(stop);
         store.cleared.store(false, Ordering::SeqCst);
         store.rescan.store(false, Ordering::Relaxed);
+        store.interrupted.store(false, Ordering::Relaxed);
         store.left_unread.store(false, Ordering::Relaxed);
         kept.over.store(false, Ordering::Relaxed);
         {
@@ -6315,7 +6407,7 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
         let mut more = matches!(scanned, Ok(true));
         // Index now is done with once the backlog is, whether the scan worked or not: a
         // failing one is not run again at once, over and over.
-        if !more {
+        if !more && !store.interrupted.load(Ordering::Relaxed) {
             store.hurry.store(false, Ordering::Relaxed);
         }
         if scanned.is_ok() {
@@ -6328,7 +6420,7 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
         // they go on (Index now only takes the rests from them then), nor while the machine is
         // busy: it reads every folder.
         let calm = |rest: Instant| {
-            (rest.elapsed() < Duration::from_secs(600) || store.held() && rest.elapsed() < SCAN_ANYWAY)
+            (rest.elapsed() < Duration::from_secs(600) && !store.interrupted.load(Ordering::Relaxed) || store.held() && rest.elapsed() < SCAN_ANYWAY)
                 && !store.hurry.load(Ordering::Relaxed)
                 && !store.rescan.load(Ordering::Relaxed)
         };
@@ -9060,6 +9152,59 @@ mod tests {
             store.db.lock().unwrap().execute_batch("UPDATE files SET has_text = NULL WHERE path LIKE '%old-1.txt'; DELETE FROM text").unwrap();
             store.hurry.store(true, Ordering::Relaxed);
             until("Read now", &|| found("backlog") == 1);
+        });
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Paused by hand nothing is read or looked for, a file just saved included, whatever else is
+    /// set; resumed, all of it is read, and a scan the pause ended is made again.
+    #[test]
+    fn a_pause_by_hand_holds_everything() {
+        let d = std::env::temp_dir().join(format!("coxswain-by-hand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("old.txt"), "backlog\n").unwrap();
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let limit = crate::test_limit(Duration::from_secs(30));
+        let until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now() + limit;
+            while !f() {
+                assert!(Instant::now() < t, "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let found = |q: &str| store.search(q, None, 10).total;
+        // A walk under way ends, and says that it is to be made again.
+        store.gate.pause(true);
+        assert!(walk(&store, vec![home.clone()], &cfg, true, &go).is_none());
+        assert!(store.interrupted.load(Ordering::Relaxed));
+        store.gate.pause(false);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| keep_current(&store, &cfg, &go, Some(rx)));
+            struct End<'a>(&'a AtomicBool);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Relaxed);
+                }
+            }
+            let _end = End(&go);
+            until("the first reading", &|| found("backlog") == 1);
+            store.gate.pause(true);
+            // Neither saved nor asked for by Read now: the loop has taken the change in and still
+            // holds after several of its turns.
+            store.hurry.store(true, Ordering::Relaxed);
+            std::fs::write(home.join("new.txt"), "saved\n").unwrap();
+            tx.send(vec![home.join("new.txt")]).unwrap();
+            let changes = store.changes.lock().unwrap().clone().unwrap();
+            until("the change is seen", &|| !changes.waiting.lock().unwrap().is_empty());
+            std::thread::sleep(Duration::from_millis(1500));
+            assert_eq!((found("saved"), changes.waiting.lock().unwrap().len()), (0, 1));
+            store.gate.pause(false);
+            until("the saved file", &|| found("saved") == 1);
         });
         drop(store);
         std::fs::remove_dir_all(d).unwrap();

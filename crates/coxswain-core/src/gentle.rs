@@ -121,15 +121,27 @@ pub struct Gate {
     full: AtomicBool,
     /// The machine is looked at, so either may change at any time.
     watched: AtomicBool,
+    /// Paused by hand (`Pause`): nothing is read, whatever else is said here.
+    by_hand: AtomicBool,
 }
 
 impl Gate {
     pub fn waits(&self) -> bool {
-        self.wait.load(Ordering::Relaxed)
+        self.wait.load(Ordering::Relaxed) || self.by_hand()
+    }
+
+    pub fn by_hand(&self) -> bool {
+        self.by_hand.load(Ordering::Relaxed)
     }
 
     pub(crate) fn holds_still(&self) -> bool {
         self.still.load(Ordering::Relaxed)
+    }
+
+    /// Whether it is paused by hand, looked at again: one small file every two seconds is all a
+    /// pause costs.
+    pub(crate) fn look_by_hand(&self) {
+        self.by_hand.store(pause::now().is_some(), Ordering::Relaxed);
     }
 
     pub(crate) fn full(&self) -> bool {
@@ -145,6 +157,150 @@ impl Gate {
         self.wait.store(wait, Ordering::Relaxed);
         self.watched.store(true, Ordering::Relaxed);
     }
+
+    #[cfg(test)]
+    pub(crate) fn pause(&self, on: bool) {
+        self.by_hand.store(on, Ordering::Relaxed);
+    }
+}
+
+/// The pause by hand, as the file `reading.paused` in the cache folder: when it ends, in seconds
+/// since 1970, or 0 for until it is resumed. The apps and the command line write it, whether a
+/// helper runs or not, and a helper that starts finds it.
+pub mod pause {
+    use std::path::Path;
+
+    const NAME: &str = "reading.paused";
+
+    /// What the menus offer.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum For {
+        Hour,
+        Tomorrow,
+        Resumed,
+    }
+
+    impl For {
+        pub const ALL: [For; 3] = [For::Hour, For::Tomorrow, For::Resumed];
+
+        pub fn label(self) -> String {
+            crate::t!(match self {
+                For::Hour => "reading.pause_hour",
+                For::Tomorrow => "reading.pause_tomorrow",
+                For::Resumed => "reading.pause_resumed",
+            })
+        }
+
+        /// When it ends, from now.
+        pub fn until(self) -> u64 {
+            let now = crate::store::now();
+            match self {
+                For::Hour => now + 3600,
+                For::Tomorrow => tomorrow(now, &jiff::tz::TimeZone::system()).unwrap_or(now + 12 * 3600),
+                For::Resumed => 0,
+            }
+        }
+    }
+
+    /// Six in the morning: of the next day, or of this one while it is still night.
+    fn tomorrow(now: u64, zone: &jiff::tz::TimeZone) -> Option<u64> {
+        use jiff::ToSpan;
+        let here = jiff::Timestamp::from_second(now as i64).ok()?.to_zoned_datetime(zone.clone()).datetime();
+        let day = if here.hour() < 4 { here.date() } else { here.date().checked_add(1.day()).ok()? };
+        crate::clock::from_local_in(day.at(6, 0, 0, 0), zone).map(|t| t as u64)
+    }
+
+    /// When a pause of `s` (`90m`, `2h`; see `span`) from now ends.
+    pub fn after(s: &str) -> Option<u64> {
+        Some(crate::store::now() + span(s)?)
+    }
+
+    /// `90`, `90m`, `2h` or `1d` as seconds (a bare number is minutes), a year at most.
+    fn span(s: &str) -> Option<u64> {
+        let digits = s.trim_end_matches(['m', 'h', 'd']);
+        let unit = match &s[digits.len()..] {
+            "" | "m" => 60,
+            "h" => 3600,
+            "d" => 86_400,
+            _ => return None,
+        };
+        digits.parse::<u64>().ok()?.checked_mul(unit).filter(|n| (1..=366 * 86_400).contains(n))
+    }
+
+    /// Paused until `until` (0: until resumed), or with `None` resumed.
+    pub fn set(until: Option<u64>) -> std::io::Result<()> {
+        set_in(&crate::helper::folder().ok_or_else(|| std::io::Error::other("no cache folder"))?, until)
+    }
+
+    pub(crate) fn set_in(dir: &Path, until: Option<u64>) -> std::io::Result<()> {
+        let file = dir.join(NAME);
+        let Some(until) = until else {
+            return std::fs::remove_file(file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) });
+        };
+        std::fs::create_dir_all(dir)?;
+        crate::fs::replace(&file, format!("{until}\n").as_bytes(), true)
+    }
+
+    /// Whether reading is paused by hand now, and until when (0: until resumed).
+    pub fn now() -> Option<u64> {
+        now_in(&crate::helper::folder()?)
+    }
+
+    pub(crate) fn now_in(dir: &Path) -> Option<u64> {
+        in_file(&dir.join(NAME), crate::store::now())
+    }
+
+    pub(super) fn in_file(file: &Path, now: u64) -> Option<u64> {
+        let until = match std::fs::read_to_string(file) {
+            // Not a time: paused all the same, as whoever wrote it meant.
+            Ok(s) => s.trim().parse().unwrap_or(0),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(_) => 0,
+        };
+        (until == 0 || until > now).then_some(until)
+    }
+
+    /// *Paused by hand until 14:05*, or until it is resumed.
+    pub fn text(until: u64) -> String {
+        if until == 0 { crate::t!("reading.paused") } else { crate::t!("reading.paused_until", "time" => crate::i18n::date_time(until)) }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_timed_pause_ends_by_itself() {
+            let d = std::env::temp_dir().join(format!("coxswain-pause-{}", std::process::id()));
+            let f = d.join(NAME);
+            assert_eq!(in_file(&f, 100), None);
+            set_in(&d, Some(200)).unwrap();
+            assert_eq!((in_file(&f, 199), in_file(&f, 200)), (Some(200), None));
+            set_in(&d, Some(0)).unwrap();
+            assert_eq!(in_file(&f, u64::MAX), Some(0));
+            set_in(&d, None).unwrap();
+            set_in(&d, None).unwrap();
+            assert_eq!(in_file(&f, 100), None);
+            std::fs::write(&f, "soon").unwrap();
+            assert_eq!(in_file(&f, 100), Some(0));
+            std::fs::remove_dir_all(d).unwrap();
+        }
+
+        #[test]
+        fn tomorrow_is_six_in_the_morning() {
+            let zone = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+            let at = |s: &str| crate::clock::rfc3339(s).unwrap() as u64;
+            assert_eq!(tomorrow(at("2026-12-31T14:00:00+01:00"), &zone), Some(at("2027-01-01T06:00:00+01:00")));
+            assert_eq!(tomorrow(at("2026-12-31T01:00:00+01:00"), &zone), Some(at("2026-12-31T06:00:00+01:00")));
+        }
+
+        #[test]
+        fn spans_are_minutes_hours_or_days() {
+            assert_eq!(["30", "30m", "2h", "1d"].map(span), [Some(1800), Some(1800), Some(7200), Some(86_400)]);
+            assert_eq!(["", "h", "0", "-1h", "2w", "1hh", "9999999999999999999h", "400d"].map(span), [None; 8]);
+        }
+    }
 }
 
 /// The helper's gate, for what it does besides the store: the name index's hourly rebuild.
@@ -155,25 +311,39 @@ pub(crate) fn helper_waits() -> bool {
     HELPER.get().is_some_and(|g| g.waits())
 }
 
-/// `gate` kept as `background` asks, until the process ends: with *idle* the machine is looked at
+/// Whether this is the helper, paused by hand.
+pub(crate) fn helper_paused() -> bool {
+    HELPER.get().is_some_and(|g| g.by_hand())
+}
+
+/// `gate` kept as `background` asks, until the process ends, and as a pause by hand has it. With *idle* the machine is looked at
 /// every few seconds, and it waits from the start until that has shown an idle machine. Where the
 /// system does not say how busy it is, it never waits: gently.
 pub(crate) fn keep(gate: &Arc<Gate>, background: Background) {
     let _ = HELPER.set(gate.clone());
     gate.full.store(background == Background::Full, Ordering::Relaxed);
-    if background != Background::Idle {
-        return;
-    }
-    let gate = gate.clone();
-    gate.wait.store(true, Ordering::Relaxed);
+    // Before anything is read, not a moment later.
+    gate.look_by_hand();
+    gate.wait.store(background == Background::Idle, Ordering::Relaxed);
     gate.watched.store(true, Ordering::Relaxed);
     let watched = gate.clone();
-    if std::thread::Builder::new().name("coxswain-idle".into()).spawn(move || watch(&watched)).is_err() {
+    if std::thread::Builder::new().name("coxswain-idle".into()).spawn(move || watch(&watched, background)).is_err() {
         gate.wait.store(false, Ordering::Relaxed);
     }
 }
 
-fn watch(gate: &Gate) {
+fn watch(gate: &Gate, background: Background) {
+    if background == Background::Idle {
+        watch_machine(gate);
+    }
+    loop {
+        std::thread::sleep(STEP);
+        gate.look_by_hand();
+    }
+}
+
+/// Returns where the system does not say how busy it is.
+fn watch_machine(gate: &Gate) {
     let first = crate::busy::Source::new().and_then(|mut s| s.now().map(|c| (s, c)));
     let Some((mut source, mut before)) = first else {
         gate.wait.store(false, Ordering::Relaxed);
@@ -183,7 +353,12 @@ fn watch(gate: &Gate) {
     let (mut at, mut judge, mut ran) = (Instant::now(), Judge::default(), PROGRAMS.seen());
     let mut elsewhere = ELSEWHERE.seen();
     loop {
-        std::thread::sleep(if judge.idle { STEP } else { STEP_WAITING });
+        let step = if judge.idle { STEP } else { STEP_WAITING };
+        let until = Instant::now() + step;
+        while Instant::now() < until {
+            std::thread::sleep(STEP.min(until.saturating_duration_since(Instant::now())));
+            gate.look_by_hand();
+        }
         // Not read this once: the next look is over a longer time.
         let Some(now) = source.now() else { continue };
         let (programs, away) = (PROGRAMS.since(&mut ran), ELSEWHERE.since(&mut elsewhere));
@@ -243,28 +418,33 @@ pub(crate) fn server_works() -> Run {
 }
 
 thread_local! {
-    /// The gate the work on this thread gives way to.
-    static WORK: RefCell<Option<Arc<Gate>>> = const { RefCell::new(None) };
+    /// The gate the work on this thread gives way to, and whether only to a pause by hand.
+    static WORK: RefCell<Option<(Arc<Gate>, bool)>> = const { RefCell::new(None) };
     static CUT: Cell<bool> = const { Cell::new(false) };
 }
 
 /// `f` as work of the backlog, which gives way when `gate` says wait: a program `tools::wait`
 /// waits for is ended (`cut_short`), a checksum holds on where it is (`give_way`).
 pub(crate) fn backlog<T>(gate: &Arc<Gate>, f: impl FnOnce() -> T) -> T {
-    struct Reset(Option<Arc<Gate>>);
+    yielding(gate, false, f)
+}
+
+/// `backlog`, or for what was just saved and *Read now*, giving way only to a pause by hand.
+pub(crate) fn yielding<T>(gate: &Arc<Gate>, only_by_hand: bool, f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<(Arc<Gate>, bool)>);
     impl Drop for Reset {
         fn drop(&mut self) {
             WORK.with(|w| *w.borrow_mut() = self.0.take());
         }
     }
-    let _reset = Reset(WORK.with(|w| w.borrow_mut().replace(gate.clone())));
+    let _reset = Reset(WORK.with(|w| w.borrow_mut().replace((gate.clone(), only_by_hand))));
     f()
 }
 
 /// Whether the program this thread waits for is to end now: the machine is no longer idle.
 /// Noted, for `was_cut_short`.
 pub(crate) fn cut_short() -> bool {
-    let cut = WORK.with(|w| w.borrow().as_ref().is_some_and(|g| g.waits()));
+    let cut = WORK.with(|w| w.borrow().as_ref().is_some_and(|(g, hand)| if *hand { g.by_hand() } else { g.waits() }));
     if cut {
         CUT.with(|c| c.set(true));
     }
@@ -278,9 +458,17 @@ pub(crate) fn was_cut_short() -> bool {
 
 /// Holds this thread's work while its gate says wait, or hold still; not once `stop` is set.
 pub(crate) fn give_way(stop: &AtomicBool) {
-    let Some(gate) = WORK.with(|w| w.borrow().clone()) else { return };
-    while (gate.waits() || gate.holds_still()) && !stop.load(Ordering::Relaxed) {
+    let Some((gate, hand)) = WORK.with(|w| w.borrow().clone()) else { return };
+    while (gate.by_hand() || !hand && (gate.waits() || gate.holds_still())) && !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// `f` in `low` when this thread's work is the backlog's, which it then is there too.
+pub(crate) fn low_backlog<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    match WORK.with(|w| w.borrow().clone()) {
+        Some((gate, by_hand)) => low(|| yielding(&gate, by_hand, f)),
+        None => f(),
     }
 }
 

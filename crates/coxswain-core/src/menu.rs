@@ -241,7 +241,7 @@ impl Action {
             // Show keys as they arrive too, where it crowds no file's menu.
             SwapPanels | SameDir | TogglePanels | KeyTest => n == 0,
             // What Coxswain can do, and Settings, from any menu.
-            Features | Settings => true,
+            Features | Settings | PauseReading => true,
             // Where letters jump to names, the command line is a key away.
             CommandLine => s.jump,
             _ => false,

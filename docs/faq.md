@@ -97,7 +97,8 @@ The questions people ask most, with a short answer and a link to the full one. E
 
 ## Search
 
-- **Why doesn't a file I just saved show up in text search?** It is read within seconds, unless it is outside the folders read, too large, the laptop is on battery, or the helper still has a backlog. [Answer](search/text.md#why-doesnt-a-file-i-just-saved-show-up-in-text-search)
+- **Will the search helper disturb a benchmark?** No: one busy processor core makes it wait. `coxswain --reading pause 2h` before and `coxswain --reading resume` after make sure. [Answer](search/idle-reading.md#will-it-disturb-a-benchmark)
+- **Why doesn't a file I just saved show up in text search?** It is read within seconds (a minute or so on a busy machine), unless it is outside the folders read, too large, the laptop is on battery, reading is paused by hand, or the helper still has a backlog. [Answer](search/text.md#why-doesnt-a-file-i-just-saved-show-up-in-text-search)
 - **How do I search only this folder?** Press Ctrl+F (or Alt+F7) again inside Find, or click *In <folder>* beside the field (desktop app): the lit button (`[ everywhere | in rocket ]` in the terminal app) moves, for names, words, meaning and Ask. [Answer](search/find-file.md#how-do-i-search-only-this-folder)
 - **How do I search names only?** Tab once in Find, to the *Names* kind; a query with name syntax (`*.pdf`, `ext:md`) shows names only by itself. [Answer](search/find-file.md#how-do-i-search-names-only)
 - **The setup guide's download button seemed to do nothing.** Before 2.1.1 the page hid the built-in model's progress and errors; now it shows the percentage, then *Search by meaning is on*, or the error in red. [Answer](search/setup.md#i-pressed-the-download-button-and-nothing-seemed-to-happen-why)
