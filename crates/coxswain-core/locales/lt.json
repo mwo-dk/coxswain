@@ -6068,6 +6068,7 @@
  "sql.no_limit": "SQL čia negali veikti: šioje sistemoje užklausos atminties apriboti negalima",
  "sql.one_statement": "Vienas sakinys vienu metu: viena užklausa, po jos ; nieko",
  "sql.only_select": "Vykdyti galima tik skaitančią užklausą: SELECT, FROM, DESCRIBE, SUMMARIZE arba PIVOT. COPY, SET, CREATE ir panašios atmetamos.",
+ "err.odd_path": "Šio kelio negalima perduoti tokio, koks yra: kai kurie jo simboliai pakeliui pasikeistų ir būtų skaitomas kitas failas. Pervadinkite jį arba naudokite kopiją.",
  "sql.odd_name": "SQL negali atidaryti failo, kurio kelias nėra tinkamas UTF-8: DuckDB ieškotų kito pavadinimo. Pervadinkite jį arba užklauskite kopijos.",
  "setting.ask_url": "Pokalbių serveris",
  "setting.ask_url.hint": "Tik kalbančio serverio adresas (Basalt, Strata, llama.cpp …), kai jis nekuria vektorių. Tuščia: Klausti naudoja aukščiau nurodytą serverį. Paieška pagal prasmę išlaiko savo vektorius; nė vienas nekuriamas iš naujo.",

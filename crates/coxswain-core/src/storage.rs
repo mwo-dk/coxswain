@@ -46,7 +46,11 @@ const PEEK_KEEP: usize = 32;
 /// tests a few seconds, as one test waits for it, but as long as in use on a slow test machine
 /// (the BSD and illumos VMs), where a busy test server's answer can take longer (#1743).
 fn idle() -> Duration {
-    if cfg!(test) && !crate::slow_test_machine() { Duration::from_secs(5) } else { Duration::from_secs(30) }
+    #[cfg(test)]
+    if !crate::slow_test_machine() {
+        return Duration::from_secs(5);
+    }
+    Duration::from_secs(30)
 }
 /// The most characters of a store's own message shown on the status line.
 const MAX_MESSAGE: usize = 200;

@@ -335,6 +335,8 @@ jobs:
     needs: version
     if: needs.version.outputs.nix == 'true'
     uses: ./.github/workflows/nix.yml
+    with:
+      linux_only: true # Apple silicon's Nix runs nightly (nixpkgs has no Intel Mac any more)
   test-preview-speed:
     name: Preview speed
     needs: version
@@ -1097,7 +1099,7 @@ jobs:
         include:
           - { sys: netbsd, target: x86_64-unknown-netbsd, service: packaging/netbsd/coxswain_index }
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180 # with SQL (DuckDB) over 80 min on 28 Dec, 39 without it on 25 Dec; a job stopped here costs the whole release
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps: &unix-steps

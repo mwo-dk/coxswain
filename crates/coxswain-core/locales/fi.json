@@ -5974,6 +5974,7 @@
  "sql.no_limit": "SQL ei voi toimia täällä: kyselyn muistia ei voi rajoittaa tässä järjestelmässä",
  "sql.one_statement": "Yksi lause kerrallaan: yksi kysely, eikä mitään sen ; jälkeen",
  "sql.only_select": "Vain lukeva kysely voi toimia: SELECT, FROM, DESCRIBE, SUMMARIZE tai PIVOT. COPY, SET, CREATE ja vastaavat torjutaan.",
+ "err.odd_path": "Tätä polkua ei voi välittää sellaisenaan: jotkin sen merkit muuttuisivat matkalla, ja toinen tiedosto luettaisiin. Nimeä se uudelleen tai käytä kopiota.",
  "sql.odd_name": "SQL ei voi avata tiedostoa, jonka polku ei ole kelvollista UTF-8:aa: DuckDB etsisi toista nimeä. Nimeä se uudelleen tai kysy kopiolta.",
  "setting.ask_url": "Chat-palvelin",
  "setting.ask_url.hint": "Pelkästään keskusteleva palvelin (Basalt, Strata, llama.cpp …), kun se ei tee vektoreita. Tyhjä: Kysy käyttää yllä olevaa palvelinta. Merkitykseen perustuva haku pitää omat vektorinsa; mitään ei tehdä uudelleen.",
