@@ -69,15 +69,19 @@ ClamAV's virus database is fetched from ClamAV's server, `database.clamav.net`.
 | Nothing read | Never *No viruses found*: the dialog says *Nothing was scanned, so nothing can be said about viruses*, with why (the files it could not read, or *there are no files in it* for an empty folder or one of links only) | The same |
 | Found | The files marked in the panel (those in it), and the dialog *Found by ClamAV*: a row a file, with its path, what was found and a list *Leave it* / *Bin* / *Quarantine*; under it the database's date, the quarantine folder, and what was not read | The same, as a box: the choice, what was found, the path (from the panel's folder); **N**, **B**, **Q** set the choice |
 | Stopped | *Stopped: nothing was changed* | The same |
-| Failed | *The virus scan failed* with ClamAV's last lines | The same |
+| Failed | *The virus scan failed* with ClamAV's last lines; also when ClamAV's answer does not add up (nothing said of a file on the list, or a line about a file that is not on it), never *No viruses found* | The same |
 
 Files only in the cloud (an online-only OneDrive or Dropbox file) are not downloaded to be
 scanned: the dialog counts them under *Not scanned*. Links found inside a folder are not
 followed, and pipes and devices are left out; a file or folder you marked that is itself a link
 (a `Downloads` that points to another disk) is scanned as what it points to, and what is found
 is named by that real path. A file ClamAV could not read (*Access denied*) is not counted as
-scanned: the dialog lists it under *Could not be read*. A name with a line break in it is scanned like any other (up to a hundred
-of them a scan).
+scanned: the dialog lists it under *Could not be read*, and so it does a file that ClamAV said
+nothing of because it went away meanwhile, and a folder that may not be opened. A name with a
+line break in it, or a path of more than 1,000 bytes, is scanned like any other (up to a hundred
+of them a scan). One that also holds bytes that are no valid text, or a Windows line ending, is
+not scanned and is listed there too: the container would get another file for it. A folder to scan
+with such a name, or inside one, is refused, with the same reason.
 
 ## What it needs
 

@@ -13,7 +13,7 @@
 //! What Tika says is someone else's file's text: kept to `MAX_TEXT`, tidied like every
 //! reader's, and passed to Ask only through the store's passages, as any other text is.
 
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -394,36 +394,18 @@ enum Asked {
 /// `MAX_TEXT` of it.
 fn ask(t: &Tika, request: &[u8]) -> Asked {
     let mut c: Command = crate::tools::command(&t.rt);
-    crate::tools::own_group(&mut c).args(["exec", "-i", &t.name, "bash", "-c", ASK])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let Ok(mut child) = c.spawn() else { return Asked::Unreached };
-    let mut stdin = child.stdin.take().unwrap();
-    let body = request.to_vec();
+    c.args(["exec", "-i", &t.name, "bash", "-c", ASK]);
     // Written while the answer is read: neither pipe fills and holds the other up.
-    let writer = std::thread::spawn(move || {
-        let _ = stdin.write_all(&body);
-    });
-    let mut stdout = child.stdout.take().unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut v = vec![];
-        let _ = (&mut stdout)
-            .take(super::MAX_TEXT as u64 + 64 * 1024)
-            .read_to_end(&mut v);
-        let _ = std::io::copy(&mut stdout, &mut std::io::sink());
-        v
-    });
-    let status = crate::tools::wait(&mut child, TIMEOUT);
-    let _ = writer.join();
-    let answer = reader.join().unwrap_or_default();
-    match status {
-        Err(_) => Asked::TooLong,
-        Ok(_) => match parse(&answer) {
-            Some((true, text)) => Asked::Text((!text.trim().is_empty()).then_some(text)),
-            Some((false, _)) => Asked::Refused,
-            None => Asked::Unreached,
-        },
+    let run = crate::tools::Run::new(c).input(request.to_vec()).keep(super::MAX_TEXT as u64 + 64 * 1024).within(TIMEOUT);
+    let Ok(f) = run.run() else { return Asked::Unreached };
+    if f.status().is_none() {
+        crate::tools::note_too_long();
+        return Asked::TooLong;
+    }
+    match parse(&f.out) {
+        Some((true, text)) => Asked::Text((!text.trim().is_empty()).then_some(text)),
+        Some((false, _)) => Asked::Refused,
+        None => Asked::Unreached,
     }
 }
 

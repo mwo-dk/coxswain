@@ -106,8 +106,8 @@ See [Changing keys](../customise/keys.md).
 
 The same keys, with three differences: **Enter** runs programs itself; **Alt+F1** and
 **Alt+F2** open a list (*Type a path…* first) instead of a path bar; and there is no **Ctrl+L**, no path bar
-to click, no history (**Alt+Left**) and no sidebar, because the terminal app has one folder
-per panel and no tabs. Like the desktop app it follows changes on disk by itself: a file another
+to click and no sidebar. Each tab has its history there too (**Alt+Left**, **Alt+Right**:
+[Tabs and panes](tabs-and-panes.md)). Like the desktop app it follows changes on disk by itself: a file another
 program writes, copies in or deletes shows or goes within a second (see the questions); it also
 reads its panels again after its own operations, after a command, and on **Ctrl+R**.
 

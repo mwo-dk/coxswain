@@ -181,8 +181,9 @@ The same two panels, command line and F-key bar, drawn in text. What differs:
   the bin), as in NC
   ([Folder sizes](folder-sizes.md)).
 - Sizes are plain bytes up to 100,000,000; above that they are shown as `95M`, `12G`.
-- No tabs, sidebar or preview pane: a terminal has no room for them, and the F3 viewer and F4
-  editor take their place ([View and edit](../commands/view-and-edit.md)).
+- No sidebar or preview pane: a terminal has no room for them, and the F3 viewer and F4
+  editor take their place. Tabs are there: a panel gets a tab line above it once it has two
+  ([Tabs and panes](tabs-and-panes.md)) ([View and edit](../commands/view-and-edit.md)).
 - The terminal's title is set every five seconds; there is no window to own.
 
 ## Questions
