@@ -76,11 +76,15 @@ pub struct Program {
     pub entry: PathBuf,
     pub dir: PathBuf,
     file: Arc<std::fs::File>,
-    /// The entry as it was opened, where it is run by its path.
-    #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+    /// The entry as it was opened, for where it is run by its path (`by_path`).
+    #[cfg(unix)]
     opened: super::by_path::Opened,
     sandboxed: bool,
 }
+
+/// Whether a program is run by its path, as this system cannot run an open file.
+#[cfg(unix)]
+const BY_PATH: bool = !cfg!(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"));
 
 #[cfg(all(unix, not(target_os = "macos")))]
 pub(super) use std::process::Child;
@@ -108,13 +112,13 @@ impl Program {
             }
             f
         };
-        #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+        #[cfg(unix)]
         let opened = super::by_path::Opened::new(&entry, &file)?;
         Ok(Program {
             entry,
             dir,
             file: Arc::new(file),
-            #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+            #[cfg(unix)]
             opened,
             sandboxed,
         })
@@ -292,7 +296,6 @@ impl Program {
             let arg0 = std::ffi::CString::new(self.entry.file_name().unwrap_or_default().as_bytes()).map_err(std::io::Error::other)?;
             (if self.sandboxed { Some(super::sandbox::Prepared::new(&self.dir, &self.entry)?) } else { None }, arg0)
         };
-        #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
         let opened = self.opened.clone();
         #[cfg(target_os = "linux")]
         let parent = std::process::id();
@@ -320,6 +323,10 @@ impl Program {
                     let sig: libc::c_int = libc::SIGKILL;
                     libc::procctl(libc::P_PID, 0, libc::PROC_PDEATHSIG_CTL, (&raw const sig).cast_mut().cast());
                 }
+                // The file whose hash was checked, as near to its start as it can be asked.
+                if BY_PATH {
+                    opened.still()?;
+                }
                 // The file whose hash was checked, not whatever its path names by now; open in
                 // the program, so a `#!` script's interpreter can read it as /dev/fd/n.
                 #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))]
@@ -345,9 +352,6 @@ impl Program {
                     fexecve(fd, argv.as_ptr(), envp.as_ptr());
                     return Err(std::io::Error::last_os_error());
                 }
-                // The file whose hash was checked, as near to its start as it can be asked.
-                #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
-                opened.still()?;
                 #[cfg(target_os = "openbsd")]
                 if let Some(s) = &sandbox {
                     return Err(s.exec(&arg0));
@@ -356,22 +360,18 @@ impl Program {
                 Ok(())
             });
         }
-        let child = spawn(c);
-        #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
-        let child = child.map_err(super::by_path::said);
-        let mut child = child?;
-        // Its exec is done (on macOS in the sandbox, its helper's): swapped in between, it ends
-        // before it is handed anything.
-        #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
-        if let Err(e) = self.opened.still() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(super::by_path::said(e));
-        }
+        let mut child = spawn(c).map_err(super::by_path::said)?;
         let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         // In the sandbox, through its helper (`sandbox::macos`).
         #[cfg(target_os = "macos")]
         let mut child = Child::new(child, self.sandboxed);
+        // Its exec is done (on macOS in the sandbox, its helper's): swapped in between, it ends
+        // before it is handed anything.
+        if BY_PATH && let Err(e) = self.opened.still() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(super::by_path::said(e));
+        }
         match pipes {
             (Some(i), Some(o), Some(e)) => Ok((child, i, o, e)),
             _ => {
@@ -1798,7 +1798,7 @@ mod tests {
             let seen = kind == "threads" || kind.starts_with("shm-") && kind != "shm-locks";
             match got {
                 Err(PE::Capped(m)) if m == Error::OutOfMemory.to_string() => {}
-                Err(PE::Failed(m)) if !seen && m.contains(": 4") => {}
+                Err(PE::Capped(m)) if !seen && m.contains(": 4)") => {}
                 got => panic!("{kind}: {got:?}"),
             }
         }

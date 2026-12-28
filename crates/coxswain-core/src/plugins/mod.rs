@@ -35,7 +35,7 @@ mod wasi_interp;
 #[cfg(wasmtime)]
 mod wasm;
 pub mod program;
-#[cfg(all(unix, any(test, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos")))))]
+#[cfg(unix)]
 mod by_path;
 pub mod sandbox;
 mod watched;
