@@ -987,7 +987,7 @@
  "dupes.min_size": "忽略小於此大小的檔案",
  "dupes.none": "找不到重複檔案。",
  "dupes.phase.done": "完成",
- "dupes.phase.head": "比對前 16 KB",
+ "dupes.phase.head": "比對開頭與結尾各 16 KB",
  "dupes.phase.listing": "正在查看檔案",
  "dupes.phase.whole": "比對完整檔案",
  "dupes.progress": {

@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Bestanden negeren kleiner dan",
  "dupes.none": "Geen duplicaten gevonden.",
  "dupes.phase.done": "Klaar",
- "dupes.phase.head": "Eerste 16 KB vergelijken",
+ "dupes.phase.head": "Eerste en laatste 16 KB vergelijken",
  "dupes.phase.listing": "Bestanden bekijken",
  "dupes.phase.whole": "Hele bestanden vergelijken",
  "dupes.progress": {

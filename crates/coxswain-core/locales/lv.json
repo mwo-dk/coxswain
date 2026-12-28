@@ -1084,7 +1084,7 @@
  "dupes.min_size": "Ignorēt failus, mazākus par",
  "dupes.none": "Dublikāti nav atrasti.",
  "dupes.phase.done": "Gatavs",
- "dupes.phase.head": "Salīdzina pirmos 16 KB",
+ "dupes.phase.head": "Salīdzina pirmos un pēdējos 16 KB",
  "dupes.phase.listing": "Apskata failus",
  "dupes.phase.whole": "Salīdzina veselus failus",
  "dupes.progress": {

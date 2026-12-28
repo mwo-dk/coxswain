@@ -1050,7 +1050,7 @@
  "dupes.min_size": "გამოტოვდეს ფაილები, რომლებიც ნაკლებია:",
  "dupes.none": "დუბლიკატები ვერ მოიძებნა.",
  "dupes.phase.done": "დასრულდა",
- "dupes.phase.head": "პირველი 16 KB-ის შედარება",
+ "dupes.phase.head": "პირველი და ბოლო 16 KB-ის შედარება",
  "dupes.phase.listing": "ფაილების დათვალიერება",
  "dupes.phase.whole": "მთლიანი ფაილების შედარება",
  "dupes.progress": {

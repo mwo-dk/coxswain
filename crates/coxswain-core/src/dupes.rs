@@ -2,7 +2,8 @@
 //!
 //! Only files that can match are ever read:
 //! 1. Walk the roots in parallel and group files by size; a unique size has no duplicate.
-//! 2. Hash the first 16 KB of each remaining file with BLAKE3; most false candidates split here.
+//! 2. Hash the first and last 16 KB of each remaining file with BLAKE3; most false candidates split
+//!    here.
 //! 3. Hash the rest of the survivors in full (BLAKE3 uses SIMD: AVX2/AVX-512 on x86, NEON on ARM).
 //!
 //! Hardlinks to one file are not duplicates (they share the space) and are counted once.
@@ -14,7 +15,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -80,7 +81,7 @@ pub struct Report {
 /// What the scan is doing, for a progress bar. Updated from worker threads.
 #[derive(Default)]
 pub struct Progress {
-    /// 0 walking, 1 hashing the first 16 KB, 2 hashing in full, 3 done.
+    /// 0 walking, 1 hashing the first and last 16 KB, 2 hashing in full, 3 done.
     pub phase: AtomicU64,
     pub files: AtomicU64,
     pub done: AtomicU64,
@@ -190,6 +191,17 @@ pub(crate) fn hash_file(
     Ok(h.finalize())
 }
 
+/// BLAKE3 of the first and of the last `HEAD` bytes of a file of `size`, more than `HEAD`.
+fn hash_ends(path: &Path, size: u64, cancel: &AtomicBool, read: &AtomicU64) -> io::Result<[blake3::Hash; 2]> {
+    let head = hash_file(path, Some(HEAD), cancel, Some(read))?;
+    let mut f = fs::File::open(path)?;
+    f.seek(io::SeekFrom::Start(size - HEAD as u64))?;
+    let mut tail = vec![];
+    f.take(HEAD as u64).read_to_end(&mut tail)?;
+    read.fetch_add(tail.len() as u64, Ordering::Relaxed);
+    Ok([head, blake3::hash(&tail)])
+}
+
 /// Whether a hash read now may be kept for a file of this date (whole seconds). One written
 /// again within the same second keeps that date: its hash is kept only once that second is
 /// over, so a later change always shows in the date (two seconds, for disks that keep two).
@@ -219,6 +231,10 @@ fn split<K: std::hash::Hash + Eq + Send>(
 }
 
 pub fn scan(opts: &Options, p: &Progress) -> Report {
+    scan_with(Store::path().and_then(|path| Store::open(&path).ok()), opts, p)
+}
+
+fn scan_with(store: Option<Store>, opts: &Options, p: &Progress) -> Report {
     // A root inside another (or the same, by another path) is walked once: a file listed twice
     // would be its own duplicate, and deleting "the other copy" would delete the only one.
     // Compared as the system resolves them (links, case on Windows), kept as given.
@@ -260,43 +276,34 @@ pub fn scan(opts: &Options, p: &Progress) -> Report {
     }
     let candidates: Vec<Vec<Found>> = by_size.into_values().filter(|v| v.len() > 1).collect();
 
-    // Groups whose every file the store has hashed need no full read.
-    let store = Store::path().and_then(|path| Store::open(&path).ok());
-    let stored = |f: &Found| {
-        store
-            .as_ref()
-            .and_then(|s| s.hash(&f.path, f.size, f.modified))
-    };
-    let (known, unknown): (Vec<_>, Vec<_>) = candidates
-        .into_iter()
-        .partition(|g| g.iter().all(|f| stored(f).is_some()));
     // The store's key is path, size and date in whole seconds: a file rewritten at its size with
-    // its date kept would still match. So the first bytes of each stored member are read and
-    // compared (a few KB each, not the files), before a group is reported on the store's word.
+    // its date kept still matches. So a stored hash never stands alone: a file that fits in
+    // `HEAD` is always read in full, a larger one has both its ends read and compared first.
+    // shortcut: a change in the middle only, size and date kept, is not seen; read every
+    // candidate in full if that is ever met.
+    let stored = |f: &Found| {
+        (f.size > HEAD as u64)
+            .then(|| store.as_ref()?.hash(&f.path, f.size, f.modified))
+            .flatten()
+    };
+
+    // Hashes of the ends (none for files that fit in the head: their full hash comes next).
     p.phase.store(1, Ordering::Relaxed);
     p.total.store(
-        known.iter().chain(&unknown).map(|g| g.len() as u64).sum(),
+        candidates.iter().map(|g| g.len() as u64).sum(),
         Ordering::Relaxed,
     );
     p.done.store(0, Ordering::Relaxed);
-    let mut candidates = split(known, |f| {
+    let candidates = split(candidates, |f| {
         p.done.fetch_add(1, Ordering::Relaxed);
-        hash_file(&f.path, Some(HEAD), &p.cancel, Some(&p.bytes))
-            .ok()
-            .map(|h| *h.as_bytes())
-    });
-
-    // Head hashes (skipped for files that fit in the head: their full hash comes next anyway).
-    candidates.extend(split(unknown, |f| {
-        p.done.fetch_add(1, Ordering::Relaxed);
-        if f.size as usize <= HEAD {
-            Some(*blake3::hash(&[]).as_bytes())
+        if f.size <= HEAD as u64 {
+            Some([blake3::hash(&[]); 2].map(|h| *h.as_bytes()))
         } else {
-            hash_file(&f.path, Some(HEAD), &p.cancel, Some(&p.bytes))
+            hash_ends(&f.path, f.size, &p.cancel, &p.bytes)
                 .ok()
-                .map(|h| *h.as_bytes())
+                .map(|h| h.map(|h| *h.as_bytes()))
         }
-    }));
+    });
 
     // Full hashes, from the store where the file has not changed.
     p.phase.store(2, Ordering::Relaxed);
@@ -623,6 +630,34 @@ mod tests {
         assert!(r.folders.is_empty(), "{:?}", r.folders);
         assert_eq!(r.groups.len(), 1, "the files are still duplicates");
         fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A file rewritten at its size with its date kept still has its old hash in the store.
+    #[test]
+    fn a_stale_stored_hash_alone_makes_no_duplicate() {
+        let d = crate::fs::Scratch::named("dupes-stale");
+        let dir = d.join("files");
+        fs::create_dir(&dir).unwrap();
+        let mut big = vec![7u8; 3 * HEAD];
+        let stale = blake3::hash(&big).to_hex().to_string();
+        fs::write(dir.join("big-a"), &big).unwrap();
+        // Changed at its very end only, as a tagger that keeps the date would.
+        *big.last_mut().unwrap() = 8;
+        fs::write(dir.join("big-b"), &big).unwrap();
+        fs::write(dir.join("small-a"), "old!").unwrap();
+        fs::write(dir.join("small-b"), "new!").unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        let row = |name: &str, hash: &str| {
+            let path = dir.join(name);
+            let m = fs::metadata(&path).unwrap();
+            (path, m.len(), crate::fs::secs(m.modified()).unwrap(), hash.to_string())
+        };
+        let new = blake3::hash(b"new!").to_hex().to_string();
+        // Only one of the small pair is stored.
+        store.put_hashes(&[row("big-a", &stale), row("big-b", &stale), row("small-a", &new)]).unwrap();
+        let opts = Options { roots: vec![dir], ..Default::default() };
+        let report = scan_with(Some(store), &opts, &Progress::default());
+        assert!(report.groups.is_empty(), "{:?}", report.groups);
     }
 
     /// One big group is split by the key, each file's key made once.

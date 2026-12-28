@@ -305,9 +305,9 @@ fn inside(dir: &Path, name: &str) -> Option<PathBuf> {
     rel.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)).then(|| dir.join(rel))
 }
 
-/// The most a list of sums may hold: a file of the right name but another kind (a disk image)
-/// is refused, never read into memory.
-const MAX_LIST: u64 = 16 << 20;
+/// The most a list of sums may hold (about a million files): a file of the right name but
+/// another kind (a disk image) is refused, never read into memory.
+const MAX_LIST: u64 = 128 << 20;
 
 /// Check every file a list names against its sum. A stopped run gives what it checked so far,
 /// with `true`.

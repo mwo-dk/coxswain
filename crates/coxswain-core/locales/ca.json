@@ -1084,7 +1084,7 @@
  "dupes.min_size": "Ignora els fitxers de menys de",
  "dupes.none": "No s'ha trobat cap duplicat.",
  "dupes.phase.done": "Fet",
- "dupes.phase.head": "S'estan comparant els primers 16 KB",
+ "dupes.phase.head": "S'estan comparant els primers i els últims 16 KB",
  "dupes.phase.listing": "S'estan examinant els fitxers",
  "dupes.phase.whole": "S'estan comparant els fitxers sencers",
  "dupes.progress": {

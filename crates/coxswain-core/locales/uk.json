@@ -1118,7 +1118,7 @@
  "dupes.min_size": "Пропускати файли, менші за",
  "dupes.none": "Дублікатів не знайдено.",
  "dupes.phase.done": "Готово",
- "dupes.phase.head": "Порівняння перших 16 КБ",
+ "dupes.phase.head": "Порівняння перших і останніх 16 КБ",
  "dupes.phase.listing": "Перегляд файлів",
  "dupes.phase.whole": "Порівняння цілих файлів",
  "dupes.progress": {

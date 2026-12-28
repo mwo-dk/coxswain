@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Eira faile, mis on väiksemad kui",
  "dupes.none": "Duplikaate ei leitud.",
  "dupes.phase.done": "Valmis",
- "dupes.phase.head": "Esimeste 16 KB võrdlemine",
+ "dupes.phase.head": "Esimese ja viimase 16 KB võrdlemine",
  "dupes.phase.listing": "Failide läbivaatamine",
  "dupes.phase.whole": "Tervete failide võrdlemine",
  "dupes.progress": {

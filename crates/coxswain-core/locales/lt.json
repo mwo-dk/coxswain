@@ -1084,7 +1084,7 @@
  "dupes.min_size": "Nepaisyti failų, mažesnių nei",
  "dupes.none": "Dublikatų nerasta.",
  "dupes.phase.done": "Baigta",
- "dupes.phase.head": "Lyginami pirmi 16 KB",
+ "dupes.phase.head": "Lyginami pirmi ir paskutiniai 16 KB",
  "dupes.phase.listing": "Peržiūrimi failai",
  "dupes.phase.whole": "Lyginami visi failai",
  "dupes.progress": {

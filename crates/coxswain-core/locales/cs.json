@@ -1084,7 +1084,7 @@
  "dupes.min_size": "Ignorovat soubory pod",
  "dupes.none": "Nenalezeny žádné duplikáty.",
  "dupes.phase.done": "Hotovo",
- "dupes.phase.head": "Porovnávají se první 16 KB",
+ "dupes.phase.head": "Porovnává se prvních a posledních 16 KB",
  "dupes.phase.listing": "Procházejí se soubory",
  "dupes.phase.whole": "Porovnávají se celé soubory",
  "dupes.progress": {

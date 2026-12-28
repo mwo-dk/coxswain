@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Ohita tiedostot, jotka ovat alle",
  "dupes.none": "Kaksoiskappaleita ei löytynyt.",
  "dupes.phase.done": "Valmis",
- "dupes.phase.head": "Verrataan ensimmäisiä 16 kt",
+ "dupes.phase.head": "Verrataan ensimmäisiä ja viimeisiä 16 kt",
  "dupes.phase.listing": "Käydään tiedostoja läpi",
  "dupes.phase.whole": "Verrataan kokonaisia tiedostoja",
  "dupes.progress": {

@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Ignorer filer under",
  "dupes.none": "Ingen dubletter fundet.",
  "dupes.phase.done": "Færdig",
- "dupes.phase.head": "Sammenligner de første 16 KB",
+ "dupes.phase.head": "Sammenligner de første og sidste 16 KB",
  "dupes.phase.listing": "Gennemgår filer",
  "dupes.phase.whole": "Sammenligner hele filer",
  "dupes.progress": {

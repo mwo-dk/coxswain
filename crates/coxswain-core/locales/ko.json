@@ -1016,7 +1016,7 @@
  "dupes.min_size": "다음보다 작은 파일 무시",
  "dupes.none": "중복 파일이 없습니다.",
  "dupes.phase.done": "완료",
- "dupes.phase.head": "처음 16 KB 비교 중",
+ "dupes.phase.head": "처음과 끝 16 KB 비교 중",
  "dupes.phase.listing": "파일 살펴보는 중",
  "dupes.phase.whole": "파일 전체 비교 중",
  "dupes.progress": {

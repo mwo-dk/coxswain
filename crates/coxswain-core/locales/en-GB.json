@@ -1020,7 +1020,7 @@
  "dupes.min_size": "Ignore files under",
  "dupes.none": "No duplicates found.",
  "dupes.phase.done": "Done",
- "dupes.phase.head": "Comparing the first 16 KB",
+ "dupes.phase.head": "Comparing the first and last 16 KB",
  "dupes.phase.listing": "Looking at files",
  "dupes.phase.whole": "Comparing whole files",
  "dupes.progress": {

@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Անտեսել ֆայլերը, որոնք փոքր են:",
  "dupes.none": "Կրկնօրինակներ չեն գտնվել։",
  "dupes.phase.done": "Պատրաստ է",
- "dupes.phase.head": "Համեմատվում են առաջին 16 ԿԲ-ները",
+ "dupes.phase.head": "Համեմատվում են առաջին և վերջին 16 ԿԲ-ները",
  "dupes.phase.listing": "Ֆայլերը դիտարկվում են",
  "dupes.phase.whole": "Համեմատվում են ամբողջական ֆայլերը",
  "dupes.progress": {

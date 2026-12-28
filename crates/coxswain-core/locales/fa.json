@@ -1050,7 +1050,7 @@
  "dupes.min_size": "نادیده گرفتن فایل‌های کوچک‌تر از",
  "dupes.none": "هیچ فایل تکراری‌ای یافت نشد.",
  "dupes.phase.done": "انجام شد",
- "dupes.phase.head": "مقایسه‌ی ۱۶ KB نخست",
+ "dupes.phase.head": "مقایسه‌ی ۱۶ KB نخست و پایانی",
  "dupes.phase.listing": "بررسی فایل‌ها",
  "dupes.phase.whole": "مقایسه‌ی کل فایل‌ها",
  "dupes.progress": {

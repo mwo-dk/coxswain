@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Ez ikusi hau baino txikiagoak",
  "dupes.none": "Ez da bikoizturik aurkitu.",
  "dupes.phase.done": "Eginda",
- "dupes.phase.head": "Lehen 16 KBak konparatzen",
+ "dupes.phase.head": "Lehen eta azken 16 KBak konparatzen",
  "dupes.phase.listing": "Fitxategiak aztertzen",
  "dupes.phase.whole": "Fitxategi osoak konparatzen",
  "dupes.progress": {

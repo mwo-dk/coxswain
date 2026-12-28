@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Παράβλεψη αρχείων κάτω από",
  "dupes.none": "Δεν βρέθηκαν διπλότυπα.",
  "dupes.phase.done": "Ολοκληρώθηκε",
- "dupes.phase.head": "Σύγκριση των πρώτων 16 KB",
+ "dupes.phase.head": "Σύγκριση των πρώτων και των τελευταίων 16 KB",
  "dupes.phase.listing": "Εξέταση αρχείων",
  "dupes.phase.whole": "Σύγκριση ολόκληρων αρχείων",
  "dupes.progress": {

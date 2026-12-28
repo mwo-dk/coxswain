@@ -1016,7 +1016,7 @@
  "dupes.min_size": "次のサイズ未満は無視",
  "dupes.none": "重複は見つかりませんでした。",
  "dupes.phase.done": "完了",
- "dupes.phase.head": "先頭 16 KB を比較中",
+ "dupes.phase.head": "先頭と末尾の 16 KB を比較中",
  "dupes.phase.listing": "ファイルを確認中",
  "dupes.phase.whole": "ファイル全体を比較中",
  "dupes.progress": {

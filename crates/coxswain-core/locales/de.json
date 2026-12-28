@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Dateien ignorieren unter",
  "dupes.none": "Keine Duplikate gefunden.",
  "dupes.phase.done": "Fertig",
- "dupes.phase.head": "Die ersten 16 KB werden verglichen",
+ "dupes.phase.head": "Die ersten und letzten 16 KB werden verglichen",
  "dupes.phase.listing": "Dateien werden erfasst",
  "dupes.phase.whole": "Ganze Dateien werden verglichen",
  "dupes.progress": {

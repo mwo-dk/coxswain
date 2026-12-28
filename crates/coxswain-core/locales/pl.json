@@ -1118,7 +1118,7 @@
  "dupes.min_size": "Pomiń pliki mniejsze niż",
  "dupes.none": "Nie znaleziono duplikatów.",
  "dupes.phase.done": "Gotowe",
- "dupes.phase.head": "Porównywanie pierwszych 16 KB",
+ "dupes.phase.head": "Porównywanie pierwszych i ostatnich 16 KB",
  "dupes.phase.listing": "Przeglądanie plików",
  "dupes.phase.whole": "Porównywanie całych plików",
  "dupes.progress": {

@@ -1084,7 +1084,7 @@
  "dupes.min_size": "התעלמות מקבצים קטנים מ־",
  "dupes.none": "לא נמצאו כפילויות.",
  "dupes.phase.done": "הסתיים",
- "dupes.phase.head": "השוואת 16 KB הראשונים",
+ "dupes.phase.head": "השוואת 16 KB הראשונים והאחרונים",
  "dupes.phase.listing": "סריקת קבצים",
  "dupes.phase.whole": "השוואת קבצים שלמים",
  "dupes.progress": {

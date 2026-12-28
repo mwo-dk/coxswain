@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Ignorer filer under",
  "dupes.none": "Fann ingen duplikat.",
  "dupes.phase.done": "Ferdig",
- "dupes.phase.head": "Samanliknar dei første 16 KB",
+ "dupes.phase.head": "Samanliknar dei første og siste 16 KB",
  "dupes.phase.listing": "Ser gjennom filer",
  "dupes.phase.whole": "Samanliknar heile filer",
  "dupes.progress": {
