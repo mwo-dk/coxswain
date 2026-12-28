@@ -22,6 +22,7 @@ pub mod chess;
 #[path = "off/chess.rs"]
 pub mod chess;
 pub mod bsd;
+mod busy;
 pub mod chat;
 pub mod chat_hub;
 pub mod hub_models;
@@ -54,6 +55,7 @@ pub mod find;
 pub mod flags;
 pub mod clock;
 pub mod fs;
+pub mod gentle;
 #[cfg(feature = "geodata")]
 pub mod geo;
 #[cfg(not(feature = "geodata"))]

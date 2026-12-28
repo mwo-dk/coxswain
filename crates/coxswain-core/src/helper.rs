@@ -255,6 +255,9 @@ pub struct Status {
     /// Reading waits until the machine is off its battery.
     #[serde(default)]
     pub paused: bool,
+    /// Reading waits until other programs leave the machine alone (`gentle`).
+    #[serde(default)]
+    pub idle_wait: bool,
     /// The folders read, each with where it is now (none while its disk is not plugged in)
     /// and its bytes and files.
     #[serde(default)]
@@ -557,10 +560,13 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
             None
         });
     }
+    // Its backlog gives way to the machine's other programs, as the settings ask.
+    let gate = store.as_ref().map(|s| s.gate.clone()).unwrap_or_default();
+    crate::gentle::keep(&gate, crate::gentle::Background::of(&search));
     // Apache Tika's image, when it is turned on and not pulled yet: once there, the files it
     // reads are read at once.
     if let Some(s) = store.clone() {
-        crate::extract::tika::prepare(move || s.hurry.store(true, Ordering::Relaxed));
+        crate::extract::tika::prepare(move || s.rescan.store(true, Ordering::Relaxed));
     }
     // calibre, when it can run: the books it reads are read.
     crate::ebook::prepare();
@@ -1080,6 +1086,7 @@ fn answer(
                         |s| s.error.lock().unwrap().clone(),
                     ),
                     paused: store.is_some_and(|s| s.paused.load(Ordering::Relaxed)),
+                    idle_wait: store.is_some_and(|s| s.idle_wait.load(Ordering::Relaxed)),
                     roots,
                     gone,
                     tools,

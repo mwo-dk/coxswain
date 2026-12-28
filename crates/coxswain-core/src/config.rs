@@ -1691,6 +1691,11 @@ pub struct SearchConfig {
     pub max_results: usize,
     /// Follow changes live (inotify / FSEvents / ReadDirectoryChanges). Off = hourly rebuild only.
     pub watch: bool,
+    /// When the search helper works through what is still to be read, hashed, given vectors or
+    /// transcribed: "idle" (only while other programs leave the machine alone), "gentle" (all
+    /// the time, resting as long as it works) or "full" (all the time, without rests). A file
+    /// just saved is read within a minute whichever it is (`gentle::Background`).
+    pub background: String,
     /// Keep the text of files, to search in it (Find file, Tab).
     pub text: bool,
     /// The folders whose text is kept. Empty = the home folder.
@@ -1813,6 +1818,7 @@ impl Default for SearchConfig {
             exclude: kernel_trees().iter().copied().chain(["/tmp/.X11-unix"]).map(String::from).collect(),
             max_results: 10_000,
             watch: true,
+            background: "idle".into(),
             text: true,
             text_roots: vec![],
             text_exclude: ["node_modules", "target", "build", "dist", "out", "obj", "vendor", "__pycache__", "Trash"].map(String::from).to_vec(),

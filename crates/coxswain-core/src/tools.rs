@@ -1631,8 +1631,10 @@ pub fn note_too_long() {
     TOO_LONG.with(|t| t.set(true));
 }
 
-/// Wait for `child`, ending it and what it started (`kill_tree`) when it runs past `timeout`.
+/// Wait for `child`, ending it and what it started (`kill_tree`) when it runs past `timeout`, or
+/// when it works for the search helper's backlog and that gives way (`gentle::backlog`).
 pub fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<ExitStatus> {
+    let _runs = crate::gentle::program_runs();
     let start = Instant::now();
     // Short at first: most programs here end in a few milliseconds.
     let mut nap = Duration::from_millis(1);
@@ -1647,6 +1649,11 @@ pub fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<ExitStatus>
                 std::io::ErrorKind::TimedOut,
                 "took too long",
             ));
+        }
+        // The backlog's, on a machine that is no longer idle: its file waits, unread.
+        if crate::gentle::cut_short() {
+            kill_tree(child);
+            return Err(std::io::ErrorKind::Interrupted.into());
         }
         std::thread::sleep(nap);
         nap = (nap * 2).min(Duration::from_millis(20));
@@ -1937,6 +1944,23 @@ pub fn low(program: &std::path::Path) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program that works for the backlog ends as soon as the machine is wanted, long before its
+    /// time limit, and is not taken for one that ran too long; one a user waits for goes on.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_for_the_backlog_gives_way() {
+        let gate = std::sync::Arc::new(crate::gentle::Gate::default());
+        gate.set(true);
+        let mut c = command("sh");
+        c.args(["-c", "sleep 3600"]);
+        let e = crate::gentle::backlog(&gate, || capture(c, Duration::from_secs(3600), 10)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::Interrupted);
+        assert!(crate::gentle::was_cut_short() && !took_too_long());
+        let mut c = command("sh");
+        c.args(["-c", "echo done"]);
+        assert_eq!(capture(c, Duration::from_secs(3600), 10).unwrap().stdout, b"done\n");
+    }
 
     /// A command that prints without end costs the cap's worth of bytes, not the app's memory,
     /// and is ended there (#1796).

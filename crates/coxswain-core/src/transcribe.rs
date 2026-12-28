@@ -447,6 +447,7 @@ fn watch(mut child: std::process::Child, most: Duration, stop: &dyn Fn() -> bool
     let o = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let e = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let began = Instant::now();
+    let _runs = crate::gentle::program_runs();
     let status = loop {
         // A run that ended is taken first: one ending just as the limit came is not too long.
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
@@ -613,6 +614,9 @@ pub struct Status {
     /// The host the model is downloaded from, while files wait for it.
     #[serde(default)]
     pub from: String,
+    /// Files wait because the machine is not idle. Beside `state`, whose names older apps know.
+    #[serde(default)]
+    pub idle_wait: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -690,6 +694,7 @@ pub fn status(store: &Store) -> Option<Status> {
         current: CURRENT.lock().unwrap().clone(),
         left: estimate(cfg, left_secs, rate),
         rate,
+        idle_wait: waiting > 0 && state == State::Idle && store.held(),
         state,
         pull: cfg.preview.images.get(TOOL).and_then(|i| crate::images::pulls::failure(i)),
     })
@@ -709,6 +714,13 @@ pub fn work(store: Arc<Store>, cfg: Config, stop: Arc<AtomicBool>) {
     let idle = || std::thread::sleep(Duration::from_secs(2));
     let mut ready: Option<(Engine, PathBuf)> = None;
     while !stop.load(Ordering::Relaxed) {
+        // First: waiting for an idle machine asks the store nothing.
+        if store.held() {
+            set(State::Idle);
+            *CURRENT.lock().unwrap() = None;
+            idle();
+            continue;
+        }
         let Ok(Some(next)) = store.transcript_next() else {
             set(State::Idle);
             *CURRENT.lock().unwrap() = None;
@@ -823,7 +835,7 @@ fn one_part(store: &Store, engine: &Engine, model: &Path, next: crate::store::Wa
     let pct = |done: u64| length.map_or(0, |l| ((done * 100) / l.max(1)).min(99) as u8);
     *CURRENT.lock().unwrap() = Some((path.clone(), pct(next.done)));
     let began = Instant::now();
-    let stopped = || stop.load(Ordering::Relaxed) || PAUSED.load(Ordering::Relaxed) || crate::machine::on_battery();
+    let stopped = || stop.load(Ordering::Relaxed) || PAUSED.load(Ordering::Relaxed) || crate::machine::on_battery() || store.held();
     match run(engine, model, &path, next.done, secs, &stopped) {
         Ok(None) => {}
         Ok(Some((text, came))) => {

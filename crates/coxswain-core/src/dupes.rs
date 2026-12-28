@@ -173,6 +173,7 @@ pub(crate) fn hash_file(
     let mut buf = vec![0u8; 1 << 20];
     let mut left = limit.unwrap_or(usize::MAX);
     while left > 0 {
+        crate::gentle::give_way(cancel);
         if cancel.load(Ordering::Relaxed) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
         }
