@@ -128,16 +128,18 @@ jobs:
         env:
           COXSWAIN_REAL_FILES: "1"
         run: cargo test --locked -p coxswain-core --test real_files -- --nocapture
-  # Both apps built as a release builds them, without and with the `plugins` feature (off by default
-  # until #1206), on the Macs, Windows and ARM machines, where no other job builds a release with
-  # it: the run's summary shows what it adds to each program. SQL (DuckDB), in the release files, is
-  # left out of both builds: half an hour more for the same difference. Goes when #1206 is decided.
+  # Both apps in the release profile, without and with the `plugins` feature (off by default until
+  # #1206), on the Macs, Windows and ARM machines, where no other job builds a release with it: the
+  # run's summary shows what it adds to each program. The sizes are not the release files' own:
+  # SQL (DuckDB) is left out of both builds (half an hour more), and the terminal app for ARM Linux
+  # links glibc here, not musl. Goes when #1206 is decided.
   plugin-sizes:
     name: Plugins' size, ${{ matrix.os }}
     needs: changed
     if: needs.changed.outputs.run == 'true'
     strategy:
       fail-fast: false
+      max-parallel: 2 # a Release run beside it needs the runners more
       matrix:
         os: [macos-latest, macos-26-intel, windows-latest, windows-11-arm, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
