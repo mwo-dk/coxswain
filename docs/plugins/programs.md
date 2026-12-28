@@ -268,7 +268,7 @@ Unknown fields are ignored. A missing field, a wrong type or an unknown case bre
 | A request for a file | 4 KiB, its line | The same |
 | A read | 1 MiB | The session ends |
 | Memory | 1 GiB: the address space on FreeBSD; on OpenBSD private memory, and in the sandbox Coxswain also watches what it has in memory, the files it maps included, not what is swapped out; private memory on Linux, with its main stack held to 8 MiB, and Coxswain also watches its anonymous memory, in memory or swapped out, its shared memory in memory, and its page tables (in the sandbox a shared anonymous map, and one that grows down as a stack, is refused outright); on macOS Coxswain watches its footprint, and a footprint that cannot be read counts as past the cap; on Windows it is a job's limit. A program whose memory cannot be limited is not started | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. Past what Coxswain watches, Coxswain stops it, between calls too: *the plugin ran out of memory* |
-| Shared memory (FreeBSD, in the sandbox) | None to keep: a `shm_open` or `memfd_create` object is memory no limit counts. Coxswain looks four times a second for a handle or a map of one, and for a Unix socket held at two looks in a row, as a handle may be on its way in it: so no `socketpair` in the sandbox there, which some runtimes make for signals (Tokio with its `signal` feature). A program that keeps Coxswain from looking (`procctl`, `PROC_TRACE_CTL`) is stopped too. A lock shared between processes cannot be made (one a user) | *the plugin ran out of memory* |
+| Shared memory (FreeBSD, in the sandbox) | None to keep: a `shm_open` or `memfd_create` object is memory no limit counts. Coxswain looks four times a second for a handle or a map of one, and for a Unix socket held at two looks in a row, as a handle may be on its way in it: so no `socketpair` in the sandbox there, which some runtimes make for signals (Tokio with its `signal` feature). The system refuses a program that would keep Coxswain from looking (`procctl`), and one Coxswain cannot look at is stopped too. A lock shared between processes cannot be made (one a user) | *the plugin ran out of memory* |
 | Threads, in the sandbox | 512, on FreeBSD, OpenBSD, Linux and macOS: each holds memory of the system's and one of your tasks. Coxswain looks four times a second | The same |
 | Processor time between calls, in the sandbox | 10 seconds (five calls' worth), filled again by your keys, clicks and scrolls | *the plugin took too long* |
 | Processor time in all (OpenBSD, in the sandbox) | An hour, set by the system so that one left behind ends | The system ends it: *the plugin stopped: the program ended (…)* |
@@ -317,6 +317,11 @@ no network connection and start no program. A program that reads a runtime from 
 writes a temporary file or starts a helper fails there: the preview shows how it ended
 (*the plugin stopped: the program ended (…)*), and `coxswain --plugin test <its folder> <a file>`
 prints what it wrote to stderr. Make it work with its folder alone, or trust it.
+
+#### Why does my Rust program panic when it sleeps on FreeBSD?
+
+`std::thread::sleep` uses `clock_nanosleep`, which FreeBSD's capability mode refuses, and Rust then
+panics. Wait with `std::thread::park_timeout`, a channel's `recv_timeout`, or `poll` instead.
 
 #### Why does a program say it cannot run in this system's sandbox?
 

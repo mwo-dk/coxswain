@@ -158,9 +158,10 @@ fn main() {
     }
 }
 
+/// Not `thread::sleep`: FreeBSD's sandbox refuses `clock_nanosleep`, and it panics.
 fn hold() -> ! {
     loop {
-        std::thread::sleep(std::time::Duration::from_secs(60));
+        std::thread::park();
     }
 }
 

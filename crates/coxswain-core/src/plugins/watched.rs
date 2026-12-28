@@ -8,7 +8,7 @@
 //! a map it then takes away but for one page, or send the handle to itself over a socket pair and
 //! close it, where no list shows it. So a sandboxed program may keep none: not a handle, not a map;
 //! nor, at two looks in a row, a Unix socket (what waits in one is not told in full), or being
-//! kept from sight (`procctl`, `PROC_TRACE_CTL`; or more maps and handles than `LIST` holds). A
+//! kept from sight (`procctl`, `PROC_TRACE_CTL`, which capability mode refuses today; or more maps and handles than `LIST` holds). A
 //! look is no snapshot, so it reads the handles before the maps and after; what a program frees
 //! before the next look goes unseen, and so does, before FreeBSD 15, a private copy over shared
 //! memory while all its pages are swapped out.

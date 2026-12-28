@@ -1867,7 +1867,7 @@ mod tests {
             let got = Live::start(&own.p, &claim(kind), Files::path(&f.0), &Offer::terminal("en-GB", 80, 24), None, &limits, None).map(|_| ());
             eprintln!("{kind}: {got:?}");
             // What only Coxswain's look sees: stopped, not refused.
-            let seen = kind == "threads" || kind.starts_with("shm-") && kind != "shm-locks";
+            let seen = kind == "threads" || kind.starts_with("shm-") && !matches!(kind, "shm-locks" | "shm-untraced");
             match got {
                 Err(PE::Capped(m)) if m == Error::OutOfMemory.to_string() => {}
                 Err(PE::Capped(m)) if !seen && m.contains(": 4)") => {}
