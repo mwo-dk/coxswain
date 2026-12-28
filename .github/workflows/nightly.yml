@@ -37,7 +37,7 @@ jobs:
           if [ "$EVENT" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then
             echo "::notice title=Nothing new::master is still ${GITHUB_SHA:0:8}, tested by the last nightly run."; echo run=false >> "$GITHUB_OUTPUT"
           elif [ "$EVENT" = schedule ] && [ -n "$released" ]; then
-            echo "::notice title=Nothing new::master is $released, whose Release run tested every system but Apple silicon (ci.yml's \`macos\`): that runs."
+            echo "::notice title=Nothing new::master is $released, whose Release run tested every system but Apple silicon (ci.yml's \`macos\`, nix.yml's \`linux_only\`): those run."
             printf 'run=false\napple=true\n' >> "$GITHUB_OUTPUT"
           else
             printf 'run=true\napple=true\n' >> "$GITHUB_OUTPUT"
@@ -101,7 +101,7 @@ jobs:
   nix:
     name: Nix
     needs: changed
-    if: needs.changed.outputs.run == 'true'
+    if: needs.changed.outputs.apple == 'true' # also when master's head is a release: its run skips the Mac
     uses: ./.github/workflows/nix.yml
   preview-speed:
     name: Preview speed
