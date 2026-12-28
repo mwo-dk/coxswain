@@ -139,13 +139,16 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
 - **A change in the moment between the check and the start is not seen** on FreeBSD and Linux where
   another program may write to the file then: they do not start a file someone still holds open for
   writing, but do start one written and closed in that moment. A `#!` script can also change after
-  its start, until its interpreter has read it, and a page in `web/` until it is shown. Any program
+  its start, until its interpreter has read it. A page in `web/` is read from the disk each time
+  the preview asks for it, on every system, so a change to it after the check is shown, for as long
+  as the preview is open. Any program
   that can write to the plugins folder as you can also write its own trust into `config.toml`, so
   keep both yours alone.
 - **A trusted program is read in full at every start,** and no answer is remembered, so a change
-  made before that start is seen, whatever the file's times say. One you have not trusted is not hashed, as it stays in the sandbox. In
-  Settings → Plugins the terminal app shows *Loading…* on the trust row until the program has been
-  read.
+  made before that check is seen, whatever the file's times say. One you have not trusted is not
+  hashed, as it stays in the sandbox. In Settings → Plugins the terminal app shows *Loading…* on
+  the trust row until the program has been read; if that check fails, the row starts with `[?]`,
+  and **Space** or **Enter** tries again.
 - **Keep a trusted program small if it reads many files:** Find and Ask start it once for each
   file, and on a fast laptop the check takes about 4 ms at 5 MB and about 75 ms at 100 MB, so 40
   seconds or 12 minutes for 10,000 files.
