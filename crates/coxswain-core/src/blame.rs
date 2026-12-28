@@ -417,6 +417,9 @@ mod tests {
         let entry = |p: &Path| crate::fs::Entry { name: p.file_name().unwrap().to_string_lossy().into_owned(), path: p.into(), ..Default::default() };
         assert_eq!(crate::history::last_of(&lasts, &entry(&alike)).unwrap().as_ref().unwrap().subject, "The look-alike");
         assert!(crate::history::last_of(&lasts, &entry(&bad)).is_none());
+        // Below such a name (the commits of that file's history) every row has its own.
+        let row = crate::fs::Entry { path: bad.join("a1b2c3d"), ..entry(&alike) };
+        assert!(crate::history::last_of(&lasts, &row).is_some());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

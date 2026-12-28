@@ -1242,7 +1242,8 @@ pub(crate) fn walk(base: &Path, rev: &str, inner: &str) -> io::Result<(Lasts, bo
 /// What `lasts` says of `e`: nothing of one whose name is no valid text, as the name it is shown
 /// as is another's.
 pub fn last_of<'a>(lasts: &'a Lasts, e: &Entry) -> Option<&'a Option<Last>> {
-    e.path.to_str().and_then(|_| lasts.get(&e.name))
+    // (Its own name alone: a folder above it, or the file whose history this lists, may be none.)
+    if e.path.file_name().is_some_and(|n| n.to_str().is_none()) { None } else { lasts.get(&e.name) }
 }
 
 /// Sort entries by their last commit, newest first (`..` first, folders before files, as
