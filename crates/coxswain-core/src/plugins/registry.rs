@@ -409,6 +409,9 @@ pub struct Listed {
     /// A program not trusted that runs in the system's sandbox (`sandbox`); one neither trusted
     /// nor sandboxed does not run.
     pub sandboxed: bool,
+    /// Whether it is trusted is not known yet: its files are still to be hashed (`list_quick`).
+    #[serde(skip)]
+    pub checking: bool,
     /// Its reads: `id/read`, the name with its extensions, whether it is on, and whether it
     /// also takes files that are text (`[plugins] text`).
     pub parts: Vec<(String, String, bool, bool)>,
@@ -429,34 +432,50 @@ fn read_label(r: &manifest::Read) -> String {
     }
 }
 
-/// Every installed plugin, by id, and why each one that cannot be read cannot.
+/// Every installed plugin, by id, and why each one that cannot be read cannot. Hashes each program
+/// config.toml trusts: off the UI's thread.
 pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
+    listed(cfg, true)
+}
+
+/// `list`, no program hashed: one that config.toml trusts some copy of is `checking`.
+pub fn list_quick(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
+    listed(cfg, false)
+}
+
+fn listed(cfg: &PluginsConfig, hash: bool) -> (Vec<Listed>, Vec<String>) {
     let (mut out, mut errors) = (vec![], vec![]);
     let trusted = trusted_in(crate::config::Config::path().as_deref());
     for p in install::list() {
         match p {
-            Ok((m, dir)) => out.push(Listed {
-                id: m.id.clone(),
-                name: m.name.clone(),
-                version: m.version.clone(),
-                fields: install::shown(&m),
-                program: m.kind == Kind::Program,
+            Ok((m, dir)) => {
+                let program = m.kind == Kind::Program;
+                let checking = !hash && program && trusted.iter().any(|t| t.id == m.id);
                 // As a program is started: config.toml read again, strictly (`trusted_in`).
-                trusted: trusts(&trusted, &m, &dir),
-                sandboxed: m.kind == Kind::Program && !trusts(&trusted, &m, &dir) && sandbox_ready(),
-                parts: m
-                    .reads
-                    .iter()
-                    .map(|r| {
-                        let p = part(&m.id, &r.id);
-                        let (on, text) = (!cfg.off.contains(&p), cfg.text.contains(&p));
-                        (p, read_label(r), on, text)
-                    })
-                    .collect(),
-                not_here: install::not_here(&m),
-                folder: dir.parent().map_or_else(|| dir.clone(), Path::to_path_buf),
-                dir,
-            }),
+                let trusts = !checking && trusts(&trusted, &m, &dir);
+                out.push(Listed {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    version: m.version.clone(),
+                    fields: install::shown(&m),
+                    program,
+                    trusted: trusts,
+                    sandboxed: program && !checking && !trusts && sandbox_ready(),
+                    checking,
+                    parts: m
+                        .reads
+                        .iter()
+                        .map(|r| {
+                            let p = part(&m.id, &r.id);
+                            let (on, text) = (!cfg.off.contains(&p), cfg.text.contains(&p));
+                            (p, read_label(r), on, text)
+                        })
+                        .collect(),
+                    not_here: install::not_here(&m),
+                    folder: dir.parent().map_or_else(|| dir.clone(), Path::to_path_buf),
+                    dir,
+                });
+            }
             Err(e) => errors.push(e),
         }
     }
@@ -617,7 +636,7 @@ pub(super) fn fingerprint(m: &Manifest, dir: &Path, entry: &std::fs::File) -> st
 /// library beside the program would load unhashed). The entry is hashed from its start.
 pub(super) fn fingerprint_of(m: &Manifest, dir: &Path, manifest: &[u8], entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
     only_its_files(dir, &m.entry)?;
-    Ok(crate::config::Trusted { id: m.id.clone(), program: kept_hash(entry)?, manifest: sha256(manifest)?, web: web_hash(&dir.join("web"))? })
+    Ok(crate::config::Trusted { id: m.id.clone(), program: file_hash(entry)?, manifest: sha256(manifest)?, web: web_hash(&dir.join("web"))? })
 }
 
 /// Whether `entry` may be a program's entry: on Windows only an `.exe`, as starting it by its
@@ -688,103 +707,26 @@ fn web_hash(web: &Path) -> std::io::Result<String> {
         h.update(rel.as_bytes());
         h.update([0]);
         h.update(len.to_le_bytes());
-        h.update(kept_hash(&f)?.as_bytes());
+        h.update(file_hash(&f)?.as_bytes());
     }
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// The SHA-256 of an opened file, read from its start and left there (a program runs from that
-/// same open file, and a `#!` script's interpreter may read it through /dev/fd). Kept for the
-/// file as it is (device, inode, size, its times) on a file system whose change time no program
-/// can set, so Find and Ask do not hash a large program again for every file they hand it
-/// (on FreeBSD, Linux and Android; elsewhere it is hashed every time).
-fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
+/// same open file, and a `#!` script's interpreter may read it through /dev/fd). Read in full each
+/// time, never remembered: no file time tells on every system that the bytes are still the same
+/// (a write moves it before its last byte is in, a write through a mapping later or never).
+fn file_hash(mut f: &std::fs::File) -> std::io::Result<String> {
     use std::io::Seek as _;
-    let hash = |mut f: &std::fs::File| {
-        f.seek(std::io::SeekFrom::Start(0))?;
-        let h = sha256(f)?;
-        f.seek(std::io::SeekFrom::Start(0))?;
-        Ok::<_, std::io::Error>(h)
-    };
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
-    // Written back first: a page changed through a shared mapping moves the change time only at the
-    // first write after it was written back, so without this a program could change unseen.
-    // shortcut: a kernel write into a page pinned before (a direct read still under way into the
-    // mapping) moves none; hash every time if that must hold against a program of the user's own.
-    if ctime_holds(file) && written_back(file) {
-        use std::os::unix::fs::MetadataExt as _;
-        type Key = (u64, u64, u64, i64, i64, i64, i64);
-        static KEPT: Mutex<Vec<(Key, String)>> = Mutex::new(Vec::new());
-        let m = file.metadata()?;
-        let key = (m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
-        // git's racy rule: a file changed within the clock's grain of now could change again
-        // with the same change time, so it is neither kept nor taken from what was kept.
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-        if m.ctime() >= now - RACY_SECS {
-            return hash(file);
-        }
-        if let Some((_, h)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
-            let mut f = file;
-            f.seek(std::io::SeekFrom::Start(0))?;
-            return Ok(h.clone());
-        }
-        let h = hash(file)?;
-        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-        if kept.len() >= 64 {
-            kept.remove(0);
-        }
-        kept.push((key, h.clone()));
-        return Ok(h);
-    }
-    hash(file)
-}
-
-/// The pages of `file` changed through a mapping written back, and no longer writable without a
-/// fault. On Linux without the disk's own cache flushed, as this is asked for each file of a scan.
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
-fn written_back(file: &std::fs::File) -> bool {
-    #[cfg(target_os = "freebsd")]
-    return file.sync_all().is_ok();
-    #[cfg(not(target_os = "freebsd"))]
-    {
-        use std::os::fd::AsRawFd as _;
-        let all = libc::SYNC_FILE_RANGE_WAIT_BEFORE | libc::SYNC_FILE_RANGE_WRITE | libc::SYNC_FILE_RANGE_WAIT_AFTER;
-        // SAFETY: plain numbers, for the file's own descriptor; a length of 0 is to its end.
-        unsafe { libc::sync_file_range(file.as_raw_fd(), 0, 0, all) == 0 }
-    }
-}
-
-/// How near now a change time is too near to trust it for the hash cache (`kept_hash`).
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
-const RACY_SECS: i64 = 2;
-
-/// Whether `file`'s change time is the kernel's own: on a local file system of these, yes; on
-/// FAT, exFAT, FUSE or a network share it may be what a driver or server says, and a tmpfs moves
-/// none for a write through a mapping, so there it is hashed again every time.
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
-fn ctime_holds(file: &std::fs::File) -> bool {
-    use std::os::fd::AsRawFd as _;
-    // SAFETY: fstatfs fills the struct it is given, for the file's own descriptor.
-    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstatfs(file.as_raw_fd(), &mut st) } != 0 {
-        return false;
-    }
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        // ext2-4, XFS, Btrfs, F2FS, ZFS, bcachefs.
-        const LOCAL: [u32; 6] = [0xEF53, 0x5846_5342, 0x9123_683E, 0xF2F5_2010, 0x2FC1_2FC1, 0xCA45_1A4E];
-        LOCAL.contains(&(st.f_type as u32))
-    }
-    #[cfg(target_os = "freebsd")]
-    {
-        // SAFETY: the name ends with a NUL inside its array.
-        let name = unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) };
-        matches!(name.to_bytes(), b"ufs" | b"zfs")
-    }
+    f.seek(std::io::SeekFrom::Start(0))?;
+    let h = sha256(f)?;
+    f.seek(std::io::SeekFrom::Start(0))?;
+    Ok(h)
 }
 
 /// Whether `trusted` names the program plugin `m` as it is installed in `dir` now: a copy whose
-/// entry or manifest changed since is not trusted, and its trust warning shows again.
+/// entry or manifest changed since is not trusted, and its trust warning shows again. Reads the whole
+/// program: off the UI's thread, and for the list only (a start hashes the file it runs itself).
 pub fn trusts(trusted: &[crate::config::Trusted], m: &Manifest, dir: &Path) -> bool {
     m.kind == Kind::Program
         && trusted.iter().any(|t| t.id == m.id)
