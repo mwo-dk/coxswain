@@ -14,17 +14,17 @@ use serde::Serialize;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 /// `[plugins] types`'s value for Coxswain's own viewer.
 pub const COXSWAIN: &str = "coxswain";
 
 /// The choices in use (`set`): what the apps' config says.
-static CHOICES: RwLock<Option<PluginsConfig>> = RwLock::new(None);
+static CHOICES: RwLock<Option<Arc<PluginsConfig>>> = RwLock::new(None);
 
 /// Uses `cfg`'s choices from now on, as `modules::set_off` does for the modules.
 pub fn set(cfg: &PluginsConfig) {
-    *CHOICES.write().unwrap_or_else(|e| e.into_inner()) = Some(cfg.clone());
+    *CHOICES.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(cfg.clone()));
     UNKNOWN.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -79,6 +79,11 @@ pub fn known() -> bool {
 }
 
 fn choices() -> PluginsConfig {
+    (*choices_shared()).clone()
+}
+
+/// The choices without a copy, for what asks per file (`claim`).
+fn choices_shared() -> Arc<PluginsConfig> {
     CHOICES.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
@@ -110,7 +115,21 @@ type Stamp = Vec<(String, Option<SystemTime>)>;
 
 static CACHE: Mutex<Option<(Stamp, Installed)>> = Mutex::new(None);
 
+/// When the folders were last looked at (`installed`): `claim`, asked per file in a scan, looks
+/// again only after `RECHECK`, so a scan lists the plugins folder once, not twice a file (#1933).
+static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// How long `claim` trusts the list it has: what another app installs or removes is seen within
+/// it.
+const RECHECK: Duration = Duration::from_secs(1);
+
+/// How many times the folders were stamped: what the test counts.
+#[cfg(test)]
+static STAMPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn stamp(root: &Path) -> Stamp {
+    #[cfg(test)]
+    STAMPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let time = |p: &Path| std::fs::symlink_metadata(p).and_then(|m| m.modified()).ok();
     let names = |p: &Path| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
     let mut out = vec![(String::new(), time(root))];
@@ -129,11 +148,23 @@ fn stamp(root: &Path) -> Stamp {
 /// The installed list is read again at the next claim: after an install or a remove here.
 pub fn changed() {
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *LOOKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// `installed`, as it was a moment ago when it is not long since the folders were looked at.
+fn installed_lately() -> Installed {
+    if LOOKED.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < RECHECK)
+        && let Some((_, list)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+    {
+        return list.clone();
+    }
+    installed()
 }
 
 /// The plugins installed that can run here, by id, read again when their folders changed.
 pub(crate) fn installed() -> Installed {
     let Some(root) = install::folder() else { return Installed::default() };
+    *LOOKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let now = stamp(&root);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let old = match cache.take() {
@@ -154,7 +185,7 @@ pub(crate) fn installed() -> Installed {
     // are read again. When config.toml cannot say, a plugin that is another now loses them here.
     if let Some(c) = saved() {
         set(&c);
-    } else if let Some(cfg) = CHOICES.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+    } else if let Some(cfg) = CHOICES.write().unwrap_or_else(|e| e.into_inner()).as_mut().map(Arc::make_mut) {
         for (m, _) in list.iter() {
             if old.iter().any(|(o, _)| o.id == m.id && !same(o, m)) {
                 cfg.types.retain(|_, v| !of(v, &m.id));
@@ -327,7 +358,7 @@ pub fn claim(path: &Path) -> Option<Claim> {
     if crate::cloud::unasked(path) {
         return None;
     }
-    claim_in(&installed(), &choices(), &name, || crate::viewers::detect(path), || head(path))
+    claim_in(&installed_lately(), &choices_shared(), &name, || crate::viewers::detect(path), || head(path))
 }
 
 /// A file's first bytes: as many as a magic may need, and as `viewers` looks at to tell text.
@@ -590,8 +621,59 @@ pub(super) fn fingerprint(m: &Manifest, dir: &Path, entry: &std::fs::File) -> st
 /// `fingerprint`, of the manifest's bytes as read. The folder must hold nothing but those (a
 /// library beside the program would load unhashed). The entry is hashed from its start.
 pub(super) fn fingerprint_of(m: &Manifest, dir: &Path, manifest: &[u8], entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
+    #[cfg(test)]
+    HASHED.with(|h| h.set(h.get() + 1));
     only_its_files(dir, &m.entry)?;
     Ok(crate::config::Trusted { id: m.id.clone(), program: kept_hash(entry)?, manifest: sha256(manifest)?, web: web_hash(&dir.join("web"))? })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread hashed a program: what the test counts.
+    pub(super) static HASHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What tells a file is the one hashed a moment ago: its size, its times (the change time too on
+/// Unix, which no program can set back) and where it is.
+type FileId = (u64, Option<SystemTime>, i64, u64);
+
+fn file_id(f: &std::fs::File) -> std::io::Result<FileId> {
+    let m = f.metadata()?;
+    #[cfg(unix)]
+    let (changed, ino) = {
+        use std::os::unix::fs::MetadataExt as _;
+        (m.ctime() * 1_000_000_000 + m.ctime_nsec(), m.ino())
+    };
+    #[cfg(not(unix))]
+    let (changed, ino) = (0, 0);
+    Ok((m.len(), m.modified().ok(), changed, ino))
+}
+
+/// What `fingerprint_lately` kept: the folder, the manifest's bytes, the entry's id, when, and the hashes.
+type Print = (PathBuf, Vec<u8>, FileId, Instant, crate::config::Trusted);
+
+static PRINTS: Mutex<Vec<Print>> = Mutex::new(Vec::new());
+
+/// `fingerprint_of`, not again within `RECHECK` for the same folder, manifest and entry file as
+/// the first time: a scan runs the program once per file and would hash it once per file (#1933).
+/// A plugin with a `web/` folder is always hashed, its files not being watched here.
+pub(super) fn fingerprint_lately(m: &Manifest, dir: &Path, manifest: &[u8], entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
+    if std::fs::symlink_metadata(dir.join("web")).is_ok() {
+        return fingerprint_of(m, dir, manifest, entry);
+    }
+    let id = file_id(entry)?;
+    {
+        let mut kept = PRINTS.lock().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|k| k.3.elapsed() < RECHECK);
+        if let Some(k) = kept.iter().find(|k| k.0 == dir && k.1 == manifest && k.2 == id) {
+            return Ok(k.4.clone());
+        }
+    }
+    let t = fingerprint_of(m, dir, manifest, entry)?;
+    let mut kept = PRINTS.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|k| k.0 != dir);
+    kept.push((dir.to_path_buf(), manifest.to_vec(), id, Instant::now(), t.clone()));
+    Ok(t)
 }
 
 /// Whether `entry` may be a program's entry: on Windows only an `.exe`, as starting it by its

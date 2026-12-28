@@ -143,7 +143,8 @@ impl Program {
                 // As a trusted one: a plain entry, with nothing unhashed beside it, which the
                 // program would load from its own folder.
                 let p = Program::new(&c.manifest, &c.dir)?;
-                super::registry::fingerprint(&c.manifest, &c.dir, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
+                let toml = super::install::read_plain(&c.dir.join("plugin.toml"), super::manifest::MAX_BYTES).map_err(|e| format!("{}: {e}", c.manifest.name))?;
+                super::registry::fingerprint_lately(&c.manifest, &c.dir, &toml, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
                 Ok(Program { sandboxed: true, ..p })
             }
             Err(why) if super::sandbox::HAS => Err(crate::t!("plugins.no_sandbox_here", "name" => c.manifest.name, "why" => why)),
@@ -164,7 +165,7 @@ impl Program {
         }
         let mut p = Program::new(&c.manifest, &c.dir).ok()?;
         p.sandboxed = false;
-        let now = super::registry::fingerprint_of(&c.manifest, &c.dir, &toml, &p.file).ok()?;
+        let now = super::registry::fingerprint_lately(&c.manifest, &c.dir, &toml, &p.file).ok()?;
         trusted.contains(&now).then_some(p)
     }
 
@@ -223,8 +224,7 @@ impl Program {
             child,
             stdin,
             stdout: BufReader::new(stdout),
-            files,
-            open: Vec::new(),
+            handed: super::handed::Handed::new(files),
             watch,
             dog: Some(dog),
             err,
@@ -488,9 +488,8 @@ pub(super) struct Process {
     child: Arc<Mutex<Child>>,
     stdin: In,
     stdout: BufReader<Out>,
-    files: Files,
-    /// The files it asked for, each opened at its first `size` or `read`, with its size then.
-    open: Vec<Option<(crate::preview::Reader, u64)>>,
+    /// The files it asked for, as the engines hand them (`handed`).
+    handed: super::handed::Handed,
     watch: Arc<Watch>,
     dog: Option<std::thread::JoinHandle<()>>,
     err: Arc<Mutex<(Vec<u8>, u64)>>,
@@ -658,23 +657,14 @@ impl Process {
                 Said::Ok(v) => return Ok(Ok(v)),
                 Said::Error(m) => return Ok(Err(m)),
                 Said::Size(f) => {
-                    let size = self.file(f).map(|f| f.1);
+                    let size = self.handed.size(f);
                     self.reply(&serde_json::json!({ "size": size }), &[])?;
                 }
                 Said::Read(f, offset, length) => {
                     if length > super::limits::MAX_READ {
                         return Err(format!("read of {length} bytes asked for, at most {}", super::limits::MAX_READ));
                     }
-                    let bytes = match self.file(f) {
-                        Some((r, size)) if offset <= *size => {
-                            // Never past the size the program was told, even when the file grows.
-                            let take = u64::from(length).min(*size - offset);
-                            let mut buf = Vec::new();
-                            r.seek(SeekFrom::Start(offset)).and_then(|_| r.take(take).read_to_end(&mut buf)).map_err(|e| e.to_string())?;
-                            Some(buf)
-                        }
-                        _ => None,
-                    };
+                    let bytes = self.handed.read(f, offset, length).map_err(|e| e.to_string())?;
                     self.reply(&serde_json::json!({ "read": bytes.as_ref().map(Vec::len) }), bytes.as_deref().unwrap_or_default())?;
                 }
             }
@@ -686,23 +676,6 @@ impl Process {
         line.push(b'\n');
         line.extend_from_slice(bytes);
         self.stdin.send(line)
-    }
-
-    /// File `n`, opened at its first use as the apps open it, a plain file only.
-    fn file(&mut self, n: u32) -> Option<&mut (crate::preview::Reader, u64)> {
-        let i = n as usize;
-        if n >= self.files.len() {
-            return None;
-        }
-        if i >= self.open.len() {
-            self.open.resize_with(i + 1, || None);
-        }
-        if self.open[i].is_none() {
-            let f = self.files.open(n).ok()?;
-            let meta = f.metadata().ok().filter(|m| m.is_file())?;
-            self.open[i] = Some((f, meta.len()));
-        }
-        self.open[i].as_mut()
     }
 }
 
@@ -1674,6 +1647,19 @@ mod tests {
         let text = std::fs::read_to_string(&config).unwrap();
         assert!(!text.contains("trusted") && text.contains("off = [\"foo/bar\"]") && text.contains("meaning = false"), "{text}");
         untrusted_runs(&c, Some(&config));
+    }
+
+    /// #1933: a scan runs the program once per file: its entry is hashed once, not for each.
+    #[test]
+    fn a_scan_hashes_a_trusted_program_once() {
+        let (_root, c, config) = copy("once");
+        trust(&c, &config, "");
+        let before = registry::HASHED.with(|h| h.get());
+        for _ in 0..50 {
+            assert!(trusted_runs(&c, &config));
+        }
+        let hashed = registry::HASHED.with(|h| h.get()) - before;
+        assert!(hashed <= 2, "{hashed} hashes for 50 files");
     }
 
     #[test]

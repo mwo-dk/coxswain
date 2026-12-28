@@ -59,7 +59,7 @@ fn numbered(name: &str, n: u32) -> String {
 /// made is the one named.
 pub(super) fn sane(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
-    let port = ["COM", "LPT"].iter().find_map(|p| stem.strip_prefix(p)).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+    let port = ["COM", "LPT"].iter().find_map(|p| stem.strip_prefix(p)).is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
     let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || port;
     !name.is_empty()
         && !name.starts_with('.')
@@ -67,6 +67,13 @@ pub(super) fn sane(name: &str) -> bool {
         && !name.contains(['/', '\\', ':'])
         && !name.chars().any(char::is_control)
         && !device
+}
+
+/// The one rule for a name a plugin gives a new file, checked where the answer is (`plugins::check`)
+/// and where the file is made (`propose`): `sane`, no longer than a name may be, and none of the
+/// characters that hide or turn text.
+pub fn plain_new_name(name: &str) -> bool {
+    name.len() <= 255 && !name.chars().any(crate::plugins::manifest::disguising) && sane(name)
 }
 
 /// Writes `bytes` as a new file named `name` (or the first free `name 2` …) in `dir`, never
@@ -135,11 +142,11 @@ mod tests {
         assert_eq!(write_in(&d, "games line.pgn", b"a").unwrap(), d.join("games line.pgn"));
         assert_eq!(write_in(&d, "games line.pgn", b"b").unwrap(), d.join("games line (2).pgn"));
         assert_eq!(std::fs::read(d.join("games line.pgn")).unwrap(), b"a");
-        for bad in ["", "..", "a/b", "a\\b", "a\nb", "C:x.pgn", "a:b", "CON", "nul.txt", "com1.pgn", "Lpt9", "aux .pgn", ".hidden.pgn", "x.pgn.", "x.pgn ", "COM¹.pgn", "lpt³"] {
+        for bad in ["", "..", "a/b", "a\\b", "a\nb", "C:x.pgn", "a:b", "CON", "nul.txt", "com1.pgn", "Lpt9", "aux .pgn", ".hidden.pgn", "x.pgn.", "x.pgn ", "COM¹.pgn", "lpt³", "COM0.pgn", "lpt0", "a\u{202E}b", "a\u{200B}b"] {
             assert!(write_in(&d, bad, b"x").is_err(), "{bad:?}");
         }
         // Names that are fine stay fine.
-        for good in ["games line.pgn", "console.pgn", "com.pgn", "COM0.pgn", "x.y.pgn"] {
+        for good in ["games line.pgn", "console.pgn", "com.pgn", "COM10.pgn", "x.y.pgn"] {
             assert!(sane(good), "{good}");
         }
         assert_eq!(numbered("x", 3), "x (3)");
