@@ -332,6 +332,13 @@ def base_version(base: str | None) -> str | None:
 # or major release.
 NEEDS_HARDWARE = {
     "files-properties-zfs.png": "a FreeBSD desktop with ZFS",
+    "freebsd-gui.png": "a FreeBSD desktop",
+    "netbsd-gui.png": "a NetBSD desktop",
+    "openbsd-gui.png": "an OpenBSD desktop",
+    "zfs-snapshots-gui.png": "a FreeBSD desktop with ZFS snapshots",
+    "zfs-snapshot-diff.png": "a FreeBSD desktop with ZFS snapshots",
+    "search-transcripts.png": "not a machine: a Whisper model in the demo home, which is a download the owner has not allowed",
+    "search-transcripts-find.png": "not a machine: a Whisper model in the demo home, which is a download the owner has not allowed",
     "space-health.png": "a FreeBSD desktop with ZFS (never this machine's own disks in a picture)",
     "tui-space-health.png": "FreeBSD with ZFS (never this machine's own disks in a picture)",
     "tui-zfs-snapshots.png": "FreeBSD with ZFS snapshots (the picture there shows the key bar before 12 Settings)",
