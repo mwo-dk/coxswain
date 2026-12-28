@@ -202,12 +202,14 @@ fn split<K: std::hash::Hash + Eq + Send>(
     groups: Vec<Vec<Found>>,
     key: impl Fn(&Found) -> Option<K> + Sync,
 ) -> Vec<Vec<Found>> {
+    // Parallel inside a group too: split parts or camera files of one size are one group.
     groups
         .into_par_iter()
         .flat_map_iter(|g| {
+            let keyed: Vec<(Option<K>, Found)> = g.into_par_iter().map(|f| (key(&f), f)).collect();
             let mut by: HashMap<K, Vec<Found>> = HashMap::new();
-            for f in g {
-                if let Some(k) = key(&f) {
+            for (k, f) in keyed {
+                if let Some(k) = k {
                     by.entry(k).or_default().push(f);
                 }
             }
@@ -258,24 +260,33 @@ pub fn scan(opts: &Options, p: &Progress) -> Report {
     }
     let candidates: Vec<Vec<Found>> = by_size.into_values().filter(|v| v.len() > 1).collect();
 
-    // Groups whose every file the store has hashed are not read at all.
+    // Groups whose every file the store has hashed need no full read.
     let store = Store::path().and_then(|path| Store::open(&path).ok());
     let stored = |f: &Found| {
         store
             .as_ref()
             .and_then(|s| s.hash(&f.path, f.size, f.modified))
     };
-    let (mut candidates, unknown): (Vec<_>, Vec<_>) = candidates
+    let (known, unknown): (Vec<_>, Vec<_>) = candidates
         .into_iter()
         .partition(|g| g.iter().all(|f| stored(f).is_some()));
-
-    // Head hashes (skipped for files that fit in the head: their full hash comes next anyway).
+    // The store's key is path, size and date in whole seconds: a file rewritten at its size with
+    // its date kept would still match. So the first bytes of each stored member are read and
+    // compared (a few KB each, not the files), before a group is reported on the store's word.
     p.phase.store(1, Ordering::Relaxed);
     p.total.store(
-        unknown.iter().map(|g| g.len() as u64).sum(),
+        known.iter().chain(&unknown).map(|g| g.len() as u64).sum(),
         Ordering::Relaxed,
     );
     p.done.store(0, Ordering::Relaxed);
+    let mut candidates = split(known, |f| {
+        p.done.fetch_add(1, Ordering::Relaxed);
+        hash_file(&f.path, Some(HEAD), &p.cancel, Some(&p.bytes))
+            .ok()
+            .map(|h| *h.as_bytes())
+    });
+
+    // Head hashes (skipped for files that fit in the head: their full hash comes next anyway).
     candidates.extend(split(unknown, |f| {
         p.done.fetch_add(1, Ordering::Relaxed);
         if f.size as usize <= HEAD {
@@ -358,12 +369,8 @@ pub fn scan(opts: &Options, p: &Progress) -> Report {
         vec![]
     };
     // Files inside duplicate folders are already covered by the folder group.
-    let covered: Vec<&PathBuf> = folders.iter().flat_map(|g| g.paths.iter()).collect();
-    groups.retain(|g| {
-        !g.files
-            .iter()
-            .all(|f| covered.iter().any(|d| f.path.starts_with(d)))
-    });
+    let covered: std::collections::HashSet<&Path> = folders.iter().flat_map(|g| g.paths.iter().map(PathBuf::as_path)).collect();
+    groups.retain(|g| !g.files.iter().all(|f| f.path.ancestors().any(|a| covered.contains(a))));
     groups.sort_by(|a, b| {
         b.wasted
             .cmp(&a.wasted)
@@ -459,8 +466,8 @@ fn folder_groups(opts: &Options, hash_of: &HashMap<PathBuf, (String, u64)>) -> V
         .map(|mut v| {
             // A folder holding nothing but one subfolder has that subfolder's contents: keep
             // the outer one.
-            let all: Vec<PathBuf> = v.iter().map(|x| x.0.clone()).collect();
-            v.retain(|x| !all.iter().any(|q| *q != x.0 && x.0.starts_with(q)));
+            let all: std::collections::HashSet<PathBuf> = v.iter().map(|x| x.0.clone()).collect();
+            v.retain(|x| !x.0.ancestors().skip(1).any(|q| all.contains(q)));
             v
         })
         .filter(|v| v.len() > 1)
@@ -476,12 +483,8 @@ fn folder_groups(opts: &Options, hash_of: &HashMap<PathBuf, (String, u64)>) -> V
         })
         .collect();
     // Keep only the topmost: drop a group whose folders all sit inside another group's folders.
-    let all_paths: Vec<PathBuf> = groups.iter().flat_map(|g| g.paths.clone()).collect();
-    groups.retain(|g| {
-        !g.paths
-            .iter()
-            .all(|p| all_paths.iter().any(|q| q != p && p.starts_with(q)))
-    });
+    let all_paths: std::collections::HashSet<PathBuf> = groups.iter().flat_map(|g| g.paths.clone()).collect();
+    groups.retain(|g| !g.paths.iter().all(|p| p.ancestors().skip(1).any(|q| all_paths.contains(q))));
     groups.sort_by_key(|g| std::cmp::Reverse(g.wasted));
     groups
 }
@@ -620,6 +623,22 @@ mod tests {
         assert!(r.folders.is_empty(), "{:?}", r.folders);
         assert_eq!(r.groups.len(), 1, "the files are still duplicates");
         fs::remove_dir_all(d).unwrap();
+    }
+
+    /// One big group is split by the key, each file's key made once.
+    #[test]
+    fn split_makes_each_key_once_inside_one_group() {
+        let f = |n: u32| Found { path: PathBuf::from(format!("/x/{n}")), size: 1, modified: 0, id: None };
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let out = split(vec![(0..100).map(f).collect()], |f| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            let n: u32 = f.path.file_name().unwrap().to_str().unwrap().parse().unwrap();
+            (n < 98).then_some(n % 2)
+        });
+        assert_eq!(calls.load(Ordering::Relaxed), 100);
+        let mut sizes: Vec<usize> = out.iter().map(Vec::len).collect();
+        sizes.sort();
+        assert_eq!(sizes, [49, 49]);
     }
 
     #[test]
