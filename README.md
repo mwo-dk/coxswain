@@ -19,7 +19,7 @@ Coxswain is a two-panel file manager in the Norton Commander tradition, as a ter
 | **Compare and sync folders.** **Ctrl+F2** marks what differs; make one side like the other after a plan. [Compare folders](docs/files/compare-folders.md) | **Where the space goes.** **Alt+U** draws a folder or a drive as a treemap, the disk's health beside it; duplicates found by content. [Space](docs/panels/space.md) · [Disk health](docs/panels/disk-health.md) · [Duplicates](docs/files/duplicates.md) | **Chess and other games.** PGN, SCID and ChessBase databases as tables, each game on a board; go, draughts, xiangqi, shogi, bridge and backgammon. [Chess games](docs/previews/chess.md) |
 | **Systems.** FreeBSD, NetBSD, OpenBSD, illumos, Linux (ARM too), Android (Termux), ChromeOS, macOS and Windows; the desktop app on all but illumos and Android. [Systems](docs/systems/README.md) | **Themes and languages.** Thirty-three themes from the Amiga to Windows and Mac, and 55 languages; in the desktop app the age chips take the theme's colours. [Themes](docs/customise/themes.md) · [Languages](docs/customise/languages.md) | **Privacy.** Nothing leaves your machine unless you ask, apart from an update check you can turn off, and files that are only in the cloud are never downloaded behind your back. [Privacy](docs/reference/privacy.md) |
 
-Both apps share one keymap, one config file and one search store; **Shift+F10** on any file lists what you can do with it, and **F1** → *Features* walks through every feature. All of them: [the docs](docs/README.md). The grid leaves out much that is there too: FreeBSD's file flags (chflags), boot environments and jails, clouds in the sidebar, conversions, bills of materials and provenance, folder sizes, and git's switch, worktrees, fetch and pull; the [docs index](docs/README.md) lists them all. New in 3.0: [What's new in 3.0](docs/whats-new-3.md).
+Both apps share one keymap, one config file and one search store; **Shift+F10** on any file lists what you can do with it, and **F1** → *Features* walks through every feature. All of them: [the docs](docs/README.md). The grid leaves out much that is there too: [tabs in each panel](docs/panels/tabs-and-panes.md) of both apps, kept across restarts, so two panels hold many places; FreeBSD's file flags (chflags), boot environments and jails, clouds in the sidebar, conversions, bills of materials and provenance, folder sizes, and git's switch, worktrees, fetch and pull; the [docs index](docs/README.md) lists them all. New in 3.0: [What's new in 3.0](docs/whats-new-3.md).
 
 | | |
 |---|---|
@@ -199,7 +199,8 @@ from source: [install/INSTALL.md](install/INSTALL.md). The terminal app's glyphs
 1. **Start it** in a folder: `coxswain` (or `cox`) in a terminal, or `coxswain-gui`. Two folders
    open the two panels: `coxswain ~/src ~/Downloads`.
 2. **Move** with the arrows, **Enter** opens (a folder, an archive, games on their board),
-   **Backspace** goes up, **Tab** switches panels.
+   **Backspace** goes up, **Tab** switches panels, **Ctrl+T** opens a tab in a panel
+   ([Tabs](docs/panels/tabs-and-panes.md)).
 3. **Mark** with **Insert**, then **F5** copies or **F6** moves to the other panel. **F8** moves
    to the trash, **F7** makes a folder, and **Ctrl+Z** undoes the last of them.
 4. **Type** a command and press **Enter**: it runs in the panel's folder.
