@@ -1854,13 +1854,14 @@ mod tests {
             kinds.push("filemap");
         }
         if cfg!(target_os = "freebsd") {
-            kinds.extend(["filemap", "shm-handle", "shm-window", "shm-private", "shm-sent", "shm-sent-alone", "shm-sent-bare", "shm-locks", "shm-untraced"]);
+            kinds.extend(["shm-handle", "shm-window", "shm-private", "shm-sent", "shm-sent-alone", "shm-sent-bare", "shm-locks", "shm-untraced"]);
         }
         if cfg!(unix) {
             kinds.push("threads");
         }
         let own = Own::new("memory", true);
         let limits = Limits { deadline: crate::test_limit(Duration::from_secs(60)), ..Limits::default() };
+        let mut wrong = Vec::new();
         for kind in kinds {
             let f = file("x\n");
             let got = Live::start(&own.p, &claim(kind), Files::path(&f.0), &Offer::terminal("en-GB", 80, 24), None, &limits, None).map(|_| ());
@@ -1870,9 +1871,10 @@ mod tests {
             match got {
                 Err(PE::Capped(m)) if m == Error::OutOfMemory.to_string() => {}
                 Err(PE::Capped(m)) if !seen && m.contains(": 4)") => {}
-                got => panic!("{kind}: {got:?}"),
+                got => wrong.push((kind, got)),
             }
         }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 
     /// OpenBSD lets a sandboxed program signal its process group (`kill(0, …)`): that is its own,
