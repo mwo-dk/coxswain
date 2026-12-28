@@ -130,6 +130,13 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   file stays open, with no other program allowed to write, rename or delete it, until the
   program has started. On OpenBSD, NetBSD and macOS the file is hashed and then started by its
   path: a program that can write to the plugin's folder can swap the file in that moment.
+- **A change in the moment between the check and the start is not seen** where another program may
+  write to the file then. FreeBSD, the other BSDs and Linux do not start a file someone still
+  holds open for writing, but do start one written and closed in that moment; illumos starts both,
+  and macOS promises neither. A `#!` script can also change after its start, until its
+  interpreter has read it, and a page in `web/` until it is shown. Any program that can write to
+  the plugins folder as you can also write its own trust into `config.toml`, so keep both yours
+  alone.
 - **A trusted program is read in full at every start,** and no answer is remembered, so a change
   made before that start is seen, whatever the file's times say. One you have not trusted is not hashed, as it stays in the sandbox. In
   Settings → Plugins the terminal app shows *Loading…* on the trust row until the program has been
