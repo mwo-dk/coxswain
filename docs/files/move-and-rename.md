@@ -108,7 +108,8 @@ inherited ZFS ACLs ends up so too) is its owner's alone (`600`, `700`), so it is
 more people than its original, but for an ACL the folder it goes into gives what is made in it.
 On macOS the ACL comes last, once the original
 is gone, and with it the permissions for others; a file whose ACL says it may not be deleted
-(`everyone deny delete`) stays where it is, as its original could not be removed.
+(`everyone deny delete`) stays where it is, as its original could not be removed, and
+what a folder with such an ACL holds is brought back.
 On Linux an NFSv4 server's ACL is not seen, so one not carried does not cut the copy. A link gets
 its owner (run as root) and group on FreeBSD, Linux and macOS, and no extended attributes; on
 NetBSD, OpenBSD and illumos it is yours. On a disk that shows another owner for a folder just
