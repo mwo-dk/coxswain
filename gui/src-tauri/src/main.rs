@@ -2589,7 +2589,7 @@ fn picked(ctx: &Ctx, paths: &[PathBuf]) -> Res<()> {
 /// command line): every command that writes, moves or deletes files, runs a program on them,
 /// or writes settings or the session. A picker only chooses.
 const PICK_REFUSES: &[&str] = &[
-    "copy", "rename", "delete", "mkdir", "archive_unpack_beside", "cloud_fetch", "rename_apply", "replace_apply", "attrs_apply", "sync_apply", "undo", "edit_open", "edit_save", "edit_path", "compare_take", "compare_save", "compare_undo",
+    "copy", "rename", "delete", "dupes_bin", "mkdir", "archive_unpack_beside", "cloud_fetch", "rename_apply", "replace_apply", "attrs_apply", "sync_apply", "undo", "edit_open", "edit_save", "edit_path", "compare_take", "compare_save", "compare_undo",
     "open_keys", "open_config_at", "scripts_folder", "run_command", "run_script", "add_user_command", "extract", "pack", "set_flags", "set_permissions", "paste", "start_drag", "set_tags", "set_note",
     "save_session", "save_favorites", "repo_edit", "git_switch", "git_new_branch", "git_tool", "remote_run", "bin_restore", "bin_delete", "bin_empty",
     "chess_engine_set", "chess_engine_test", "chess_engine_config", "ebook_run", "searchable_run", "viruses_run", "viruses_act", "media_run", "export_run", "sums_make", "split_file", "join_parts", "transcribe",
@@ -3923,12 +3923,34 @@ mod tests {
         "old_picture", "module_names", "preview_cache", "job_progress", "job_stop", "pack_room", "preview_tools", "long_files_change", "long_files_choices", "preview_sample",
         "ebook_plan", "ebook_progress", "ebook_stop", "pull_stop", "searchable_plan", "searchable_progress", "searchable_stop", "pdf_scanned", "viruses_plan", "viruses_progress",
         "viruses_stop", "viruses_facts", "media_thumbnail", "media_plan", "media_progress", "media_stop", "export_plan", "export_progress", "export_stop", "drawio_xml",
-        "drawio_thumbnail", "gpx_map", "dupes_scan", "dupes_bin", "preview_web", "dupes_progress", "dupes_cancel", "space_scan", "space_progress", "space_cancel", "space_view", "space_info",
+        "drawio_thumbnail", "gpx_map", "dupes_scan", "preview_web", "dupes_progress", "dupes_cancel", "space_scan", "space_progress", "space_cancel", "space_view", "space_info",
         "space_toward", "space_gone", "space_close", "search_status", "search_level", "guide_seen", "nerd_font", "copy_text", "features", "settings_find", "open_docs",
         "manual_open", "manual_contents", "manual_page", "manual_follow", "manual_search", "manual_translator", "manual_cached", "manual_translate", "manual_translate_stop",
         "models_list", "hub_files", "disk_list", "own_store", "sums_algos", "sums_verify", "work_progress", "work_stop", "transcribe_plan", "transcript", "whisper_models", "whisper_name", "split_sizes",
         "split_size", "join_plan", "remote_progress", "remote_stop", "pick_choose", "pick_save",
     ];
+
+    /// Every command that runs a file operation or gives the history something to undo changes
+    /// files: found in the sources, so a new one put among `PICK_ALLOWS` fails here.
+    #[test]
+    fn a_picker_refuses_every_command_that_changes_files() {
+        let mut found = vec![];
+        for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "rs")) {
+            let src = std::fs::read_to_string(&f).unwrap().replace('\r', "");
+            for after in src.split("\n#[tauri::command").skip(1) {
+                let name = after.split_once("fn ").and_then(|(_, r)| r.split(['(', '<']).next()).unwrap();
+                let body = after.split("\n}\n").next().unwrap();
+                if ["job(&", "job_of(&", "each_undo(&", "ctx.remember("].iter().any(|c| body.contains(c)) {
+                    found.push(name.to_string());
+                }
+            }
+        }
+        for known in ["delete", "dupes_bin", "copy", "attrs_apply", "replace_apply"] {
+            assert!(found.iter().any(|c| c == known), "{known} not found: {found:?}");
+        }
+        let through: Vec<_> = found.iter().filter(|c| !PICK_REFUSES.contains(&c.as_str())).collect();
+        assert!(through.is_empty(), "they change files, and a picker lets them through: {through:?}");
+    }
 
     #[test]
     fn a_picker_opens_only_web_and_mail_links() {

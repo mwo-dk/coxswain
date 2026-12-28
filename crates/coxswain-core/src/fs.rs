@@ -2415,6 +2415,7 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
 pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<Option<String>> {
     writable(path)?;
     if !path.exists() && crate::archive::split(path).is_some() {
+        ready()?;
         return delete_locked(path, password).map(|_| None);
     }
     // A Flatpak's XDG_DATA_HOME is its own folder, so a put of our own would fill a trash the

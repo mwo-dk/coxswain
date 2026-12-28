@@ -60,7 +60,8 @@ downloaded twice, a photo in three places with thumbnails, and a document in an 
    still restore it. The window shows a bar, the copy it is on and how much of it has been read;
    **Stop** ends it there: what went stays in the bin, and what was not reached keeps its mark.
    The groups that are left stay on screen. **Ctrl+Z** in the panels brings the moved copies back
-   (not on a Mac: use Finder's *Put Back*).
+   (not in the Flatpak or on a Mac: restore them from the desktop's bin, or
+   with Finder's *Put Back*).
 
 **Every group always keeps at least one copy.** A rule never marks all of them, and a tick that
 would leave any group without an unmarked copy is refused with *Every group keeps at least one
@@ -80,13 +81,14 @@ are looked at once more: the same files, of the same size and date as when they 
 A marked **folder** is walked again, and so is the one that stays. One file more, less or changed,
 a link, or anything that cannot be read, and the folder is left where it is.
 
-What is left alone is listed above the groups, under *Left alone: 2*, each path with why:
+What is left alone, or needs you, is listed above the groups, under *Left alone: 2*, each path with why:
 
 | It says | Because |
 |---|---|
 | *Not the same as the copy that stays (any more).* | The contents differ, or a file was added or removed in one of the folders |
 | *The copy that stays, /path: …* | That copy is gone, changed while it was compared, or cannot be read |
 | *The same file as the copy that stays, reached by another path: not a second copy.* | A hard link, or one folder reached in two ways: moving it could take the only copy |
+| *Moved to the bin, but the copy that stays could not be found unchanged afterwards: put this one back from the bin.* | Both were one file, reached through two mounts, or the other copy vanished in that moment. Coxswain puts it back by itself; this is said only where it cannot (the Flatpak, a Mac) |
 | *Not the same file any more: left as it is.* | It was changed or replaced while it was compared |
 | *Every group keeps at least one copy.* | Every copy of the group is marked |
 | *A link: left as it is, and not followed.* | A link in a folder. On Windows this is also said of a folder that OneDrive or another cloud app keeps: mark the files in it instead |
