@@ -67,14 +67,19 @@ struct Judge {
 
 impl Judge {
     /// One more look. `unclear`: the helper had work done meanwhile that the system does not
-    /// count as its own, so what looks like others' may be its own.
-    fn look(&mut self, o: &Others, unclear: bool) {
+    /// count as its own, so what looks like others' may be its own. `container`: one works for
+    /// it, which cannot hold still, so nothing else does for long.
+    fn look(&mut self, o: &Others, unclear: bool, container: bool) {
         if self.idle && unclear {
             self.unclear += o.secs;
             self.hold_still |= self.unclear >= if o.busy() { LOOK_SOONER } else { LOOK_AFTER };
+            self.hold_still &= !container || self.unclear < PROGRAMS_OWN;
             return;
         }
-        self.unclear = 0.0;
+        // Kept over a busy look, which takes a second one to be believed.
+        if !o.busy() || !self.idle {
+            self.unclear = 0.0;
+        }
         if o.busy() {
             self.quiet = 0.0;
             self.busy += 1;
@@ -122,12 +127,14 @@ pub struct Gate {
     still: AtomicBool,
     /// No rests (`Background::Full`).
     full: AtomicBool,
+    /// The machine could not be looked at for a while.
+    unseen: AtomicBool,
     /// The machine is looked at, so either may change at any time.
     watched: AtomicBool,
     /// Paused by hand (`pause`): nothing is read, whatever else is said here.
     by_hand: AtomicBool,
     /// *Read now*: neither waits nor rests until the backlog is done.
-    pub(crate) hurry: AtomicBool,
+    pub hurry: AtomicBool,
     /// The same for the recordings that wait, which take longer than all else.
     hurry_speech: AtomicBool,
 }
@@ -159,6 +166,11 @@ impl Gate {
 
     pub(crate) fn holds_still(&self) -> bool {
         self.still.load(Ordering::Relaxed) && !self.hurry.load(Ordering::Relaxed)
+    }
+
+    /// Whether a long run is to hold off its next part until the machine has been looked at.
+    pub(crate) fn unseen(&self) -> bool {
+        self.unseen.load(Ordering::Relaxed)
     }
 
     /// Whether it is paused by hand, looked at again: one small file every two seconds is all a
@@ -374,7 +386,7 @@ fn watch_machine(gate: &Gate) {
         return;
     };
     let (mut at, mut judge, mut ran) = (Instant::now(), Judge::default(), PROGRAMS.seen());
-    let mut elsewhere = ELSEWHERE.seen();
+    let (mut elsewhere, mut contained) = (ELSEWHERE.seen(), CONTAINERS.seen());
     loop {
         let step = if judge.idle { STEP } else { STEP_WAITING };
         let until = Instant::now() + step;
@@ -384,41 +396,45 @@ fn watch_machine(gate: &Gate) {
         }
         // Not read this once: the next look is over a longer time.
         let Some(now) = source.now() else { continue };
-        let (programs, away) = (PROGRAMS.since(&mut ran), ELSEWHERE.since(&mut elsewhere));
+        let (programs, away) = (PROGRAMS.since(&mut ran), ELSEWHERE.since(&mut elsewhere) | CONTAINERS.since(&mut contained));
         if let Some(o) = crate::busy::between(&before, &now, at.elapsed().as_secs_f64(), programs) {
             let unclear = away
                 || o.own_disk > OWN_DISK
                 // The system's work for the helper's own reading is nobody's, and how much was read is not told.
                 || o.busy() && now.own_disk.is_none() && !judge.hold_still
                 || o.busy() && programs && now.low.is_none() && judge.unclear < PROGRAMS_OWN;
-            judge.look(&o, unclear);
+            judge.look(&o, unclear, CONTAINERS.now.load(Ordering::Relaxed) > 0);
         }
         (before, at) = (now, Instant::now());
         gate.wait.store(!judge.idle, Ordering::Relaxed);
         gate.still.store(judge.hold_still, Ordering::Relaxed);
+        gate.unseen.store(judge.idle && judge.unclear >= LOOK_AFTER, Ordering::Relaxed);
     }
 }
 
 /// Work under way that is not in the helper's own processor time.
 struct Runs {
     now: AtomicUsize,
-    began: AtomicU64,
+    /// How many began and ended.
+    turns: AtomicU64,
 }
 
 /// Programs the helper started, at a lowered priority.
-static PROGRAMS: Runs = Runs { now: AtomicUsize::new(0), began: AtomicU64::new(0) };
+static PROGRAMS: Runs = Runs { now: AtomicUsize::new(0), turns: AtomicU64::new(0) };
 /// What a server on this machine does for the helper.
-static ELSEWHERE: Runs = Runs { now: AtomicUsize::new(0), began: AtomicU64::new(0) };
+static ELSEWHERE: Runs = Runs { now: AtomicUsize::new(0), turns: AtomicU64::new(0) };
+/// Containers that are not among its programs (`container_works`).
+static CONTAINERS: Runs = Runs { now: AtomicUsize::new(0), turns: AtomicU64::new(0) };
 
 impl Runs {
     fn begin(&'static self) -> Run {
-        self.began.fetch_add(1, Ordering::Relaxed);
+        self.turns.fetch_add(1, Ordering::Relaxed);
         self.now.fetch_add(1, Ordering::Relaxed);
         Run(self, None)
     }
 
     fn seen(&self) -> u64 {
-        self.began.load(Ordering::Relaxed)
+        self.turns.load(Ordering::Relaxed)
     }
 
     /// Whether any ran since `seen`, which is now.
@@ -434,6 +450,7 @@ pub(crate) struct Run(&'static Runs, Option<u32>);
 impl Drop for Run {
     fn drop(&mut self) {
         self.0.now.fetch_sub(1, Ordering::Relaxed);
+        self.0.turns.fetch_add(1, Ordering::Relaxed);
         if let Some(pid) = self.1 {
             let mut children = CHILDREN.lock().unwrap();
             children.0.retain(|p| *p != pid);
@@ -486,7 +503,7 @@ pub(crate) fn server_works() -> Run {
 /// not among its own programs.
 pub(crate) fn container_works(runtime: &std::path::Path) -> Option<Run> {
     let own = cfg!(target_os = "linux") && !runtime.to_string_lossy().contains("docker");
-    (!own).then(server_works)
+    (!own).then(|| CONTAINERS.begin())
 }
 
 thread_local! {
@@ -662,7 +679,7 @@ mod tests {
         let mut j = Judge::default();
         for _ in 0..36 {
             assert!(!j.idle, "a few minutes first");
-            j.look(&look(0.2), false);
+            j.look(&look(0.2), false, false);
         }
         assert!(j.idle);
         j
@@ -671,9 +688,9 @@ mod tests {
     #[test]
     fn one_busy_processor_of_many_is_not_idle() {
         let mut j = idle();
-        j.look(&look(1.0), false);
+        j.look(&look(1.0), false, false);
         assert!(j.idle, "a moment's burst pauses nothing");
-        j.look(&look(1.0), false);
+        j.look(&look(1.0), false, false);
         assert!(!j.idle, "one of 32 kept busy does, at the second look");
         // A machine of one processor: a quarter of it.
         assert!(Others { of: 1.0, ..look(0.4) }.busy() && !Others { of: 1.0, ..look(0.2) }.busy());
@@ -687,12 +704,12 @@ mod tests {
         let mut j = Judge::default();
         // Half a minute of work, two minutes of none, for hours.
         for i in 0..3000 {
-            j.look(&look(if i % 30 < 6 { 1.0 } else { 0.1 }), false);
+            j.look(&look(if i % 30 < 6 { 1.0 } else { 0.1 }), false, false);
             assert!(!j.idle, "look {i}");
         }
         // Busy for one look now and then: the few minutes begin again each time.
         for i in 0..300 {
-            j.look(&look(if i % 20 == 0 { 1.0 } else { 0.1 }), false);
+            j.look(&look(if i % 20 == 0 { 1.0 } else { 0.1 }), false, false);
             assert!(!j.idle, "look {i}");
         }
     }
@@ -703,21 +720,43 @@ mod tests {
         // for minutes over itself, but holds still for one clear look.
         let mut j = idle();
         for _ in 0..10 {
-            j.look(&look(8.0), true);
+            j.look(&look(8.0), true, false);
             assert!(j.idle && j.hold_still);
         }
-        j.look(&look(0.1), false);
+        j.look(&look(0.1), false, false);
         assert!(j.idle && !j.hold_still, "it was its own");
         // Quiet as it seems, a look is had now and then.
-        j.look(&look(0.0), true);
+        j.look(&look(0.0), true, false);
         assert!(!j.hold_still);
-        (0..2).for_each(|_| j.look(&look(0.0), true));
+        (0..2).for_each(|_| j.look(&look(0.0), true, false));
         assert!(j.hold_still);
         // It was not: the look that finds others takes one more to be sure, still held.
-        j.look(&look(1.0), false);
+        j.look(&look(1.0), false, false);
         assert!(j.idle && j.hold_still);
-        j.look(&look(1.0), false);
+        j.look(&look(1.0), false, false);
         assert!(!j.idle && !j.hold_still);
+    }
+
+    #[test]
+    fn nothing_waits_long_for_a_container_that_cannot_hold_still() {
+        let mut j = idle();
+        (0..5).for_each(|_| j.look(&look(8.0), true, true));
+        assert!(j.hold_still);
+        (0..100).for_each(|_| j.look(&look(8.0), true, true));
+        assert!(j.idle && !j.hold_still && j.unclear > LOOK_AFTER);
+        // It ended: now a clear look can be had.
+        j.look(&look(8.0), true, false);
+        assert!(j.hold_still);
+    }
+
+    #[test]
+    fn a_run_is_seen_by_the_look_after_its_end() {
+        static RUNS: Runs = Runs { now: AtomicUsize::new(0), turns: AtomicU64::new(0) };
+        let mut seen = RUNS.seen();
+        let run = RUNS.begin();
+        assert!(RUNS.since(&mut seen));
+        drop(run);
+        assert!(RUNS.since(&mut seen) && !RUNS.since(&mut seen));
     }
 
     #[test]

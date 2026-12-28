@@ -73,7 +73,7 @@ machine, or a container of docker's) it holds still now and then for a clear loo
 
 It stops between two files, two batches of vectors or two parts of a checksum. A program it started
 (OCR, LibreOffice, Whisper) is ended, and that file is read again later. What was read, hashed or given its
-vectors stays. A document that Coxswain reads itself is finished first: seconds, for a PDF of thousands of
+vectors stays, but for the vectors of the last few files, which are made together. A document that Coxswain reads itself is finished first: seconds, for a PDF of thousands of
 pages longer. While it transcribes in a container of docker's, or in any container on macOS or Windows,
 only the end of a part (some minutes) gives the clear look: pause it by hand there before a benchmark.
 

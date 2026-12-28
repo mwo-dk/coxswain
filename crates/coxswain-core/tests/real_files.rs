@@ -203,7 +203,7 @@ fn check_store(files: &[(PathBuf, &Real)], failed: &mut Vec<String>) {
     let cfg = SearchConfig { text_roots: vec![root.clone()], meaning: false, history: false, ..SearchConfig::default() };
     let store = Store::open(&d.join("search.db")).unwrap();
     store.quiet.store(0, std::sync::atomic::Ordering::Relaxed);
-    store.hurry.store(true, std::sync::atomic::Ordering::Relaxed);
+    store.gate.hurry.store(true, std::sync::atomic::Ordering::Relaxed);
     store::scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
     for (p, f) in files {
         let Some(word) = f.has.first().and_then(|h| h.split_whitespace().max_by_key(|w| w.chars().count())) else { continue };

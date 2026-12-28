@@ -137,7 +137,7 @@ pub(crate) fn records(c: Command, sep: u8, f: impl FnMut(&[u8]) -> bool) -> io::
 /// `records`, git given `budget`.
 pub(crate) fn records_within(mut c: Command, sep: u8, budget: Duration, mut f: impl FnMut(&[u8]) -> bool) -> io::Result<bool> {
     let mut child = c.stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-    let _runs = crate::gentle::program_runs(&child);
+    let runs = crate::gentle::program_runs(&child);
     let out = child
         .stdout
         .take()
@@ -147,6 +147,8 @@ pub(crate) fn records_within(mut c: Command, sep: u8, budget: Duration, mut f: i
         let late = wait.recv_timeout(budget) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
         let _ = child.kill();
         let _ = child.wait();
+        // While its handle is open, by which Windows tells what it used.
+        drop(runs);
         late
     });
     let (mut r, mut buf, mut cut) = (BufReader::new(out), vec![], false);

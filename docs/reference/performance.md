@@ -382,8 +382,8 @@ passages) got their vectors in 186–201 s instead of 215–309 s (about a quart
 a shared 32-thread Linux machine, so the spread is wide); mixing files without sorting made it
 slower (400 s). With one file at a time, the model got 15
 passages of 100 words a second on its two threads, where one by one gave 12
-(`perf_meaning_cpu_and_gpu`). Without *Read now*, the helper rests as long as it worked, so
-the first pass takes about twice as long. Short files cost what they did: a file of up to 960 words has the same passages as
+(`perf_meaning_cpu_and_gpu`). Without *Read now* the helper works while the machine is
+[idle](../search/idle-reading.md) and rests as long as it worked, so the first pass takes twice as long and more. Short files cost what they did: a file of up to 960 words has the same passages as
 before, plus the line with its name.
 
 ## Search quality

@@ -208,7 +208,7 @@ fn code_eval() {
         store.set_engine(coxswain_core::meaning::Engine::from_config(&cfg));
         // Files written just now get their vectors at once.
         store.quiet.store(0, std::sync::atomic::Ordering::Relaxed);
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         let t = Instant::now();
         store::scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
         assert_eq!(

@@ -722,7 +722,7 @@ pub fn work(store: Arc<Store>, cfg: Config, stop: Arc<AtomicBool>) {
             continue;
         }
         // Between two parts the machine can be looked at without the helper's work.
-        if store.gate.holds_still() {
+        if store.gate.holds_still() || store.gate.unseen() {
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }

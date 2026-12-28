@@ -177,8 +177,8 @@ where the same paths exist.
 
 #### I deleted `search.db` and Find finds no words in files.
 
-It fills again from the start: the helper reads your files anew, at half speed. **Read now** in
-Settings → *Finding files* reads at full speed.
+It fills again from the start: the helper reads your files anew, once the machine is
+[idle](../search/idle-reading.md). **Read now** in Settings → *Finding files* reads at once.
 
 #### What is `state.json.bad`?
 
