@@ -709,7 +709,9 @@ fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
     // Written back first: a page changed through a shared mapping moves the change time only at the
     // first write after it was written back, so without this a program could change unseen.
-    if ctime_holds(file) && file.sync_all().is_ok() {
+    // shortcut: a kernel write into a page pinned before (a direct read still under way into the
+    // mapping) moves none; hash every time if that must hold against a program of the user's own.
+    if ctime_holds(file) && written_back(file) {
         use std::os::unix::fs::MetadataExt as _;
         type Key = (u64, u64, u64, i64, i64, i64, i64);
         static KEPT: Mutex<Vec<(Key, String)>> = Mutex::new(Vec::new());
@@ -735,6 +737,21 @@ fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
         return Ok(h);
     }
     hash(file)
+}
+
+/// The pages of `file` changed through a mapping written back, and no longer writable without a
+/// fault. On Linux without the disk's own cache flushed, as this is asked for each file of a scan.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+fn written_back(file: &std::fs::File) -> bool {
+    #[cfg(target_os = "freebsd")]
+    return file.sync_all().is_ok();
+    #[cfg(not(target_os = "freebsd"))]
+    {
+        use std::os::fd::AsRawFd as _;
+        let all = libc::SYNC_FILE_RANGE_WAIT_BEFORE | libc::SYNC_FILE_RANGE_WRITE | libc::SYNC_FILE_RANGE_WAIT_AFTER;
+        // SAFETY: plain numbers, for the file's own descriptor; a length of 0 is to its end.
+        unsafe { libc::sync_file_range(file.as_raw_fd(), 0, 0, all) == 0 }
+    }
 }
 
 /// How near now a change time is too near to trust it for the hash cache (`kept_hash`).
