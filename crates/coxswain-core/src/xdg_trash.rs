@@ -380,7 +380,7 @@ mod tests {
         assert!(d.join("held").is_dir());
         // A disk's bin names it relative to the disk's top.
         fs::write(d.join("note.txt"), "n").unwrap();
-        let n = put_at(&d.join(".Trash-1000"), Some(&d), &d.join("note.txt"), |_, _| true).unwrap();
+        let n = put_at(&d.join(".Trash-1000"), Some(&d), &d.join("note.txt"), |_, _| true, &|| Ok(())).unwrap();
         assert!(info(&d.join(".Trash-1000"), &n).contains("Path=note.txt\n"));
     }
 

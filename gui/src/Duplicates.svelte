@@ -1,7 +1,8 @@
 <script>
   // Find duplicate files and folders (the engine is coxswain-core's dupes.rs): pick where to look,
-  // scan, review the groups, mark the copies to remove, move them to the trash.
-  import { ui, tab, otherTab, showInTab } from "./app.svelte.js";
+  // scan, review the groups, mark the copies to remove, move them to the trash, each compared in
+  // full with a copy that stays right before.
+  import { ui, tab, otherTab, showInTab, watchJob, stopJob, refreshUndo } from "./app.svelte.js";
   import { invoke, convertFileSrc, size, date, basename, parent, previewKind, composing, inside as below, keepsOne, taken } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
 
@@ -40,7 +41,7 @@
   async function scan() {
     const roots = Object.keys(d.roots).filter((p) => d.roots[p]);
     if (!roots.length) return;
-    Object.assign(d, { scanning: true, report: null, error: "", progress: null, marked: {} });
+    Object.assign(d, { scanning: true, report: null, error: "", progress: null, marked: {}, left: [] });
     const started = Date.now();
     const timer = setInterval(async () => (d.progress = await invoke("dupes_progress")), 200);
     try {
@@ -112,36 +113,51 @@
   const under = (g) => g.items.find((it) => keepUnder && inside(it.path, [keepUnder]));
 
   async function trash() {
-    const paths = marked;
+    // Group by group, folders first: a copy that stays is read once for its group.
+    const paths = groups.flatMap((g) => g.items.filter((it) => d.marked[it.path]).map((it) => it.path));
     if (!keepsOne(groups, paths, ui.cfg.sep)) return void (d.error = t("dupes.keep_one"));
+    const m = new Set(paths);
+    const some = groups.filter((g) => g.items.some((it) => m.has(it.path))).map((g) => g.items.map((it) => it.path));
     ui.modal = {
       kind: "confirm",
       feature: "duplicates",
       title: t("dupes.confirm_title"),
-      text: tn("dupes.confirm_text", paths.length, { size: size(freed) }),
+      text: `${tn("dupes.confirm_text", paths.length, { size: size(freed) })} ${t("dupes.confirm_check")}`,
       ok: t("dupes.confirm_ok"),
-      run: async () => {
-        try {
-          // Stopped half way: the list stays as it was until scanned again, and the line says how far.
-          const stopped = await invoke("delete", { paths, forever: false });
-          if (stopped) return void (ui.status = stopped);
-          // What was in a trashed folder went with it; the waste is counted again as dupes.rs does.
-          const gone = new Set(paths);
-          const drop = (g, key) => {
-            const list = g[key].filter((x) => !taken(x.path ?? x, gone, ui.cfg.sep));
-            return { ...g, [key]: list, wasted: g.size * (list.length - 1) };
-          };
-          d.report.folders = d.report.folders.map((g) => drop(g, "paths")).filter((g) => g.paths.length > 1);
-          d.report.groups = d.report.groups.map((g) => drop(g, "files")).filter((g) => g.files.length > 1);
-          d.report.wasted = [...d.report.folders, ...d.report.groups].reduce((a, g) => a + g.wasted, 0);
-          d.marked = {};
-          ui.status = tn("dupes.trashed", paths.length);
-        } catch (e) {
-          d.error = String(e);
-        }
-        ui.modal = d; // back to the results
-      },
+      run: () => move(paths, some),
     };
+  }
+
+  /** `paths` to the bin; `some`: the groups they are in, each its copies' paths. */
+  async function move(paths, some) {
+    ui.modal = d; // back to the results, with how far it is
+    Object.assign(d, { moving: true, error: "", left: [] });
+    const ended = watchJob("");
+    try {
+      const r = await invoke("dupes_bin", { groups: some, marked: paths });
+      // What was in a trashed folder went with it; the waste is counted again as dupes.rs does.
+      const gone = new Set(r.gone);
+      const drop = (g, key) => {
+        const list = g[key].filter((x) => !taken(x.path ?? x, gone, ui.cfg.sep));
+        return { ...g, [key]: list, wasted: g.size * (list.length - 1) };
+      };
+      d.report.folders = d.report.folders.map((g) => drop(g, "paths")).filter((g) => g.paths.length > 1);
+      d.report.groups = d.report.groups.map((g) => drop(g, "files")).filter((g) => g.files.length > 1);
+      d.report.wasted = [...d.report.folders, ...d.report.groups].reduce((a, g) => a + g.wasted, 0);
+      // Stopped: what was not reached keeps its mark.
+      const left = new Set(r.left.map(([p]) => p));
+      d.marked = r.stopped ? Object.fromEntries(paths.filter((p) => !left.has(p) && !taken(p, gone, ui.cfg.sep)).map((p) => [p, true])) : {};
+      d.left = r.left;
+      ui.status = [r.stopped ?? tn("dupes.trashed", r.gone.length), r.left.length ? t("dupes.left", { n: num(r.left.length) }) : ""].filter(Boolean).join(" · ");
+    } catch (e) {
+      d.error = String(e);
+    } finally {
+      d.moving = false;
+      ended();
+      refreshUndo();
+    }
+    // Closed meanwhile: what was left alone is shown all the same.
+    if (d.left.length && !ui.modal) ui.modal = d;
   }
 
   function show(path) {
@@ -168,7 +184,7 @@
       <span class="label">{t("dupes.look_in")}</span>
       {#each Object.keys(d.roots) as p (p)}
         <label class="chip" class:on={d.roots[p]} title={p}>
-          <input type="checkbox" bind:checked={d.roots[p]} disabled={d.scanning} />
+          <input type="checkbox" bind:checked={d.roots[p]} disabled={d.scanning || d.moving} />
           {p === home ? "~" : p.startsWith(home + ui.cfg.sep) ? "~" + ui.cfg.sep + p.slice(home.length + 1) : p}
         </label>
       {/each}
@@ -176,12 +192,14 @@
     </div>
     <div class="opts">
       <label>{t("dupes.min_size")}
-        <select bind:value={d.minSize} disabled={d.scanning}>{#each SIZES as [v, l] (v)}<option value={v}>{l}</option>{/each}</select>
+        <select bind:value={d.minSize} disabled={d.scanning || d.moving}>{#each SIZES as [v, l] (v)}<option value={v}>{l}</option>{/each}</select>
       </label>
-      <label><input type="checkbox" bind:checked={d.hidden} disabled={d.scanning} /> {t("dupes.hidden")}</label>
-      <label><input type="checkbox" bind:checked={d.folders} disabled={d.scanning} /> {t("dupes.folders")}</label>
+      <label><input type="checkbox" bind:checked={d.hidden} disabled={d.scanning || d.moving} /> {t("dupes.hidden")}</label>
+      <label><input type="checkbox" bind:checked={d.folders} disabled={d.scanning || d.moving} /> {t("dupes.folders")}</label>
       {#if d.scanning}
         <button class="primary" onclick={() => invoke("dupes_cancel")}>{t("common.cancel")}</button>
+      {:else if d.moving}
+        <button class="primary" disabled={ui.job?.stopping} onclick={stopJob}>{t("searchable.stop")}</button>
       {:else}
         <button class="primary" disabled={!Object.values(d.roots).some(Boolean)} onclick={scan}>{d.report ? t("dupes.scan_again") : t("dupes.scan")}</button>
       {/if}
@@ -193,6 +211,13 @@
     <section class="progress">
       <p>{tn(p?.phase ? "dupes.progress_counted" : "dupes.progress", p?.files ?? 0, { phase: t(PHASES[p?.phase ?? 0]), done: num(p?.done ?? 0), total: num(p?.total ?? 0), size: size(p?.bytes ?? 0) })}</p>
       <div class="bar"><div style:width="{p?.phase && p.total ? (100 * p.done) / p.total : 0}%"></div></div>
+    </section>
+  {:else if d.moving}
+    {@const j = ui.job}
+    <section class="progress">
+      <p>{j ? t(j.all > 1 ? "status.busy_of" : "status.busy", { what: j.name, n: j.at + 1, all: j.all }) : t("dupes.confirm_title")}{j?.bytes ? ` · ${j.bytes}` : ""}{j?.stopping ? ` · ${t("searchable.stopping")}` : ""}</p>
+      <div class="bar"><div style:width="{j ? (100 * (j.at + (j.part ?? 0))) / Math.max(j.all, 1) : 0}%"></div></div>
+      <p class="hint">{t("dupes.confirm_check")}</p>
     </section>
   {:else if !d.report}
     <!-- Before a scan: what to do, and that nothing goes without asking. -->
@@ -214,6 +239,15 @@
         <button onclick={() => (d.marked = {})}>{t("dupes.clear_marks")}</button>
       </div>
     </section>
+    {#if d.left?.length}
+      <!-- What did not go to the bin, and why, until the next move or scan. -->
+      <section class="left" role="alert">
+        <b>{t("dupes.left", { n: num(d.left.length) })}</b>
+        <ul>
+          {#each d.left as [p, why] (p)}<li><bdi>{p}</bdi>: {why}</li>{/each}
+        </ul>
+      </section>
+    {/if}
     <ul class="groups">
       {#each groups.slice(0, 500) as g (g.key)}
         <li class="group">
@@ -243,7 +277,7 @@
   <footer>
     {#if d.error}<span class="err">{d.error}</span>{/if}
     <span class="grow">{marked.length ? tn("dupes.marked", marked.length, { size: size(freed) }) : ""}</span>
-    <button class="primary danger" disabled={!marked.length} onclick={trash}>{t("dupes.trash_marked")}</button>
+    <button class="primary danger" disabled={!marked.length || d.moving} onclick={trash}>{t("dupes.trash_marked")}</button>
   </footer>
 </div>
 
@@ -314,6 +348,18 @@
     gap: 8px;
     padding: 10px 16px;
     border-bottom: 1px solid var(--border-fg);
+  }
+  .left {
+    padding: 8px 16px;
+    max-height: 30%;
+    overflow: auto;
+    font-size: 0.9em;
+    border-bottom: 1px solid var(--border-fg);
+  }
+  .left ul {
+    margin: 4px 0 0;
+    padding-inline-start: 18px;
+    overflow-wrap: anywhere;
   }
   .roots,
   .opts,

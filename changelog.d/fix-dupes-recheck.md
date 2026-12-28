@@ -1,0 +1,1 @@
+| **Find duplicates compares in full before anything goes to the bin.** Each marked copy, file or folder, is read whole and compared with a copy that stays, right before it is moved. One that differs, or whose other copy is gone, is left alone and listed with why. Progress and Stop included. | [Find duplicates](files/duplicates.md#compared-in-full-before-it-goes) |

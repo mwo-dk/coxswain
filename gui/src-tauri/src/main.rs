@@ -2154,21 +2154,37 @@ static WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 /// what can be undone goes into the history, and failures come back as one message. Stopped
 /// (`job_stop`), the line that says how far it got; one that waited is not started.
 async fn job(ctx: &Ctx, op: Op, paths: Vec<PathBuf>, dst: PathBuf, password: Option<String>) -> Res<Option<String>> {
+    let touched = op.touches(&paths, &dst);
+    let (failed, stopped, ()) = job_of(ctx, op, paths, touched, move |paths, stop, counted, at| (coxswain_core::undo::run_counted(op, paths, &dst, password.as_deref(), stop, counted, at), ())).await?;
+    // One line for each item that failed: the page counts them for the title. Stopped as well,
+    // the failures are said; stopped alone, how far it got.
+    let errors: Vec<String> = failed.iter().map(|(p, e)| format!("{}: {e}", p.display())).collect();
+    if errors.is_empty() { Ok(stopped) } else { Err(errors.join("\n")) }
+}
+
+/// `job` for the work `run` on `paths`, which changes the folders `touched`: what failed, each
+/// with why in one line; the line of a stop; and what else `run` gives.
+async fn job_of<T: Default + Send + 'static>(
+    ctx: &Ctx,
+    op: Op,
+    paths: Vec<PathBuf>,
+    touched: Vec<PathBuf>,
+    run: impl FnOnce(&[PathBuf], &Arc<std::sync::atomic::AtomicBool>, &Arc<coxswain_core::undo::Bytes>, &mut dyn FnMut(usize)) -> (coxswain_core::undo::Ran, T) + Send + 'static,
+) -> Res<(Vec<(PathBuf, String)>, Option<String>, T)> {
     use std::sync::atomic::Ordering;
     let stop = ctx.job_stop.lock().map_err(|e| e.to_string())?.clone();
     WAITING.fetch_add(1, Ordering::SeqCst);
     let turn = ctx.job_turn.lock().await;
     WAITING.fetch_sub(1, Ordering::SeqCst);
     if stop.load(Ordering::SeqCst) {
-        return Ok(Some(coxswain_core::undo::stopped_line(op, 0, paths.len())));
+        return Ok((vec![], Some(coxswain_core::undo::stopped_line(op, 0, paths.len())), T::default()));
     }
-    let touched = op.touches(&paths, &dst);
     touched.iter().for_each(|p| ctx.sizer.forget(p));
     let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
     let counted = Arc::new(coxswain_core::undo::Bytes::default());
     *JOB.lock().map_err(|e| e.to_string())? = Some(JobProgress { all: paths.len(), name: names.first().cloned().unwrap_or_default(), stop: stop.clone(), counted: counted.clone(), ..Default::default() });
     let ran = tauri::async_runtime::spawn_blocking(move || {
-        coxswain_core::undo::run_counted(op, &paths, &dst, password.as_deref(), &stop, &counted, |i| {
+        run(&paths, &stop, &counted, &mut |i| {
             if let Some(p) = JOB.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                 (p.at, p.name) = (i, names.get(i).cloned().unwrap_or_default());
             }
@@ -2177,13 +2193,10 @@ async fn job(ctx: &Ctx, op: Op, paths: Vec<PathBuf>, dst: PathBuf, password: Opt
     .await;
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
     drop(turn);
-    let ran = ran.map_err(|e| e.to_string())?;
+    let (ran, more) = ran.map_err(|e| e.to_string())?;
     ctx.changed(&touched);
     ctx.remember(ran.rec);
-    // One line for each item that failed: the page counts them for the title. Stopped as well,
-    // the failures are said; stopped alone, how far it got.
-    let errors: Vec<String> = ran.failed.iter().map(|(p, e)| format!("{}: {}", p.display(), e.to_string().replace('\n', " "))).collect();
-    if errors.is_empty() { Ok(ran.stopped) } else { Err(errors.join("\n")) }
+    Ok((ran.failed.into_iter().map(|(p, e)| (p, e.to_string().replace('\n', " "))).collect(), ran.stopped, more))
 }
 
 /// The file operation under way, for its progress bar; `None` when none runs.
@@ -2979,6 +2992,24 @@ fn dupes_progress(ctx: tauri::State<Ctx>) -> Option<DupesProgress> {
     Some(DupesProgress { phase: p.phase.load(Relaxed), files: p.files.load(Relaxed), done: p.done.load(Relaxed), total: p.total.load(Relaxed), bytes: p.bytes.load(Relaxed) })
 }
 
+/// What `dupes_bin` did: what is gone from its place, what was left alone with why, and how far
+/// it got when stopped.
+#[derive(Serialize)]
+struct DupesBinned {
+    gone: Vec<PathBuf>,
+    left: Vec<(PathBuf, String)>,
+    stopped: Option<String>,
+}
+
+/// The `marked` copies of `groups` to the bin, each compared in full with a copy that stays
+/// right before (`dupes::bin`): a file operation, with its progress, Stop and Undo.
+#[tauri::command]
+async fn dupes_bin(groups: Vec<Vec<PathBuf>>, marked: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<DupesBinned> {
+    let touched = Op::Trash.touches(&marked, Path::new(""));
+    let (left, stopped, gone) = job_of(&ctx, Op::Trash, marked, touched, move |marked, stop, counted, at| coxswain_core::dupes::bin(&groups, marked, stop, counted, at)).await?;
+    Ok(DupesBinned { gone, left, stopped })
+}
+
 #[tauri::command]
 fn dupes_cancel(ctx: tauri::State<Ctx>) {
     if let Some(p) = ctx.dupes.lock().ok().and_then(|g| g.clone()) {
@@ -3595,7 +3626,7 @@ fn main() {
             clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,
-            dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, whisper_name, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
+            dupes_progress, dupes_cancel, dupes_bin, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, whisper_name, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
         ]))
         .build(context)
         .expect("error while running Coxswain")
@@ -3892,7 +3923,7 @@ mod tests {
         "old_picture", "module_names", "preview_cache", "job_progress", "job_stop", "pack_room", "preview_tools", "long_files_change", "long_files_choices", "preview_sample",
         "ebook_plan", "ebook_progress", "ebook_stop", "pull_stop", "searchable_plan", "searchable_progress", "searchable_stop", "pdf_scanned", "viruses_plan", "viruses_progress",
         "viruses_stop", "viruses_facts", "media_thumbnail", "media_plan", "media_progress", "media_stop", "export_plan", "export_progress", "export_stop", "drawio_xml",
-        "drawio_thumbnail", "gpx_map", "dupes_scan", "preview_web", "dupes_progress", "dupes_cancel", "space_scan", "space_progress", "space_cancel", "space_view", "space_info",
+        "drawio_thumbnail", "gpx_map", "dupes_scan", "dupes_bin", "preview_web", "dupes_progress", "dupes_cancel", "space_scan", "space_progress", "space_cancel", "space_view", "space_info",
         "space_toward", "space_gone", "space_close", "search_status", "search_level", "guide_seen", "nerd_font", "copy_text", "features", "settings_find", "open_docs",
         "manual_open", "manual_contents", "manual_page", "manual_follow", "manual_search", "manual_translator", "manual_cached", "manual_translate", "manual_translate_stop",
         "models_list", "hub_files", "disk_list", "own_store", "sums_algos", "sums_verify", "work_progress", "work_stop", "transcribe_plan", "transcript", "whisper_models", "whisper_name", "split_sizes",
