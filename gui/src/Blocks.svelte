@@ -317,7 +317,7 @@
     if (v?.ask) {
       const r = lastPick ?? root?.getBoundingClientRect();
       const box = root?.getBoundingClientRect();
-      asked = { ...v.ask, x: r && box ? r.left - box.left : 0, y: r && box ? r.bottom - box.top : 0 };
+      asked = { ...v.ask, x: r && box ? r.left - box.left + root.scrollLeft : 0, y: r && box ? r.bottom - box.top + root.scrollTop : 0 };
       if (here && askNew) tick().then(() => root?.querySelector(".ask button")?.focus());
     } else asked = null;
     if (v?.focus && here && focusNew) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
@@ -514,7 +514,7 @@
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   /* A picture, a player or a note with its facts: as high as they are, so what the preview shows
      under them (Convert or edit pictures) sits right below, as in 2.40 (#1573). */
-  .blocks.fit { height: auto; min-height: 0; flex-shrink: 0; }
+  .blocks.fit { height: auto; min-height: 0; flex-shrink: 0; overflow: visible; }
   .blocks.fit .body, .blocks.fit :global(.blk), .blocks.fit :global(.part), .blocks.fit :global(.split) { flex: none !important; }
   h4 { margin: 0; }
   .status { margin: 0; color: var(--hidden-fg); font-size: 0.9em; display: flex; gap: 1em; }
