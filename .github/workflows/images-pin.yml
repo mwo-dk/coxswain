@@ -73,14 +73,17 @@ jobs:
           open=$(gh api "repos/$REPO/pulls?state=open&base=master&head=${REPO%%/*}:$branch" -q '[.[] | select(.head.repo.full_name == env.REPO)][0].number // empty')
           # The branch as it is now ("" when there is none): the push replaces exactly that, or fails.
           was=$(gh api "repos/$REPO/git/matching-refs/heads/$branch" -q '.[] | select(.ref == "refs/heads/images-pin") | .object.sha')
-          if [ -n "$open" ]; then
+          if [ -n "$was" ]; then
             others=$(gh api "repos/$REPO/compare/master...$was" -q '[.commits[] | select(.commit.committer.name != "images-pin.yml")] | length')
             if [ "$others" != 0 ]; then
-              echo "::error title=Pins not updated::#$open has commits that are not this workflow's. Merge or close it, then run Image pins by hand."
+              echo "::error title=Pins not updated::the branch $branch${open:+ (#$open)} has commits that are not this workflow's. Merge its pull request or delete the branch, then run Image pins by hand."
               exit 1
             fi
+          fi
+          if [ -n "$open" ]; then
             # Nobody has reviewed the digests that come now.
-            if [ "$(gh api "repos/$REPO/pulls/$open" -q '.auto_merge != null')" = true ]; then
+            auto=$(gh api "repos/$REPO/pulls/$open" -q '.auto_merge != null')
+            if [ "$auto" = true ]; then
               gh pr merge -R "$REPO" --disable-auto "$open"
             fi
           fi
