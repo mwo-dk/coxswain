@@ -508,7 +508,11 @@
     else if (act.side && !wrapped) scrollLines(act.side);
     else if (act.step) step(act.step);
     else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
-    else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
+    else if (b.type === "grid" && act.move) {
+      cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
+      // The board may be scrolled in a low pane: the cursor stays in sight (#1998).
+      tick().then(() => el.querySelector(".cur")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    }
     // A board that steps has no cursor: Enter picks the position shown (`item` 0).
     else if (b.type === "grid" && act === "pick") ctx.pick(b.id, b.steps ? { item: 0 } : { cell }, b.steps ? el : el.querySelector(".cur"));
     else if (act.move) to(cursor + act.move[1]);

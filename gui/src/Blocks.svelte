@@ -515,7 +515,9 @@
 
 <style>
   .blocks { position: relative; display: flex; flex-direction: column; height: 100%; min-height: min(100%, 14em); box-sizing: border-box; padding: 0.4em; gap: 0.3em; overflow: auto; }
-  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  /* A split that is the whole view and higher than it (its parts keep 4em) scrolls here, not over
+     the status line (#1998). */
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
   /* A picture, a player or a note with its facts: as high as they are, so what the preview shows
      under them (Convert or edit pictures) sits right below, as in 2.40 (#1573). */
   .blocks.fit { height: auto; min-height: 0; flex-shrink: 0; overflow: visible; }
