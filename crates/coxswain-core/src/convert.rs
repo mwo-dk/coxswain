@@ -921,9 +921,9 @@ fn capture(c: Command, input: Option<&Path>, timeout: Duration, file: &Path, con
 fn wait_child(child: &mut std::process::Child, timeout: Duration, container: Option<(&Path, &str)>) -> Res<std::process::ExitStatus> {
     let r = crate::tools::wait(child, timeout);
     if let Err(e) = &r {
-        // Never left running, its container neither, whatever went wrong. A timed-out child
-        // is killed and reaped by `tools::wait` already: its pid may be another's by now.
-        if e.kind() != std::io::ErrorKind::TimedOut {
+        // Never left running, its container neither, whatever went wrong. A child timed out
+        // or cut short is killed and reaped by `tools::wait` already: its pid may be another's by now.
+        if !matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) {
             crate::tools::kill_tree(child);
         }
         if let Some((rt, name)) = container {

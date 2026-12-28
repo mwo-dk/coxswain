@@ -957,8 +957,8 @@ fn feed(c: Command, input: &[u8], timeout: Duration) -> Result<Vec<u8>, String> 
     let out = child.stdout.take().map(|o| std::thread::spawn(move || crate::tools::capped(o, 8 << 20)));
     let err = child.stderr.take().map(|e| std::thread::spawn(move || crate::tools::tail(e)));
     let status = crate::tools::wait(&mut child, timeout).map_err(|e| {
-        // A timed-out wait has ended and reaped it already: its pid may be someone else's now.
-        if e.kind() != std::io::ErrorKind::TimedOut {
+        // A wait timed out or cut short has ended and reaped it already: its pid may be someone else's now.
+        if !matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) {
             crate::tools::kill_tree(&mut child);
         }
         e.to_string()
