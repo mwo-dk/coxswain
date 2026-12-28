@@ -522,6 +522,8 @@
      under them (Convert or edit pictures) sits right below, as in 2.40 (#1573). */
   .blocks.fit { height: auto; min-height: 0; flex-shrink: 0; overflow: visible; }
   .blocks.fit .body, .blocks.fit :global(.blk), .blocks.fit :global(.part), .blocks.fit :global(.split) { flex: none !important; }
+  /* A part as high as what it holds needs no floor (`Block.svelte`'s 4em): nothing is added under it. */
+  .blocks.fit :global(.part) { min-height: 0 !important; }
   h4 { margin: 0; }
   .status { margin: 0; color: var(--hidden-fg); font-size: 0.9em; display: flex; gap: 1em; }
   .busy { font-style: italic; }
