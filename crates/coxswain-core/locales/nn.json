@@ -4414,6 +4414,7 @@
  "sums.word_unreadable": "ikkje lesen",
  "sums.not_here": "Kontrollsummar vert laga av filer på ein disk, ikkje inne i eit arkiv, ein historikk eller eit augneblinksbilete",
  "sums.nothing": "Ingenting å laga kontrollsummar av: merk filer eller mapper",
+ "sums.list_large": "For stor til å vere ei liste over sjekksummar",
  "sums.no_list": "Ikkje ei liste med kontrollsummar: set markøren på ei SHA256SUMS, SHA512SUMS eller B3SUMS, eller ei .sha256-, .sha512- eller .b3-fil",
  "sums.algo": "{algo}, skriven til {file}",
  "sums.busy_already": "Kontrollsummar vert alt laga eller kontrollerte",

@@ -4576,6 +4576,7 @@
  "sums.word_unreadable": "nie odczytano",
  "sums.not_here": "Sumy kontrolne tworzy się z plików na dysku, nie wewnątrz archiwum, historii ani migawki",
  "sums.nothing": "Nie ma z czego tworzyć sum kontrolnych: zaznacz pliki lub foldery",
+ "sums.list_large": "Zbyt duży jak na listę sum kontrolnych",
  "sums.no_list": "To nie jest lista sum kontrolnych: ustaw kursor na SHA256SUMS, SHA512SUMS lub B3SUMS albo na pliku .sha256, .sha512 lub .b3",
  "sums.algo": "{algo}, zapis do {file}",
  "sums.busy_already": "Sumy kontrolne są już tworzone lub sprawdzane",

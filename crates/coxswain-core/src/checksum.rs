@@ -307,12 +307,16 @@ fn inside(dir: &Path, name: &str) -> Option<PathBuf> {
 
 /// The most a list of sums may hold (about a million files): a file of the right name but
 /// another kind (a disk image) is refused, never read into memory.
-const MAX_LIST: u64 = 128 << 20;
+pub(crate) const MAX_LIST: u64 = 128 << 20;
 
 /// Check every file a list names against its sum. A stopped run gives what it checked so far,
 /// with `true`.
 pub fn verify(list: &Path, stop: &AtomicBool, mut at: impl FnMut(&Progress)) -> io::Result<(Vec<Checked>, bool)> {
-    let text = crate::fs::read_small_bytes(list, MAX_LIST)?;
+    let text = crate::fs::read_small_bytes(list, MAX_LIST).map_err(|e| match e.kind() {
+        // `read_small_bytes` gives this kind for a file over the cap only.
+        io::ErrorKind::InvalidData => io::Error::new(e.kind(), crate::t!("sums.list_large")),
+        _ => e,
+    })?;
     let entries = parse(&String::from_utf8_lossy(&text), list);
     let dir = list.parent().unwrap_or(Path::new("."));
     let places: Vec<Option<PathBuf>> = entries.iter().map(|e| inside(dir, &e.name)).collect();

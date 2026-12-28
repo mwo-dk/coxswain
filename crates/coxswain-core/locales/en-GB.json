@@ -4425,6 +4425,7 @@
  "sums.word_unreadable": "not read",
  "sums.not_here": "Checksums are made of files on a disk, not inside an archive, a history or a snapshot",
  "sums.nothing": "Nothing to make checksums of: mark files or folders",
+ "sums.list_large": "Too large to be a list of checksums",
  "sums.no_list": "Not a list of checksums: put the cursor on a SHA256SUMS, SHA512SUMS or B3SUMS, or a .sha256, .sha512 or .b3 file",
  "sums.algo": "{algo}, written to {file}",
  "sums.busy_already": "Checksums are being made or checked already",

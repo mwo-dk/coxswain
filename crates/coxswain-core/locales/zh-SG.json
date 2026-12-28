@@ -4344,6 +4344,7 @@
  "sums.word_unreadable": "未读取",
  "sums.not_here": "校验和只能为磁盘上的文件生成，不能在压缩包、历史记录或快照内生成",
  "sums.nothing": "没有可生成校验和的项目：请标记文件或文件夹",
+ "sums.list_large": "文件太大，不可能是校验和列表",
  "sums.no_list": "这不是校验和列表：请将光标移到 SHA256SUMS、SHA512SUMS 或 B3SUMS，或 .sha256、.sha512 或 .b3 文件上",
  "sums.algo": "{algo}，写入 {file}",
  "sums.busy_already": "已在生成或检查校验和",

@@ -4344,6 +4344,7 @@
  "sums.word_unreadable": "未讀取",
  "sums.not_here": "校驗碼只能為磁碟上的檔案產生，不能在壓縮檔、歷史記錄或快照內產生",
  "sums.nothing": "沒有可產生校驗碼的項目：請標記檔案或資料夾",
+ "sums.list_large": "檔案太大，不可能是檢查碼清單",
  "sums.no_list": "這不是校驗碼清單：請將游標移到 SHA256SUMS、SHA512SUMS 或 B3SUMS，或 .sha256、.sha512 或 .b3 檔案上",
  "sums.algo": "{algo}，寫入 {file}",
  "sums.busy_already": "已在產生或檢查校驗碼",

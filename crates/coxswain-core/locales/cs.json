@@ -4495,6 +4495,7 @@
  "sums.word_unreadable": "nečten",
  "sums.not_here": "Kontrolní součty se dělají ze souborů na disku, ne uvnitř archivu, historie nebo snímku",
  "sums.nothing": "Není z čeho dělat kontrolní součty: označte soubory nebo složky",
+ "sums.list_large": "Na seznam kontrolních součtů je soubor příliš velký",
  "sums.no_list": "Není to seznam kontrolních součtů: dejte kurzor na SHA256SUMS, SHA512SUMS nebo B3SUMS, nebo na soubor .sha256, .sha512 či .b3",
  "sums.algo": "{algo}, zapsáno do {file}",
  "sums.busy_already": "Kontrolní součty se již vytvářejí nebo ověřují",

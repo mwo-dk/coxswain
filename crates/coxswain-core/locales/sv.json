@@ -4414,6 +4414,7 @@
  "sums.word_unreadable": "inte läst",
  "sums.not_here": "Kontrollsummor skapas av filer på en disk, inte inuti ett arkiv, en historik eller en ögonblicksbild",
  "sums.nothing": "Inget att skapa kontrollsummor av: markera filer eller mappar",
+ "sums.list_large": "För stor för att vara en lista med kontrollsummor",
  "sums.no_list": "Inte en lista med kontrollsummor: ställ markören på en SHA256SUMS, SHA512SUMS eller B3SUMS, eller en .sha256-, .sha512- eller .b3-fil",
  "sums.algo": "{algo}, skrivs till {file}",
  "sums.busy_already": "Kontrollsummor skapas eller kontrolleras redan",

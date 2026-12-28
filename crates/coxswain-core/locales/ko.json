@@ -4333,6 +4333,7 @@
  "sums.word_unreadable": "읽지 못함",
  "sums.not_here": "체크섬은 디스크의 파일로 만듭니다. 압축 파일, 기록, 스냅샷 안에서는 만들 수 없습니다",
  "sums.nothing": "체크섬을 만들 대상이 없습니다. 파일이나 폴더를 표시하세요",
+ "sums.list_large": "체크섬 목록이라기에는 너무 큽니다",
  "sums.no_list": "체크섬 목록이 아닙니다. SHA256SUMS, SHA512SUMS, B3SUMS 또는 .sha256, .sha512, .b3 파일에 커서를 두세요",
  "sums.algo": "{algo}, {file}에 기록",
  "sums.busy_already": "이미 체크섬을 만들거나 확인하는 중입니다",

@@ -4414,6 +4414,7 @@
  "sums.word_unreadable": "lugemata",
  "sums.not_here": "Kontrollsummad tehakse kettal olevatest failidest, mitte arhiivi, ajaloo või hetktõmmise seest",
  "sums.nothing": "Pole millestki kontrollsummasid teha: märgi failid või kaustad",
+ "sums.list_large": "Kontrollsummade loendi jaoks liiga suur",
  "sums.no_list": "Pole kontrollsummade loend: vii kursor SHA256SUMS-, SHA512SUMS- või B3SUMS-faili või .sha256-, .sha512- või .b3-faili peale",
  "sums.algo": "{algo}, kirjutatakse faili {file}",
  "sums.busy_already": "Kontrollsummasid juba tehakse või kontrollitakse",

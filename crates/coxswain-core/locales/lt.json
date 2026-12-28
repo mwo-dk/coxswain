@@ -4495,6 +4495,7 @@
  "sums.word_unreadable": "neperskaitytas",
  "sums.not_here": "Kontrolinės sumos daromos iš failų diske, ne archyvo, istorijos ar momentinės kopijos viduje",
  "sums.nothing": "Nėra iš ko daryti kontrolinių sumų: pažymėkite failus ar aplankus",
+ "sums.list_large": "Per didelis, kad būtų kontrolinių sumų sąrašas",
  "sums.no_list": "Tai ne kontrolinių sumų sąrašas: užveskite žymeklį ant SHA256SUMS, SHA512SUMS ar B3SUMS arba .sha256, .sha512 ar .b3 failo",
  "sums.algo": "{algo}, įrašoma į {file}",
  "sums.busy_already": "Kontrolinės sumos jau kuriamos ar tikrinamos",

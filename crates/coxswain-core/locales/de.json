@@ -4414,6 +4414,7 @@
  "sums.word_unreadable": "nicht gelesen",
  "sums.not_here": "Prüfsummen werden von Dateien auf einem Datenträger erstellt, nicht in einem Archiv, einem Verlauf oder einem Snapshot",
  "sums.nothing": "Nichts, wovon Prüfsummen zu erstellen wären: markieren Sie Dateien oder Ordner",
+ "sums.list_large": "Zu groß für eine Liste von Prüfsummen",
  "sums.no_list": "Keine Liste von Prüfsummen: setzen Sie den Cursor auf eine SHA256SUMS, SHA512SUMS oder B3SUMS oder eine .sha256-, .sha512- oder .b3-Datei",
  "sums.algo": "{algo}, geschrieben nach {file}",
  "sums.busy_already": "Es werden bereits Prüfsummen erstellt oder geprüft",
