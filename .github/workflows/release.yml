@@ -335,6 +335,8 @@ jobs:
     needs: version
     if: needs.version.outputs.nix == 'true'
     uses: ./.github/workflows/nix.yml
+    with:
+      linux_only: true # Apple silicon's Nix runs nightly (nixpkgs has no Intel Mac any more)
   test-preview-speed:
     name: Preview speed
     needs: version
