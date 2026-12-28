@@ -2,9 +2,9 @@
 # Fails at once unless the draft this Release run made (id $ID, tag $TAG) is still there and is
 # still this run's: its notes name this run (`<!-- release run N -->`, written by the draft job).
 # Run by release.yml before each upload by tag and before publishing. Without it, `gh run rerun
-# --failed` after `discard` deleted the draft would fail later and less clearly, and one after
-# another run had made a new draft for the same tag would upload this run's files, from its own
-# commit, into that one. The build jobs cannot run it: they have a read token only, which does
+# --failed` after another run had made a new draft for the same tag would upload this run's files,
+# from its own commit, into that one; and a rehearsal's, whose draft `discard` deleted, would fail
+# later and less clearly. The build jobs cannot run it: they have a read token only, which does
 # not see drafts.
 # Needs GH_TOKEN, REPO, TAG and ID; run from the root.
 set -euo pipefail
@@ -13,7 +13,7 @@ q="[.draft, .tag_name, (.body | tostring | contains(\"<!-- release run $GITHUB_R
 if ! out=$(bash packaging/retry.sh gh api "repos/$REPO/releases/$ID" -q "$q"); then
   printf '%s\n' "$out"
   case "$out" in
-    *"HTTP 404"*) echo "::error title=No draft::the draft $TAG (id $ID) this run made is gone (a failed job's draft is deleted): $again." ;;
+    *"HTTP 404"*) echo "::error title=No draft::the draft $TAG (id $ID) this run made is gone (another Release run replaced it, it was deleted by hand, or this is a rehearsal): $again." ;;
     *) echo "::error title=Draft check failed::could not read release $ID of $TAG (above)." ;;
   esac
   exit 1

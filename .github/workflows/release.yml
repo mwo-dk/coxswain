@@ -31,6 +31,10 @@ name: Release
 #                                                (rehearsal) rehearse, freebsd-port ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
 #
+# A passing fault after the draft: `gh run rerun <id> --failed` carries on in this run's draft,
+# which stays, with the files of the jobs that passed (artifacts, kept 3 days). A rehearsal is
+# rerun in full: its draft and branch are gone.
+#
 # Tokens and build code never share a job. A job that runs build code (every dependency's build
 # script and npm's scripts, in a virtual machine too, since its files come back to the runner)
 # has only a read token and no secret: it hands what it made on as artifacts. A job that writes
@@ -40,7 +44,7 @@ name: Release
 #
 # Never a partial release: every system and every file, or nothing. A failed test stops the run
 # before the draft; a missing file, or a channel's token that is missing or does not work
-# (preflight), stops it before publishing, and the draft is deleted. A
+# (preflight), stops it before publishing: the draft stays a draft. A
 # channel that still fails after its retries turns the run red, named. release-check.yml then
 # installs the release and checks every channel.
 on:
@@ -230,7 +234,7 @@ jobs:
         run: .github/unreleased.sh
 
   # The channels' tokens, before anything is published: a token that is missing, revoked or
-  # cannot write stops a release before publish (its draft is deleted) and turns a rehearsal red,
+  # cannot write stops a release before publish and turns a rehearsal red,
   # instead of failing its channel after the GitHub release is out. Nothing is written (crates.io
   # only notes the token's last use). Each
   # token is only in its own step, and nothing here builds.
@@ -464,7 +468,15 @@ jobs:
               echo "::notice::$TAG was released meanwhile by another run."; exit 0
             fi
             owner="$(jq -r .body <<<"$info" | sed -n 's/^<!-- release run \([0-9]*\) -->$/\1/p')"
-            busy() { [ "$(gh run view "$owner" --repo "$REPO" --json status -q .status)" != completed ]; }
+            # Unread is neither: taken as busy, this run would end green with nothing released.
+            busy() {
+              status=$(packaging/retry.sh gh run view "$owner" --repo "$REPO" --json status -q .status | tail -1)
+              case "$status" in
+                completed) return 1 ;;
+                queued|in_progress|waiting|pending|requested) return 0 ;;
+                *) echo "::error::could not read the status of run $owner, which made the draft $TAG: $status"; exit 1 ;;
+              esac
+            }
             if [ -n "$owner" ] && [ "$owner" != "$GITHUB_RUN_ID" ] && busy; then
               # A release (a patch released by hand on a Saturday) goes before a rehearsal of the
               # same version: the rehearsal is stopped, and its draft goes, before this one starts.
@@ -478,7 +490,8 @@ jobs:
                 echo "::notice::Run $owner is releasing $TAG: this run leaves it to that one."; exit 0
               fi
             fi
-            # A draft no run is working on any more: replaced, so this run starts clean.
+            # A draft no run is working on any more (`discard` leaves a failed release's): replaced,
+            # so this run starts clean. A rerun of that other run then stops (draft-check.sh).
             if gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null | grep -qx true; then
               packaging/retry.sh gh release delete "$TAG" --yes
             fi
@@ -1243,9 +1256,9 @@ jobs:
     steps: *unix-steps
 
   # Every file the build jobs above make (packaging/release-assets.sh), each archive's .sha256 and
-  # one SHA256SUMS over all of them, or no release: on any gap this fails, says what is missing,
-  # and `discard` deletes the draft. The build jobs hand their files on as artifacts; this job,
-  # which builds nothing, uploads them to the draft.
+  # one SHA256SUMS over all of them, or no release: on any gap this fails and says what is
+  # missing. The build jobs hand their files on as artifacts; this job, which builds nothing,
+  # uploads them to the draft, emptied first: an earlier attempt of this run may have left files.
   verify:
     # Every build job: verify takes a job's artifact only with the hashes in its output.
     needs: [
@@ -1329,6 +1342,8 @@ jobs:
           [ "$SIGNED" != true ] || cp -f signed/*/* up/
           ls -l up
           .github/draft-check.sh
+          old=$(gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[].id')
+          for a in $old; do packaging/retry.sh gh api -X DELETE "repos/$REPO/releases/assets/$a"; done
           packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" up/*
       - name: Every file, uploaded completely
         run: |
@@ -1476,11 +1491,10 @@ jobs:
           brew audit --formula rehearsal/check/coxswain
           brew audit --cask rehearsal/check/coxswain-gui
 
-  # Anything between the draft and publishing failed, or the run was cancelled: the draft this
-  # run made goes, so no half-made release is left behind. A run by hand starts again cleanly.
-  # So a job after the draft is not rerun with --failed (the draft it would build into is gone;
-  # .github/draft-check.sh stops it at once): the run is rerun in full, tests and all.
-  # A rehearsal's draft and branch always go.
+  # Anything between the draft and publishing failed, or the run was cancelled: this says so and
+  # how to go on. A release's draft stays (only who may write to the repository sees it), so
+  # `gh run rerun --failed` carries on in it; the next Release run for the version replaces it
+  # (the draft job). A rehearsal's draft and branch always go, so a rehearsal is rerun in full.
   discard:
     needs: [
       version, preflight, stage, draft,
@@ -1490,7 +1504,7 @@ jobs:
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
       freebsd, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign, verify, crates-pack, rehearse, publish,
-      freebsd-port, # a rehearsal's: it builds from the branch deleted here (a release's draft goes only when publish failed, and then it is skipped)
+      freebsd-port, # a rehearsal's: it builds from the branch deleted here
     ]
     if: always() && (needs.version.outputs.rehearsal == 'true' || (needs.draft.outputs.id != '' && needs.publish.result != 'success'))
     runs-on: ubuntu-24.04
@@ -1512,14 +1526,19 @@ jobs:
               echo "::notice title=Rehearsal passed::$TAG: every file built and checked, the crates, the tap and the FreeBSD port ready. Nothing was published."
             fi
             gh api -X DELETE "repos/$REPO/git/refs/heads/rehearsal/$TAG-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" 2>/dev/null || true
+            info="$(gh release view "$TAG" --repo "$REPO" --json isDraft,body)" || exit 0
+            if [ "$(jq -r .isDraft <<<"$info")" = true ] &&
+               jq -r .body <<<"$info" | grep -qx "<!-- release run $GITHUB_RUN_ID -->"; then
+              gh release delete "$TAG" --repo "$REPO" --yes
+            fi
           else
-            failed=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key) (\(.value.result))"' <<<"$NEEDS" | xargs)
-            echo "::error title=No release::$TAG is not released: $failed. Its draft is deleted. A passing fault: gh run rerun $GITHUB_RUN_ID (in full: --failed finds no draft); one of ours: fix it, then gh workflow run release.yml."
-          fi
-          info="$(gh release view "$TAG" --repo "$REPO" --json isDraft,body)" || exit 0
-          if [ "$(jq -r .isDraft <<<"$info")" = true ] &&
-             jq -r .body <<<"$info" | grep -qx "<!-- release run $GITHUB_RUN_ID -->"; then
-            gh release delete "$TAG" --repo "$REPO" --yes
+            failed=$(jq -r 'to_entries[] | select(.key != "rehearse" and .key != "freebsd-port" and .value.result != "success") | "\(.key) (\(.value.result))"' <<<"$NEEDS" | xargs)
+            # The publish job can fail after its edit went through.
+            if [ "$(gh release view "$TAG" --repo "$REPO" --json isDraft -q .isDraft)" = false ]; then
+              echo "::error title=Channels not updated::$TAG is published, but not by a green publish job here: $failed. If this run published it: gh run rerun $GITHUB_RUN_ID --failed (never in full, which only tests)."
+            else
+              echo "::error title=No release::$TAG is not released: $failed. A passing fault: gh run rerun $GITHUB_RUN_ID --failed (it carries on in this run's draft, which stays; within 3 days, then in full); one of ours: fix it, then gh workflow run release.yml, which replaces the draft."
+            fi
           fi
 
   # After publishing, the channels. Each tries again on a passing fault (packaging/retry.sh); one
