@@ -1167,6 +1167,7 @@
  "err.move_into_itself": "Složku nelze přesunout do sebe samé",
  "err.epub_no_rootfile": "Tato kniha EPUB nemá kořenový soubor",
  "err.exists": "{path} existuje",
+ "err.changed_while_moved": "{path} se změnil během přesunu do archivu; zůstal na disku",
  "err.special_file": "{path} je roura, soket nebo zařízení, které se nekopíruje",
  "err.not_packable": "{path} je odkaz, roura nebo zařízení, které archiv vynechá, takže se nic nepřesunulo",
  "err.tar_unsafe": "Tento tar nelze bezpečně otevřít: soubor v něm má velikosti nebo mapu řídkého souboru, které si odporují, a jiné programy by jej mohly číst jinak",

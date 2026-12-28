@@ -1128,6 +1128,7 @@
  "err.move_into_itself": "En mapp kan inte flyttas in i sig själv",
  "err.epub_no_rootfile": "Den här EPUB-boken saknar rotfil",
  "err.exists": "{path} finns redan",
+ "err.changed_while_moved": "{path} ändrades medan den flyttades in i arkivet; den lämnades kvar på disken",
  "err.special_file": "{path} är ett rör, en socket eller en enhet, som inte kopieras",
  "err.not_packable": "{path} är en länk, ett rör eller en enhet, som ett arkiv utelämnar, så inget flyttades",
  "err.tar_unsafe": "Den här tar-filen kan inte öppnas säkert: en fil i den har storlekar eller en gles karta som inte stämmer överens, så andra program kan läsa den annorlunda",

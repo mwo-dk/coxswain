@@ -1167,6 +1167,7 @@
  "err.move_into_itself": "Una carpeta no es pot moure dins d'ella mateixa",
  "err.epub_no_rootfile": "Aquest llibre EPUB no té fitxer arrel",
  "err.exists": "{path} ja existeix",
+ "err.changed_while_moved": "{path} ha canviat mentre es movia a l'arxiu; s'ha deixat al disc",
  "err.special_file": "{path} és una canonada, un sòcol o un dispositiu, que no es copia",
  "err.not_packable": "{path} és un enllaç, una canonada o un dispositiu, que un arxiu deixa fora, així que no s'ha mogut res",
  "err.tar_unsafe": "Aquest tar no es pot obrir amb seguretat: un fitxer que conté té mides o un mapa dispers que no concorden, i altres programes el podrien llegir d'una altra manera",

@@ -1098,6 +1098,7 @@
  "err.move_into_itself": "A folder cannot be moved into itself",
  "err.epub_no_rootfile": "This EPUB book has no root file",
  "err.exists": "{path} exists",
+ "err.changed_while_moved": "{path} changed while it was moved into the archive; it was left on the disk",
  "err.special_file": "{path} is a pipe, a socket or a device, which is not copied",
  "err.not_packable": "{path} is a link, a pipe or a device, which an archive leaves out, so nothing was moved",
  "err.tar_unsafe": "This tar cannot be opened safely: a file in it has sizes or a sparse map that do not agree, so other programs could read it differently",

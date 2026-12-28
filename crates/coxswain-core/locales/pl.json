@@ -1206,6 +1206,7 @@
  "err.move_into_itself": "Folderu nie można przenieść do niego samego",
  "err.epub_no_rootfile": "Ta książka EPUB nie ma pliku głównego",
  "err.exists": "{path} już istnieje",
+ "err.changed_while_moved": "{path} zmienił się podczas przenoszenia do archiwum; pozostawiono go na dysku",
  "err.special_file": "{path} to potok, gniazdo lub urządzenie, którego się nie kopiuje",
  "err.not_packable": "{path} to dowiązanie, potok lub urządzenie, które archiwum pomija, więc nic nie zostało przeniesione",
  "err.tar_unsafe": "Tego pliku tar nie można bezpiecznie otworzyć: plik w nim ma rozmiary lub mapę pliku rzadkiego, które się nie zgadzają, więc inne programy mogłyby odczytać go inaczej",
