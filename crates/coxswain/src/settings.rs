@@ -2241,6 +2241,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 #[cfg(feature = "plugins")]
                 Row::Plugin(p) => {
                     let kind = match (p.program, p.trusted, p.sandboxed) {
+                        _ if p.checking => t!("plugins.program_short"),
                         (true, true, _) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.trusted_short")),
                         (true, false, true) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.sandboxed_short")),
                         (true, false, false) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.untrusted_short")),

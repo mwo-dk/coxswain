@@ -143,8 +143,8 @@ impl Program {
     }
 
     /// The program of an installed plugin, when it may run: the very copy the user trusted (its
-    /// entry and manifest hashed now, from the file that will run), unsandboxed; any other in the
-    /// system's sandbox. Otherwise why not, for the preview to say: this system has no sandbox,
+    /// files hashed now, the entry from the file that will run), unsandboxed; any other in the
+    /// system's sandbox, hashed only when some copy of it is trusted. Otherwise why not, for the preview to say: this system has no sandbox,
     /// or it cannot be set up here.
     pub fn of(c: &super::registry::Claim) -> Result<Program, String> {
         Program::of_in(c, crate::config::Config::path().as_deref())
@@ -164,10 +164,10 @@ impl Program {
         }
         match super::sandbox::ready() {
             Ok(()) => {
-                // As a trusted one: a plain entry, with nothing unhashed beside it, which the
-                // program would load from its own folder.
+                // As a trusted one: a plain entry in a plain folder. Not hashed: no answer here
+                // can lead out of the sandbox.
                 let p = Program::new(&c.manifest, &c.dir)?;
-                super::registry::fingerprint(&c.manifest, &c.dir, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
+                super::registry::plain(&c.manifest, &c.dir).map_err(|e| format!("{}: {e}", c.manifest.name))?;
                 Ok(Program { sandboxed: true, ..p })
             }
             Err(why) if super::sandbox::HAS => Err(crate::t!("plugins.no_sandbox_here", "name" => c.manifest.name, "why" => why)),
@@ -1732,7 +1732,8 @@ mod tests {
     }
 
     fn copy(name: &str) -> (Copy, registry::Claim, PathBuf) {
-        // Beside the build, not in the temporary folder: a tmpfs, where no hash is kept.
+        // Beside the build, not in the temporary folder: on a tmpfs a write through a mapping moves
+        // no time at all, on a disk's file system it does at some point.
         let root = sample().dir.join(format!("trust-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("plugin");
@@ -1956,12 +1957,12 @@ mod tests {
         assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
     }
 
-    /// #1933: a program's hash is kept while its file's change time stands, which a write through a
-    /// shared mapping moves only at a page's first write since it was written back. Changed through
-    /// a mapping written to before it was hashed, it is not trusted all the same.
+    /// #1933: a write through a shared mapping moves a file's change time only at a page's first
+    /// write since it was written back. Changed through a mapping written to before it was hashed,
+    /// a program is not trusted all the same.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     #[test]
-    fn a_program_changed_through_a_mapping_is_not_trusted_on_its_kept_hash() {
+    fn a_program_changed_through_a_mapping_is_not_trusted() {
         use std::os::fd::AsRawFd as _;
         let (_root, c, config) = copy("mapped");
         let f = std::fs::OpenOptions::new().read(true).write(true).open(c.dir.join(&c.manifest.entry)).unwrap();
@@ -1975,8 +1976,6 @@ mod tests {
         let was = unsafe { last.read_volatile() };
         unsafe { last.write_volatile(was) };
         trust(&c, &config, "");
-        // Past the time in which a hash is not kept (`RACY_SECS`).
-        std::thread::sleep(Duration::from_secs(4));
         assert!(trusted_runs(&c, &config));
         // SAFETY: as above.
         unsafe { last.write_volatile(was ^ 1) };
@@ -1984,6 +1983,132 @@ mod tests {
         // SAFETY: the mapping made above, not used after.
         unsafe { libc::munmap(at, len) };
         assert!(!trusted_runs(&c, &config));
+    }
+
+    /// A program someone holds open for writing: the bytes hashed are the old ones, the rest of the
+    /// write is still to come. It does not start as it was hashed, and the next start, the write
+    /// done, hashes the new bytes. On Windows it is not even opened.
+    #[cfg(any(windows, target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "illumos"))]
+    #[test]
+    fn a_program_being_written_as_it_is_hashed_does_not_start_as_it_was() {
+        let (_root, c, config) = copy("writing");
+        trust(&c, &config, "");
+        let entry = c.dir.join(&c.manifest.entry);
+        let was = std::fs::read(&entry).unwrap();
+        let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&entry).unwrap();
+        let time = f.metadata().unwrap().modified().unwrap();
+        // The write has begun, and its first bytes are what they were.
+        std::io::Write::write_all(&mut f, &was[..was.len() / 2]).unwrap();
+        #[cfg(windows)]
+        {
+            const ERROR_SHARING_VIOLATION: i32 = 32;
+            let e = Program::open(entry.clone(), c.dir.clone(), false).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(ERROR_SHARING_VIOLATION));
+            assert!(!trusted_runs(&c, &config));
+        }
+        #[cfg(not(windows))]
+        {
+            let p = Program::of_in(&c, Some(&config)).unwrap();
+            assert!(!p.sandboxed(), "hashed as it still is");
+            let e = p.spawn().map(|(mut child, ..)| {
+                let _ = child.kill();
+                child.wait()
+            });
+            assert_eq!(e.unwrap_err().raw_os_error(), Some(libc::ETXTBSY));
+        }
+        let mut rest = was[was.len() / 2..].to_vec();
+        *rest.last_mut().unwrap() ^= 1;
+        std::io::Write::write_all(&mut f, &rest).unwrap();
+        f.set_modified(time).unwrap();
+        drop(f);
+        assert!(!trusted_runs(&c, &config));
+    }
+
+    /// A program nobody trusted is not hashed, and only a hash taken at this start leads out of the
+    /// sandbox, whatever else is missing, unreadable or wrong.
+    #[test]
+    fn a_program_is_hashed_only_when_trusted_and_unsandboxed_only_when_hashed() {
+        let (_root, c, config) = copy("unhashed");
+        let of = |config: Option<&Path>| {
+            let before = registry::HASHED.with(|n| n.get());
+            let unsandboxed = Program::of_in(&c, config).is_ok_and(|p| !p.sandboxed());
+            let hashed = registry::HASHED.with(|n| n.get()) - before;
+            assert!(!unsandboxed || hashed > 0, "unsandboxed, and not hashed");
+            (unsandboxed, hashed > 0)
+        };
+        // No config.toml, an empty one, another program's trust: not hashed.
+        assert_eq!(of(None), (false, false));
+        assert_eq!(of(Some(&config)), (false, false));
+        std::fs::write(&config, "").unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        trust(&c, &config, "");
+        let ok = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, ok.replace(&c.manifest.id, "another-program")).unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        // Trusted: hashed at each start.
+        std::fs::write(&config, &ok).unwrap();
+        assert_eq!(of(Some(&config)), (true, true));
+        assert_eq!(of(Some(&config)), (true, true));
+        // Each of its hashes wrong or empty, or a mistake in the file: never unsandboxed.
+        let t = crate::config::Config::lenient(&ok).plugins.trusted.remove(0);
+        for h in [&t.program, &t.manifest, &t.web] {
+            for wrong in ["", "0"] {
+                std::fs::write(&config, ok.replacen(h.as_str(), wrong, 1)).unwrap();
+                assert!(!of(Some(&config)).0, "{h} as {wrong:?}");
+            }
+        }
+        std::fs::write(&config, format!("{ok}\nno such line")).unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        // Its manifest, then its entry, gone: neither trusted nor run.
+        std::fs::write(&config, &ok).unwrap();
+        for f in ["plugin.toml", c.manifest.entry.as_str()] {
+            std::fs::remove_file(c.dir.join(f)).unwrap();
+            assert!(Program::of_in(&c, Some(&config)).is_err(), "{f}");
+        }
+    }
+
+    /// What a start costs by the program's size: `cargo test --release -p coxswain-core --features
+    /// plugins --lib measure_a_start -- --ignored --nocapture`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "a measurement"]
+    fn measure_a_start() {
+        use std::os::fd::AsRawFd as _;
+        for size in [0, 5_000_000, 100_000_000u64] {
+            let (_root, c, config) = copy("measure");
+            let entry = c.dir.join(&c.manifest.entry);
+            let f = std::fs::OpenOptions::new().append(true).open(&entry).unwrap();
+            // Bytes no file system packs or shares; an ELF file may be followed by any.
+            let mut x = 0x9E37_79B9_7F4A_7C15u64;
+            let more = size.saturating_sub(f.metadata().unwrap().len()) / 8;
+            let pad: Vec<u8> = (0..more).flat_map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x.to_le_bytes() }).collect();
+            std::io::Write::write_all(&mut &f, &pad).unwrap();
+            f.sync_all().unwrap();
+            drop(f);
+            trust(&c, &config, "");
+            for cold in [true, false] {
+                let mut took: Vec<[Duration; 2]> = (0..15)
+                    .map(|_| {
+                        let f = std::fs::File::open(&entry).unwrap();
+                        // SAFETY: advice for the file's own descriptor.
+                        if cold { assert_eq!(unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) }, 0) }
+                        drop(f);
+                        let t = Instant::now();
+                        let p = Program::of_in(&c, Some(&config)).unwrap();
+                        assert!(!p.sandboxed());
+                        let checked = t.elapsed();
+                        let (mut child, stdin, ..) = p.spawn().unwrap();
+                        let all = t.elapsed();
+                        drop(stdin);
+                        child.wait().unwrap();
+                        [checked, all]
+                    })
+                    .collect();
+                took.sort();
+                let len = std::fs::metadata(&entry).unwrap().len();
+                println!("{len} bytes, {}: check median {:?} (least {:?}), with the start {:?}", if cold { "cold" } else { "warm" }, took[7][0], took[0][0], took[7][1]);
+            }
+        }
     }
 
     #[test]

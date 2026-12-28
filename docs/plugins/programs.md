@@ -136,6 +136,13 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   since it was checked*. What that does not see is a folder above the file swapped for that moment
   and back, and on macOS in the sandbox a swap after the second look, as a helper starts the
   program there; what was put in its place then runs in the sandbox.
+- **A trusted program is read in full at every start,** and no answer is remembered, so a change
+  made before that start is seen, whatever the file's times say. One you have not trusted is not hashed, as it stays in the sandbox. In
+  Settings → Plugins the terminal app shows *Loading…* on the trust row until the program has been
+  read.
+- **Keep a trusted program small if it reads many files:** Find and Ask start it once for each
+  file, and on a fast laptop the check takes about 4 ms at 5 MB and about 75 ms at 100 MB, so 40
+  seconds or 12 minutes for 10,000 files.
 - **A config.toml with a mistake trusts nothing.** When `config.toml` cannot be read, or has a
   mistake anywhere, no program runs unsandboxed until it is mended.
 - **Two Coxswains writing trust at once** (the terminal app and the desktop app) take turns:
