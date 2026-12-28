@@ -215,7 +215,8 @@
     try {
       await sure;
     } catch (err) {
-      return void (ui.modal = failure(t("app.drop_title", { what: n, folder: basename(dest) || dest }), err));
+      // Whole: it names the file.
+      return void (ui.modal = { ...failure(t("app.drop_title", { what: n, folder: basename(dest) || dest }), err), text: String(err), details: "" });
     }
     if (copy !== mv) return go(mv);
     const hint = await invoke("hint_once", { id: "drop_keys" }).catch(() => false);
@@ -259,7 +260,8 @@
     const all = paths.length;
     if (all <= 1) return t(`error.${kind}`, { what });
     return (lines) => {
-      const failed = kind === "pack" ? all : Math.min(lines, all);
+      // One whose name is no text has the whole of it refused before anything is done.
+      const failed = kind === "pack" || paths.some(isOdd) ? all : Math.min(lines, all);
       const p = { done: num(all - failed), all: num(all) };
       return { copy: () => tn("error.counted_copy", failed, p), move: () => tn("error.counted_move", failed, p), extract: () => tn("error.counted_extract", failed, p), trash: () => tn("error.counted_trash", failed, p), delete: () => tn("error.counted_delete", failed, p), pack: () => tn("error.counted_pack", failed, p) }[kind]();
     };
@@ -340,6 +342,7 @@
   };
   const transferTo = (paths, base, dest, isMove, what = describe(paths)) =>
     intoBin(dest) ||
+    (isOdd(dest) && ((ui.status = oddName(dest)), true)) ||
     op((password, only) => invoke(isMove ? "rename" : "copy", { paths: only ?? paths, base, dest, password }), t(isMove ? "status.moved" : "status.copied", { what }), what, failTitle(isMove ? "move" : "copy", paths, what));
 
   async function transfer(isMove, dest = otherTab().dir) {
