@@ -7855,6 +7855,7 @@ mod tests {
             db.execute_batch(
                 "DELETE FROM meta WHERE key LIKE 'readers.%' AND key NOT IN ('readers.msg-dbf', 'readers.large');
                  UPDATE meta SET value = '1' WHERE key = 'readers.msg-dbf';
+                 INSERT OR REPLACE INTO meta(key, value) VALUES ('readers', 'code-1'), ('passages', '4');
                  UPDATE files SET has_text = NULL",
             )
             .unwrap();
@@ -7864,6 +7865,9 @@ mod tests {
         assert_eq!(ids.len(), 3);
         store.read(&ids.iter().map(|id| (*id, Some("oldreader".to_string()))).collect::<Vec<_>>()).unwrap();
         store.db.lock().unwrap().execute("UPDATE files SET embedded = 1", []).unwrap();
+        // Opened anew: the way passages are cut is checked there.
+        drop(store);
+        let store = Store::open(&d.join("search.db")).unwrap();
         scan(&store, &cfg, &go).unwrap();
         let count = |q: &str| store.db.lock().unwrap().query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(store.search("oldreader", None, 10).hits.len(), 3, "their text stays");

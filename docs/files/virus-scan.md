@@ -77,7 +77,8 @@ followed, and pipes and devices are left out; a file or folder you marked that i
 (a `Downloads` that points to another disk) is scanned as what it points to, and what is found
 is named by that real path. A file ClamAV could not read (*Access denied*) is not counted as
 scanned: the dialog lists it under *Could not be read*, and so it does a file that ClamAV said
-nothing of because it went away meanwhile. A name with a line break in it is scanned like any other (up to a hundred
+nothing of because it went away meanwhile, and a folder that may not be opened. A name with a
+line break in it, or a path of more than 1,000 bytes, is scanned like any other (up to a hundred
 of them a scan).
 
 ## What it needs

@@ -216,6 +216,8 @@ impl<'a> Run<'a> {
                     Ok(Some(s)) => break End::Exited(s),
                     Ok(None) => {}
                     Err(e) => {
+                        // On Unix it was reaped elsewhere: its id may be another program's by now.
+                        #[cfg(not(unix))]
                         super::kill_tree(&mut child);
                         self.stop_container();
                         return Err(e);
@@ -237,9 +239,12 @@ impl<'a> Run<'a> {
         // The lines it wrote last: their reader ends with the pipe, which what it started may
         // still hold and write to, so they are waited for only a while.
         let ended = Instant::now();
-        while !stopped() && ended.elapsed() < Duration::from_secs(5) {
+        while ended.elapsed() < Duration::from_secs(5) {
             let Ok(l) = rx.recv_timeout(Duration::from_millis(500)) else { break };
             line(&l);
+            if stopped() {
+                return Ok(Finished { end: End::Stopped, out: vec![], more: false, err: vec![] });
+            }
         }
         // Read to the end already, unless it was ended for having printed enough: then what it
         // complained is not waited for.

@@ -30,6 +30,9 @@ pub const FRESH: u64 = 24 * 3600;
 /// Files with a line break in their name, mounted one by one (a list of names is one per
 /// line); past this many they are left out, and the report says so.
 const ODD_MAX: usize = 100;
+/// The longest name, in bytes as the container sees it, that its list can hold: clamscan reads
+/// a line of it into 1024 bytes and takes the rest for another file.
+const LISTED_MAX: usize = 1000;
 /// Findings kept from one scan; the report says when there were more.
 const FOUND_MAX: usize = 10_000;
 
@@ -126,18 +129,28 @@ fn chosen(targets: &[PathBuf]) -> Vec<PathBuf> {
 
 /// The regular files under `targets` (as `chosen` gives them), each once, links and special
 /// files left out (a pipe would hold the scan up), and those only in the cloud too (they are
-/// not downloaded to be read). The second number: files left out for that.
-fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize) {
-    let (mut files, mut left) = (vec![], 0);
+/// not downloaded to be read). The second number: files left out for that. The last: what could
+/// not be looked at, a folder that may not be opened as itself.
+fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<PathBuf>) {
+    let (mut files, mut left, mut shut) = (vec![], 0, vec![]);
     let mut todo: Vec<PathBuf> = targets.to_vec();
     while let Some(p) = todo.pop() {
         if stop.load(Ordering::Relaxed) {
             break;
         }
-        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        let m = match std::fs::symlink_metadata(&p) {
+            Ok(m) => m,
+            // Gone since its folder was listed.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                shut.push(p);
+                continue;
+            }
+        };
         if m.is_dir() {
-            if let Ok(rd) = std::fs::read_dir(&p) {
-                todo.extend(rd.flatten().map(|e| e.path()));
+            match std::fs::read_dir(&p).and_then(|rd| rd.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>()) {
+                Ok(inside) => todo.extend(inside),
+                Err(_) => shut.push(p),
             }
         } else if m.is_file() {
             if crate::cloud::unasked(&p) {
@@ -149,7 +162,9 @@ fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize) {
     }
     files.sort();
     files.dedup();
-    (files, left)
+    shut.sort();
+    shut.dedup();
+    (files, left, shut)
 }
 
 /// What a scan says while it goes.
@@ -284,10 +299,10 @@ pub struct Report {
 impl Report {
     /// What clamscan said of `file`: read and clean (`OK`, `Empty file`), something found,
     /// read only in part (a `Heuristics.Limits.Exceeded` alert: a note, not a finding), or not
-    /// read at all (an error), which is never counted as scanned.
-    fn tally(&mut self, file: &Path, verdict: &str) {
+    /// read at all (an error), which is never counted as scanned. `again`: not its first line.
+    fn tally(&mut self, file: &Path, verdict: &str, again: bool) {
         // After an alert on a file (a limit passed), a second line on it: already counted.
-        if verdict.starts_with("Virus(es) detected") {
+        if again && verdict.starts_with("Virus(es) detected") {
             return;
         }
         match verdict.strip_suffix(" FOUND") {
@@ -315,6 +330,13 @@ impl Report {
             }
         }
     }
+
+    /// `files` were not read: counted, and the first of them named.
+    fn not_read(&mut self, files: &[&Path]) {
+        self.unread += files.len();
+        let room = 20usize.saturating_sub(self.problems.len());
+        self.problems.extend(files.iter().take(room).map(|f| clean(&f.display().to_string())));
+    }
 }
 
 /// What a scan that found nothing says: how many files were read, never "no viruses" when
@@ -323,7 +345,7 @@ pub fn summary(r: &Report) -> String {
     if r.scanned > 0 {
         return t!("viruses.clean", "n" => crate::i18n::digits(r.scanned.to_string()));
     }
-    t!(if r.files == 0 && r.left_out == 0 { "viruses.no_files" } else { "viruses.nothing_scanned" })
+    t!(if r.files == 0 && r.left_out == 0 && r.unread == 0 { "viruses.no_files" } else { "viruses.nothing_scanned" })
 }
 
 /// What a report says beyond its findings, a line each: the database, then (when there is
@@ -390,26 +412,33 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
         report.update_failed = Some(e);
     }
     report.db = db_updated();
-    let (files, left) = walk(targets, stop);
+    let (files, left, mut shut) = walk(targets, stop);
     if stop.load(Ordering::Relaxed) {
         return Err(t!("viruses.stopped"));
     }
     report.files = files.len();
     report.left_out = left;
     if files.is_empty() {
+        report.not_read(&shut.iter().map(PathBuf::as_path).collect::<Vec<_>>());
         return Ok(report);
     }
     let root = root(targets);
     // The list clamscan reads, one name a line, as the container sees each; and back from
-    // that name to the file here. A name with a line break gets a mount of its own.
+    // that name to the file here. A name that the list cannot hold gets a mount of its own.
     let mut back: HashMap<Vec<u8>, PathBuf> = HashMap::new();
     let (mut list, mut odd) = (Vec::<u8>::new(), vec![]);
     for f in &files {
-        let inside = match f.strip_prefix(&root) {
-            Ok(rel) if !bytes(rel).iter().any(|b| matches!(b, b'\n' | b'\r')) => [b"/src/".as_slice(), &bytes(rel)].concat(),
+        let rel = f.strip_prefix(&root).ok().map(|rel| [b"/src/".as_slice(), &bytes(rel)].concat());
+        let broken = rel.as_ref().is_none_or(|r| r.iter().any(|b| matches!(b, b'\n' | b'\r')));
+        let inside = match rel {
+            Some(rel) if !broken && rel.len() <= LISTED_MAX => rel,
             _ if odd.len() < ODD_MAX => {
                 odd.push(f.clone());
                 format!("/odd/{}", odd.len()).into_bytes()
+            }
+            _ if !broken => {
+                shut.push(f.clone());
+                continue;
             }
             _ => {
                 report.left_out += 1;
@@ -441,8 +470,8 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
     let (mut told, mut stray) = (HashSet::<&Path>::new(), None);
     let (status, err) = follow(c, &rt_path, &name, stop, |line| match judged(line, &back, longest) {
         Some((file, verdict)) => {
-            told.insert(file);
-            report.tally(file, verdict);
+            let again = !told.insert(file);
+            report.tally(file, verdict, again);
             said(Said::Scanned((report.scanned + report.unread).min(all), all));
         }
         None if about_a_file(line) => stray = stray.take().or_else(|| Some(clean(&String::from_utf8_lossy(line)))),
@@ -450,7 +479,9 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
     })?;
     let mut untold: Vec<&Path> = back.values().map(PathBuf::as_path).filter(|f| !told.contains(f)).collect();
     untold.sort_unstable();
-    concluded(report, status, err, stray, &untold)
+    let mut report = concluded(report, status, err, stray, &untold)?;
+    report.not_read(&shut.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+    Ok(report)
 }
 
 /// The file a line of clamscan's is about and its verdict: of the files in `back` the one whose
@@ -481,10 +512,9 @@ fn concluded(mut report: Report, status: Option<i32>, err: Vec<String>, stray: O
     if let Some(line) = stray {
         return Err(format!("{}\n{line}", failed()));
     }
-    let shown = |n: usize| untold.iter().take(n).map(|f| clean(&f.display().to_string())).collect::<Vec<_>>();
     match status {
         Some(0 | 1) if report.found.is_empty() && !untold.is_empty() => {
-            return Err(format!("{}\n{}\n{}", failed(), t!("viruses.unread", "n" => untold.len()), shown(20).join("\n")));
+            return Err(format!("{}\n{}\n{}", failed(), t!("viruses.unread", "n" => untold.len()), untold.iter().take(20).map(|f| clean(&f.display().to_string())).collect::<Vec<_>>().join("\n")));
         }
         // It found something, and no line said in what.
         Some(1) if report.found.is_empty() && report.partly == 0 => return Err(failed()),
@@ -494,8 +524,7 @@ fn concluded(mut report: Report, status: Option<i32>, err: Vec<String>, stray: O
         }
         _ => return Err(if err.is_empty() { failed() } else { err.join("\n") }),
     }
-    report.unread += untold.len();
-    report.problems.extend(shown(20usize.saturating_sub(report.problems.len())));
+    report.not_read(untold);
     Ok(report)
 }
 
@@ -905,7 +934,7 @@ mod tests {
         let (a, b) = (Path::new("/x/a"), Path::new("/x/b"));
         let with = |lines: &[(&Path, &str)]| {
             let mut r = Report { files: 2, ..Default::default() };
-            lines.iter().for_each(|(f, v)| r.tally(f, v));
+            lines.iter().for_each(|(f, v)| r.tally(f, v, false));
             r
         };
         let both = || with(&[(a, "OK"), (b, "OK")]);
@@ -952,8 +981,18 @@ mod tests {
         std::fs::write(d.join("sub/b"), "b").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink("/etc/passwd", d.join("link")).unwrap();
-        let (files, left) = walk(std::slice::from_ref(&d), &AtomicBool::new(false));
-        assert_eq!((files, left), (vec![d.join("a"), d.join("sub/b")], 0));
+        let (files, left, shut) = walk(std::slice::from_ref(&d), &AtomicBool::new(false));
+        assert_eq!((files, left, shut), (vec![d.join("a"), d.join("sub/b")], 0, vec![]));
+        // A folder that may not be opened is told of (root opens it all the same).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |m| std::fs::set_permissions(d.join("sub"), std::fs::Permissions::from_mode(m)).unwrap();
+            mode(0);
+            let told = std::fs::read_dir(d.join("sub")).is_ok() || walk(std::slice::from_ref(&d), &AtomicBool::new(false)) == (vec![d.join("a")], 0, vec![d.join("sub")]);
+            mode(0o755);
+            assert!(told, "the shut folder is named");
+        }
         assert_eq!(root(std::slice::from_ref(&d)), d);
         assert_eq!(root(&[d.join("a"), d.join("sub")]), d);
         std::fs::remove_dir_all(d).unwrap();
@@ -966,8 +1005,15 @@ mod tests {
         crate::i18n::set_language("en-GB");
         let mut r = Report { files: 5, ..Default::default() };
         for (f, v) in [("a", "OK"), ("e", "Empty file"), ("x", "Access denied. ERROR"), ("big.iso", "Heuristics.Limits.Exceeded.MaxFileSize FOUND"), ("big.iso", "Virus(es) detected ERROR"), ("v", "Win.Test.EICAR_HDB-1 FOUND")] {
-            r.tally(Path::new(f), v);
+            r.tally(Path::new(f), v, v.starts_with("Virus(es)"));
         }
+        let mut lone = Report::default();
+        lone.tally(Path::new("x"), "Virus(es) detected ERROR", false);
+        assert_eq!((lone.scanned, lone.unread), (0, 1), "nothing said of it before: not read");
+        let mut shut = Report::default();
+        shut.not_read(&[Path::new("/x/locked")]);
+        assert_eq!(summary(&shut), t!("viruses.nothing_scanned"), "never that the folder is empty");
+        assert!(notes(&shut).join("\n").contains("/x/locked"));
         assert_eq!((r.scanned, r.unread, r.partly, r.found.len()), (4, 1, 1, 1));
         assert_eq!((r.partly_files.as_slice(), r.found[0].name.as_str()), (["big.iso".to_string()].as_slice(), "Win.Test.EICAR_HDB-1"));
         let said = notes(&r).join("\n");
@@ -997,7 +1043,7 @@ mod tests {
         std::os::unix::fs::symlink("/etc", d.join("real/etc")).unwrap();
         let t = chosen(&[d.join("Downloads"), d.join("real/a")]);
         assert_eq!(t, [std::fs::canonicalize(d.join("real")).unwrap(), d.join("real/a")]);
-        let (files, _) = walk(&t, &AtomicBool::new(false));
+        let (files, ..) = walk(&t, &AtomicBool::new(false));
         assert!(files.contains(&std::fs::canonicalize(d.join("real/a")).unwrap()), "{files:?}");
         assert!(files.iter().all(|f| f.file_name().unwrap() == "a"), "nothing through the link inside: {files:?}");
         std::fs::remove_dir_all(d).unwrap();
