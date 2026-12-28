@@ -43,7 +43,7 @@ and nothing is ever transcribed unless you ask.
 5. Go on working. The *Speech* line shows how far it is; each transcript is searchable as soon as
    its file is done.
 
-![The question Transcribe speech: Recordings to transcribe: 1, 11 s of sound. About 1 s here with Whisper tiny. It runs in the background, never on battery, with Transcribe and Cancel](../screenshots/search-transcripts-ask.png)
+![The question Transcribe speech: Recordings to transcribe: 1, 11 s of sound. About 4 s here with Whisper tiny. It runs in the background, never on battery, and first the model is downloaded from huggingface.co: Whisper tiny, 74.1 MB, with Transcribe and Cancel](../screenshots/search-transcripts-ask.png)
 
 ## What it reads and how long it takes
 
