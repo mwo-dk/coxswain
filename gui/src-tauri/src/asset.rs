@@ -4,8 +4,9 @@
 //! the page asks.
 
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
-use tauri::http::{header, Request, Response, StatusCode};
+use tauri::http::{header, response::Builder, Request, Response, StatusCode};
 
 /// The page's origin, which may read what this protocol serves.
 const ORIGIN: &str = if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" };
@@ -166,6 +167,23 @@ pub(crate) fn range(header: &str, len: u64, max: u64) -> Option<(u64, u64)> {
     (start <= end && start < len).then(|| (start, end.min(start + max - 1)))
 }
 
+/// What a request for the `len` bytes of a file is answered: the status and headers, and the
+/// bytes to send, if any (none for `HEAD`, a range that cannot be met, or a whole file over
+/// `whole`). A range is at most `max` long.
+pub(crate) fn ranged(req: &Request<Vec<u8>>, resp: Builder, len: u64, max: u64, whole: u64) -> (Builder, Option<Range<u64>>) {
+    let head = req.method() == tauri::http::Method::HEAD;
+    match req.headers().get(header::RANGE).and_then(|r| r.to_str().ok()).map(|r| range(r, len, max)) {
+        Some(None) => (resp.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{len}")), None),
+        Some(Some((start, end))) => {
+            let resp = resp.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
+            if head { (resp.header(header::CONTENT_LENGTH, end + 1 - start), None) } else { (resp, Some(start..end + 1)) }
+        }
+        None if head => (resp.header(header::CONTENT_LENGTH, len), None),
+        None if len > whole => (resp.status(StatusCode::PAYLOAD_TOO_LARGE), None),
+        None => (resp, Some(0..len)),
+    }
+}
+
 /// The answer to one request. `unasked` tells a file only in the cloud that the user has not
 /// asked for (`coxswain_core::cloud::unasked`; a test passes its own).
 pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Response<Vec<u8>> {
@@ -203,19 +221,19 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
             }
             let len = bytes.len() as u64;
             let mime = content_type(&bytes[..bytes.len().min(8192)], &path);
-            let mut resp = answer().header(header::CONTENT_TYPE, &mime).header(header::X_CONTENT_TYPE_OPTIONS, "nosniff").header(header::ACCEPT_RANGES, "bytes");
+            let mut resp = answer().header(header::CONTENT_TYPE, &mime).header(header::X_CONTENT_TYPE_OPTIONS, "nosniff").header(header::ACCEPT_RANGES, "bytes").header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range");
             if mime != "application/pdf" {
                 resp = resp.header(header::CONTENT_SECURITY_POLICY, "sandbox");
             }
-            let ranged = req.headers().get(header::RANGE).and_then(|r| r.to_str().ok());
-            let (resp, body) = match ranged.map(|r| range(r, len, MAX_RANGE)) {
-                Some(None) => (resp.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{len}")), Vec::new()),
-                Some(Some((start, end))) => {
-                    let resp = resp.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
-                    (resp.header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range"), bytes[start as usize..=end as usize].to_vec())
+            let (mut resp, part) = ranged(req, resp, len, MAX_RANGE, MAX_INSIDE);
+            let body = match part {
+                None => Vec::new(),
+                // Not copied when it is not kept for the next request.
+                Some(p) if p == (0..len) => {
+                    resp = resp.header(header::CONTENT_LENGTH, len);
+                    std::sync::Arc::try_unwrap(bytes).unwrap_or_else(|kept| kept.to_vec())
                 }
-                None if req.method() == tauri::http::Method::HEAD => (resp.header(header::CONTENT_LENGTH, len), Vec::new()),
-                None => (resp.header(header::CONTENT_LENGTH, len), bytes.to_vec()),
+                Some(p) => bytes[p.start as usize..p.end as usize].to_vec(),
             };
             return Ok(resp.body(body).expect("a file's answer"));
         }
@@ -232,30 +250,28 @@ pub fn respond(req: &Request<Vec<u8>>, unasked: impl Fn(&Path) -> bool) -> Respo
         let mut magic = Vec::with_capacity(len.min(8192) as usize);
         (&mut file).take(8192).read_to_end(&mut magic)?;
         let mime = content_type(&magic, &path);
-        let mut resp = answer().header(header::CONTENT_TYPE, &mime).header(header::X_CONTENT_TYPE_OPTIONS, "nosniff").header(header::ACCEPT_RANGES, "bytes");
+        let mut resp = answer().header(header::CONTENT_TYPE, &mime).header(header::X_CONTENT_TYPE_OPTIONS, "nosniff").header(header::ACCEPT_RANGES, "bytes").header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range");
         // Whatever is shown in a frame of its own runs no script and reaches no origin. Not on a
         // PDF: the browsers' PDF viewers do not open under a sandbox (WebView2 blocks them).
         if mime != "application/pdf" {
             resp = resp.header(header::CONTENT_SECURITY_POLICY, "sandbox");
         }
-        let ranged = req.headers().get(header::RANGE).and_then(|r| r.to_str().ok());
-        let (resp, body) = match ranged.map(|r| range(r, len, MAX_RANGE)) {
-            Some(None) => (resp.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{len}")), Vec::new()),
-            Some(Some((start, end))) => {
-                let mut buf = Vec::with_capacity((end + 1 - start) as usize);
-                file.seek(SeekFrom::Start(start))?;
-                file.take(end + 1 - start).read_to_end(&mut buf)?;
-                let resp = resp.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
-                (resp.header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range"), buf)
-            }
-            None if req.method() == tauri::http::Method::HEAD => (resp.header(header::CONTENT_LENGTH, len), Vec::new()),
-            None if len > MAX_WHOLE => (resp.status(StatusCode::PAYLOAD_TOO_LARGE), Vec::new()),
-            None => {
+        let (resp, part) = ranged(req, resp, len, MAX_RANGE, MAX_WHOLE);
+        let body = match part {
+            None => Vec::new(),
+            Some(p) if p == (0..len) => {
                 if len > magic.len() as u64 {
-                    magic.reserve((len - magic.len() as u64) as usize);
-                    file.read_to_end(&mut magic)?;
+                    let rest = len - magic.len() as u64;
+                    magic.reserve(rest as usize);
+                    file.take(rest).read_to_end(&mut magic)?;
                 }
-                (resp, magic)
+                magic
+            }
+            Some(p) => {
+                let mut buf = Vec::with_capacity((p.end - p.start) as usize);
+                file.seek(SeekFrom::Start(p.start))?;
+                file.take(p.end - p.start).read_to_end(&mut buf)?;
+                buf
             }
         };
         Ok(resp.body(body).expect("a file's answer"))
@@ -469,6 +485,15 @@ pub(crate) mod tests {
         assert_eq!(respond(&get(&f, Some("bytes=-3")), none).body().as_slice(), b"789");
         assert_eq!(respond(&get(&f, Some("bytes=8-99")), none).body().as_slice(), b"89");
         assert_eq!(respond(&get(&f, Some("bytes=10-")), none).status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        // `HEAD` says how long the answer would be and sends none of it.
+        let head = |range| {
+            let mut req = get(&f, range);
+            *req.method_mut() = tauri::http::Method::HEAD;
+            let r = respond(&req, none);
+            (r.status(), r.headers()[header::CONTENT_LENGTH].to_str().unwrap().to_string(), r.body().len())
+        };
+        assert_eq!(head(Some("bytes=2-4")), (StatusCode::PARTIAL_CONTENT, "3".into(), 0));
+        assert_eq!(head(None), (StatusCode::OK, "10".into(), 0));
         assert_eq!(respond(&get(&f, None), none).headers()[header::CONTENT_SECURITY_POLICY], "sandbox");
         assert_eq!(respond(&get(&dir.join("gone"), None), none).status(), StatusCode::NOT_FOUND);
         // `..` and relative paths never reach the disk.

@@ -59,9 +59,6 @@ impl<P: Preview> Drop for Open<P> {
     /// Closed with a change still proposed: what was kept aside for it goes; a sealed web view
     /// closes with it.
     fn drop(&mut self) {
-        if let Some(token) = &self.web {
-            crate::sealed::close(token);
-        }
         if let Some((_, s)) = self.staged.take() {
             s.discard();
         }

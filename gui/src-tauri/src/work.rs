@@ -5,32 +5,17 @@ use coxswain_core::checksum::{self, Algo, Checked, Made, Progress};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
-type Res<T> = Result<T, String>;
+use crate::Res;
+use crate::runs::Runs;
 
-static WORK: Mutex<Option<Progress>> = Mutex::new(None);
-static STOP: AtomicBool = AtomicBool::new(false);
+pub static WORK: Runs<Mutex<Progress>> = Runs::new();
 
 /// Run `f` on a blocking thread as the one run under way, its progress in `WORK`.
 async fn run<T: Send + 'static>(f: impl FnOnce(&AtomicBool, &mut dyn FnMut(&Progress)) -> T + Send + 'static) -> Res<T> {
-    {
-        let mut w = WORK.lock().unwrap();
-        if w.is_some() {
-            return Err(coxswain_core::t!("sums.busy_already"));
-        }
-        *w = Some(Progress::default());
-    }
-    STOP.store(false, Ordering::Relaxed);
-    let r = tauri::async_runtime::spawn_blocking(move || {
-        let r = f(&STOP, &mut |p| *WORK.lock().unwrap() = Some(p.clone()));
-        *WORK.lock().unwrap() = None;
-        r
-    })
-    .await
-    .map_err(|e| e.to_string());
-    *WORK.lock().unwrap() = None;
-    r
+    let turn = WORK.begin(Mutex::default(), coxswain_core::t!("sums.busy_already"))?;
+    turn.run(move |r| f(&r.stop, &mut |p| r.set(|at| *at = p.clone()))).await
 }
 
 /// The algorithms, each with the name its list would get in `dir`: `["sha256", "SHA-256", "SHA256SUMS"]`.
@@ -74,12 +59,12 @@ pub async fn sums_verify(list: PathBuf) -> Res<Verified> {
 /// How far the run is, with its status line already in words for `what`.
 #[tauri::command]
 pub fn work_progress(what: String) -> Option<String> {
-    WORK.lock().unwrap().as_ref().map(|p| p.line(&what))
+    WORK.progress().map(|p| p.line(&what))
 }
 
 #[tauri::command]
 pub fn work_stop() {
-    STOP.store(true, Ordering::Relaxed);
+    WORK.stop();
 }
 
 /// The sizes offered for parts, each with its label: `[bytes, "CD (700 MB)"]`.
@@ -116,16 +101,4 @@ pub async fn join_plan(first: PathBuf) -> Res<Option<(String, usize, bool)>> {
 #[tauri::command]
 pub async fn join_parts(first: PathBuf, replace: bool) -> Res<coxswain_core::split::Joined> {
     run(move |stop, at| coxswain_core::split::join(&first, replace, stop, at)).await?.map_err(|e| e.to_string())
-}
-
-/// Stop the run under way and wait for it, ten seconds at most: the app is ending, and a split's
-/// parts or a join's file must not be left half made.
-pub fn work_end() {
-    work_stop();
-    for _ in 0..100 {
-        if WORK.lock().unwrap().is_none() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
 }

@@ -374,15 +374,8 @@ fn file_answer(req: &Request<Vec<u8>>, path: &Path, served: Range<u64>, resp: ta
     }
     let len = served.end.saturating_sub(served.start);
     let resp = resp.header(header::CONTENT_TYPE, "application/octet-stream").header(header::ACCEPT_RANGES, "bytes").header(header::ACCESS_CONTROL_EXPOSE_HEADERS, "content-range, content-length");
-    let ranged = req.headers().get(header::RANGE).and_then(|r| r.to_str().ok());
-    let (resp, (start, end)) = match ranged.map(|r| crate::asset::range(r, len, MAX_RANGE)) {
-        Some(None) => return Ok(resp.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{len}")).body(Vec::new()).expect("an answer")),
-        Some(Some((a, b))) if req.method() == Method::HEAD => return Ok(resp.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {a}-{b}/{len}")).header(header::CONTENT_LENGTH, b + 1 - a).body(Vec::new()).expect("an answer")),
-        Some(Some((a, b))) => (resp.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {a}-{b}/{len}")), (a, b + 1)),
-        None if req.method() == Method::HEAD => return Ok(resp.header(header::CONTENT_LENGTH, len).body(Vec::new()).expect("an answer")),
-        None if len > MAX_WHOLE => return Ok(resp.status(StatusCode::PAYLOAD_TOO_LARGE).body(Vec::new()).expect("an answer")),
-        None => (resp, (0, len)),
-    };
+    let (resp, part) = crate::asset::ranged(req, resp, len, MAX_RANGE, MAX_WHOLE);
+    let Some(Range { start, end }) = part else { return Ok(resp.body(Vec::new()).expect("an answer")) };
     // An answer counts against `MAX_WHOLE_AT_ONCE` (whole) or `MAX_RANGES_AT_ONCE` (a range) until
     // it is read: a frame asking for many at once waits instead of filling the memory.
     static WHOLE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

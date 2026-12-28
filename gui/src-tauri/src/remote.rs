@@ -3,39 +3,29 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-static LINE: Mutex<Option<String>> = Mutex::new(None);
-static STOP: AtomicBool = AtomicBool::new(false);
+use crate::Res;
+use crate::runs::Runs;
+
+static RUN: Runs<Mutex<String>> = Runs::new();
 
 /// `op` is `fetch` or `pull`. What came of it in words, or why not (the tool's reason under
 /// ours); a stop says so too, as an error.
 #[tauri::command]
-pub async fn remote_run(dir: PathBuf, op: String) -> Result<String, String> {
+pub async fn remote_run(dir: PathBuf, op: String) -> Res<String> {
     use coxswain_core::remote::{self, Op};
     let op = if op == "fetch" { Op::Fetch } else { Op::Pull };
-    {
-        let mut l = LINE.lock().unwrap();
-        if l.is_some() {
-            return Err(coxswain_core::t!("remote.busy_already"));
-        }
-        *l = Some(String::new());
-    }
-    STOP.store(false, Ordering::Relaxed);
-    let r = tauri::async_runtime::spawn_blocking(move || remote::run(&dir, op, &STOP, &mut |l| *LINE.lock().unwrap() = Some(l.to_string())))
-        .await
-        .map_err(|e| e.to_string());
-    *LINE.lock().unwrap() = None;
-    r?.map_err(|e| e.to_string())
+    let turn = RUN.begin(Mutex::default(), coxswain_core::t!("remote.busy_already"))?;
+    turn.run(move |r| remote::run(&dir, op, &r.stop, &mut |l| r.set(|line| *line = l.to_string()))).await?.map_err(|e| e.to_string())
 }
 
 /// The tool's last progress line; none when nothing runs.
 #[tauri::command]
 pub fn remote_progress() -> Option<String> {
-    LINE.lock().unwrap().clone()
+    RUN.progress()
 }
 
 #[tauri::command]
 pub fn remote_stop() {
-    STOP.store(true, Ordering::Relaxed);
+    RUN.stop();
 }
