@@ -6073,6 +6073,7 @@
  "sql.no_limit": "SQL zde nemůže běžet: paměť dotazu nelze v tomto systému omezit",
  "sql.one_statement": "Jeden příkaz najednou: jediný dotaz, za jeho ; už nic",
  "sql.only_select": "Spustit lze jen dotaz, který čte: SELECT, FROM, DESCRIBE, SUMMARIZE nebo PIVOT. COPY, SET, CREATE a podobné jsou odmítnuty.",
+ "err.odd_path": "Tuto cestu nelze předat beze změny: některé její znaky by se cestou změnily a četl by se jiný soubor. Přejmenujte ho, nebo použijte kopii.",
  "sql.odd_name": "SQL neotevře soubor, jehož cesta není platné UTF-8: DuckDB by hledalo jiný název. Přejmenujte ho, nebo se dotazujte kopie.",
  "setting.ask_url": "Chatovací server",
  "setting.ask_url.hint": "Adresa serveru, který jen chatuje (Basalt, Strata, llama.cpp …), když nevytváří vektory. Prázdné: Zeptat se používá server výše. Hledání podle významu si nechává vlastní vektory; žádný se nedělá znovu.",

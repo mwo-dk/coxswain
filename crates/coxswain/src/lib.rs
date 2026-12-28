@@ -14,6 +14,8 @@ mod sync;
 #[cfg(feature = "games")]
 mod pieces;
 mod ebook;
+mod runs;
+use runs::RunMsg;
 mod pictures;
 mod git_config;
 mod replace;
@@ -936,17 +938,17 @@ pub struct App {
     /// The keys typed meanwhile, done in order afterwards (`hold`).
     held: std::collections::VecDeque<Key>,
     /// *Make PDF searchable* running on its thread; one at a time.
-    searchable: Option<Searchable>,
+    searchable: Option<runs::Run>,
     /// Its question being worked out on a thread (podman is asked whether it has the image):
     /// the PDFs, and the dialog's text or why it cannot run.
     searchable_plan: Option<mpsc::Receiver<SearchablePlan>>,
     /// *Convert video or audio* or *Convert or edit pictures* running on its thread, one at a
-    /// time, and the action that started it (which stops it); the question being worked out.
-    media: Option<(Searchable, Action)>,
+    /// time; the question being worked out.
+    media: Option<runs::Run>,
     media_plan: Option<mpsc::Receiver<MediaPlan>>,
     /// calibre on its thread (`ebook`), one run at a time, converting books into a format; and its
     /// question being worked out.
-    ebook: Option<(Searchable, &'static str, Vec<PathBuf>)>,
+    ebook: Option<runs::Run>,
     ebook_plan: Option<mpsc::Receiver<ebook::EbookPlan>>,
     /// A plugin installed, removed or chosen in Settings: the search helper starts again once
     /// Settings is left, by any way (`settle_plugins`), so Find and Ask read with what shows
@@ -969,7 +971,7 @@ pub struct App {
     transcribe_plan: Option<mpsc::Receiver<(Vec<PathBuf>, String)>>,
     /// *Build PDF of AsciiDoc* or *Export draw.io diagram* running on its thread, one at a
     /// time; the question being worked out.
-    export: Option<Exporting>,
+    export: Option<runs::Run>,
     export_plan: Option<mpsc::Receiver<ExportPlan>>,
     /// *Scan for viruses* running on its thread, one at a time; and its question being worked
     /// out (the files are counted, podman is asked for the image).
@@ -1091,19 +1093,6 @@ enum JobMsg {
     Undone(coxswain_core::undo::Undone),
 }
 
-/// *Make PDF searchable* on its thread (`coxswain_core::searchable`): how far it is, what
-/// OCRmyPDF said last, and the flag that stops it.
-struct Searchable {
-    names: Vec<String>,
-    at: usize,
-    line: String,
-    /// The status line it showed last: another message is not written over.
-    shown: String,
-    started: Instant,
-    stop: Arc<std::sync::atomic::AtomicBool>,
-    rx: mpsc::Receiver<SearchableMsg>,
-}
-
 /// The PDFs, and the question's text or why it cannot run.
 type SearchablePlan = (Vec<PathBuf>, Result<String, String>);
 
@@ -1151,32 +1140,6 @@ fn media_feature(p: coxswain_core::media::Program) -> &'static str {
 }
 fn media_action(p: coxswain_core::media::Program) -> Action {
     p.action()
-}
-
-enum SearchableMsg {
-    At(usize),
-    Said(String),
-    Done(Vec<Result<PathBuf, String>>),
-}
-
-/// An export on its thread (`coxswain_core::export`): what it makes, of which files, how far
-/// it is, what the program said last, and the flag that stops it.
-struct Exporting {
-    op: coxswain_core::export::Op,
-    names: Vec<String>,
-    at: usize,
-    line: String,
-    /// The status line it showed last: another message is not written over.
-    shown: String,
-    started: Instant,
-    stop: Arc<std::sync::atomic::AtomicBool>,
-    rx: mpsc::Receiver<ExportMsg>,
-}
-
-enum ExportMsg {
-    At(usize),
-    Said(String),
-    Done(Vec<Result<Vec<PathBuf>, String>>),
 }
 
 /// What to make of which files, and the question's text or why it cannot run.
@@ -1982,18 +1945,11 @@ impl App {
             }
             Action::Quit => {
                 self.quit = true;
-                // Make PDF searchable is stopped, and waited for: its container is killed,
-                // its scratch folder removed, and no copy is left half made.
-                if let Some(s) = &self.searchable {
-                    s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                // So is a conversion: its container killed, nothing half made left beside the file.
-                if let Some((s, _)) = &self.media {
-                    s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                // So is calibre: its container killed, nothing half made left beside the book.
-                if let Some((s, ..)) = &self.ebook {
-                    s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                // Make PDF searchable, a conversion, calibre and an export are stopped, and waited
+                // for: the container is killed, the scratch folder removed, and nothing half made
+                // is left beside the file.
+                for r in [&self.searchable, &self.media, &self.ebook, &self.export].into_iter().flatten() {
+                    r.halt();
                 }
                 // Checksums, a split or a join: stopped, and waited for, so a split's parts and a
                 // join's file are not left half made.
@@ -2003,10 +1959,6 @@ impl App {
                 // And a file operation, between files: none is left half copied.
                 if let Some(s) = self.job.as_ref().and_then(|j| j.stop.as_ref()) {
                     s.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                // So is an export.
-                if let Some(x) = &self.export {
-                    x.stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 // So is a virus scan: its container is killed.
                 if let Some(x) = &self.viruses {
@@ -3599,9 +3551,8 @@ impl App {
     /// one runs, its key stops it.
     fn searchable_pdf(&mut self) {
         use coxswain_core::searchable;
-        if let Some(s) = &self.searchable {
-            s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            return self.status = Some(t!("searchable.stopping"));
+        if let Some(r) = &self.searchable {
+            return self.status = Some(r.halt());
         }
         // A PDF only in the cloud is left out: it is not downloaded to be read.
         let pdfs: Vec<PathBuf> = self.panel().targets().into_iter().filter(|p| searchable::is_pdf(p) && !coxswain_core::cloud::unasked(p) && p.is_file()).collect();
@@ -3688,77 +3639,27 @@ impl App {
     }
 
     fn searchable_start(&mut self, pdfs: Vec<PathBuf>) {
-        let (tx, rx) = mpsc::channel();
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (cfg, flag, list) = (self.cfg.preview.clone(), stop.clone(), pdfs.clone());
-        std::thread::spawn(move || {
-            let said = tx.clone();
-            let at = tx.clone();
-            let done = coxswain_core::searchable::run_all(&cfg, &list, &flag, |i| drop(at.send(SearchableMsg::At(i))), |s| {
-                let line = match s {
-                    coxswain_core::searchable::Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&cfg.images.get(coxswain_core::searchable::TOOL).cloned().unwrap_or_default()))),
-                    coxswain_core::searchable::Said::Line(l) => l.to_string(),
-                };
-                let _ = said.send(SearchableMsg::Said(line));
+        use coxswain_core::searchable::{self, Said};
+        let cfg = self.cfg.preview.clone();
+        self.searchable = Some(runs::Run::start("searchable", Action::SearchablePdf, pdfs, move |pdfs, stop, tell| {
+            let made = searchable::run_all(&cfg, pdfs, stop, |i| tell(RunMsg::At(i)), |s| {
+                tell(RunMsg::Said(match s {
+                    Said::Pulling(l) => runs::pulling(&cfg, searchable::TOOL, l),
+                    Said::Line(l) => l.to_string(),
+                }))
             });
-            let _ = tx.send(SearchableMsg::Done(done));
-        });
-        let names = pdfs.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-        self.searchable = Some(Searchable { names, at: 0, line: String::new(), shown: String::new(), started: Instant::now(), stop, rx });
+            made.into_iter().map(|r| r.map(|p| vec![p])).collect()
+        }));
         self.poll_searchable();
     }
 
-    /// How far *Make PDF searchable* is, on the status line; when done, what came of it.
     fn poll_searchable(&mut self) {
-        let key = self.key_label(Action::SearchablePdf).to_string();
-        let Some(s) = &mut self.searchable else { return };
-        let mut done = None;
-        while let Ok(msg) = s.rx.try_recv() {
-            match msg {
-                SearchableMsg::At(i) => (s.at, s.line) = (i, String::new()),
-                SearchableMsg::Said(l) => s.line = l,
-                SearchableMsg::Done(d) => done = Some(d),
-            }
+        use coxswain_core::searchable::{How, how};
+        if self.poll_run(|app| &mut app.searchable)
+            && let Ok(How::Container { image, .. }) = how(&self.cfg.preview)
+        {
+            runs::used(&image);
         }
-        let Some(done) = done else {
-            let (name, n, all, seconds) = (s.names.get(s.at).cloned().unwrap_or_default(), s.at + 1, s.names.len(), s.started.elapsed().as_secs());
-            let busy = if all > 1 {
-                t!("searchable.busy_of", "name" => name, "n" => n, "all" => all, "seconds" => seconds)
-            } else {
-                t!("searchable.busy", "name" => name, "seconds" => seconds)
-            };
-            let stopping = s.stop.load(std::sync::atomic::Ordering::Relaxed);
-            let tail = if stopping { t!("searchable.stopping") } else { t!("searchable.stop_key", "key" => key) };
-            let line = if s.line.is_empty() { String::new() } else { format!(" · {}", s.line) };
-            let new = format!("{busy}{line} · {tail}");
-            if self.status.is_none() || self.status.as_ref() == Some(&s.shown) {
-                self.status = Some(new.clone());
-            }
-            s.shown = new;
-            return;
-        };
-        let s = self.searchable.take().expect("a run");
-        // The image was used: what *Remove images not used for 90 days* goes by, which the
-        // desktop app does; the installed program uses none.
-        if let Ok(coxswain_core::searchable::How::Container { image, .. }) = coxswain_core::searchable::how(&self.cfg.preview) {
-            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
-        }
-        let stopped = s.stop.load(std::sync::atomic::Ordering::Relaxed);
-        let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(s.names.iter()).partition(|(r, _)| r.is_ok());
-        let made: Vec<PathBuf> = made.into_iter().filter_map(|(r, _)| r.ok()).collect();
-        self.reload();
-        if stopped {
-            return self.status = Some(t!("searchable.stopped"));
-        }
-        if !failed.is_empty() {
-            let why = failed.into_iter().map(|(r, n)| format!("{n}: {}", r.err().unwrap_or_default())).collect::<Vec<_>>().join("\n");
-            self.status = None;
-            return self.dialog = Some(failure(t!("searchable.failed"), &why));
-        }
-        self.status = Some(match made.as_slice() {
-            [one] => t!("searchable.done_one", "name" => one.file_name().unwrap_or_default().to_string_lossy()),
-            many => t!("searchable.done_many", "n" => many.len()),
-        });
     }
 
     /// *Convert video or audio* (ffmpeg), *Convert or edit pictures* (ImageMagick), *Convert
@@ -3766,9 +3667,8 @@ impl App {
     /// from a menu. While one runs, the action stops it.
     fn media_menu(&mut self, program: coxswain_core::media::Program) {
         use coxswain_core::media::Op;
-        if let Some((s, _)) = &self.media {
-            s.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            return self.status = Some(t!("media.stopping"));
+        if let Some(r) = &self.media {
+            return self.status = Some(r.halt());
         }
         let takes = |p: &PathBuf| Op::menu(program).iter().any(|o| o.takes(p));
         // A file only in the cloud is left out: it is not downloaded to be read.
@@ -3896,80 +3796,22 @@ impl App {
 
     fn media_start(&mut self, op: coxswain_core::media::Op, files: Vec<PathBuf>) {
         use coxswain_core::media::{self, Said};
-        let (tx, rx) = mpsc::channel();
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let action = media_action(op.program());
-        let (cfg, flag, list) = (self.cfg.preview.clone(), stop.clone(), files.clone());
-        std::thread::spawn(move || {
-            let (said, at) = (tx.clone(), tx.clone());
-            let image = op.program().tool();
-            let done = media::run_all(&cfg, &op, &list, &flag, |i| drop(at.send(SearchableMsg::At(i))), |s| {
-                let line = match s {
-                    Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&cfg.images.get(image).cloned().unwrap_or_default()))),
+        let cfg = self.cfg.preview.clone();
+        self.media = Some(runs::Run::start("media", media_action(op.program()), files, move |files, stop, tell| {
+            let made = media::run_all(&cfg, &op, files, stop, |i| tell(RunMsg::At(i)), |s| {
+                tell(RunMsg::Said(match s {
+                    Said::Pulling(l) => runs::pulling(&cfg, op.program().tool(), l),
                     Said::Percent(p) => format!("{p} %"),
                     Said::Line(l) => l.to_string(),
-                };
-                let _ = said.send(SearchableMsg::Said(line));
+                }))
             });
-            let _ = tx.send(SearchableMsg::Done(done));
-        });
-        let names = files.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-        self.media = Some((Searchable { names, at: 0, line: String::new(), shown: String::new(), started: Instant::now(), stop, rx }, action));
+            made.into_iter().map(|r| r.map(|p| vec![p])).collect()
+        }));
         self.poll_media();
     }
 
-    /// How far a conversion is, on the status line; when done, what came of it.
     fn poll_media(&mut self) {
-        let Some((_, action)) = &self.media else { return };
-        let action = *action;
-        // No key of its own by default: F9 lists it, and stops it from there.
-        let key = match self.key_label(action) {
-            "" => format!("{} → {}", self.key_label(Action::Menu), self.action_label(action)),
-            k => k.to_string(),
-        };
-        let Some((s, _)) = &mut self.media else { return };
-        let mut done = None;
-        while let Ok(msg) = s.rx.try_recv() {
-            match msg {
-                SearchableMsg::At(i) => (s.at, s.line) = (i, String::new()),
-                SearchableMsg::Said(l) => s.line = l,
-                SearchableMsg::Done(d) => done = Some(d),
-            }
-        }
-        let Some(done) = done else {
-            let (name, n, all, seconds) = (s.names.get(s.at).cloned().unwrap_or_default(), s.at + 1, s.names.len(), s.started.elapsed().as_secs());
-            let busy = if all > 1 {
-                t!("media.busy_of", "name" => name, "n" => n, "all" => all, "seconds" => seconds)
-            } else {
-                t!("media.busy", "name" => name, "seconds" => seconds)
-            };
-            let stopping = s.stop.load(std::sync::atomic::Ordering::Relaxed);
-            let tail = if stopping { t!("media.stopping") } else { t!("searchable.stop_key", "key" => key) };
-            let line = if s.line.is_empty() { String::new() } else { format!(" · {}", s.line) };
-            let new = format!("{busy}{line} · {tail}");
-            if self.status.is_none() || self.status.as_ref() == Some(&s.shown) {
-                self.status = Some(new.clone());
-            }
-            s.shown = new;
-            return;
-        };
-        let (s, _) = self.media.take().expect("a run");
-        let stopped = s.stop.load(std::sync::atomic::Ordering::Relaxed);
-        let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(s.names.iter()).partition(|(r, _)| r.is_ok());
-        let made: Vec<PathBuf> = made.into_iter().filter_map(|(r, _)| r.ok()).collect();
-        self.reload();
-        if stopped {
-            return self.status = Some(t!("media.stopped"));
-        }
-        if !failed.is_empty() {
-            let why = failed.into_iter().map(|(r, n)| format!("{n}: {}", r.err().unwrap_or_default())).collect::<Vec<_>>().join("\n");
-            self.status = None;
-            return self.dialog = Some(failure(t!("media.failed"), &why));
-        }
-        self.status = Some(match made.as_slice() {
-            [one] => t!("media.done_one", "name" => one.file_name().unwrap_or_default().to_string_lossy()),
-            many => t!("media.done_many", "n" => many.len()),
-        });
+        self.poll_run(|app| &mut app.media);
     }
 
     /// Make checksums: the algorithm from a menu, for the marked entries (or the one under the
@@ -4185,9 +4027,8 @@ impl App {
     /// a menu first. While one runs, either action stops it.
     fn export_menu(&mut self, adoc: bool) {
         use coxswain_core::export::{self, Op};
-        if let Some(x) = &self.export {
-            x.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            return self.status = Some(t!("export.stopping"));
+        if let Some(r) = &self.export {
+            return self.status = Some(r.halt());
         }
         let takes = |p: &PathBuf| if adoc { export::is_adoc(p) } else { export::is_drawio(p) };
         // A file only in the cloud is left out: it is not downloaded to be read.
@@ -4231,81 +4072,28 @@ impl App {
 
     fn export_start(&mut self, op: coxswain_core::export::Op, files: Vec<PathBuf>) {
         use coxswain_core::export::{self, Said};
-        let (tx, rx) = mpsc::channel();
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (cfg, flag, list) = (self.cfg.preview.clone(), stop.clone(), files.clone());
-        std::thread::spawn(move || {
-            let (said, at) = (tx.clone(), tx.clone());
-            let done = export::run_all(&cfg, op, &list, &flag, |i| drop(at.send(ExportMsg::At(i))), |s| {
-                let line = match s {
-                    Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&cfg.images.get(op.tool()).cloned().unwrap_or_default()))),
+        let cfg = self.cfg.preview.clone();
+        self.export = Some(runs::Run::start("export", export_action(op), files, move |files, stop, tell| {
+            export::run_all(&cfg, op, files, stop, |i| tell(RunMsg::At(i)), |s| {
+                tell(RunMsg::Said(match s {
+                    Said::Pulling(l) => runs::pulling(&cfg, op.tool(), l),
                     Said::Line(l) => l.to_string(),
-                };
-                let _ = said.send(ExportMsg::Said(line));
-            });
-            let _ = tx.send(ExportMsg::Done(done));
-        });
-        let names = files.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-        self.export = Some(Exporting { op, names, at: 0, line: String::new(), shown: String::new(), started: Instant::now(), stop, rx });
+                }))
+            })
+        }));
         self.poll_export();
     }
 
-    /// How far an export is, on the status line; when done, what came of it.
     fn poll_export(&mut self) {
-        let Some(x) = &self.export else { return };
-        let action = export_action(x.op);
-        // No key of its own by default: the action menu and F9 list it, and stop it from there.
-        let key = match self.key_label(action) {
-            "" => format!("{} → {}", self.key_label(Action::Menu), self.action_label(action)),
-            k => k.to_string(),
-        };
-        let Some(x) = &mut self.export else { return };
-        let mut done = None;
-        while let Ok(msg) = x.rx.try_recv() {
-            match msg {
-                ExportMsg::At(i) => (x.at, x.line) = (i, String::new()),
-                ExportMsg::Said(l) => x.line = l,
-                ExportMsg::Done(d) => done = Some(d),
-            }
+        use coxswain_core::export::{How, Op, how};
+        let Some(action) = self.export.as_ref().map(|r| r.action) else { return };
+        // Every draw.io format has one tool.
+        let op = if action == Action::AdocPdf { Op::AdocPdf } else { Op::DRAWIO[0] };
+        if self.poll_run(|app| &mut app.export)
+            && let Ok(How::Container { image, .. }) = how(&self.cfg.preview, op.tool())
+        {
+            runs::used(&image);
         }
-        let Some(done) = done else {
-            let (name, n, all, seconds) = (x.names.get(x.at).cloned().unwrap_or_default(), x.at + 1, x.names.len(), x.started.elapsed().as_secs());
-            let busy = if all > 1 {
-                t!("export.busy_of", "name" => name, "n" => n, "all" => all, "seconds" => seconds)
-            } else {
-                t!("export.busy", "name" => name, "seconds" => seconds)
-            };
-            let stopping = x.stop.load(std::sync::atomic::Ordering::Relaxed);
-            let tail = if stopping { t!("export.stopping") } else { t!("searchable.stop_key", "key" => key) };
-            let line = if x.line.is_empty() { String::new() } else { format!(" · {}", x.line) };
-            let new = format!("{busy}{line} · {tail}");
-            if self.status.is_none() || self.status.as_ref() == Some(&x.shown) {
-                self.status = Some(new.clone());
-            }
-            x.shown = new;
-            return;
-        };
-        let x = self.export.take().expect("a run");
-        // The image was used: what *Remove images not used for 90 days* goes by.
-        if let Ok(coxswain_core::export::How::Container { image, .. }) = coxswain_core::export::how(&self.cfg.preview, x.op.tool()) {
-            let _ = coxswain_core::state::AppState::edit(|st| coxswain_core::images::used(st, &image, coxswain_core::fs::now()));
-        }
-        let stopped = x.stop.load(std::sync::atomic::Ordering::Relaxed);
-        let (made, failed): (Vec<_>, Vec<_>) = done.into_iter().zip(x.names.iter()).partition(|(r, _)| r.is_ok());
-        let made: Vec<PathBuf> = made.into_iter().filter_map(|(r, _)| r.ok()).flatten().collect();
-        self.reload();
-        if stopped {
-            return self.status = Some(t!("export.stopped"));
-        }
-        if !failed.is_empty() {
-            let why = failed.into_iter().map(|(r, n)| format!("{n}: {}", r.err().unwrap_or_default())).collect::<Vec<_>>().join("\n");
-            self.status = None;
-            return self.dialog = Some(failure(t!("export.failed"), &why));
-        }
-        self.status = Some(match made.as_slice() {
-            [one] => t!("export.done_one", "name" => one.file_name().unwrap_or_default().to_string_lossy()),
-            many => t!("export.done_many", "n" => many.len()),
-        });
     }
 
     /// Space on the folder under the cursor, else the panel's: walked now, full screen.
@@ -8548,11 +8336,11 @@ mod tests {
         let mut app = app(d.clone(), d);
         let (tx, rx) = mpsc::channel();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        app.searchable = Some(Searchable { names: vec!["scan.pdf".into()], at: 0, line: String::new(), shown: String::new(), started: Instant::now(), stop: stop.clone(), rx });
+        app.searchable = Some(runs::Run { texts: "searchable", action: Action::SearchablePdf, names: vec!["scan.pdf".into()], at: 0, line: String::new(), shown: String::new(), started: Instant::now(), stop: stop.clone(), rx });
         app.act(Action::Quit);
         assert!(stop.load(std::sync::atomic::Ordering::Relaxed), "stopped");
         assert!(app.quit && app.searchable.is_some(), "and waited for");
-        tx.send(SearchableMsg::Done(vec![Err("stopped".into())])).unwrap();
+        tx.send(RunMsg::Done(vec![Err("stopped".into())])).unwrap();
         app.poll_searchable();
         assert!(app.searchable.is_none(), "then the app can leave");
     }

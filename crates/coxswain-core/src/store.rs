@@ -171,6 +171,8 @@ pub struct Store {
     /// Changes to the signs that came while they were held (being read, or a search going
     /// through them): a write never waits for them while it holds the store.
     later: Mutex<Vec<SignsChange>>,
+    /// What is still to be looked through for files to hash (`unhashed`).
+    look: Mutex<Look>,
     /// Where the store is: the signs are read on a connection of their own.
     path: PathBuf,
     /// Files whose vectors were dropped for a new way of making passages, while they get new
@@ -193,6 +195,96 @@ pub struct Store {
     /// How many rows Find by name read from SQL for a disk that is not plugged in, for the tests.
     #[cfg(test)]
     names_read: AtomicUsize,
+}
+
+/// What to look through for files to hash. Every size is looked through once (`full`); after
+/// that only those of files added or changed since, which triggers leave in the temporary table
+/// `look` (`Look::begin`), whichever write it was, and of files whose hash `prune_hashes` took.
+/// `apply` and `clear` take hashes only of files that go or are left in the cloud: a trigger for
+/// them would make a large folder's delete three times as slow, with a copy in the temp folder.
+#[derive(Default)]
+struct Look {
+    /// `PRAGMA data_version` when the last look at every size began: another number later says
+    /// another connection wrote to the store, whose changes no trigger here saw.
+    version: Option<i64>,
+    /// The look at every size under way: those past this one are still to come.
+    full: Option<i64>,
+    /// The sizes next, each with the id of its last file looked at.
+    sizes: std::collections::BTreeMap<i64, i64>,
+    /// Sizes with a file that got no hash (not readable, or just written).
+    again: HashSet<i64>,
+    /// When the last look at every size ended, or `again` was tried.
+    done: Option<Instant>,
+}
+
+/// The least time from one look at every size to the next, and till a file that got no hash is
+/// tried again (a scan tries that at once).
+const HASH_AGAIN: Duration = Duration::from_secs(600);
+/// Files looked at in one step, while the store is held.
+const LOOK_ROUND: usize = if cfg!(test) { 100 } else { 2000 };
+/// Files hashed at a time.
+const HASH_ROUND: usize = 50;
+
+/// Another number than before when another connection wrote to the store.
+fn data_version(db: &Connection) -> rusqlite::Result<i64> {
+    db.pragma_query_value(None, "data_version", |r| r.get(0))
+}
+
+impl Look {
+    /// Look through every size, from the smallest.
+    fn begin(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        // Before the sizes are read: a write in between is seen as one after.
+        let version = data_version(db)?;
+        // The triggers come with the first look, so a first scan of a big disk goes on without
+        // them. Temporary: this connection's own, and nothing of them is in the store's file.
+        // Not `INSERT OR IGNORE`: the write that sets a trigger off has its own say on conflicts.
+        db.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS look(size INTEGER PRIMARY KEY);
+             DELETE FROM look;
+             CREATE TEMP TRIGGER IF NOT EXISTS look_added AFTER INSERT ON main.files WHEN NEW.size > 0 AND NEW.inside IS NULL AND NEW.cloud IS NULL AND NEW.path NOT GLOB 'git:*'
+             BEGIN INSERT INTO look SELECT NEW.size WHERE NEW.size NOT IN look; END;
+             CREATE TEMP TRIGGER IF NOT EXISTS look_changed AFTER UPDATE OF path, size, modified, inside, cloud ON main.files WHEN NEW.size > 0 AND NEW.inside IS NULL AND NEW.cloud IS NULL AND NEW.path NOT GLOB 'git:*'
+             BEGIN INSERT INTO look SELECT NEW.size WHERE NEW.size NOT IN look; END;",
+        )?;
+        (self.version, self.full) = (Some(version), Some(0));
+        Ok(())
+    }
+
+    /// The next sizes into `sizes`: those the triggers left, then those of the look at every
+    /// size. How many there were, `None` when there are no more.
+    fn more(&mut self, db: &Connection) -> rusqlite::Result<Option<usize>> {
+        let new: Vec<i64> = db
+            .prepare_cached("DELETE FROM look WHERE size IN (SELECT size FROM look LIMIT ?1) RETURNING size")?
+            .query_map([LOOK_ROUND as i64], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if !new.is_empty() {
+            let n = new.len();
+            self.sizes.extend(new.into_iter().map(|size| (size, 0)));
+            return Ok(Some(n));
+        }
+        let Some(from) = self.full else { return Ok(None) };
+        // From `files_size` alone; which files count is looked at in `unhashed`. The smallest
+        // sizes have the most files: some 20 ms for 400,000 of them in one step.
+        let sizes: Vec<(i64, i64)> = db
+            .prepare_cached("SELECT size, count(*) FROM files WHERE size > ?1 GROUP BY size ORDER BY size LIMIT ?2")?
+            .query_map([from, LOOK_ROUND as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        self.full = sizes.last().map(|s| s.0);
+        if self.full.is_none() {
+            self.done = Some(Instant::now());
+            return Ok(None);
+        }
+        self.sizes.extend(sizes.iter().filter(|s| s.1 > 1).map(|s| (s.0, 0)));
+        Ok(Some(sizes.len()))
+    }
+}
+
+/// A file to hash.
+struct Unhashed {
+    id: i64,
+    path: PathBuf,
+    size: i64,
+    modified: u64,
 }
 
 /// A file as the store knows it: size, date, and whether it was left in the cloud; and whether
@@ -457,6 +549,7 @@ impl Store {
             error: Mutex::default(),
             signs: Mutex::default(),
             later: Mutex::default(),
+            look: Mutex::default(),
             path: path.to_path_buf(),
             renewing: AtomicUsize::new(renewing),
             renew_model: AtomicBool::new(renew_model),
@@ -2517,23 +2610,99 @@ impl Store {
         db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
     }
 
-    /// Files that share their size with another and have no current hash: (path, size, modified).
-    /// Files left in the cloud are neither.
-    fn unhashed(&self) -> rusqlite::Result<Vec<(PathBuf, u64, u64)>> {
+    /// Up to `HASH_ROUND` files that share their size with another and have no current hash;
+    /// empty when this step (`LOOK_ROUND`) found none and there is more to look through, `None`
+    /// when there is nothing left. The same again until `looked` is told of them.
+    /// Files left in the cloud, inside archives and commits are neither.
+    // shortcut: a file that changes has all files of its size looked through again; keep the
+    // files instead of the sizes in `look` when stores have very many files of one size.
+    fn unhashed(&self) -> rusqlite::Result<Option<Vec<Unhashed>>> {
         let db = self.db.lock().unwrap();
-        let mut q = db.prepare(
-            "SELECT f.path, f.size, f.modified FROM files f
-             WHERE f.inside IS NULL AND f.cloud IS NULL AND f.size > 0 AND f.size IN (SELECT size FROM files WHERE inside IS NULL AND cloud IS NULL GROUP BY size HAVING count(*) > 1)
-             AND NOT EXISTS (SELECT 1 FROM hashes h WHERE h.path = f.path AND h.size = f.size AND h.modified = f.modified)",
+        let mut look = self.look.lock().unwrap();
+        if look.version.is_none() {
+            look.begin(&db)?;
+        }
+        let mut q = db.prepare_cached(
+            "SELECT f.id, f.path, f.modified, f.inside IS NULL AND f.cloud IS NULL AND f.path NOT GLOB 'git:*'
+                 AND NOT EXISTS (SELECT 1 FROM hashes h WHERE h.path = f.path AND h.size = f.size AND h.modified = f.modified)
+                 AND EXISTS (SELECT 1 FROM files g WHERE g.size = ?1 AND g.id <> f.id AND g.inside IS NULL AND g.cloud IS NULL AND g.path NOT GLOB 'git:*')
+             FROM files f INDEXED BY files_size WHERE f.size = ?1 AND f.id > ?2 ORDER BY f.id LIMIT ?3",
         )?;
-        let rows = q.query_map([], |r| {
-            Ok((
-                PathBuf::from(r.get::<_, String>(0)?),
-                r.get::<_, i64>(1)? as u64,
-                r.get::<_, i64>(2)? as u64,
-            ))
-        })?;
-        rows.collect()
+        let (mut files, mut seen, mut from) = (vec![], 0, 0);
+        while seen < LOOK_ROUND && files.len() < HASH_ROUND {
+            let Some((&size, &after)) = look.sizes.range(from..).next() else {
+                if !files.is_empty() {
+                    break;
+                }
+                let Some(more) = look.more(&db)? else {
+                    return Ok(None);
+                };
+                (seen, from) = (seen + more, 0);
+                continue;
+            };
+            let (left, had) = (LOOK_ROUND - seen, files.len());
+            let (mut last, mut n) = (after, 0);
+            let mut rows = q.query([size, after, left as i64])?;
+            while files.len() < HASH_ROUND
+                && let Some(r) = rows.next()?
+            {
+                (last, n) = (r.get(0)?, n + 1);
+                if r.get(3)? {
+                    files.push(Unhashed {
+                        id: last,
+                        path: PathBuf::from(r.get::<_, String>(1)?),
+                        size,
+                        modified: r.get::<_, i64>(2)? as u64,
+                    });
+                }
+            }
+            if files.len() == had {
+                if n < left {
+                    look.sizes.remove(&size);
+                } else {
+                    look.sizes.insert(size, last);
+                }
+            }
+            (seen, from) = (seen + n.max(1), size + 1);
+        }
+        Ok(Some(files))
+    }
+
+    /// `files`, as `unhashed` gave them, were gone through: go on after them. The size of one
+    /// not in `hashed` is looked through again later (`hash_again`).
+    fn looked(&self, files: &[Unhashed], hashed: &HashSet<&Path>) {
+        let mut look = self.look.lock().unwrap();
+        for f in files {
+            look.sizes.insert(f.size, f.id);
+            if !hashed.contains(f.path.as_path()) {
+                look.again.insert(f.size);
+            }
+        }
+    }
+
+    /// The rest after a step of `unhashed` that found nothing: as long as it took, and even in a
+    /// hurry a moment, so a search waiting for the store gets it.
+    fn rest_from_look(&self, start: Instant) {
+        let hurry = self.hurry.load(Ordering::Relaxed);
+        let rest = if hurry { Duration::ZERO } else { start.elapsed().min(Duration::from_secs(2)) };
+        std::thread::sleep(rest.max(Duration::from_millis(1)));
+    }
+
+    /// Files that got no hash are tried again: at once when `now`, else every `HASH_AGAIN`.
+    /// As rarely, every size is looked through again when another connection wrote.
+    fn hash_again(&self, now: bool) -> rusqlite::Result<()> {
+        let db = self.db.lock().unwrap();
+        let mut look = self.look.lock().unwrap();
+        let due = look.full.is_none() && look.done.is_none_or(|t| t.elapsed() >= HASH_AGAIN);
+        if due && look.version.is_some() && look.version != Some(data_version(&db)?) {
+            look.begin(&db)?;
+        }
+        if now || due {
+            let again = std::mem::take(&mut look.again);
+            look.sizes.extend(again.into_iter().map(|size| (size, 0)));
+            look.done = Some(Instant::now());
+        }
+        Ok(())
     }
 
     /// Rows a file kept whole was given while it streamed (`embed_streamed`, under `-id`)
@@ -2575,7 +2744,7 @@ impl Store {
         // back its files are not read again to be hashed.
         let kept = self.hidden(false);
         // So do those of files gone back to the cloud, which are not read again.
-        let stale: Vec<String> = rows
+        let stale: Vec<(String, u64)> = rows
             .into_iter()
             .filter(|(path, size, modified)| {
                 !held(&kept, path)
@@ -2584,14 +2753,16 @@ impl Store {
                         || std::fs::metadata(path)
                             .map_or(true, |m| (m.len(), secs(&m) as u64) != (*size, *modified)))
             })
-            .map(|r| r.0)
+            .map(|r| (r.0, r.1))
             .collect();
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        for path in stale {
+        for (path, _) in &stale {
             tx.execute("DELETE FROM hashes WHERE path = ?1", [path])?;
         }
-        tx.commit()
+        tx.commit()?;
+        self.look.lock().unwrap().sizes.extend(stale.iter().map(|s| (s.1 as i64, 0)));
+        Ok(())
     }
 
     /// Search by meaning with this engine, or none.
@@ -4273,6 +4444,7 @@ fn scan_for(
     if store.engine().is_some() {
         store.again(now())?;
     }
+    store.hash_again(true)?;
     backlog(store, stop, slice)
 }
 
@@ -4283,7 +4455,7 @@ fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlit
     // On battery the work waits for the mains here, a second at a time, the watcher followed;
     // with none left the backlog is done, not paused.
     if slice.is_some() && !store.hurry.load(Ordering::Relaxed) && crate::machine::on_battery() {
-        if !has_backlog(store)? {
+        if !has_backlog(store, stop)? {
             store.paused.store(false, Ordering::Relaxed);
             return Ok(false);
         }
@@ -4300,43 +4472,64 @@ fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlit
 }
 
 /// Whether there are files to hash, or (with search by meaning on) to give their vectors.
-fn has_backlog(store: &Store) -> rusqlite::Result<bool> {
-    Ok(store.engine().is_some() && !store.unembedded(1)?.is_empty()
-        || !store.unhashed()?.is_empty())
+/// Also `true` when stopped before that is known.
+fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
+    if store.engine().is_some() && !store.unembedded(1)?.is_empty() {
+        return Ok(true);
+    }
+    while !stop.load(Ordering::Relaxed) {
+        let start = Instant::now();
+        match store.unhashed()? {
+            None => return Ok(false),
+            Some(files) if !files.is_empty() => return Ok(true),
+            Some(_) => store.rest_from_look(start),
+        }
+    }
+    Ok(true)
 }
 
 /// Hash the files that share a size. `true` when stopped, or at `until`.
 fn hash(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::Result<bool> {
-    for batch in store.unhashed()?.chunks(50) {
+    store.hash_again(false)?;
+    loop {
         let start = Instant::now();
-        let rows: Vec<_> = batch
+        let Some(files) = store.unhashed()? else {
+            return Ok(false);
+        };
+        let rows: Vec<_> = files
             .iter()
-            .filter_map(|(path, size, modified)| {
-                // Hashed again next time, once its date can tell a change.
-                if !crate::dupes::settled(*modified) {
+            .filter_map(|f| {
+                // Hashed again later, once its date can tell a change.
+                if !crate::dupes::settled(f.modified) {
                     return None;
                 }
                 Some((
-                    path.clone(),
-                    *size,
-                    *modified,
-                    crate::dupes::hash_file(path, None, stop, None)
+                    f.path.clone(),
+                    f.size as u64,
+                    f.modified,
+                    crate::dupes::hash_file(&f.path, None, stop, None)
                         .ok()?
                         .to_hex()
                         .to_string(),
                 ))
             })
             .collect();
-        store.put_hashes(&rows)?;
+        if !files.is_empty() {
+            store.put_hashes(&rows)?;
+        }
         if stop.load(Ordering::Relaxed) {
             return Ok(true);
         }
-        store.rest_after(start.elapsed(), stop, until);
+        if files.is_empty() {
+            store.rest_from_look(start);
+        } else {
+            store.looked(&files, &rows.iter().map(|r| r.0.as_path()).collect());
+            store.rest_after(start.elapsed(), stop, until);
+        }
         if until.is_some_and(|u| Instant::now() >= u) {
             return Ok(true);
         }
     }
-    Ok(false)
 }
 
 /// The passages of a file whose text is longer than what is kept of it (`body`, cut at
@@ -6038,7 +6231,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        assert!(!has_backlog(&store).unwrap(), "nothing to do: not paused");
+        assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap(), "nothing to do: not paused");
         let files = [d.join("a"), d.join("b")];
         for f in &files {
             store
@@ -6052,13 +6245,245 @@ mod tests {
                 .unwrap();
         }
         // Two of one size, with text: hashes to make; vectors only with search by meaning on.
-        assert!(has_backlog(&store).unwrap());
+        assert!(has_backlog(&store, &AtomicBool::new(false)).unwrap());
         let hashed: Vec<_> = files
             .iter()
             .map(|f| (f.clone(), 5, 1, "h".into()))
             .collect();
         store.put_hashes(&hashed).unwrap();
-        assert!(!has_backlog(&store).unwrap());
+        assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Pages of the store `f` looks at: work, not time.
+    fn pages(store: &Store, f: impl FnOnce()) -> i64 {
+        let read = || -> i64 {
+            let db = store.db.lock().unwrap();
+            [rusqlite::ffi::SQLITE_DBSTATUS_CACHE_HIT, rusqlite::ffi::SQLITE_DBSTATUS_CACHE_MISS]
+                .into_iter()
+                .map(|what| {
+                    let (mut now, mut high) = (0, 0);
+                    // SAFETY: the connection is open and held; both numbers outlive the call.
+                    let done = unsafe { rusqlite::ffi::sqlite3_db_status(db.handle(), what, &mut now, &mut high, 0) };
+                    assert_eq!(done, rusqlite::ffi::SQLITE_OK);
+                    i64::from(now)
+                })
+                .sum()
+        };
+        let before = read();
+        f();
+        read() - before
+    }
+
+    /// A store of `n` made-up files, ten of each size, hashed or not.
+    fn store_of(d: &Path, n: i64, hashed: bool) -> Store {
+        let store = Store::open(&d.join(format!("{n}.db"))).unwrap();
+        store.hurry.store(true, Ordering::Relaxed);
+        let mut db = store.db.lock().unwrap();
+        let tx = db.transaction().unwrap();
+        for i in 0..n {
+            let row = params![format!("/nowhere/folder/file-{i}.txt"), 1 + i % (n / 10)];
+            tx.execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, ?2, 1, 1)", row).unwrap();
+            if hashed {
+                tx.execute("INSERT INTO hashes(path, size, modified, hash) VALUES (?1, ?2, 1, 'h')", row).unwrap();
+            }
+        }
+        tx.commit().unwrap();
+        drop(db);
+        store
+    }
+
+    #[test]
+    fn a_round_with_nothing_to_hash_costs_the_same_however_many_files() {
+        let d = std::env::temp_dir().join(format!("coxswain-hash-idle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let round = |n: i64| {
+            let store = store_of(&d, n, true);
+            let stop = AtomicBool::new(false);
+            assert!(!hash(&store, &stop, None).unwrap());
+            // A round of vectors in between, as in the helper.
+            store.put_vectors(1, &[vec![0; 48]]).unwrap();
+            let nothing = pages(&store, || {
+                assert!(!hash(&store, &stop, None).unwrap());
+                assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap());
+            });
+            // One file changed: its size is looked through, not the store.
+            store.apply(&[], &[("/nowhere/folder/file-3.txt".into(), 5, 2, false)], &[], false, None).unwrap();
+            let one = pages(&store, || assert!(!hash(&store, &stop, None).unwrap()));
+            (nothing, one)
+        };
+        let (few, many) = (round(500), round(4000));
+        assert!(many.0 <= few.0 + 5, "nothing to hash: {few:?} pages, {many:?} with 8 times the files");
+        // The trees may be a level deeper.
+        assert!(many.1 <= few.1 * 2, "one changed: {few:?} pages, {many:?} with 8 times the files");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_slice_of_hashing_does_not_look_through_all_files_again() {
+        let d = std::env::temp_dir().join(format!("coxswain-hash-slice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let slice = |n: i64| {
+            let store = store_of(&d, n, false);
+            let stop = AtomicBool::new(false);
+            let once = || assert!(hash(&store, &stop, Some(Instant::now())).unwrap(), "more to do");
+            once();
+            pages(&store, once)
+        };
+        let (few, many) = (slice(500), slice(4000));
+        assert!(many <= few * 2, "{few} pages, {many} with 8 times the files");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn files_added_or_changed_after_a_round_are_hashed_whoever_wrote_them() {
+        let d = std::env::temp_dir().join(format!("coxswain-hash-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.hurry.store(true, Ordering::Relaxed);
+        let other = Store::open(&d.join("search.db")).unwrap();
+        let stop = AtomicBool::new(false);
+        // A file written long ago, as a row for `apply`.
+        let write = |name: &str, text: &str, at: u64| {
+            let p = d.join(name);
+            std::fs::write(&p, text).unwrap();
+            let time = std::time::UNIX_EPOCH + Duration::from_secs(at);
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(time).unwrap();
+            (key(&p).unwrap(), text.len() as u64, at as i64, false)
+        };
+        let has = |name: &str, text: &str, at: u64| {
+            store.hash(&d.join(name), text.len() as u64, at) == Some(blake3::hash(text.as_bytes()).to_hex().to_string())
+        };
+        let round = || {
+            // As if the last look at every size were long ago: `other` has no trigger here.
+            store.look.lock().unwrap().done = None;
+            assert!(!hash(&store, &stop, None).unwrap());
+            assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap());
+        };
+        round();
+        for (n, by) in [&store, &other].into_iter().enumerate() {
+            // Sizes of their own for each writer.
+            let text = |s: &str| s.repeat(n + 1);
+            let name = |s: &str| format!("{s}{n}");
+            by.apply(&[], &[write(&name("a"), &text("one"), 1000)], &[], false, None).unwrap();
+            round();
+            assert!(!has(&name("a"), &text("one"), 1000), "alone of its size");
+            by.apply(&[], &[write(&name("b"), &text("two"), 1000)], &[], false, None).unwrap();
+            round();
+            assert!(has(&name("a"), &text("one"), 1000) && has(&name("b"), &text("two"), 1000), "a new pair, by {n}");
+            by.apply(&[], &[write(&name("b"), &text("six"), 2000)], &[], false, None).unwrap();
+            round();
+            assert!(has(&name("b"), &text("six"), 2000), "changed, by {n}");
+            // Another file for a moment, so its hash goes; it is hashed again.
+            write(&name("a"), &text("one"), 3000);
+            by.prune_hashes().unwrap();
+            assert!(!has(&name("a"), &text("one"), 1000));
+            write(&name("a"), &text("one"), 1000);
+            round();
+            assert!(has(&name("a"), &text("one"), 1000), "its hash went, by {n}");
+            // Back from the cloud, or no longer in it, is a change too.
+            by.db.lock().unwrap().execute_batch("DELETE FROM hashes; UPDATE files SET cloud = 1").unwrap();
+            round();
+            assert!(!has(&name("a"), &text("one"), 1000), "in the cloud");
+            by.db.lock().unwrap().execute_batch("UPDATE files SET cloud = NULL").unwrap();
+            round();
+            assert!(has(&name("a"), &text("one"), 1000), "back from the cloud, by {n}");
+            // Gone: no hash is left, and the one left alone is not looked for.
+            by.apply(&[key(&d.join(name("a"))).unwrap()], &[], &[], false, None).unwrap();
+            round();
+            assert!(!has(&name("a"), &text("one"), 1000), "gone");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_that_could_not_be_hashed_is_tried_again_later() {
+        let d = std::env::temp_dir().join(format!("coxswain-hash-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.hurry.store(true, Ordering::Relaxed);
+        let stop = AtomicBool::new(false);
+        let files = [d.join("a"), d.join("b")];
+        std::fs::write(&files[0], "abc").unwrap();
+        let rows: Vec<Changed> = files.iter().map(|f| (key(f).unwrap(), 3, 1000, false)).collect();
+        store.apply(&[], &rows, &[], false, None).unwrap();
+        assert!(!hash(&store, &stop, None).unwrap());
+        assert!(store.hash(&files[0], 3, 1000).is_some() && store.hash(&files[1], 3, 1000).is_none());
+        assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap(), "no work waiting for the mains");
+        std::fs::write(&files[1], "abd").unwrap();
+        store.hash_again(true).unwrap();
+        assert!(!hash(&store, &stop, None).unwrap());
+        assert!(store.hash(&files[1], 3, 1000).is_some());
+        // Just written, its date cannot tell a change yet: later too.
+        let at = now() + 3600;
+        let rows: Vec<Changed> = files.iter().map(|f| (key(f).unwrap(), 3, at as i64, false)).collect();
+        store.apply(&[], &rows, &[], false, None).unwrap();
+        assert!(!hash(&store, &stop, None).unwrap());
+        assert!(store.look.lock().unwrap().again.contains(&3));
+        let rows: Vec<Changed> = files.iter().map(|f| (key(f).unwrap(), 3, 1000, false)).collect();
+        store.apply(&[], &rows, &[], false, None).unwrap();
+        assert!(!hash(&store, &stop, None).unwrap());
+        // A write rolled back leaves nothing to do; one after it does.
+        {
+            let mut db = store.db.lock().unwrap();
+            let tx = db.transaction().unwrap();
+            tx.execute("UPDATE files SET modified = 2000", []).unwrap();
+            tx.rollback().unwrap();
+        }
+        assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap());
+        // Stopped before it was hashed: still to do.
+        let rows: Vec<Changed> = files.iter().map(|f| (key(f).unwrap(), 3, 2000, false)).collect();
+        store.apply(&[], &rows, &[], false, None).unwrap();
+        stop.store(true, Ordering::Relaxed);
+        assert!(hash(&store, &stop, None).unwrap());
+        assert!(has_backlog(&store, &AtomicBool::new(false)).unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn looks_at_every_file_go_in_steps_and_not_one_after_another() {
+        let d = std::env::temp_dir().join(format!("coxswain-hash-steps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        // The most pages a step looks at, and the steps, until nothing is left.
+        let steps = |store: &Store| {
+            let (mut most, mut n, mut more) = (0, 0, true);
+            while more {
+                most = most.max(pages(store, || more = store.unhashed().unwrap().is_some_and(|f| f.is_empty())));
+                n += 1;
+            }
+            (most, n)
+        };
+        let (few, many) = (steps(&store_of(&d, 500, true)), steps(&store_of(&d, 4000, true)));
+        assert!(many.0 <= few.0 * 2, "a step holds the store as long: {few:?}, {many:?} with 8 times the files");
+        // Stopped halfway, the look goes on where it was, and a file changed behind it is seen.
+        let store = Store::open(&d.join("4000.db")).unwrap();
+        for _ in 0..20 {
+            assert!(store.unhashed().unwrap().unwrap().is_empty());
+        }
+        store.apply(&[], &[("/nowhere/folder/file-0.txt".into(), 1, 2, false)], &[], false, None).unwrap();
+        let (mut found, mut n) = (vec![], 20);
+        while let Some(files) = store.unhashed().unwrap() {
+            store.looked(&files, &HashSet::new());
+            found.extend(files);
+            n += 1;
+        }
+        assert_eq!(found.iter().map(|f| f.path.as_path()).collect::<Vec<_>>(), [Path::new("/nowhere/folder/file-0.txt")]);
+        assert!(n <= many.1 + 5, "{n} steps, {} in one go", many.1);
+        // Another connection writes: every file is looked at again, not before `HASH_AGAIN`.
+        let other = Store::open(&d.join("4000.db")).unwrap();
+        for i in 0..3 {
+            other.put_hashes(&[(PathBuf::from("/nowhere/other"), i, 1, "h".into())]).unwrap();
+            store.hash_again(true).unwrap();
+            assert!(store.look.lock().unwrap().full.is_none(), "just looked through");
+        }
+        store.look.lock().unwrap().done = None;
+        store.hash_again(false).unwrap();
+        assert!(store.look.lock().unwrap().full.is_some());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -6688,7 +7113,7 @@ mod tests {
             crate::extract::text_of(&plan, 30, 1 << 20).is_none(),
             "never read"
         );
-        assert!(store.unhashed().unwrap().is_empty(), "never hashed");
+        assert!(store.unhashed().unwrap().is_none(), "never hashed");
 
         // Downloaded again (opened, or kept on this device): read at the next scan.
         crate::cloud::pretend(&plan, false);
@@ -7398,8 +7823,9 @@ mod tests {
             store
                 .unhashed()
                 .unwrap()
-                .iter()
-                .all(|(p, ..)| crate::archive::split(p).is_none())
+                .into_iter()
+                .flatten()
+                .all(|f| crate::archive::split(&f.path).is_none())
         );
 
         // Changed by Coxswain, seen by the watcher: a file in, one out. Just written, it may
@@ -7831,6 +8257,54 @@ mod tests {
         assert!(!store.too_long(id), "read again once it changed");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Mails the old reader read keep their text and vectors when the mail reader changes (its
+    /// HTML is read as a web page's is): nothing is redone, only a mail that changes is read.
+    #[test]
+    fn mails_read_by_the_old_reader_are_not_read_again() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-old-mails-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mail = |alt: &str| format!("Subject: s\nContent-Type: text/html\n\n<p>Hello <img alt=\"{alt}\"></p>\n");
+        for name in ["a.eml", "b.mbox", "c.msg"] {
+            std::fs::write(home.join(name), mail("harvest")).unwrap();
+        }
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        // As the release before left it: a text of the old reader, vectors made, and of the
+        // readers' tags those that take in mails, at the versions they had.
+        let ids: Vec<i64> = {
+            let db = store.db.lock().unwrap();
+            db.execute_batch(
+                "DELETE FROM meta WHERE key LIKE 'readers.%' AND key NOT IN ('readers.msg-dbf', 'readers.large');
+                 UPDATE meta SET value = '1' WHERE key = 'readers.msg-dbf';
+                 INSERT OR REPLACE INTO meta(key, value) VALUES ('readers', 'code-1'), ('passages', '4');
+                 UPDATE files SET has_text = NULL",
+            )
+            .unwrap();
+            let mut q = db.prepare("SELECT id FROM files WHERE path LIKE '%.eml' OR path LIKE '%.mbox' OR path LIKE '%.msg'").unwrap();
+            q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(ids.len(), 3);
+        store.read(&ids.iter().map(|id| (*id, Some("oldreader".to_string()))).collect::<Vec<_>>()).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 1", []).unwrap();
+        // Opened anew: the way passages are cut is checked there.
+        drop(store);
+        let store = Store::open(&d.join("search.db")).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        let count = |q: &str| store.db.lock().unwrap().query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(store.search("oldreader", None, 10).hits.len(), 3, "their text stays");
+        assert_eq!(count("SELECT count(*) FROM files WHERE has_text = 1 AND embedded = 1"), 3, "nothing to redo");
+        // One that changes goes through the new reader.
+        std::fs::write(home.join("a.eml"), mail("sowing and reaping")).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("oldreader", None, 10).hits.len(), 2);
+        assert_eq!(store.search("reaping", None, 10).hits.len(), 1, "what a picture says is found");
+        drop(store);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// A store made with the first `.cbv` reader (only an archive's first database) reads its
@@ -9124,7 +9598,7 @@ mod tests {
         assert_eq!(store.search("zebra", None, 10).total, 1, "its words at once");
         assert_eq!(state(&store), ((0, 0), 1), "changing, not to go");
         assert!(store.unembedded(8).unwrap().is_empty());
-        assert!(!has_backlog(&store).unwrap());
+        assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap());
 
         // Five minutes on.
         date(&store, quiet_since(QUIET));
