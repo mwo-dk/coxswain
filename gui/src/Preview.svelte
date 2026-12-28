@@ -1146,6 +1146,8 @@
      higher than the pane, the whole body scrolls (#1998). */
   .body.logs:has(> :global(.blocks.fit)) {
     overflow: auto;
+    /* A picture sized to the pane's width must not flicker as the scrollbar comes and goes. */
+    scrollbar-gutter: stable;
   }
   /* Under blocks: a long list scrolls on its own, the blocks keep the rest. */
   .body.logs > .facts.extra {

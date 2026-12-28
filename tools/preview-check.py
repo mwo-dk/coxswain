@@ -223,9 +223,9 @@ def files(d):
         media["wav"] = ("wb.wav", ".blocks .pic img", "", 30)
     if shutil.which("magick") and run("magick", "-size", "64x48", "plasma:", "x.heic"):
         media["heic"] = ("x.heic", ".blocks .pic img", "", 30)
-    # Geodata: a GPX walk, drawn by the core; a GeoJSON, drawn by an installed GDAL, else the note
+    # Geodata: a GPX walk, drawn by the core (north to south, so its map is higher than a small pane); a GeoJSON, drawn by an installed GDAL, else the note
     # that says what is missing (its container is never pulled without a click).
-    (d / "y.gpx").write_text('<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="55.0" lon="12.0"/><trkpt lat="55.1" lon="12.2"/></trkseg></trk></gpx>')
+    (d / "y.gpx").write_text('<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="55.0" lon="12.0"/><trkpt lat="56.0" lon="12.1"/></trkseg></trk></gpx>')
     (d / "z.geojson").write_text('{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[12,55],[12.2,55.1]]}}]}')
     media["gpx"] = ("y.gpx", ".pic img", "", 10)
     media["geojson"] = ("z.geojson", ".pic img" if shutil.which("gdalinfo") else ".blocks p", "", 30)
