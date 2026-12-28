@@ -2373,7 +2373,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     let mut u = u?;
     ctx.undo.lock().map_err(|e| e.to_string())?.undone(&mut u);
     ctx.changed(&u.touched);
-    u.back.iter_mut().for_each(|p| *p = names::path(p));
+    u.back.iter_mut().chain(&mut u.touched).for_each(|p| *p = names::path(p));
     Ok(u)
 }
 
@@ -2726,9 +2726,10 @@ fn from_clip(s: &str) -> PathBuf {
     let bytes = coxswain_core::fs::percent_decode(rest.as_bytes());
     // Its very bytes: read as text, a name that is none would be another file's.
     #[cfg(unix)]
-    return PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes));
+    let name = <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes);
     #[cfg(not(unix))]
-    PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
+    let name = String::from_utf8_lossy(&bytes).into_owned();
+    PathBuf::from(name)
 }
 
 fn os_clipboard() -> Option<clipboard_rs::ClipboardContext> {
@@ -2759,6 +2760,12 @@ fn paste_name(p: &Path) -> std::io::Result<&str> {
 async fn paste(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<(usize, bool)> {
     use clipboard_rs::Clipboard;
     let os: Vec<PathBuf> = os_clipboard().and_then(|c| c.get_files().ok()).unwrap_or_default().iter().map(|s| from_clip(s)).collect();
+    // A program that put a name there as its bytes, not in `%` codes: it came changed, as in a drop.
+    let os = blocking(move || {
+        let text: Vec<PathBuf> = os.iter().filter(|p| p.to_str().is_some()).cloned().collect();
+        coxswain_core::drag::sure(&text).map(|()| os)
+    })
+    .await?;
     let (paths, cut) = {
         let mut clip = ctx.clip.lock().map_err(|e| e.to_string())?;
         let cut = clip.1 && (os.is_empty() || os == clip.0);
@@ -3440,7 +3447,7 @@ fn main() {
         return drop(helper::serve());
     }
     // As the terminal app has them: they print, and need no window.
-    match std::env::args().nth(1).as_deref() {
+    match std::env::args_os().nth(1).as_deref().and_then(|a| a.to_str()) {
         Some("--version" | "-V") => return println!("coxswain-gui {}", coxswain_core::update::VERSION),
         Some("--help" | "-h") => return println!("{USAGE}"),
         _ => {}
@@ -3509,7 +3516,12 @@ fn main() {
     // [--title TEXT]`: one window that only chooses, as the terminal app's `--pick`.
     let pick = args.first().and_then(|a| a.to_str()?.strip_prefix("--pick")).filter(|r| r.is_empty() || r.starts_with('=')).map(|r| r.trim_start_matches('=').to_string());
     let pick = pick.map(|out| {
-        let rest: Vec<String> = args.drain(..).skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+        let rest: Vec<String> = args.drain(..).skip(1).map(|a| {
+            a.into_string().unwrap_or_else(|a| {
+                eprintln!("coxswain-gui: {}: {}", a.display(), coxswain_core::t!("err.odd_path"));
+                std::process::exit(2)
+            })
+        }).collect();
         let req = coxswain_core::pick::Request::parse(Some(&out), &rest).and_then(|mut r| {
             r.out = r.out.map(|o| folder(o.as_os_str()));
             match r.start.take().map(|s| folder(s.as_os_str())) {

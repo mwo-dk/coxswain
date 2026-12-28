@@ -6,7 +6,6 @@
 
 use coxswain_core::dupes::Report;
 use serde_json::Value;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// `p` as the page gets it.
@@ -15,9 +14,7 @@ pub fn path(p: &Path) -> PathBuf {
 }
 
 /// The file name `n` as the page gets it.
-pub fn name(n: &OsStr) -> String {
-    n.to_str().map_or_else(|| format!("{}\0", n.to_string_lossy()), str::to_string)
-}
+pub use coxswain_core::fs::marked_name as name;
 
 /// The report without the files and folders whose names are no text: the page could not delete
 /// one, and two of them may look the same.
@@ -51,8 +48,8 @@ pub fn refused(cmd: &str, args: &Value) -> Option<String> {
         Value::Array(a) => return a.iter().find_map(|v| refused(cmd, v)),
         Value::Object(o) => {
             return o.iter().find_map(|(k, v)| match (cmd, k.as_str()) {
-                // Where the cursor goes: a row of the listing, found as the page knows it.
-                ("tab_list", "focus") | ("tab_find", "name") => None,
+                // Where the cursor and the marks go: a row of the listing, found as the page knows it.
+                ("tab_list", "focus") | ("tab_find", "name") | ("tab_mark", "op") => None,
                 // A file's contents may hold anything.
                 ("edit_save" | "git_line_history", "text") | ("code_language", "head") => None,
                 _ => refused(cmd, &Value::String(k.clone())).or_else(|| refused(cmd, v)),
@@ -66,6 +63,8 @@ pub fn refused(cmd: &str, args: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::ffi::OsStr;
     use serde_json::json;
 
     #[test]

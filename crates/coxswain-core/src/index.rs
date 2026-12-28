@@ -225,7 +225,8 @@ impl Index {
             ..Default::default()
         };
         for root in roots {
-            let children = ix.scan(root, before, ix.looks_in(root));
+            // Its hits would be paths in the folder a root that is no text looks like.
+            let children = if root.to_str().is_some() { ix.scan(root, before, ix.looks_in(root)) } else { vec![] };
             let name = root.to_string_lossy().into_owned();
             ix.push_tree(
                 NONE,

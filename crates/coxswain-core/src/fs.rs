@@ -37,6 +37,12 @@ pub struct Entry {
     pub origin: PathBuf,
 }
 
+/// The file name `n` as text that is never another file's name: one that is no text (`a\xffb`)
+/// reads as `a\u{FFFD}b`, which another file may have, so it gets a NUL at its end, as no file has.
+pub fn marked_name(n: &std::ffi::OsStr) -> String {
+    n.to_str().map_or_else(|| format!("{}\0", n.to_string_lossy()), str::to_string)
+}
+
 /// `path` opened for reading only when it is a regular file: a FIFO or a device would block
 /// a sniff of its first bytes (opened without waiting, then checked on the open file, so it
 /// cannot be swapped for one in between).

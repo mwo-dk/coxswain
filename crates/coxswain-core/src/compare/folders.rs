@@ -235,12 +235,24 @@ fn on_disk(path: &Path) -> Bytes {
     }
 }
 
+/// Two names that are no text may be marked alike: told apart by their bytes.
+fn by_name(a: &crate::fs::Entry, b: &crate::fs::Entry) -> std::cmp::Ordering {
+    let odd = |e: &crate::fs::Entry| e.path.file_name().filter(|n| n.to_str().is_none()).map(ToOwned::to_owned);
+    a.name.cmp(&b.name).then_with(|| odd(a).cmp(&odd(b)))
+}
+
 /// The entries of `dir` by name (an entry that cannot be looked at fails it: a folder read in
 /// part is not the same), `..` and a sync run's own leftovers (`sync::ours`) left out:
 /// those are Coxswain's, not the user's, and would keep two folders made alike from being the same.
+/// A name that is no text is marked (`fs::marked_name`), so it never stands for its look-alike.
 fn entries(dir: &Path) -> std::io::Result<Vec<crate::fs::Entry>> {
     let mut v: Vec<_> = crate::fs::list_strict(dir, true)?.into_iter().filter(|e| !e.is_parent() && !super::sync::ours(&e.name)).collect();
-    v.sort_by(|a, b| a.name.cmp(&b.name));
+    for e in &mut v {
+        if let Some(n) = e.path.file_name().filter(|n| n.to_str().is_none()) {
+            e.name = crate::fs::marked_name(n);
+        }
+    }
+    v.sort_by(by_name);
     Ok(v)
 }
 
@@ -290,7 +302,7 @@ impl Walk<'_> {
         let (mut i, mut j, mut same) = (0, 0, true);
         while (i < a.len() || j < b.len()) && !self.stop.load(Ordering::Relaxed) {
             let order = match (a.get(i), b.get(j)) {
-                (Some(x), Some(y)) => x.name.cmp(&y.name),
+                (Some(x), Some(y)) => by_name(x, y),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 _ => std::cmp::Ordering::Greater,
             };
@@ -376,7 +388,7 @@ impl Folders {
     /// The path under the roots of `path`, shown on side `side`; none when it is not under it.
     pub fn rel(&self, side: usize, path: &Path) -> Option<String> {
         let r = path.strip_prefix(&self.roots[side]).ok()?;
-        Some(r.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+        Some(r.components().map(|c| crate::fs::marked_name(c.as_os_str())).collect::<Vec<_>>().join("/"))
     }
 
     /// How `path` on side `side` stands (as that side sees it: only-left is only-here on the left).
@@ -436,6 +448,29 @@ mod tests {
         assert!(!top.contains_key("a.txt") && !top.keys().any(|k| k.contains('/')), "{top:?}");
         assert_eq!(f.found().in_folder("same").get("a.txt"), Some(&State::Same));
         assert!(f.found().in_folder("nowhere").is_empty());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Newer here, a file whose name is no text never marks the one it looks like, which is the
+    /// same on both sides.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_name_that_is_no_text_has_a_state_of_its_own() {
+        let d = super::super::tests::tempfile_dir("folders-odd");
+        let (l, r) = (d.join("l"), d.join("r"));
+        let (odd, like) = (<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb"), "a\u{FFFD}b");
+        for p in [&l, &r] {
+            std::fs::create_dir_all(p).unwrap();
+            std::fs::write(p.join(like), "same").unwrap();
+        }
+        std::fs::write(l.join(odd), "only here").unwrap();
+        let f = Folders::open(&l, &r, Mode::Content);
+        while !f.found().done {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(f.state(0, &l.join(like)), Some(State::Same));
+        assert_eq!(f.state(0, &l.join(odd)), Some(State::OnlyLeft));
+        assert_eq!(f.found().in_folder("").get(like), Some(&State::Same));
         std::fs::remove_dir_all(d).unwrap();
     }
 

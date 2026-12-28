@@ -271,7 +271,7 @@ impl List {
                 let paths: HashSet<PathBuf> = paths.into_iter().collect();
                 for i in 0..self.entries.len() {
                     let e = &self.entries[i];
-                    if real(e) && paths.contains(&*e.path_in(&self.dir)) {
+                    if real(e) && paths.contains(&names::path(&e.path_in(&self.dir))) {
                         self.set(i, true);
                     }
                 }
@@ -511,6 +511,9 @@ mod tests {
         l.mark(MarkOp::Toggle(1));
         let marked = l.marked_paths();
         l.mark_paths(&marked);
+        assert_eq!(l.marked, [false, true]);
+        l.mark(MarkOp::None);
+        l.mark(MarkOp::Paths(vec!["/d/a\u{FFFD}b\0".into()]));
         assert_eq!(l.marked, [false, true]);
     }
 
