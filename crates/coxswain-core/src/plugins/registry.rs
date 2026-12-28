@@ -824,6 +824,7 @@ fn ctime_holds(file: &std::fs::File) -> bool {
 /// entry or manifest changed since is not trusted, and its trust warning shows again.
 pub fn trusts(trusted: &[crate::config::Trusted], m: &Manifest, dir: &Path) -> bool {
     m.kind == Kind::Program
+        && super::sandbox::HAS
         && trusted.iter().any(|t| t.id == m.id)
         && open_entry(&dir.join(&m.entry)).and_then(|f| fingerprint(m, dir, &f)).is_ok_and(|now| trusted.contains(&now))
 }
@@ -851,6 +852,9 @@ pub fn set_trust(path: &Path, id: &str, trusted: bool) -> Result<crate::config::
     }
     let copy = if trusted {
         let (m, dir) = install::installed(id).and_then(Result::ok).filter(|(m, _)| m.kind == Kind::Program).ok_or_else(|| crate::t!("err.unknown_setting", "name" => "plugins.trusted"))?;
+        if !super::sandbox::HAS {
+            return Err(crate::t!("plugins.untrusted", "name" => m.name));
+        }
         if !runnable(&m.entry, cfg!(windows)) {
             return Err(crate::t!("plugin.program_exe", "entry" => super::content::plain_error(&m.entry)));
         }

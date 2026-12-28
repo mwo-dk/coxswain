@@ -35,7 +35,10 @@ mod wasi_interp;
 #[cfg(wasmtime)]
 mod wasm;
 pub mod program;
+#[cfg(all(unix, any(test, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos")))))]
+mod by_path;
 pub mod sandbox;
+mod watched;
 
 pub use engine::Plugin;
 pub use session::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};

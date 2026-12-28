@@ -58,6 +58,9 @@ const TANK_CALLS: u32 = 100;
 /// How often the watchdog looks at a program's footprint (Linux, macOS).
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
 const LOOK: Duration = Duration::from_millis(250);
+/// The processor time a sandboxed program may take while no call runs, in calls' deadlines,
+/// filled again by the user's input.
+const IDLE_CALLS: u32 = 5;
 /// How often a running call looks at its Stops (a sealed plugin looks at each tick).
 const STOP_TICK: Duration = Duration::from_millis(50);
 
@@ -66,21 +69,25 @@ const STOP_TICK: Duration = Duration::from_millis(50);
 /// runs the very file opened (`fexecve`, on Linux `execveat`), so the copy whose hash trust
 /// checked is the one that runs, and the program keeps that descriptor, open for reading only,
 /// as a `#!` script's interpreter reads it; on Windows the file is open without sharing writes
-/// or renames until it has started.
+/// or renames until it has started. macOS and OpenBSD run it by its path, which is looked at
+/// just before and once more after (`by_path`).
 #[derive(Debug, Clone)]
 pub struct Program {
     pub entry: PathBuf,
     pub dir: PathBuf,
     file: Arc<std::fs::File>,
+    /// The entry as it was opened, where it is run by its path.
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+    opened: super::by_path::Opened,
     sandboxed: bool,
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-use std::process::Child;
+pub(super) use std::process::Child;
 #[cfg(target_os = "macos")]
-use super::sandbox::Child;
+pub(super) use super::sandbox::Child;
 #[cfg(windows)]
-use super::sandbox::windows::Child;
+pub(super) use super::sandbox::windows::Child;
 
 impl Program {
     /// The program `entry`, opened, to run in `dir`, in the sandbox when `sandboxed`.
@@ -101,12 +108,25 @@ impl Program {
             }
             f
         };
-        Ok(Program { entry, dir, file: Arc::new(file), sandboxed })
+        #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+        let opened = super::by_path::Opened::new(&entry, &file)?;
+        Ok(Program {
+            entry,
+            dir,
+            file: Arc::new(file),
+            #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+            opened,
+            sandboxed,
+        })
     }
 
     /// The installed program `m` names in `dir`, trusted or not (`--plugin test` of a folder):
-    /// in the sandbox when this system can run one, as an untrusted program runs.
+    /// in the sandbox when this system can run one, as an untrusted program runs. None on a
+    /// system that has no sandbox for programs.
     pub fn new(m: &super::manifest::Manifest, dir: &Path) -> Result<Program, String> {
+        if !super::sandbox::HAS {
+            return Err(crate::t!("plugins.untrusted", "name" => m.name));
+        }
         if !super::registry::runnable(&m.entry, cfg!(windows)) {
             return Err(crate::t!("plugin.program_exe", "entry" => super::content::plain_error(&m.entry)));
         }
@@ -206,7 +226,8 @@ impl Program {
             }
         };
         let child = Arc::new(Mutex::new(child));
-        let watch = Arc::new(Watch { stops: stops.to_vec(), ..Watch::default() });
+        let watch = Arc::new(Watch { stops: stops.to_vec(), sandboxed: self.sandboxed, ..Watch::default() });
+        watch.m.lock().unwrap_or_else(|e| e.into_inner()).idle = limits.deadline * IDLE_CALLS;
         let dog = {
             let (watch, child) = (watch.clone(), child.clone());
             std::thread::Builder::new().name("plugin-watchdog".into()).spawn(move || watch.run(&child, pid))
@@ -252,7 +273,7 @@ impl Program {
         let mut c = if self.sandboxed { super::sandbox::command(&self.entry, &self.dir)? } else { Command::new(&self.entry) };
         #[cfg(not(target_os = "macos"))]
         let mut c = Command::new(&self.entry);
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos")))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "macos", target_os = "openbsd")))]
         if self.sandboxed {
             return Err(std::io::Error::other("this system has no sandbox for programs"));
         }
@@ -265,11 +286,19 @@ impl Program {
         };
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let mut sandbox = if self.sandboxed { Some(super::sandbox::Prepared::new(&self.dir, fd)?) } else { None };
+        #[cfg(target_os = "openbsd")]
+        let (sandbox, arg0) = {
+            use std::os::unix::ffi::OsStrExt as _;
+            let arg0 = std::ffi::CString::new(self.entry.file_name().unwrap_or_default().as_bytes()).map_err(std::io::Error::other)?;
+            (if self.sandboxed { Some(super::sandbox::Prepared::new(&self.dir, &self.entry)?) } else { None }, arg0)
+        };
+        #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+        let opened = self.opened.clone();
         #[cfg(target_os = "linux")]
         let parent = std::process::id();
         let sandboxed = self.sandboxed;
         // SAFETY: the closure runs in the child between fork and exec and calls only
-        // async-signal-safe functions (setrlimit, fcntl, lseek, getrlimit, prctl, getppid, procctl, the
+        // async-signal-safe functions (setrlimit, fcntl, lseek, getrlimit, prctl, getppid, procctl, lstat, the
         // sandbox's system calls, execveat, fexecve), allocating nothing.
         unsafe {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
@@ -316,11 +345,29 @@ impl Program {
                     fexecve(fd, argv.as_ptr(), envp.as_ptr());
                     return Err(std::io::Error::last_os_error());
                 }
+                // The file whose hash was checked, as near to its start as it can be asked.
+                #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+                opened.still()?;
+                #[cfg(target_os = "openbsd")]
+                if let Some(s) = &sandbox {
+                    return Err(s.exec(&arg0));
+                }
                 #[allow(unreachable_code)]
                 Ok(())
             });
         }
-        let mut child = spawn(c)?;
+        let child = spawn(c);
+        #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+        let child = child.map_err(super::by_path::said);
+        let mut child = child?;
+        // Its exec is done (on macOS in the sandbox, its helper's): swapped in between, it ends
+        // before it is handed anything.
+        #[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "illumos"))))]
+        if let Err(e) = self.opened.still() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(super::by_path::said(e));
+        }
         let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         // In the sandbox, through its helper (`sandbox::macos`).
         #[cfg(target_os = "macos")]
@@ -431,6 +478,8 @@ struct Watch {
     cv: Condvar,
     /// A call is stopped, as at its deadline, once one of these is set (a Stop).
     stops: Vec<Arc<AtomicBool>>,
+    /// It is looked at as `watched` says too.
+    sandboxed: bool,
 }
 
 #[derive(Default)]
@@ -438,6 +487,10 @@ struct Watched {
     until: Option<Instant>,
     /// The deadline passed and the program was stopped.
     late: bool,
+    /// The processor time it may take between calls, and whether the user did something since
+    /// the last look (`watched`).
+    idle: Duration,
+    input: bool,
     /// Its footprint passed `MEMORY` and it was stopped (Linux, macOS).
     large: bool,
     done: bool,
@@ -448,7 +501,18 @@ impl Watch {
     /// when its footprint passes `MEMORY`, between calls too), until the process is dropped.
     fn run(&self, child: &Mutex<Child>, _pid: u32) {
         let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
+        let mut watched = super::watched::Watched::default();
         while !w.done {
+            if self.sandboxed && !w.late && !w.large {
+                let (rests, input, idle) = (w.until.is_none(), std::mem::take(&mut w.input), w.idle);
+                if let Some(past) = watched.look(child, _pid, rests, input, idle) {
+                    match past {
+                        super::watched::Past::Memory => w.large = true,
+                        super::watched::Past::Time => w.late = true,
+                    }
+                    let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                }
+            }
             #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
             if footprint(_pid).is_some_and(|r| r > MEMORY) {
                 w.large = true;
@@ -468,6 +532,7 @@ impl Watch {
             };
             #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
             let wait = Some(wait.map_or(LOOK, |d| d.min(LOOK)));
+            let wait = if self.sandboxed { Some(wait.map_or(super::watched::LOOK, |d| d.min(super::watched::LOOK))) } else { wait };
             // A Stop is looked at each tick while a call runs.
             let wait = if self.stops.is_empty() { wait } else { wait.map(|d| d.min(STOP_TICK)) };
             w = match wait {
@@ -539,6 +604,7 @@ impl Process {
         self.opening = None;
         self.limits.deadline = d;
         self.tank = self.tank.min(d * TANK_CALLS);
+        self.watch.m.lock().unwrap_or_else(|e| e.into_inner()).idle = d * IDLE_CALLS;
     }
 
     /// One call's time and what the session's store holds now, in nanoseconds: the units in
@@ -577,6 +643,7 @@ impl Process {
         }
         if input {
             self.tank = self.limits.deadline * TANK_CALLS;
+            self.watch.m.lock().unwrap_or_else(|e| e.into_inner()).input = true;
         }
         let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now())).min(self.tank);
         if time.is_zero() {
@@ -952,6 +1019,10 @@ fn limit_self(sandboxed: bool) {
     set(libc::RLIMIT_CORE, 0);
     if sandboxed {
         set(libc::RLIMIT_NOFILE, HANDLES);
+        // Each shared lock is a page of its own, wherever in memory it is said to be. Not 0,
+        // which is no limit.
+        #[cfg(target_os = "freebsd")]
+        set(libc::RLIMIT_UMTXP, 1);
     }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     set(libc::RLIMIT_STACK, STACK);
@@ -1337,6 +1408,9 @@ mod tests {
         if cfg!(target_os = "freebsd") {
             want.push("vfork");
         }
+        if cfg!(target_os = "openbsd") {
+            want.extend(["signal", "procargs"]);
+        }
         if cfg!(target_os = "linux") {
             want.extend(["fsflags", "shmanon", "growsdown", "devzero"]);
         }
@@ -1614,7 +1688,6 @@ mod tests {
         match (super::super::sandbox::ready(), Program::of_in(c, config)) {
             (Ok(()), Ok(p)) => assert!(p.sandboxed()),
             (Err(why), Err(e)) if super::super::sandbox::HAS => assert_eq!(e, crate::t!("plugins.no_sandbox_here", "name" => "Sample program", "why" => why)),
-            (Err(_), Err(e)) => assert_eq!(e, crate::t!("plugins.untrusted", "name" => "Sample program")),
             (ready, got) => panic!("{ready:?} {:?}", got.map(|p| p.sandboxed())),
         }
     }
@@ -1626,6 +1699,9 @@ mod tests {
 
     #[test]
     fn a_program_runs_unsandboxed_only_once_it_is_trusted() {
+        if !super::super::sandbox::HAS {
+            return;
+        }
         let (_root, c, config) = copy("untrusted");
         untrusted_runs(&c, None);
         untrusted_runs(&c, Some(&config));
@@ -1649,9 +1725,111 @@ mod tests {
         untrusted_runs(&c, Some(&config));
     }
 
+    /// #1703: on a system without a sandbox for programs none runs, trusted or not, and what is
+    /// said is why.
+    #[test]
+    fn without_a_sandbox_no_program_runs_even_trusted() {
+        if super::super::sandbox::HAS {
+            return;
+        }
+        let (_root, c, config) = copy("refused");
+        trust(&c, &config, "");
+        let why = crate::t!("plugins.untrusted", "name" => "Sample program");
+        for config in [None, Some(&*config)] {
+            assert_eq!(Program::of_in(&c, config).unwrap_err(), why);
+        }
+        assert_eq!(Program::new(&c.manifest, &c.dir).unwrap_err(), why);
+        assert_eq!(super::super::install::not_here(&c.manifest), Some(why));
+        assert!(!registry::trusts(&registry::trusted_in(Some(&config)), &c.manifest, &c.dir));
+    }
+
+    /// #1932: where a program is run by its path, one put in its place after it was hashed is
+    /// not started.
+    #[cfg(any(target_os = "macos", target_os = "openbsd", target_os = "netbsd"))]
+    #[test]
+    fn a_program_swapped_after_it_was_hashed_does_not_start() {
+        for sandboxed in [false, true] {
+            if sandboxed && !super::super::sandbox::HAS {
+                return;
+            }
+            let own = Own::new(&format!("swap-{sandboxed}"), sandboxed);
+            let f = file("x\n");
+            let start = || own.p.start(Files::path(&f.0), &Limits::default()).map(|_| ());
+            start().unwrap();
+            let other = own.p.dir.join("other");
+            std::fs::copy(&own.p.entry, &other).unwrap();
+            std::fs::rename(&other, &own.p.entry).unwrap();
+            match start() {
+                Err(Error::Load(e)) => assert!(e.contains("changed since it was checked"), "{e}"),
+                got => panic!("{got:?}"),
+            }
+        }
+    }
+
+    /// The memory a sandboxed program may have, however it asks for it (#1826, #1930, #1703):
+    /// what is past `MEMORY`, or kept where nothing counts it, is refused (it ends, exit code 4)
+    /// or the program is stopped. Its deadline only guards against a hang. One kind after the
+    /// other, as each may take a GiB for real.
+    #[test]
+    fn a_sandboxed_program_gets_no_more_memory_than_its_cap() {
+        if super::super::sandbox::ready().is_err() {
+            return;
+        }
+        let mut kinds = vec!["private"];
+        if cfg!(all(unix, not(target_os = "macos"))) {
+            kinds.push("shared");
+        }
+        if cfg!(target_os = "openbsd") {
+            kinds.push("filemap");
+        }
+        if cfg!(target_os = "freebsd") {
+            kinds.extend(["filemap", "shm-handle", "shm-window", "shm-private", "shm-sent", "shm-sent-alone", "shm-locks"]);
+        }
+        if cfg!(unix) {
+            kinds.push("threads");
+        }
+        let own = Own::new("memory", true);
+        let limits = Limits { deadline: crate::test_limit(Duration::from_secs(60)), ..Limits::default() };
+        for kind in kinds {
+            let f = file("x\n");
+            let got = Live::start(&own.p, &claim(kind), Files::path(&f.0), &Offer::terminal("en-GB", 80, 24), None, &limits, None).map(|_| ());
+            eprintln!("{kind}: {got:?}");
+            // What only Coxswain's look sees: stopped, not refused.
+            let seen = kind == "threads" || kind.starts_with("shm-") && kind != "shm-locks";
+            match got {
+                Err(PE::Capped(m)) if m == Error::OutOfMemory.to_string() => {}
+                Err(PE::Failed(m)) if !seen && m.contains(": 4") => {}
+                got => panic!("{kind}: {got:?}"),
+            }
+        }
+    }
+
+    /// #1930: a sandboxed program that never rests between calls is stopped once it has taken
+    /// `IDLE_CALLS` deadlines of processor time; a trusted one is let be.
+    #[test]
+    fn a_sandboxed_program_that_never_rests_between_calls_is_stopped() {
+        if super::super::sandbox::ready().is_err() {
+            return;
+        }
+        let own = Own::new("spin", true);
+        let f = file("x\n");
+        let mut p = own.p.start(Files::path(&f.0), &Limits { deadline: crate::test_limit(Duration::from_secs(10)), ..Limits::default() }).unwrap();
+        p.call::<()>(true, &Call::OpenText { kind: "spin" }).unwrap().unwrap();
+        p.deadline(Duration::from_millis(100));
+        let until = Instant::now() + crate::test_limit(Duration::from_secs(60));
+        while p.child.lock().unwrap().try_wait().unwrap().is_none() {
+            assert!(Instant::now() < until, "still running");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(matches!(p.call::<()>(false, &Call::Text { cursor: 0 }), Err(Error::TimedOut)));
+    }
+
     /// #1933: a scan runs the program once per file: its entry is hashed once, not for each.
     #[test]
     fn a_scan_hashes_a_trusted_program_once() {
+        if !super::super::sandbox::HAS {
+            return;
+        }
         let (_root, c, config) = copy("once");
         trust(&c, &config, "");
         let before = registry::HASHED.with(|h| h.get());
@@ -1664,6 +1842,9 @@ mod tests {
 
     #[test]
     fn a_program_swapped_or_with_a_changed_manifest_is_not_trusted() {
+        if !super::super::sandbox::HAS {
+            return;
+        }
         let (_root, c, config) = copy("swapped");
         trust(&c, &config, "");
         let entry = c.dir.join(&c.manifest.entry);
@@ -1687,6 +1868,9 @@ mod tests {
 
     #[test]
     fn a_config_that_cannot_be_read_cleanly_trusts_nothing() {
+        if !super::super::sandbox::HAS {
+            return;
+        }
         let (_root, c, config) = copy("unreadable");
         trust(&c, &config, "");
         let good = std::fs::read_to_string(&config).unwrap();
@@ -1708,6 +1892,9 @@ mod tests {
     /// load) keeps it from being trusted or started; its `web/` is hashed with it.
     #[test]
     fn a_program_with_an_unhashed_file_beside_it_or_a_changed_web_folder_is_not_trusted() {
+        if !super::super::sandbox::HAS {
+            return;
+        }
         let (_root, c, config) = copy("beside");
         let trusted = || crate::config::Config::lenient(&std::fs::read_to_string(&config).unwrap()).plugins.trusted;
         // Trusted: it runs, unsandboxed. Not trusted: in the sandbox, where there is one.

@@ -415,14 +415,14 @@ WASI 0.2 gives. CI runs every plugin test on both engines.
 ## What is not covered yet
 
 - **Separate programs** run in the system's sandbox, not sealed as a WebAssembly plugin is: Capsicum
-  on FreeBSD, Landlock and a seccomp filter on Linux, the system's sandbox profile on macOS, an
+  on FreeBSD, `pledge` and `unveil` on OpenBSD, Landlock and a seccomp filter on Linux, the system's sandbox profile on macOS, an
   AppContainer in a one-process job on Windows ([The sandbox](programs.md#the-sandbox)). There a
   program reads its own folder and the system's libraries, but not your files, and makes no
   connection and starts no program. It can still see what those libraries hold, and on macOS
   the details (not the contents) of any file and the command lines and environment other
   programs started with; Coxswain wipes the keys its settings name by a variable from its own
-  ([The sandbox](programs.md#the-sandbox)). On OpenBSD, NetBSD and illumos there is no sandbox: a
-  program runs only once you trust it. A trusted program runs without one, with your rights. Either way Coxswain
+  ([The sandbox](programs.md#the-sandbox)). On NetBSD, illumos and Android there is
+  no sandbox, and no program runs. A trusted program runs without one, with your rights. Either way Coxswain
   holds it to its deadlines, memory and answer caps, and checks its answers as a WebAssembly
   plugin's.
 - **A plugin's web view on macOS and Windows**: none. WKWebView lets a page's `preconnect` and
