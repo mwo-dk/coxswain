@@ -269,7 +269,8 @@ pub struct Store {
 
 /// What to look through for files to hash. Every size is looked through once (`full`); after
 /// that only those of files added or changed since, which triggers leave in the temporary table
-/// `look` (`Look::begin`), whichever write it was, and of files whose hash `prune_hashes` took.
+/// `look` (`Look::begin`), whichever write it was. `prune_hashes` takes only hashes that did not
+/// count any more.
 /// `apply` and `clear` take hashes only of files that go or are left in the cloud: a trigger for
 /// them would make a large folder's delete three times as slow, with a copy in the temp folder.
 #[derive(Default)]
@@ -3103,7 +3104,7 @@ impl Store {
         // back its files are not read again to be hashed.
         let kept = self.hidden(false);
         // So do those of files gone back to the cloud, which are not read again.
-        let stale: Vec<(String, u64)> = rows
+        let stale: Vec<String> = rows
             .into_iter()
             .filter(|(path, size, modified, in_cloud)| {
                 #[cfg(test)]
@@ -3115,16 +3116,14 @@ impl Store {
                         || std::fs::metadata(path)
                             .map_or(true, |m| (m.len(), secs(&m) as u64) != (*size, *modified)))
             })
-            .map(|r| (r.0, r.1))
+            .map(|r| r.0)
             .collect();
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        for (path, _) in &stale {
+        for path in stale {
             tx.execute("DELETE FROM hashes WHERE path = ?1", [path])?;
         }
-        tx.commit()?;
-        self.look.lock().unwrap().sizes.extend(stale.iter().map(|s| (s.1 as i64, 0)));
-        Ok(())
+        tx.commit()
     }
 
     /// Search by meaning with this engine, or none.
@@ -4912,8 +4911,9 @@ fn hash_by_turns(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> ru
 }
 
 /// Whether there are files to hash, or (with search by meaning on) to give their vectors.
-/// A file dated within the last second or in the future, or that could not be read when it was
-/// tried, is no work waiting until it is tried again (`hash_again`).
+/// A file that cannot be hashed now is no work waiting: dated within the last second or in the
+/// future, left in the cloud since the last scan (opening it could download it), or not to be
+/// opened. A scan has those tried again, also on battery.
 /// Also `true` when stopped before that is known.
 fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
     if store.engine().is_some() && store.to_embed()? {
@@ -4924,7 +4924,8 @@ fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
         let Some(files) = store.unhashed()? else {
             return Ok(false);
         };
-        if files.iter().any(|f| crate::dupes::settled(f.modified)) {
+        let can = |f: &Unhashed| crate::dupes::settled(f.modified) && !crate::cloud::keep_out(&f.path) && crate::fs::open_regular(&f.path).is_ok();
+        if files.iter().any(can) {
             return Ok(true);
         }
         store.looked(&files, &HashSet::new());
@@ -6872,6 +6873,7 @@ mod tests {
         assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap(), "nothing to do: not paused");
         let files = [d.join("a"), d.join("b")];
         for f in &files {
+            std::fs::write(f, "words").unwrap();
             store
                 .db
                 .lock()
@@ -7125,44 +7127,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// With a thousand files hashed, none waits for the mains. A file that cannot be hashed
-    /// now (dated this second or in the future, or unreadable when tried) is no backlog,
-    /// so the wait for the mains ends at once (#1820).
+    /// A file that cannot be hashed now (dated this second or in the future, or not to be
+    /// read, tried or not) is no backlog, so the wait for the mains ends at once (#1820), after
+    /// a scan too, which has the ones that failed tried again.
     #[test]
     fn only_files_that_can_be_hashed_are_a_backlog() {
         let d = std::env::temp_dir().join(format!("coxswain-probes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        // Rows as a walk writes them, on every system (`\h\a.bin` on Windows).
-        let p = |path: &str| key(Path::new(path)).unwrap();
-        let add = |path: &str, size: i64, modified: i64| {
-            store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, ?2, ?3, 1)", params![p(path), size, modified]).unwrap();
+        let add = |name: &str, size: i64, modified: i64| {
+            store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, ?2, ?3, 1)", params![key(&d.join(name)).unwrap(), size, modified]).unwrap();
         };
-        let mut hashed = vec![];
-        for i in 0..1000 {
-            let path = format!("/h/{i}.txt");
-            add(&path, 5, 1);
-            hashed.push((PathBuf::from(p(&path)), 5, 1, "h".to_string()));
-        }
-        store.put_hashes(&hashed).unwrap();
-        let probe = || has_backlog(&store, &AtomicBool::new(false)).unwrap();
-        assert!(!probe(), "all hashed");
-        // Two of a size dated in the future (or now): hashed only once their date can tell a change.
+        let waits = || has_backlog(&store, &AtomicBool::new(false)).unwrap();
+        // On the disk, and dated in the future: hashed only once their date can tell a change.
         let later = crate::fs::now() as i64 + 3600;
-        add("/h/a.bin", 7, later);
-        add("/h/b.bin", 7, later);
-        assert!(!probe(), "not to hash yet");
-        // Two that can be hashed.
-        add("/h/c.bin", 9, 1);
-        add("/h/d.bin", 9, 1);
-        assert!(probe());
-        // Tried and unreadable: no longer work waiting.
+        for name in ["a", "b"] {
+            std::fs::write(d.join(name), "seven b").unwrap();
+            add(name, 7, later);
+        }
+        assert!(!waits(), "not to hash yet");
+        // Two that cannot be opened: not work before they are tried, nor after, nor after a scan.
+        add("c", 9, 1);
+        add("e", 9, 1);
+        assert!(!waits(), "not tried");
+        store.hash_again(true).unwrap();
         assert!(!hash(&store, &AtomicBool::new(false), None).unwrap());
-        assert!(!probe());
-        // One of them changed: it is work again.
-        store.db.lock().unwrap().execute("UPDATE files SET modified = 2 WHERE path = ?1", [p("/h/c.bin")]).unwrap();
-        assert!(probe());
+        assert!(!waits(), "tried");
+        store.hash_again(true).unwrap();
+        assert!(!waits(), "after a scan");
+        // One can be read now: a scan finds it is work.
+        std::fs::write(d.join("c"), "nine byte").unwrap();
+        store.hash_again(true).unwrap();
+        assert!(waits());
         let _ = std::fs::remove_dir_all(&d);
     }
 
