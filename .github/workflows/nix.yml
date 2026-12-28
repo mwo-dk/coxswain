@@ -8,7 +8,7 @@ on:
   workflow_call: # from release.yml (a release or rehearsal; a master push touching the paths below) and nightly.yml
     inputs:
       linux_only:
-        description: Skip the Apple silicon Mac (release.yml: GitHub's Apple silicon runners can run out for hours, and nixpkgs has dropped Intel Macs); nightly.yml and pull requests run both
+        description: Skip the Apple silicon Mac, whose runners can run out for hours (nightly.yml and pull requests run both)
         type: boolean
         default: false
   pull_request:
