@@ -1146,7 +1146,7 @@ impl MadeDir {
         let cut = keep_on(&self.meta, from, Onto::Handle(&f));
         self.give(&f, &m, Some(0o7777), cut)?;
         if let Some(from) = from {
-            carry_acl(from, &f, cut);
+            carry_acl(from, &f, cut)?;
         }
         Ok(())
     }
@@ -1546,7 +1546,7 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::
         #[cfg(unix)]
         {
             out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, cut)))?;
-            carry_acl(&from, &out, cut);
+            carry_acl(&from, &out, cut)?;
         }
         // Its mode on the disk too: a move deletes the original next.
         if moving {
@@ -1637,7 +1637,7 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool) -> io
         #[cfg(unix)]
         {
             out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, cut)))?;
-            carry_acl(&from, &out, cut);
+            carry_acl(&from, &out, cut)?;
         }
         #[cfg(not(unix))]
         {
@@ -2134,9 +2134,9 @@ fn keep_on(meta: &fs::Metadata, from: Option<&fs::File>, onto: Onto) -> Cut {
         let acl_came = !refused.list.contains(&meta.dev()) && give_attributes(refused, meta, &copy, from, f, grouped);
         let has_acl = has_acl(from);
         if has_acl && !acl_came {
-            // Where ACLs are no attributes, set through the handles once the copy has its mode
-            // (`carry_acl`); only once the group came over, as above.
-            if grouped && cfg!(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")) { Cut::Carry } else { Cut::ToOwner }
+            // Tried once more by `carry_acl`, once the copy has its mode; only once the group came
+            // over, as above.
+            if grouped { Cut::Carry } else { Cut::ToOwner }
         } else if !grouped {
             Cut::Group
         } else {
@@ -2155,9 +2155,10 @@ enum Cut {
     /// Its original's ACL did not, which may have kept a group or a user out by a deny entry
     /// the bits cannot show: its owner's bits alone.
     ToOwner,
-    /// Its original's ACL is no extended attribute (FreeBSD, NetBSD, illumos): its owner's bits
-    /// alone, then the ACL set through the handles (`carry_acl`), which gives it its original's
-    /// bits; one that does not come leaves the owner's.
+    /// Its original's ACL can only be set after the mode (one that is no extended attribute, on
+    /// FreeBSD, NetBSD and illumos; an NFSv4 one on Linux): its owner's bits alone, then the ACL
+    /// set through the handles (`carry_acl`), which gives it its original's bits; one that does
+    /// not come leaves the owner's.
     Carry,
 }
 
@@ -2173,13 +2174,19 @@ fn cut_mode(mode: u32, cut: Cut) -> u32 {
 
 /// The ACL of the original open as `from` set on its copy `onto` when `cut` says so (`Cut::Carry`),
 /// after the copy got its mode: on ZFS a change of mode after it would drop its entries
-/// (`aclmode=discard`), and setting it gives the copy the bits the ACL grants. The copy keeps its
-/// owner's bits alone when it fails.
+/// (`aclmode=discard`), an NFSv4 server may rewrite them, and setting it gives the copy the bits
+/// the ACL grants. The copy keeps its owner's bits alone when it fails.
 #[cfg(unix)]
-fn carry_acl(from: &fs::File, onto: &fs::File, cut: Cut) {
-    if cut == Cut::Carry {
-        let _ = set_acl(from, onto);
-    }
+fn carry_acl(from: &fs::File, onto: &fs::File, cut: Cut) -> io::Result<()> {
+    if cut == Cut::Carry { or_mode_kept(onto, || set_acl(from, onto)) } else { Ok(()) }
+}
+
+/// `set` run on `onto`, which gets the mode it had again when that fails, as an ACL set in part or
+/// changed by the server may have opened it. An error only when that mode cannot be given back.
+#[cfg(unix)]
+fn or_mode_kept(onto: &fs::File, set: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    let had = onto.metadata()?.permissions();
+    set().or_else(|_| onto.set_permissions(had))
 }
 
 /// `from`'s ACL set on `onto`, both open: an NFSv4 one (ZFS), else a POSIX.1e one (UFS) and, for a
@@ -2241,8 +2248,19 @@ fn set_acl(from: &fs::File, onto: &fs::File) -> io::Result<()> {
     if r == 0 { Ok(()) } else { Err(e) }
 }
 
+/// `from`'s NFSv4 ACL (`system.nfs4_acl`) set on `onto`, both open, and read again: a server may
+/// take it and keep another, which counts as a failure. A POSIX one came before the mode
+/// (`give_attributes`) or not at all.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn set_acl(from: &fs::File, onto: &fs::File) -> io::Result<()> {
+    use xattr::FileExt;
+    let acl = from.get_xattr("system.nfs4_acl")?.ok_or(io::ErrorKind::Unsupported)?;
+    onto.set_xattr("system.nfs4_acl", &acl)?;
+    if onto.get_xattr("system.nfs4_acl")? == Some(acl) { Ok(()) } else { Err(io::Error::other("the server kept another ACL")) }
+}
+
 /// Elsewhere an ACL comes as an extended attribute, or not at all (OpenBSD).
-#[cfg(all(unix, not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))))]
 fn set_acl(_: &fs::File, _: &fs::File) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -2260,7 +2278,7 @@ fn has_acl(from: &fs::File) -> bool {
         match from.get_xattr("system.posix_acl_access") {
             Ok(v) => v.is_some(),
             Err(e) if unsupported(&e) => match from.get_xattr("system.nfs4_acl") {
-                Ok(Some(v)) => from.metadata().is_ok_and(|m| !nfs4_trivial(&v, m.mode())),
+                Ok(Some(v)) => from.metadata().map_or(true, |m| !nfs4_trivial(&v, m.mode())),
                 Ok(None) => false,
                 Err(e) => !unsupported(&e),
             },
@@ -2313,9 +2331,9 @@ fn nfs4_trivial(v: &[u8], mode: u32) -> bool {
 
 /// `keep_on`'s extended attributes of the original (`meta`), read from its handle `from` and set
 /// through the copy's handle `onto` (`copy` its metadata); what the disks refuse noted in
-/// `refused`. ACLs (`system.posix_acl_*`, an NFSv4 client's `system.nfs4_acl`, `system.richacl`)
-/// only when `acl` (the group came over). Whether its ACL (`system.posix_acl_access`, or an NFSv4
-/// client's `system.nfs4_acl`) was set.
+/// `refused`. ACLs (`system.posix_acl_*`, `system.richacl`) only when `acl` (the group came over);
+/// an NFSv4 client's `system.nfs4_acl` never, as the mode set next may change it (`carry_acl`).
+/// Whether its POSIX ACL (`system.posix_acl_access`) was set.
 #[cfg(unix)]
 fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metadata, from: &fs::File, onto: &fs::File, acl: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
@@ -2330,8 +2348,8 @@ fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metada
         Ok(names) => {
             // ACLs last: one set gives the copy its mode at once, and a read-only one would take
             // no `user.*` attribute after it.
-            let is_acl = |n: &std::ffi::OsStr| n.as_encoded_bytes().starts_with(b"system.posix_acl_") || n == "system.nfs4_acl" || n == "system.richacl";
-            let (acls, rest): (Vec<_>, Vec<_>) = names.partition(|n| is_acl(n));
+            let is_acl = |n: &std::ffi::OsStr| n.as_encoded_bytes().starts_with(b"system.posix_acl_") || n == "system.richacl";
+            let (acls, rest): (Vec<_>, Vec<_>) = names.filter(|n| n != "system.nfs4_acl").partition(|n| is_acl(n));
             for n in rest.into_iter().chain(acls.into_iter().filter(|_| acl)) {
                 let space = (copy.dev(), refusal(&n));
                 if refused.set.contains(&space) {
@@ -2339,7 +2357,7 @@ fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metada
                 }
                 let Ok(Some(v)) = from.get_xattr(&n) else { continue };
                 match onto.set_xattr(&n, &v) {
-                    Ok(()) => acl_set |= n == "system.posix_acl_access" || n == "system.nfs4_acl",
+                    Ok(()) => acl_set |= n == "system.posix_acl_access",
                     Err(e) if unsupported(&e) => {
                         refused.set.insert(space);
                     }
@@ -5055,6 +5073,23 @@ mod tests {
         wrap.extend([0u8; 12]);
         wrap.extend(u32::MAX.to_be_bytes());
         assert!(!super::nfs4_trivial(&wrap, 0o100000));
+    }
+
+    /// A copy whose ACL fails after it opened the mode (a server that kept another ACL than the
+    /// one set) has the mode it had again; one whose ACL came keeps what the ACL gave (#1922).
+    #[cfg(unix)]
+    #[test]
+    fn an_acl_that_does_not_come_whole_leaves_the_mode_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("acl-in-part");
+        let f = std::fs::File::create(d.join("f")).unwrap();
+        let mode = || f.metadata().unwrap().permissions().mode() & 0o777;
+        let open = || f.set_permissions(std::fs::Permissions::from_mode(0o664));
+        f.set_permissions(std::fs::Permissions::from_mode(0o600)).unwrap();
+        super::or_mode_kept(&f, || open().and(Err(std::io::ErrorKind::Other.into()))).unwrap();
+        assert_eq!(mode(), 0o600);
+        super::or_mode_kept(&f, open).unwrap();
+        assert_eq!(mode(), 0o664);
     }
 
     /// Where ACLs are no extended attributes (FreeBSD, NetBSD, illumos), a file's and a folder's
