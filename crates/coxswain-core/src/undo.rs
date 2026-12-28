@@ -1147,6 +1147,13 @@ fn run_items(
             _ => Ran { failed, rec, stopped: None },
         };
     }
+    // Finder is started once for a list of items, not for each. Nothing to undo: a Mac's Trash
+    // gives nothing back (`trash_restores`).
+    #[cfg(target_os = "macos")]
+    if op == Op::Trash {
+        let (failed, stopped) = put_lists(items, at, |l| cfs::trash_many(l, password));
+        return Ran { failed, rec, stopped };
+    }
     for (i, p) in items.iter().enumerate() {
         if crate::stop::asked() {
             return Ran { stopped: stopped(i - failed.len()), failed, rec };
@@ -1171,6 +1178,31 @@ fn run_items(
         }
     }
     Ran { failed, rec, stopped: None }
+}
+
+/// `items` put in the bin a list at a time (`put`, which gives a result for each), `at` before
+/// each list: what failed, and the line for one that was stopped. Stop ends it between the lists,
+/// and inside one where `put` looks at it.
+#[cfg(any(target_os = "macos", all(unix, test)))]
+fn put_lists(items: &[PathBuf], mut at: impl FnMut(usize), mut put: impl FnMut(&[PathBuf]) -> Vec<io::Result<()>>) -> (Vec<(PathBuf, io::Error)>, Option<String>) {
+    let (mut failed, mut done, mut tried) = (vec![], 0, 0);
+    for list in items.chunks(crate::os_bin::LIST) {
+        if crate::stop::asked() {
+            break;
+        }
+        at(tried);
+        tried += list.len();
+        for (p, r) in list.iter().zip(put(list)) {
+            match r {
+                Ok(()) => done += 1,
+                // Not tried.
+                Err(e) if crate::stop::is(&e) => tried -= 1,
+                Err(e) => failed.push((p.clone(), e)),
+            }
+        }
+    }
+    let stopped = (tried < items.len()).then(|| stopped_line(Op::Trash, done, items.len()));
+    (failed, stopped)
 }
 
 /// "Stopped: 120 of 400 copied": how far `op` got of `all` items when it was stopped.
@@ -1667,6 +1699,54 @@ mod tests {
         assert_eq!(u.done, 0);
         assert!(u.refused[0].contains(&t!("undo.not_empty")));
         assert!(d.join("z/f").exists());
+    }
+
+    /// Many items go to the bin a list at a time (#1945), each failure named, and Stop says how
+    /// many went: between two lists, and in the middle of one.
+    #[cfg(unix)]
+    #[test]
+    fn items_go_to_the_bin_in_lists() {
+        let n = crate::os_bin::LIST;
+        let items: Vec<PathBuf> = (0..2 * n + 3).map(|i| PathBuf::from(i.to_string())).collect();
+        let no = || Err(io::Error::other("no"));
+        let mut starts = vec![];
+        let (failed, stopped) = put_lists(&items, |i| starts.push(i), |l| l.iter().map(|p| if p.ends_with("5") || p.ends_with("401") { no() } else { Ok(()) }).collect());
+        assert_eq!(starts, [0, n, 2 * n]);
+        assert_eq!(failed.iter().map(|(p, _)| p.to_str().unwrap()).collect::<Vec<_>>(), ["5", "401"]);
+        assert_eq!(stopped, None);
+        for inside in [false, true] {
+            let stop = Arc::new(AtomicBool::new(false));
+            let mut lists = 0;
+            let (failed, stopped) = crate::stop::during(&stop, || {
+                put_lists(&items, |_| {}, |l| {
+                    lists += 1;
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    l.iter().enumerate().map(|(i, _)| if i == 0 { no() } else if inside && i > 9 { crate::stop::check() } else { Ok(()) }).collect()
+                })
+            });
+            assert_eq!((lists, failed.len()), (1, 1));
+            assert_eq!(stopped, Some(stopped_line(Op::Trash, if inside { 9 } else { n - 1 }, items.len())));
+        }
+    }
+
+    /// Finder's own put of a list: all go in one call, and an item that is not there is the one
+    /// failure, beside a name with quotes (#1945). In the real Trash, so only in CI.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finder_puts_a_list_in_the_trash() {
+        if !in_ci() {
+            return;
+        }
+        let d = tmp("finder-list");
+        let items: Vec<PathBuf> = ["cox-1945-a.txt", "cox-1945 \"b\".txt", "cox-1945-ø.txt", "cox-1945-folder"].iter().map(|n| d.join(n)).collect();
+        items[..3].iter().for_each(|p| fs::write(p, "x").unwrap());
+        fs::create_dir(&items[3]).unwrap();
+        crate::os_bin::put_list(&items.iter().map(|p| crate::os_bin::place(p).unwrap()).collect::<Vec<_>>()).unwrap();
+        assert!(items.iter().all(|p| fs::symlink_metadata(p).is_err()));
+        items[..3].iter().for_each(|p| fs::write(p, "x").unwrap());
+        let (failed, rec) = run(Op::Trash, &items, Path::new(""), None, |_| {});
+        assert_eq!(failed.iter().map(|(p, _)| p).collect::<Vec<_>>(), [&items[3]], "{failed:?}");
+        assert!(rec.is_empty() && items.iter().all(|p| fs::symlink_metadata(p).is_err()));
     }
 
     /// What undo takes away goes to the trash, so these touch the real one: only in CI.

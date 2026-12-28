@@ -1,0 +1,1 @@
+| **On a Mac, many files go to the Trash at once.** **F8** on thousands of files asks Finder for 200 at a time instead of starting a program for each; a file Finder refuses is still named with its reason, and the others go. | [Which bin, on each system](files/bin.md#which-bin-on-each-system) |

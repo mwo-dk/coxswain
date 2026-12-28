@@ -2472,6 +2472,12 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     crate::xdg_trash::put(path).map(Some)
 }
 
+/// `trash_locked` of many, each with its own result: on a Mac one call to Finder for them all.
+#[cfg(target_os = "macos")]
+pub(crate) fn trash_many(paths: &[PathBuf], password: Option<&str>) -> Vec<io::Result<()>> {
+    crate::os_bin::put_many(paths, crate::os_bin::put_list, |p| trash_locked(p, password))
+}
+
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
 /// nothing from another filesystem, such as the phone's storage or another ZFS dataset. A
 /// freedesktop.org bin that moves `path` into the home bin from another disk (`trash_renames`
