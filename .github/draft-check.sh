@@ -35,7 +35,7 @@ if [ "$draft" != true ] || [ "$tag" != "$TAG" ] || [ "$ours" != true ]; then
   exit 1
 fi
 if [ -n "${FILES+set}" ]; then
-  now=$(.github/draft-files.sh)
+  now=$(.github/draft-files.sh | sha256sum | cut -d' ' -f1)
   if [ -z "$FILES" ] || [ "$now" != "$FILES" ]; then
     echo "::error title=Not the files checked::the draft $TAG (id $ID) does not hold the files the verify job checked. Start this run again in full (gh run rerun $GITHUB_RUN_ID)."
     exit 1

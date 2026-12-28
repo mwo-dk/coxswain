@@ -1375,14 +1375,14 @@ jobs:
       - name: The draft, as it will be published
         id: files
         run: |
-          files=$(.github/draft-files.sh)
           # Exactly the list and SHA256SUMS, and SHA256SUMS naming every one.
-          gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[].name' | LC_ALL=C sort > names
+          .github/draft-files.sh > files.tsv
+          cut -f2 files.tsv | LC_ALL=C sort > names
           { packaging/release-assets.sh "$TAG"; echo SHA256SUMS; } | LC_ALL=C sort | diff -u - names ||
             { echo "::error title=$TAG is not complete::the draft's files differ from the list (above)"; exit 1; }
           awk '{ sub(/^\*/, "", $2); print $2 }' SHA256SUMS | LC_ALL=C sort | diff -u <(grep -vx SHA256SUMS names) - ||
             { echo "::error title=$TAG is not complete::SHA256SUMS does not name every file (above)"; exit 1; }
-          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "files=$(sha256sum < files.tsv | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       # Signed provenance: which commit and workflow built each download, verifiable with
       # `gh attestation verify <file> --repo mwo-dk/coxswain`. The release goes out without it
       # when the attestation service is down. A rehearsal attests nothing.
