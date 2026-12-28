@@ -1,0 +1,1 @@
+| **An RPM package with something after its packed files opens.** Padding or other bytes behind a gzip-packed payload are left alone, as in a `.tar.gz`. | [Archives as folders](files/archives.md#cpio-deb-rpm-and-cab) |

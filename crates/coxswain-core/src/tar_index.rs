@@ -1172,8 +1172,8 @@ fn kept_from(path: &Path, pack: crate::archive::Pack, at: u64) -> io::Result<Opt
     Ok(resume(pack, src, &p).map(|r| (r, at - p.out)))
 }
 
-/// `src`, read from `p.file` on, unpacked from the restart point `p` on: the one way back into
-/// each kind of stream (`Pack::unpack` starts them). `None` for an xz, whose blocks are found
+/// `src`, read from `p.file` on, unpacked from the restart point `p` on: the way back into
+/// a stream `Pack::unpack` started. `None` for an xz, whose blocks are found
 /// otherwise (`xz_from`), or a bzip2 block `p` does not start.
 pub(crate) fn resume<'a, R: io::BufRead + 'a>(pack: crate::archive::Pack, src: R, p: &Point) -> Option<Box<dyn Read + 'a>> {
     use crate::archive::Pack;

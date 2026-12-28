@@ -286,16 +286,16 @@ fn unpacked<R: Read>(
     let mut magic = [0u8; 6];
     r.read_exact(&mut magic)?;
     let r = io::Cursor::new(magic).chain(r);
-    let mut payload: Box<dyn Read> = match magic {
-        m if let Some(pack) = crate::archive::Pack::sniff(&m) => pack.unpack(BufReader::new(r), None),
+    let mut payload: Box<dyn Read> = match (crate::archive::Pack::sniff(&magic), magic) {
+        (Some(pack), _) => pack.unpack(BufReader::new(r), None),
         // Plain lzma ("lzma alone", RPM before 2010): properties byte 0x5d, as `lzma` writes it
         // by default. Its dictionary is capped, so a header cannot ask for gigabytes.
-        [0x5d, ..] => Box::new(
+        (_, [0x5d, ..]) => Box::new(
             lzma_rust2::LzmaReader::new_mem_limit(r, crate::archive::UNPACK_MEMORY_KB, None)
                 .map_err(crate::archive::too_much_memory)?,
         ),
-        [b'0', b'7', b'0', b'7', ..] => Box::new(r),
-        [0xc7, 0x71, ..] | [0x71, 0xc7, ..] => Box::new(r),
+        (_, [b'0', b'7', b'0', b'7', ..]) => Box::new(r),
+        (_, [0xc7, 0x71, ..] | [0x71, 0xc7, ..]) => Box::new(r),
         _ => return Err(bad("a payload packed in a way Coxswain does not read")),
     };
     cpio(&mut payload, read_past, wanted, f)

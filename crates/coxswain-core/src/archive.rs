@@ -64,7 +64,7 @@ impl Pack {
     }
 
     /// `r` unpacked as it is read, the places a gzip, bzip2 or zstd can later be unpacked from
-    /// noted in `note`: one decoder for each way, wherever a tar, a layer or a payload is read.
+    /// noted in `note`: the one pick of a decoder for a tar, an image's layer and an RPM's payload.
     pub(crate) fn unpack<'a, R: io::BufRead + 'a>(self, r: R, note: Option<crate::tar_index::Points>) -> Box<dyn Read + 'a> {
         match self {
             Pack::None => Box::new(r),
@@ -2448,12 +2448,14 @@ pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Opti
 const NOT_SHARED: u32 = 0o022;
 
 /// The files one pass writes out of an archive, by the path asked for and the one taken, and
-/// those paths folded as a file system that ignores case (and Unicode form) sees them: Extract
-/// (`unpack_tar`) and a copy out (`copy_entries`) keep both of two such names by one rule, the
-/// later as `name (2).ext`.
+/// for a copy out those paths folded as a file system that ignores case (and Unicode form) sees
+/// them. Extract (`unpack_tar`, into a folder made empty) and a copy out (`copy_entries`, beside
+/// what is there, which it never takes the name of) both keep the later of two names the disk
+/// takes for one as `name (2).ext`.
 #[derive(Default)]
 struct Written {
     taken: std::collections::HashMap<PathBuf, PathBuf>,
+    /// Filled by `note` only: Extract does not look here.
     folded: std::collections::HashSet<String>,
     /// The next `name (n)` to try, by the name folded (`free_name_from`).
     next: std::collections::HashMap<String, usize>,
@@ -2555,7 +2557,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                     return Err(err);
                 }
                 if let Some(asked) = asked {
-                    written.note(&asked, took);
+                    written.taken.insert(asked, took.clone());
                 }
                 continue;
             }
@@ -2575,7 +2577,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                 return Err(err);
             }
             if let (Some(asked), Some(took)) = (asked, took) {
-                written.note(&asked, &took);
+                written.taken.insert(asked, took);
             }
         }
     }
