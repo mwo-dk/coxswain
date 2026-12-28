@@ -77,15 +77,17 @@ pub fn put(path: &Path) -> io::Result<()> {
 /// after some of them went: `put_many` finds out which.
 #[cfg(target_os = "macos")]
 pub(crate) fn put_list(places: &[PathBuf]) -> io::Result<()> {
-    let out = crate::tools::command("/usr/bin/osascript")
-        .args(["-e", &finder_script(places)?])
-        .stdin(std::process::Stdio::null())
-        .output()?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(io::Error::other(if said.is_empty() { format!("osascript: {}", out.status) } else { said }))
+    let mut c = crate::tools::command("/usr/bin/osascript");
+    c.args(["-e", &finder_script(places)?]);
+    // Stop ends the wait, not what Finder is at: it may wait for an answer in a dialog of its own.
+    let ran = crate::tools::run_stoppable(c, Path::new("/"), 16 << 20, &crate::stop::flag())?;
+    match ran.status {
+        Some(s) if s.success() => Ok(()),
+        s => {
+            crate::stop::check()?;
+            let said = String::from_utf8_lossy(&ran.err).trim().to_string();
+            Err(io::Error::other(if said.is_empty() { format!("osascript: {s:?}") } else { said }))
+        }
     }
 }
 
@@ -135,7 +137,7 @@ pub(crate) fn put_many(paths: &[PathBuf], list: impl FnOnce(&[PathBuf]) -> io::R
     // One alone is put as ever, below.
     let all = (places.len() > 1).then(|| list(&places));
     let late = match &all {
-        Some(Err(e)) if e.to_string().contains("(-1712)") => Some(e.to_string()),
+        Some(Err(e)) if e.to_string().trim_end().ends_with("(-1712)") => Some(e.to_string()),
         _ => None,
     };
     let all = matches!(all, Some(Ok(())));
