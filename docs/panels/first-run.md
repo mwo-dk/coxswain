@@ -2,7 +2,7 @@
 
 # The first-run guide
 
-The first time Coxswain starts, a short guide opens in both apps: four steps (five when podman or docker is found) that show the two
+The first time Coxswain starts, a short guide opens in both apps: four steps (five when podman or docker is found) that show the
 panels and their keys, ask how far Find should look, let you choose how it looks, ask whether the
 container images of previews are kept up to date, and say what can leave the machine. Every step can be skipped. Each choice is written to `config.toml` at once,
 as in Settings, so closing the guide halfway keeps what you chose.
