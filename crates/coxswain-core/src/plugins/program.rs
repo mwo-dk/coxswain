@@ -1732,7 +1732,8 @@ mod tests {
     }
 
     fn copy(name: &str) -> (Copy, registry::Claim, PathBuf) {
-        let root = std::env::temp_dir().join(format!("coxswain-program-trust-{}-{name}", std::process::id()));
+        // Beside the build, not in the temporary folder: a tmpfs, where no hash is kept.
+        let root = sample().dir.join(format!("trust-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
