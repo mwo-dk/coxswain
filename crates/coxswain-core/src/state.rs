@@ -17,6 +17,11 @@ pub struct FavoriteGroup {
 pub struct AppState {
     /// Tabs, splits and view modes. Owned by the GUI; opaque here.
     pub session: serde_json::Value,
+    /// The terminal app's tabs (`panel_tabs`): only while a side has more than one.
+    /// One this version cannot read (a newer one's, a hand edit) is left out, never taken
+    /// for a broken file that moves the whole state aside.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "lenient")]
+    pub terminal_tabs: Option<crate::panel_tabs::Saved>,
     pub favorites: Vec<FavoriteGroup>,
     /// Path -> tag color name.
     pub tags: BTreeMap<PathBuf, String>,
@@ -73,6 +78,7 @@ impl Default for AppState {
     fn default() -> Self {
         AppState {
             session: serde_json::Value::Null,
+            terminal_tabs: None,
             // Named in the language in use when the state is first created.
             favorites: vec![FavoriteGroup {
                 name: crate::t!("state.favourites"),
@@ -101,6 +107,12 @@ impl Default for AppState {
             unreadable: false,
         }
     }
+}
+
+/// `T` when the value reads as one, else nothing: a part of the file this version does not
+/// understand costs only that part.
+fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Option<T>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
 }
 
 /// How many repositories that are not pinned the sidebar keeps.
@@ -415,6 +427,24 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tabs kept in a shape this version does not know cost only the tabs: the rest of the
+    /// file is read, and not moved aside as broken.
+    #[test]
+    fn terminal_tabs_it_cannot_read_are_left_out() {
+        let dir = std::env::temp_dir().join(format!("coxswain-state-tabs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        std::fs::write(&path, r#"{"notes": {"/a": "kept"}, "terminal_tabs": {"sides": [{"tabs": [{"dir": "/a", "sort": "by_mood"}]}]}}"#).unwrap();
+        let st = AppState::load_from(&path);
+        assert_eq!(st.notes.get(Path::new("/a")).map(String::as_str), Some("kept"));
+        assert_eq!(st.terminal_tabs, None);
+        assert!(path.exists() && !path.with_extension("json.bad").exists());
+        std::fs::write(&path, r#"{"terminal_tabs": {"sides": [{"tabs": [{"dir": "/a"}, {"dir": "/b", "sort": "size"}], "active": 1}]}}"#).unwrap();
+        let st = AppState::load_from(&path);
+        assert_eq!(st.terminal_tabs.unwrap().sides[0].tabs[1].sort, crate::fs::SortKey::Size);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn changes_made_at_once_on_many_threads_are_all_kept() {

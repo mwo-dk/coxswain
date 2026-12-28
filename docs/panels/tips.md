@@ -66,7 +66,7 @@ is left out when
 
 - you have used the feature, by its key or from a menu;
 - you silenced it;
-- this app does not have it: tabs and colour tags are the desktop app's;
+- this app does not have it: colour tags and the sidebar are the desktop app's;
 - what it needs is not here: the git tips need git and that the last repository you were in is a
   git one, *Convert video or audio* ffmpeg, *Ask* a chat model set up.
 

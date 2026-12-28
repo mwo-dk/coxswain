@@ -3,8 +3,8 @@
 # What the apps remember
 
 The desktop app comes back the way you left it: its tabs, folders, views and pane widths. The
-terminal app starts fresh where you start it, as NC did. This page lists what is kept, where,
-and what is forgotten on purpose.
+terminal app starts where you start it, as NC did, with the tabs it had beside that folder.
+This page lists what is kept, where, and what is forgotten on purpose.
 
 ![The desktop app just after a restart: the left pane with its three tabs back, the src tab in the columns view, and the preview pane open at its saved width](../screenshots/panels-session.png)
 
@@ -35,6 +35,7 @@ To start in given folders instead, name them on the command line
 
 | What | Where |
 |---|---|
+| The terminal app's tabs, while a panel has more than one: each tab's folder and sort order, and which tab was shown (`terminal_tabs`) | `state.json` ([Tabs and panes](tabs-and-panes.md#in-the-terminal-app)) |
 | Favourites, colour tags, folder notes, recent git repositories | `state.json` (desktop app features: [Tags, notes, favourites and the sidebar](../organise/README.md)) |
 | Notices dismissed or shown, the version last started, the last update check | `state.json`, shared by both apps ([Notices](notices.md)) |
 | The engine picked in a preview's *Render with* for each tool (`preview_engines`) | `state.json`, shared by both apps ([Previews made by tools](../previews/tools.md)) |
@@ -61,9 +62,16 @@ or run `coxswain --paths`.
 
 ## In the terminal app
 
-It remembers no session: every start opens the folders you name, or the current folder in
-both panels, with name order and `show_hidden` from the config. A terminal app is started
-from a shell in a folder, so that folder is the natural place to begin. It does read and
+It keeps no session but its tabs: every start opens the folders you name, or the current folder in both
+panels, with `show_hidden` from the config. A terminal app is started from a shell in a folder,
+so that folder is the natural place to begin. Its tabs are kept in `state.json` under
+`terminal_tabs`, while a panel has more than one (their folders and sort orders, not the
+cursor, the marks or the history): at the next start they come back around the folder you start it in. A kept tab of that
+folder is shown; otherwise the tab that was shown takes that folder, with its sort order, and
+the other tabs come back as they were. A tab whose folder is gone shows the folder above it
+when you go to it. With one tab
+in each panel nothing is kept and a start is as it always was. Two terminal apps running at
+once: the one that quits last wins. It does read and
 write `state.json` for the notices, the hints, the tips and the versions read, so a notice shown in one app is not
 shown again in the other, and `coxswain --whats-new` counts as reading them in both.
 
@@ -102,8 +110,9 @@ app starts with defaults and saves nothing over it until it can read it again.
 
 #### Does the terminal app remember the last folder?
 
-No. To start where you left off, start it in that folder, or name it:
-`coxswain ~/projects/rocket`.
+Not the folder you start in: it starts where you start it, or in the folder you name
+(`coxswain ~/projects/rocket`). Its other tabs come back, while a panel has more than one
+([Tabs and panes](tabs-and-panes.md#does-the-terminal-app-remember-its-tabs)).
 
 #### Can two desktop windows share one session?
 

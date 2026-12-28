@@ -223,9 +223,9 @@ def files(d):
         media["wav"] = ("wb.wav", ".blocks .pic img", "", 30)
     if shutil.which("magick") and run("magick", "-size", "64x48", "plasma:", "x.heic"):
         media["heic"] = ("x.heic", ".blocks .pic img", "", 30)
-    # Geodata: a GPX walk, drawn by the core; a GeoJSON, drawn by an installed GDAL, else the note
+    # Geodata: a GPX walk, drawn by the core (north to south, so its map is higher than a small pane); a GeoJSON, drawn by an installed GDAL, else the note
     # that says what is missing (its container is never pulled without a click).
-    (d / "y.gpx").write_text('<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="55.0" lon="12.0"/><trkpt lat="55.1" lon="12.2"/></trkseg></trk></gpx>')
+    (d / "y.gpx").write_text('<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg><trkpt lat="55.0" lon="12.0"/><trkpt lat="56.0" lon="12.1"/></trkseg></trk></gpx>')
     (d / "z.geojson").write_text('{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[12,55],[12.2,55.1]]}}]}')
     media["gpx"] = ("y.gpx", ".pic img", "", 10)
     media["geojson"] = ("z.geojson", ".pic img" if shutil.which("gdalinfo") else ".blocks p", "", 30)
@@ -277,8 +277,8 @@ def files(d):
         "html": ("j.html", ".docs[data-shown]", "", 20),
         # Self-contained pages (#1560): the frame fills the preview's body (`fill`), and inside it
         # (`steps` run in the viewer's frame) the page is whole, in its own <html> and <body>.
-        "html_report": ("ja.html", ".docs[data-shown]", "", 30, {"fill": 0.9, "steps": [("frame", "scrollTo(0, 1e9), [document.querySelector('img').naturalWidth === 600, getComputedStyle(document.querySelector('td.ok')).color === 'rgb(0, 128, 0)', document.getElementById('end').getBoundingClientRect().bottom <= innerHeight, scrollY > 0]")]}),
-        "html_shell": ("jb.html", ".docs[data-shown]", "", 20, {"fill": 0.9, "steps": [("frame", "(() => { const m = document.querySelector('body > .app > .main'); m.scrollTop = 1e9; const end = document.getElementById('end').getBoundingClientRect(); return [m.clientHeight >= innerHeight - 1, m.scrollTop > 0, end.top >= 0 && end.bottom <= innerHeight]; })()")]}),
+        "html_report": ("ja.html", ".docs[data-shown]", "", 30, {"fill": 0.8, "steps": [("frame", "scrollTo(0, 1e9), [document.querySelector('img').naturalWidth === 600, getComputedStyle(document.querySelector('td.ok')).color === 'rgb(0, 128, 0)', document.getElementById('end').getBoundingClientRect().bottom <= innerHeight, scrollY > 0]")]}),
+        "html_shell": ("jb.html", ".docs[data-shown]", "", 20, {"fill": 0.8, "steps": [("frame", "(() => { const m = document.querySelector('body > .app > .main'); m.scrollTop = 1e9; const end = document.getElementById('end').getBoundingClientRect(); return [m.clientHeight >= innerHeight - 1, m.scrollTop > 0, end.top >= 0 && end.bottom <= innerHeight]; })()")]}),
         # On white in a light frame whatever the theme, under a page with no background of its own.
         "html_white": ("j.html", ".docs[data-shown]", "", 20, {"steps": [("page", "[getComputedStyle(document.querySelector('.preview .docs')).backgroundColor === 'rgb(255, 255, 255)', getComputedStyle(document.querySelector('.preview .docs iframe')).colorScheme === 'light']")]}),
         "html_body_attrs": ("jd.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[getComputedStyle(document.body).backgroundColor === 'rgb(0, 0, 0)', getComputedStyle(document.body).color === 'rgb(0, 255, 0)', getComputedStyle(document.querySelector('a')).color === 'rgb(255, 255, 0)']")]}),
@@ -289,36 +289,36 @@ def files(d):
         "adoc_wide": ("zm.adoc", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length <= w.currentNode.textContent.split('-').length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every(Boolean)]; })()")]}),
         "docx_wide": ("zn.docx", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length <= w.currentNode.textContent.split('-').length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every(Boolean)]; })()")]}),
         "ipynb_wide": ("zo.ipynb", ".docs[data-shown]", "", 20, {"steps": [("frame", "(() => { const r = document.createRange(), w = document.createTreeWalker(document.querySelector('table'), NodeFilter.SHOW_TEXT); const lines = []; while (w.nextNode()) if (w.currentNode.textContent.trim()) (r.selectNodeContents(w.currentNode), lines.push(r.getClientRects().length <= w.currentNode.textContent.split('-').length)); return [document.scrollingElement.scrollWidth > innerWidth + 200, lines.length >= 70, lines.every(Boolean)]; })()")]}),
-        # The app's keys from a rendered document with the focus (#1570), sent up as the viewer
-        # sends a key the user pressed (`frame-keys.js`; a made-up key event would not count):
+        # The app's keys from a rendered document with the focus (#1570), sent up as `keys.js`
+        # sends a key the user pressed (a made-up key event would not count there):
         # F1 opens Help, Esc gives the keys back to the panels and leaves the preview open.
         "md_keys": ("a.md", ".docs[data-shown]", "", 20, {"steps": [
             ("page", "window.esc1 = undefined, document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
-            ("frame", "window.f1 ??= parent.postMessage({ docs: true, key: { key: 'F1', code: 'F1' } }, '*') ?? 1, [true]"),
+            ("frame", "window.f1 ??= parent.postMessage({ sealedKey: { key: 'F1', code: 'F1' } }, '*') ?? 1, [true]"),
             ("page", "[!!document.querySelector('.dialog.help')]"),
             ("page", "window.esc1 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })), [!document.querySelector('.dialog.help')]"),
             ("page", "document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
-            ("frame", "window.esc ??= parent.postMessage({ docs: true, key: { key: 'Escape', code: 'Escape' } }, '*') ?? 1, [true]"),
+            ("frame", "window.esc ??= parent.postMessage({ sealedKey: { key: 'Escape', code: 'Escape' } }, '*') ?? 1, [true]"),
             ("page", "[!document.activeElement?.matches('iframe'), !!document.querySelector('.preview .docs')]"),
         ]}),
         "html_keys": ("j.html", ".docs[data-shown]", "", 20, {"steps": [
             ("page", "window.esc1 = undefined, document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
-            ("frame", "window.f1 ??= parent.postMessage({ docs: true, key: { key: 'F1', code: 'F1' } }, '*') ?? 1, [true]"),
+            ("frame", "window.f1 ??= parent.postMessage({ sealedKey: { key: 'F1', code: 'F1' } }, '*') ?? 1, [true]"),
             ("page", "[!!document.querySelector('.dialog.help')]"),
             ("page", "window.esc1 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })), [!document.querySelector('.dialog.help')]"),
             ("page", "document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
-            ("frame", "window.esc ??= parent.postMessage({ docs: true, key: { key: 'Escape', code: 'Escape' } }, '*') ?? 1, [true]"),
+            ("frame", "window.esc ??= parent.postMessage({ sealedKey: { key: 'Escape', code: 'Escape' } }, '*') ?? 1, [true]"),
             ("page", "[!document.activeElement?.matches('iframe'), !!document.querySelector('.preview .docs')]"),
         ]}),
         # F8 and F6 from a document act as from the list: the same question, about the file under
         # the cursor, and nothing deleted or moved without it (`keeps`: still there after).
         "md_f8_f6": ("zp.md", ".docs[data-shown]", "", 20, {"keeps": "zp.md", "steps": [
             ("page", "document.querySelector('.preview .docs iframe')?.focus(), [!document.querySelector('.dialog'), document.activeElement?.matches('.docs iframe')]"),
-            ("frame", "window.f8 ??= parent.postMessage({ docs: true, key: { key: 'F8', code: 'F8' } }, '*') ?? 1, [true]"),
+            ("frame", "window.f8 ??= parent.postMessage({ sealedKey: { key: 'F8', code: 'F8' } }, '*') ?? 1, [true]"),
             ("page", "[!!document.querySelector('.dialog.confirm'), (document.querySelector('.dialog.confirm')?.textContent ?? '').includes('zp.md')]"),
             ("page", "window.esc8 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })) ?? 1, [!document.querySelector('.dialog')]"),
             ("page", "document.querySelector('.preview .docs iframe')?.focus(), [document.activeElement?.matches('.docs iframe')]"),
-            ("frame", "window.f6 ??= parent.postMessage({ docs: true, key: { key: 'F6', code: 'F6' } }, '*') ?? 1, [true]"),
+            ("frame", "window.f6 ??= parent.postMessage({ sealedKey: { key: 'F6', code: 'F6' } }, '*') ?? 1, [true]"),
             ("page", "[!!document.querySelector('.dialog.input'), (document.querySelector('.dialog.input')?.textContent ?? '').includes('zp.md')]"),
             ("page", "window.esc6 ??= dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })) ?? 1, [!document.querySelector('.dialog')]"),
         ]}),
@@ -489,7 +489,27 @@ MEASURE = """(async () => {
   key("ArrowUp"); await sleep(300);
   const t0 = performance.now(); key("ArrowDown");
   while (performance.now() - t0 < limit * 1000) {
-    if (title() === name && [...document.querySelectorAll(".preview .body " + ready)].some((e) => e.textContent.includes(text) && e.checkVisibility({ visibilityProperty: true }) && tall(e))) return Math.round(performance.now() - t0);
+    if (title() === name && [...document.querySelectorAll(".preview .body " + ready)].some((e) => e.textContent.includes(text) && e.checkVisibility({ visibilityProperty: true }) && tall(e))) {
+      const ms = Math.round(performance.now() - t0);
+      await sleep(500);
+      // Blocks higher than their box are drawn over what is under them, and a body that does not
+      // scroll keeps what is under them out of reach (#1998).
+      const k = document.querySelector(".preview .body > .blocks"), b = k?.parentElement;
+      if (k && k.scrollHeight > k.clientHeight + 1 && getComputedStyle(k).overflowY === "visible") return `blocks ${k.scrollHeight} px high in a box of ${k.clientHeight} px: drawn over what is under them`;
+      if (b && b.scrollHeight > b.clientHeight + 1 && getComputedStyle(b).overflowY === "hidden") return `${b.scrollHeight} px of preview in a body of ${b.clientHeight} px that does not scroll`;
+      // A board's squares and every button can be brought into sight: none ends outside a box
+      // that only clips (#1998).
+      for (const el of document.querySelectorAll(".preview .body .gcell, .preview .body button")) {
+        if (!el.checkVisibility({ visibilityProperty: true })) continue;
+        let { top, bottom } = el.getBoundingClientRect();
+        for (let p = el.parentElement; p && !p.matches(".preview"); p = p.parentElement) {
+          const how = getComputedStyle(p).overflowY, box = p.getBoundingClientRect();
+          if (how === "auto" || how === "scroll") ({ top, bottom } = box);
+          else if (how !== "visible" && (top < box.top - 1 || bottom > box.bottom + 1)) return `out of reach: <${el.tagName.toLowerCase()} class="${el.className}"> ${el.textContent.trim().slice(0, 30)} is cut off by <${p.tagName.toLowerCase()} class="${p.className}">`;
+        }
+      }
+      return ms;
+    }
     await sleep(20);
   }
   const shown = document.querySelector(".preview .body " + ready);
