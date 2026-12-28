@@ -151,6 +151,11 @@ nothing is read again for search by words.
 
 Their names are, so `budget.xlsx` finds the mail that had it attached. Their contents are not.
 
+#### Are the words of a picture in a mail found?
+
+Yes, those its sender wrote for it (its `alt`), in mails read since the update that brought this.
+A mail read before keeps the text it had until its file changes; nothing is read again.
+
 #### Does it read `.tex`, CSV and JSON?
 
 Yes, as plain text, like code and Markdown.
