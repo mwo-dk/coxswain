@@ -87,7 +87,7 @@ Every flag: [Command-line flags](command-line-flags.md#the-terminal-app-coxswain
 | Feature | Why the terminal app lacks it |
 |---|---|
 | [The preview pane](../previews/README.md) | No pane beside the panels. **F3** shows the file full screen instead: a picture, an old picture or a GPX map drawn with kitty's or sixel pictures where the terminal shows them (in half blocks elsewhere), other files in the built-in viewer |
-| [Tabs, back and forward](../panels/tabs-and-panes.md), one pane or two | NC's two fixed panels are the terminal app's layout; **Ctrl+O** is taken by the command output |
+| One pane instead of two ([Tabs and panes](../panels/tabs-and-panes.md)) | NC's two panels are the terminal app's layout; **Ctrl+O** is taken by the command output. Tabs and back and forward are in both apps |
 | [Columns and thumbnails views](../panels/views.md), the columns menu | Miller columns and thumbnails need more room and pictures than a terminal has |
 | [The sidebar](../organise/sidebar.md), [favourites](../organise/favourites.md), [colour tags](../organise/tags.md), [folder notes](../organise/notes.md) | They need a side pane and editing widgets the panels do not have room for. They are kept in `state.json`, which both apps share, so they are there when you open the desktop app |
 | [The clipboard](../files/clipboard.md) (**Ctrl+C**, **Ctrl+X**, **Ctrl+V**) and dragging files out ([Drag and drop](../files/drag-and-drop.md)) | A terminal has no file clipboard or drag source; **Ctrl+C** belongs to the terminal. Files dropped on the terminal are taken: *Copy here* or *Move here* ([In the terminal app](../files/drag-and-drop.md#in-the-terminal-app)) |

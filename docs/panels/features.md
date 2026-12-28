@@ -88,7 +88,7 @@ questions.
 |---|---|---|
 | Where | *Try it* under the feature's line: click it to fold the steps out; *Full guide (English)* under the last step opens the page | *Try it* and the numbered steps under the feature's line; **Enter** opens the page |
 
-A step that only the desktop app has says so (the preview pane, tabs), with the terminal
+A step that only the desktop app has says so (the preview pane, the sidebar), with the terminal
 app's way beside it where there is one. A feature that needs something installed (a container
 tool, GDAL, KiCad, a model) says so in its first step. In the terminal
 app the tour comes after the feature's questions.
