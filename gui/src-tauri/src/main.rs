@@ -3924,7 +3924,7 @@ mod tests {
         // Words, settings and texts built in or already loaded.
         "inside_forget", "chess_looks", "chess_memory", "action_menu", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
         "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",
-        "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull",
+        "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull", "web_link",
         // The window and its views: they need the main thread.
         "quit_asking", "quit_cancelled", "set_title", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop",
         // The sealed-view check (`COXSWAIN_SEALED_CHECK`), never in a user's run.

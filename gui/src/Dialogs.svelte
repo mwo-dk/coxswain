@@ -202,7 +202,8 @@
   /** A link in an answer: its address shown whole first, as in the previews. */
   async function askLink(m, href) {
     const w = await webLink(href).catch(() => null);
-    if (w) ui.modal = { kind: "confirm", title: t("preview.open_in_browser"), text: "", link: w, ok: t("action.open"), safe: true, back: m, run: () => invoke("open_path", { path: w.href }).catch((e) => (ui.status = String(e))) };
+    // Not over a box closed or replaced while core was asked.
+    if (w && ui.modal === m) ui.modal = { kind: "confirm", title: t("preview.open_in_browser"), text: "", link: w, ok: t("action.open"), safe: true, back: m, run: () => invoke("open_path", { path: w.href }).catch((e) => (ui.status = String(e))) };
   }
   /** An answer as the model wrote it, formulas as LaTeX. */
   const copyAnswer = (c) => invoke("copy_text", { text: c.a }).then(() => (ui.status = t("common.copied")), (e) => (ui.status = String(e)));

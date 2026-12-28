@@ -48,6 +48,7 @@
     if (root?.contains(document.activeElement)) tick().then(() => root?.querySelector(".link-ask[role=dialog] .primary")?.focus());
   }
   onDestroy(() => clearTimeout(armWait));
+  let linksAsked = 0;
   function linkDone(open) {
     if (open && link) invoke("open_path", { path: link.href });
     link = null;
@@ -160,9 +161,12 @@
       return send({ pick: [block, target] });
     },
     async follow(l) {
+      const asked = ++linksAsked;
       // A link that cannot be shown safely (a user name before the host, too long) is refused, and says so.
       if (isWeb(l)) {
         const w = await webLink(l).catch(() => null);
+        // A later link, or the preview gone, while core was asked: drop this one.
+        if (gone || asked !== linksAsked) return;
         if (w) askLink(w);
         else said = t("preview.link_refused");
       }

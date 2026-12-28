@@ -64,6 +64,12 @@ pub fn opener() -> Option<PathBuf> {
     program("termux-open")
 }
 
+/// `termux-open-url` for a web or mail link: `termux-open` would open a file of the same name.
+pub fn url_opener(target: &std::path::Path) -> Option<PathBuf> {
+    target.to_str().filter(|t| crate::preview::weblink::is_web(t))?;
+    program("termux-open-url")
+}
+
 /// `text` on Android's clipboard. False when Termux:API is not there to do it.
 pub fn copy(text: &str) -> bool {
     use std::io::Write;
