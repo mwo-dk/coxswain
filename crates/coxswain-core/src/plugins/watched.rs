@@ -6,11 +6,12 @@
 //! **FreeBSD.** Capability mode allows `shm_open(SHM_ANON)`. Such memory counts against
 //! `RLIMIT_AS` only while it is mapped, and a program may write it through its handle, or through
 //! a map it then takes away but for one page, or send the handle to itself over a socket pair and
-//! close it. So a sandboxed program may keep none: not a handle, not a map, and no socket pair
-//! that has something unread, or whose other end is gone (what is unread then is not told), at
-//! two looks in a row. What it frees before the next look goes unseen. A program may also keep
-//! others from looking at it (`procctl`, `PROC_TRACE_CTL`), so one that runs and cannot be looked
-//! at, at two looks in a row, is stopped as well.
+//! close it, where no list shows it. So a sandboxed program may keep none: not a handle, not a map;
+//! nor, at two looks in a row, a Unix socket (what waits in one is not told in full), or being
+//! kept from sight (`procctl`, `PROC_TRACE_CTL`; or more maps and handles than `LIST` holds). A
+//! look is no snapshot, so it reads the handles before the maps and after; what a program frees
+//! before the next look goes unseen, and so does, before FreeBSD 15, a private copy over shared
+//! memory while all its pages are swapped out.
 //!
 //! **OpenBSD.** A private map of a file is not counted as data when it is made writable later,
 //! so its pages, once written, are private memory `RLIMIT_DATA` does not hold.
@@ -31,10 +32,9 @@ pub(super) struct Watched {
     resting: Option<Duration>,
     /// The processor time it took while no call ran, since the user's last input.
     idle: Duration,
-    /// The last look saw a socket that may hold memory (FreeBSD).
-    socket: bool,
-    /// The last look was refused (FreeBSD, OpenBSD).
-    unread: bool,
+    /// The last look could not tell all it holds (`Held::doubt`). One flag for every reason, so
+    /// a program cannot go from one to the other between looks.
+    doubt: bool,
     /// When it looked last at more than the processor time.
     looked: Option<Instant>,
 }
@@ -52,11 +52,11 @@ struct Held {
     threads: Option<u64>,
     /// Resident memory, where the watch has to hold it (OpenBSD).
     memory: Option<u64>,
-    /// It keeps shared memory, or a socket that may (FreeBSD).
+    /// It keeps shared memory (FreeBSD).
     shared: bool,
-    socket: bool,
-    /// It runs, and the system does not say what it holds (FreeBSD, OpenBSD).
-    unread: bool,
+    /// It may hold more than was told: a socket (FreeBSD), or it runs and the system does not
+    /// say (FreeBSD, OpenBSD).
+    doubt: bool,
 }
 
 impl Watched {
@@ -88,10 +88,9 @@ impl Watched {
 
     /// Whether it holds more than it may.
     fn holds(&mut self, h: Held) -> bool {
-        let socket = std::mem::replace(&mut self.socket, h.socket) && h.socket;
         // Two in a row: one that is just ending is not told either.
-        let unread = std::mem::replace(&mut self.unread, h.unread) && h.unread;
-        h.shared || socket || unread || h.threads.is_some_and(|n| n > THREADS) || h.memory.is_some_and(|m| m > super::program::MEMORY)
+        let doubt = std::mem::replace(&mut self.doubt, h.doubt) && h.doubt;
+        h.shared || doubt || h.threads.is_some_and(|n| n > THREADS) || h.memory.is_some_and(|m| m > super::program::MEMORY)
     }
 }
 
@@ -151,21 +150,23 @@ fn held(_: &Mutex<super::program::Child>, pid: u32) -> Held {
 #[cfg(target_os = "freebsd")]
 fn held(child: &Mutex<super::program::Child>, pid: u32) -> Held {
     let ask = |what| sysctl(&[libc::CTL_KERN, libc::KERN_PROC, what, pid as libc::c_int]);
-    // Both lists of one that runs have something in them: its code, and its pipes.
-    let (Some(maps), Some(files)) = (ask(libc::KERN_PROC_VMMAP).filter(|m| !m.is_empty()), ask(libc::KERN_PROC_FILEDESC).filter(|f| !f.is_empty())) else {
-        return Held { unread: runs(child), ..Held::default() };
+    // Each list of one that runs has something in it: its pipes, its code.
+    let lists = [libc::KERN_PROC_FILEDESC, libc::KERN_PROC_VMMAP, libc::KERN_PROC_FILEDESC].map(|what| ask(what).filter(|l| !l.is_empty()));
+    let [Some(before), Some(maps), Some(after)] = &lists else {
+        return Held { doubt: runs(child), ..Held::default() };
     };
+    let handles = || freebsd::records(before).chain(freebsd::records(after));
     Held {
         threads: process(pid).map(|p| p.ki_numthreads.max(0) as u64),
-        shared: freebsd::records(&maps).any(freebsd::shared_map) || freebsd::records(&files).any(|f| freebsd::int(f, 4) == libc::KF_TYPE_SHM),
-        socket: freebsd::records(&files).any(freebsd::full_socket),
+        shared: freebsd::records(maps).any(freebsd::shared_map) || handles().any(|f| freebsd::int(f, 4) == libc::KF_TYPE_SHM),
+        doubt: handles().any(freebsd::unix_socket),
         ..Held::default()
     }
 }
 
 #[cfg(target_os = "openbsd")]
 fn held(child: &Mutex<super::program::Child>, pid: u32) -> Held {
-    let Some((p, threads)) = process(pid) else { return Held { unread: runs(child), ..Held::default() } };
+    let Some((p, threads)) = process(pid) else { return Held { doubt: runs(child), ..Held::default() } };
     // SAFETY: a plain call.
     let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096);
     Held { threads: Some(threads), memory: Some(p.p_vm_rssize.max(0) as u64 * page), ..Held::default() }
@@ -206,19 +207,18 @@ fn runs(child: &Mutex<super::program::Child>) -> bool {
     !matches!(child.lock().unwrap_or_else(|e| e.into_inner()).try_wait(), Ok(Some(_)))
 }
 
-/// What `mib` names, as many bytes as the system gives.
+/// The longest list read of what a program holds: some 100,000 maps. A look must not cost more
+/// the more the program makes of them.
+#[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
+const LIST: usize = 16 << 20;
+
+/// What `mib` names, or None when the system refuses it, or it is longer than `LIST`.
 #[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
 fn sysctl(mib: &[libc::c_int]) -> Option<Vec<u8>> {
-    // The list may grow between the call that asks its size and the one that reads it.
-    for _ in 0..4 {
-        let mut len = 0usize;
-        // SAFETY: a name of our own and its length; no buffer: only the size is asked.
-        if unsafe { libc::sysctl(mib.as_ptr(), mib.len() as libc::c_uint, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 {
-            return None;
-        }
-        len += len / 4 + 4096;
-        let mut buf = vec![0u8; len];
-        // SAFETY: as above, with a buffer of the size given.
+    let mut size = 64 << 10;
+    while size <= LIST {
+        let (mut buf, mut len) = (vec![0u8; size], size);
+        // SAFETY: a name of our own and its length, and a buffer of the size given.
         if unsafe { libc::sysctl(mib.as_ptr(), mib.len() as libc::c_uint, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) } == 0 {
             buf.truncate(len);
             return Some(buf);
@@ -226,6 +226,7 @@ fn sysctl(mib: &[libc::c_int]) -> Option<Vec<u8>> {
         if std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOMEM) {
             return None;
         }
+        size *= 4;
     }
     None
 }
@@ -264,12 +265,12 @@ mod freebsd {
         flags & 0x180 != 0 || kind == SWAP && (object == 0 || resident > 0 && private == 0)
     }
 
-    /// Whether a `kinfo_file` is a Unix socket with something unread, or whose other end is
-    /// gone, when the system does not say what is unread.
-    pub(super) fn full_socket(f: &[u8]) -> bool {
+    /// Whether a `kinfo_file` is a Unix socket. What it says is unread in one leaves out a
+    /// handle sent with no data (FreeBSD 15), and all once the other end is gone.
+    pub(super) fn unix_socket(f: &[u8]) -> bool {
         const SOCKET: i32 = 2;
         const UNIX: i32 = 1;
-        int(f, 4) == SOCKET && int(f, 36) == UNIX && (long(f, 320) == 0 || int(f, 332) != 0)
+        int(f, 4) == SOCKET && int(f, 36) == UNIX
     }
 }
 
@@ -300,12 +301,9 @@ mod tests {
         assert!(holds(Held { shared: true, ..Held::default() }));
         assert!(!holds(Held { threads: Some(THREADS), ..Held::default() }) && holds(Held { threads: Some(THREADS + 1), ..Held::default() }));
         assert!(holds(Held { memory: Some(super::super::program::MEMORY + 1), ..Held::default() }));
-        // A socket with something unread is a moment's work, unless it is still so.
+        // A doubt is a moment's, unless it is still there.
         let mut w = Watched::default();
-        assert_eq!([true, false, true, true].map(|socket| w.holds(Held { socket, ..Held::default() })), [false, false, false, true]);
-        // The same for one that cannot be looked at.
-        let mut w = Watched::default();
-        assert_eq!([true, false, true, true].map(|unread| w.holds(Held { unread, ..Held::default() })), [false, false, false, true]);
+        assert_eq!([true, false, true, true].map(|doubt| w.holds(Held { doubt, ..Held::default() })), [false, false, false, true]);
     }
 
     #[test]

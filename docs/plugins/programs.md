@@ -59,7 +59,7 @@ On each of them the program:
   file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,
   `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
-  file's owner, `F_SETOWN`; on OpenBSD it may signal its process group, which is its own alone), no debugging, no reading their memory. But on macOS a sandboxed
+  file's owner, `F_SETOWN`; on OpenBSD it may signal its process group, which is its own alone, and write to the system's log), no debugging, no reading their memory. But on macOS a sandboxed
   program can still read the command lines and environment your other programs started with
   (`kern.procargs2`) and their details (`kern.proc`): macOS's sandbox does not keep it from
   them. So Coxswain keeps its own keys out of reach there:
@@ -181,7 +181,8 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
 - **If Coxswain ends first,** the program's stdin closes. A program should end when it reads
   the end of its input. On FreeBSD and Linux it is stopped then too (a parent-death signal),
   and on Windows by its job. On OpenBSD one in the sandbox that goes on all the same is ended by the
-  system after an hour of processor time.
+  system after an hour of processor time; until then only its private memory is limited, as nothing
+  watches it any more.
 - **A program that leaves a child of its own** holding its stdout or stdin open never holds a
   call up: each read and write waits until the call's deadline at most.
 
@@ -266,8 +267,8 @@ Unknown fields are ignored. A missing field, a wrong type or an unknown case bre
 | What one answer holds | 64 MiB and 1,000,000 strings once decoded, as for a WebAssembly plugin: each string counts its bytes and 24 more, each array or object 24, each number eight bytes (what a `u64` takes), but one byte in a list of bytes (`Tile`, `state`, `shares`), so a 32 MiB tile still fits; `proposed`'s bytes count eight each, within its 1 MiB | The same |
 | A request for a file | 4 KiB, its line | The same |
 | A read | 1 MiB | The session ends |
-| Memory | 1 GiB: the address space on FreeBSD; on OpenBSD private memory, and in the sandbox Coxswain also watches what it has in memory; private memory on Linux, with its main stack held to 8 MiB, and Coxswain also watches its anonymous memory, in memory or swapped out, its shared memory in memory, and its page tables (in the sandbox a shared anonymous map, and one that grows down as a stack, is refused outright); on macOS Coxswain watches its footprint, and on Windows it is a job's limit | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. Past what Coxswain watches, Coxswain stops it, between calls too: *the plugin ran out of memory* |
-| Shared memory (FreeBSD, in the sandbox) | None to keep: a `shm_open` or `memfd_create` object is memory no limit counts. Coxswain looks four times a second for a handle or a map of one, and for a socket pair that at two looks in a row has something unread or has lost its other end, as a handle may be on its way in it. A program that keeps Coxswain from looking (`procctl`, `PROC_TRACE_CTL`) is stopped too. A lock shared between processes cannot be made (one a user) | *the plugin ran out of memory* |
+| Memory | 1 GiB: the address space on FreeBSD; on OpenBSD private memory, and in the sandbox Coxswain also watches what it has in memory, the files it maps included, not what is swapped out; private memory on Linux, with its main stack held to 8 MiB, and Coxswain also watches its anonymous memory, in memory or swapped out, its shared memory in memory, and its page tables (in the sandbox a shared anonymous map, and one that grows down as a stack, is refused outright); on macOS Coxswain watches its footprint, and on Windows it is a job's limit | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. Past what Coxswain watches, Coxswain stops it, between calls too: *the plugin ran out of memory* |
+| Shared memory (FreeBSD, in the sandbox) | None to keep: a `shm_open` or `memfd_create` object is memory no limit counts. Coxswain looks four times a second for a handle or a map of one, and for a Unix socket held at two looks in a row, as a handle may be on its way in it: so no `socketpair` in the sandbox there, which some runtimes make for signals (Tokio with its `signal` feature). A program that keeps Coxswain from looking (`procctl`, `PROC_TRACE_CTL`) is stopped too. A lock shared between processes cannot be made (one a user) | *the plugin ran out of memory* |
 | Threads, in the sandbox | 512, on FreeBSD, OpenBSD, Linux and macOS: each holds memory of the system's and one of your tasks. Coxswain looks four times a second | The same |
 | Processor time between calls, in the sandbox | 10 seconds (five calls' worth), filled again by your keys, clicks and scrolls | *the plugin took too long* |
 | Open handles | 64 in the sandbox, on FreeBSD, OpenBSD, Linux and macOS: each pipe or socket holds memory of the system's that no memory limit counts. A trusted program keeps your limit | Opening one more fails |

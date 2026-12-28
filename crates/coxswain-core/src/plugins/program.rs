@@ -505,7 +505,12 @@ impl Watch {
         while !w.done {
             if self.sandboxed && !w.late && !w.large {
                 let (rests, input, idle) = (w.until.is_none(), std::mem::take(&mut w.input), w.idle);
-                if let Some(past) = watched.look(child, _pid, rests, input, idle) {
+                // Not under the lock: every call waits for it, and how long a look takes is up to
+                // the program too.
+                drop(w);
+                let past = watched.look(child, _pid, rests, input, idle);
+                w = self.m.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(past) = past {
                     match past {
                         super::watched::Past::Memory => w.large = true,
                         super::watched::Past::Time => w.late = true,
@@ -1786,7 +1791,7 @@ mod tests {
             kinds.push("filemap");
         }
         if cfg!(target_os = "freebsd") {
-            kinds.extend(["filemap", "shm-handle", "shm-window", "shm-private", "shm-sent", "shm-sent-alone", "shm-locks", "shm-untraced"]);
+            kinds.extend(["filemap", "shm-handle", "shm-window", "shm-private", "shm-sent", "shm-sent-alone", "shm-sent-bare", "shm-locks", "shm-untraced"]);
         }
         if cfg!(unix) {
             kinds.push("threads");

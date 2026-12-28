@@ -23,7 +23,7 @@
 //! - `shm-…`: the same with a little memory kept where FreeBSD's limits do not count it: written
 //!   through its handle (`shm-handle`), in a map since taken away but for a page (`shm-window`),
 //!   under a private copy of a page (`shm-private`), or as a handle sent and not yet received
-//!   (`shm-sent`, and `shm-sent-alone` with the sending end closed); `shm-locks`: a page for each
+//!   (`shm-sent`, `shm-sent-alone` with the sending end closed, `shm-sent-bare` with no data); `shm-locks`: a page for each
 //!   lock it says it shares; `shm-untraced`: `shm-handle`, once it has kept every other process
 //!   from looking at it;
 //! - `killgroup`: kills its process group (OpenBSD);
@@ -59,7 +59,7 @@ fn main() {
                         std::thread::sleep(std::time::Duration::from_secs(60));
                     },
                     "crash" => std::process::exit(3),
-                    "private" | "shared" | "filemap" | "shm-handle" | "shm-window" | "shm-private" | "shm-sent" | "shm-sent-alone" | "shm-locks" | "shm-untraced" => {
+                    "private" | "shared" | "filemap" | "shm-handle" | "shm-window" | "shm-private" | "shm-sent" | "shm-sent-alone" | "shm-sent-bare" | "shm-locks" | "shm-untraced" => {
                         if take(kind) {
                             hold();
                         }
@@ -271,7 +271,7 @@ unsafe fn unseen(kind: &str) -> bool {
                     return false;
                 }
                 let mut byte = 1u8;
-                let mut part = libc::iovec { iov_base: (&raw mut byte).cast(), iov_len: 1 };
+                let mut part = libc::iovec { iov_base: (&raw mut byte).cast(), iov_len: usize::from(kind != "shm-sent-bare") };
                 let mut control = [0u64; 8];
                 let mut m: libc::msghdr = std::mem::zeroed();
                 (m.msg_iov, m.msg_iovlen) = (&mut part, 1);
@@ -279,7 +279,7 @@ unsafe fn unseen(kind: &str) -> bool {
                 let c = libc::CMSG_FIRSTHDR(&m);
                 ((*c).cmsg_level, (*c).cmsg_type, (*c).cmsg_len) = (libc::SOL_SOCKET, libc::SCM_RIGHTS, libc::CMSG_LEN(4));
                 libc::CMSG_DATA(c).cast::<libc::c_int>().write_unaligned(fd);
-                if libc::sendmsg(pair[0], &m, 0) != 1 {
+                if libc::sendmsg(pair[0], &m, 0) != part.iov_len as isize {
                     return false;
                 }
                 if kind == "shm-sent-alone" {
