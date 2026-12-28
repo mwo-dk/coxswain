@@ -39,6 +39,11 @@ These rules hold for every contributor and every Claude session in this reposito
   (`.github/unreleased.sh`), and `packaging/release-pr.py` refuses to bump past it (exit 3;
   `--unreleased-ok` skips it, the owner's decision only), so the Sunday release pull request
   waits for it.
+- **Image pins move weekly, by pull request.** `images-pin.yml` (Sundays 04:47 UTC) runs
+  `tools/images-pin.py` and opens or updates one pull request, branch `images-pin`, with the table
+  and its changelog row; it pushes with `RELEASE_PR_TOKEN` (which also needs the Workflows
+  permission, for pins in workflow files). Review it like any PR: when a moved pin was shipped as a
+  default, add its old pin to `EARLIER` in `images.rs` first.
 - **Nightly, every system** (`nightly.yml`, 02:17 UTC): when `master` changed since the last
   nightly run that passed (and its head is not a release, which tested everything), every
   system's workflow runs on it, so a fault no pull request caught shows up the next morning, and

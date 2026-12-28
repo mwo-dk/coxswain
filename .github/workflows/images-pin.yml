@@ -1,0 +1,85 @@
+name: Image pins
+
+# Sundays at 04:47 UTC, after the Saturday rebuilds of our own images: tools/images-pin.py asks
+# each registry which digest every pinned tag has now and writes the new ones (the preview
+# tools' defaults, packaging/images/*/Dockerfile, the images CI runs, the docs). When
+# anything moved, one pull request "Move the pinned images" on the branch images-pin holds the
+# table; a pull request still open from an earlier week is updated, not doubled. The pull
+# request carries its changelog.d/ row, so the Sunday release picks it up.
+#
+# The push and the pull request use RELEASE_PR_TOKEN, on that step only: a pull request made with
+# GITHUB_TOKEN starts no checks, so it could never merge. The token also needs the Workflows
+# permission (read and write): the script moves pins inside .github/workflows files too.
+# Nothing is pulled: the script reads digests from the registries' manifests.
+on:
+  schedule:
+    - cron: "47 4 * * 0" # Sundays, 04:47 UTC
+  workflow_dispatch: # by hand: the same, now
+  pull_request:
+    paths:
+      - .github/workflows/images-pin.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-pin
+  cancel-in-progress: false
+
+jobs:
+  pin:
+    runs-on: ubuntu-24.04
+    env:
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Move the pins
+        # --check on a pull request that changes this file: the registries are read, nothing is
+        # written or opened.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 tools/images-pin.py --check
+            exit 0
+          fi
+          python3 tools/images-pin.py > "$RUNNER_TEMP/table.md"
+          cat "$RUNNER_TEMP/table.md"
+          if git diff --quiet; then
+            echo "::notice title=Pins current::no tag has a new digest."
+          fi
+      - name: Open or update the pull request
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+        run: |
+          git diff --quiet && exit 0
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error title=RELEASE_PR_TOKEN is not set::Pins moved but no pull request can be opened that starts checks. Save a fine-grained token (Contents, Pull requests and Workflows: read and write) as the repository secret RELEASE_PR_TOKEN."
+            exit 1
+          fi
+          branch=images-pin
+          cat > "changelog.d/$branch.md" <<'ROW'
+          | **The container tools use newer builds of their images.** Each pinned image moved to the build its tag has now, so a new pull fetches the newer build; with *Keep images up to date* on, the old copy is removed after the next pull. Images already on disk are pulled again only when you update them. | [Containers](previews/containers.md) |
+          ROW
+          sed -i 's/^ *//' "changelog.d/$branch.md"
+          read -r id login < <(gh api user -q '"\(.id) \(.login)"')
+          git switch -qc "$branch"
+          git add -A
+          git -c user.name="$login" -c user.email="$id+$login@users.noreply.github.com" commit -qm "Move the pinned images to the builds their tags have now"
+          git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" "$branch"
+          {
+            echo "Made by \`images-pin.yml\` with \`tools/images-pin.py\`: each pinned image at the digest its tag has now."
+            echo
+            cat "$RUNNER_TEMP/table.md"
+            echo
+            echo "Check each image's release notes and the sizes in \`preview_tools::IMAGES\` before merging."
+          } > body.md
+          open=$(gh pr list -R "$REPO" --state open --head "$branch" --json number -q '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh pr edit -R "$REPO" "$open" --body-file body.md
+            echo "::notice title=Pull request updated::#$open"
+          else
+            url=$(gh pr create -R "$REPO" --head "$branch" --base master --title "Move the pinned images to the builds their tags have now" --body-file body.md)
+            echo "::notice title=Pull request opened::$url"
+          fi
