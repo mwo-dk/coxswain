@@ -1043,14 +1043,14 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt;
             let mode = |m| std::fs::set_permissions(d.join("sub"), std::fs::Permissions::from_mode(m)).unwrap();
-            mode(0);
-            let told = std::fs::read_dir(d.join("sub")).is_ok() || walk(std::slice::from_ref(&d), &AtomicBool::new(false)) .2.iter().any(|l| l.starts_with(&d.join("sub").display().to_string()));
+            mode(0o0);
+            let told = std::fs::read_dir(d.join("sub")).is_ok() || walk(std::slice::from_ref(&d), &AtomicBool::new(false)).2.iter().any(|l| l.starts_with(&d.join("sub").display().to_string()));
             mode(0o755);
             // Two that read the same once shown are two.
             let long = |c: &str| d.join("n".repeat(250)).join(c);
             let shut = |p: &Path| {
                 std::fs::create_dir_all(p).unwrap();
-                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0)).unwrap();
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o0)).unwrap();
                 std::fs::read_dir(p).is_err()
             };
             if shut(&long("a")) && shut(&long("b")) {

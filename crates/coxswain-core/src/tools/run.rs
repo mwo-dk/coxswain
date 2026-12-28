@@ -432,7 +432,7 @@ mod tests {
     /// that program is gone. `stop` is set when the PID is there.
     fn ends_what_it_started(name: &str, script: &str, stop: bool) -> End {
         let limit = || Instant::now() + crate::test_limit(Duration::from_secs(10));
-        let file = std::env::temp_dir().join(format!("coxswain-run-{name}-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("coxswain-run-group-{name}-{}", std::process::id()));
         let mut c = sh(script);
         c.arg(&file);
         let flag = Arc::new(AtomicBool::new(false));
