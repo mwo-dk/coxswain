@@ -155,5 +155,13 @@ only engine is a container whose image is not pulled yet: that never starts by i
 A conversion is stopped after the timeout. Large decks can take longer: raise *Timeout
 (seconds)* (10 to 3600) in *Settings → Previews*.
 
+#### Why does it say *This path cannot be passed on as it is*?
+
+The file's name, or a folder's above it, holds bytes that are not valid text (possible on Linux,
+the BSDs and illumos: a file from an old system, say). LibreOffice reads a path as text and would
+open another file, the one that is really called what the panel shows. Rename the file, or preview
+a copy. A cache folder with such a path is refused too, as LibreOffice would start without
+Coxswain's lock on macros and links.
+
 ---
 [← Previous: Run a page's own scripts](html-scripts.md) · [Next: Data →](data.md)
