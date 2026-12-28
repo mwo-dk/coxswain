@@ -11,6 +11,7 @@
   "other": "Move {n} copies ({size}) to the trash? At least one copy of each stays."
  },
  "dupes.confirm_title": "Move duplicates to the trash",
+ "dupes.in_bin": "Moved to the trash, but the copy that stays could not be found unchanged afterwards: put this one back from the trash. {why}",
  "dupes.mark_tip": "Mark to move to the trash",
  "dupes.trash_marked": "Move marked to trash",
  "dupes.trashed": {

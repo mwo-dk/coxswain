@@ -332,6 +332,26 @@ impl Record {
         self.sync = Some(u);
     }
 
+    /// `src` to the bin (`Kind::Trash`); `ready` is asked right before the move (`fs::trash_when`).
+    pub(crate) fn trash(&mut self, src: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+        let real = fs::symlink_metadata(src).is_ok();
+        let name = cfs::trash_when(src, password, ready)?.unwrap_or_default();
+        if real && trash_restores() {
+            self.done(src, Path::new(&name));
+        }
+        Ok(())
+    }
+
+    /// Undo the last item alone, at once, and forget it; whether it is back.
+    pub(crate) fn take_back(&mut self) -> bool {
+        let Some(item) = self.items.pop() else { return false };
+        let back = Record { items: vec![item.clone()], ..self.bare() }.undo(|_| {}).done == 1;
+        if !back {
+            self.items.push(item);
+        }
+        back
+    }
+
     /// The operation on `src`, as `fs` and `archive` do it (`dst`: where to, for a copy, a move
     /// or an extract), keeping what it left when that can be undone: not what went into or came
     /// out of an archive for a move, not what was merged into a folder that was there. Stopped
@@ -373,13 +393,7 @@ impl Record {
                 }
                 r?;
             }
-            Kind::Trash => {
-                let real = on_disk(src);
-                let name = cfs::trash_named(src, password)?.unwrap_or_default();
-                if real && trash_restores() {
-                    self.done(src, Path::new(&name));
-                }
-            }
+            Kind::Trash => self.trash(src, password, &|| Ok(()))?,
             Kind::Mkdir => {
                 // Each folder made, the outermost first, so undo removes the innermost first.
                 let mut made: Vec<PathBuf> = src
@@ -841,6 +855,17 @@ pub enum Op {
 }
 
 impl Op {
+    fn kind(self) -> Kind {
+        match self {
+            Op::Copy => Kind::Copy,
+            Op::Move => Kind::Move,
+            Op::Extract => Kind::Extract,
+            Op::Trash | Op::Forever => Kind::Trash,
+            Op::Mkdir => Kind::Mkdir,
+            Op::Pack { .. } => Kind::Pack,
+        }
+    }
+
     /// The folders an operation from `src` to `dst` changes the size of, to forget while it
     /// runs and measure again when it ends. A move, delete or new folder changes `src`; a
     /// copy, move or extract what is in `dst`, a pack `dst` itself.
@@ -924,7 +949,24 @@ pub fn run_counted(
     bytes: &Arc<Bytes>,
     at: impl FnMut(usize),
 ) -> Ran {
-    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(|| run_items(op, items, dst, password, at)))))
+    under(stop, bytes, || run_items(op, items, dst, password, at))
+}
+
+/// `run_counted` for an operation of its own on each item: `f`, which keeps what can be undone
+/// in the record it is given.
+pub(crate) fn run_each(
+    op: Op,
+    items: &[PathBuf],
+    stop: &Arc<AtomicBool>,
+    bytes: &Arc<Bytes>,
+    at: impl FnMut(usize),
+    f: impl FnMut(&mut Record, &Path) -> io::Result<()>,
+) -> Ran {
+    under(stop, bytes, || each(op, items, Record::new(op.kind()), at, f))
+}
+
+fn under<T>(stop: &Arc<AtomicBool>, bytes: &Arc<Bytes>, f: impl FnOnce() -> T) -> T {
+    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(f))))
 }
 
 pub use crate::stop::Bytes;
@@ -936,14 +978,7 @@ fn run_items(
     password: Option<&str>,
     mut at: impl FnMut(usize),
 ) -> Ran {
-    let mut rec = Record::new(match op {
-        Op::Copy => Kind::Copy,
-        Op::Move => Kind::Move,
-        Op::Extract => Kind::Extract,
-        Op::Trash | Op::Forever => Kind::Trash,
-        Op::Mkdir => Kind::Mkdir,
-        Op::Pack { .. } => Kind::Pack,
-    });
+    let mut rec = Record::new(op.kind());
     // Nothing is copied, moved, extracted, packed or made into the bin's panel: a real `@bin`
     // folder would hide the bin from then on.
     if !matches!(op, Op::Trash | Op::Forever) && crate::bin::inside(dst) {
@@ -992,16 +1027,28 @@ fn run_items(
             _ => Ran { failed, rec, stopped: None },
         };
     }
+    each(op, items, rec, at, |rec, p| match op {
+        Op::Forever => cfs::delete_locked(p, password),
+        _ => rec.run(p, dst, password),
+    })
+}
+
+/// `f` on every item in turn, `at(i)` before item `i`, until Stop.
+fn each(
+    op: Op,
+    items: &[PathBuf],
+    mut rec: Record,
+    mut at: impl FnMut(usize),
+    mut f: impl FnMut(&mut Record, &Path) -> io::Result<()>,
+) -> Ran {
+    let stopped = |done: usize| Some(stopped_line(op, done, items.len()));
+    let mut failed = vec![];
     for (i, p) in items.iter().enumerate() {
         if crate::stop::asked() {
             return Ran { stopped: stopped(i - failed.len()), failed, rec };
         }
         at(i);
-        let r = match op {
-            Op::Forever => cfs::delete_locked(p, password),
-            _ => rec.run(p, dst, password),
-        };
-        match r {
+        match f(&mut rec, p) {
             Err(e) if crate::stop::is(&e) => {
                 return Ran { stopped: stopped(i - failed.len()), failed, rec };
             }
