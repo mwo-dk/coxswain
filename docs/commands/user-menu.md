@@ -159,8 +159,8 @@ Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name
 quotes, has a `,` in it or is a number goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
 inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become another name. The
 terminal app shows the line with the names in. On the BSDs, illumos, Linux and macOS a name is
-handed to the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line,
-`"${COXSWAIN_0}"` in its place), so names with spaces, quotes or `$(…)` in them stay one word.
+handed to the shell as an argument, a value it only expands (the line starts with
+`COXSWAIN_0=${1}` and has `"${COXSWAIN_0}"` in the name's place), so names with spaces, quotes or `$(…)` in them stay one word.
 Inside your own `"…"` Coxswain closes them before the name and opens them again after it, so the name stays part of that word (`git commit -m "Update %f"`).
 
 **An entry hands the name to the program as one word, and a program that runs its arguments
