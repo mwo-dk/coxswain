@@ -1105,7 +1105,7 @@ pub fn pulled(cfg: &PreviewConfig, rt: &Path) -> Vec<String> {
 /// the `[preview.images]` key it was for). `superseded` replaces them, and Disk use lists them.
 pub const FORMER: &[(&str, &str)] = &[("docker.io/dstmodders/imagemagick:latest", "imagemagick")];
 
-/// Pins Coxswain shipped as a default and has since moved, pulled in Settings perhaps and never
+/// Pins that were a default and have since moved (`tools/images-pin.py` adds them), pulled in Settings perhaps and never
 /// run, so `images_used` does not name them: (the old pin, the `[preview.images]` key). Only
 /// digest pins are listed: a copy pulled by a bare tag alone is not looked for, as it may be the
 /// user's own pull. A copy of a pin carries the pin's own `name:tag` (Coxswain's name for it);

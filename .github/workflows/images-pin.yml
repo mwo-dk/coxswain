@@ -18,6 +18,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/images-pin.yml
+      - tools/images-pin.py
 
 permissions:
   contents: read
@@ -36,8 +37,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Move the pins
-        # --check on a pull request that changes this file: the registries are read, nothing is
-        # written or opened.
+        # --check on a pull request that changes this file or the script: the registries are read,
+        # nothing is written or opened. --verify stops the job, before the step with the token,
+        # when anything but digests changed.
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             python3 tools/images-pin.py --check
@@ -45,6 +47,7 @@ jobs:
           fi
           python3 tools/images-pin.py > "$RUNNER_TEMP/table.md"
           cat "$RUNNER_TEMP/table.md"
+          python3 tools/images-pin.py --verify
           if git diff --quiet; then
             echo "::notice title=Pins current::no tag has a new digest."
           fi
@@ -65,7 +68,8 @@ jobs:
           sed -i 's/^ *//' "changelog.d/$branch.md"
           read -r id login < <(gh api user -q '"\(.id) \(.login)"')
           git switch -qc "$branch"
-          git add -A
+          git add -u
+          git add "changelog.d/$branch.md"
           git -c user.name="$login" -c user.email="$id+$login@users.noreply.github.com" commit -qm "Move the pinned images to the builds their tags have now"
           git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" "$branch"
           {
@@ -75,7 +79,9 @@ jobs:
             echo
             echo "Check each image's release notes and the sizes in \`preview_tools::IMAGES\` before merging."
           } > body.md
-          open=$(gh pr list -R "$REPO" --state open --head "$branch" --json number -q '.[0].number // empty')
+          # Only a pull request from this repository's own branch: `gh pr list --head` would also
+          # find a fork's branch of the same name.
+          open=$(gh api "repos/$REPO/pulls?state=open&base=master&head=${REPO%%/*}:$branch" -q '[.[] | select(.head.repo.full_name == env.REPO)][0].number // empty')
           if [ -n "$open" ]; then
             gh pr edit -R "$REPO" "$open" --body-file body.md
             echo "::notice title=Pull request updated::#$open"
