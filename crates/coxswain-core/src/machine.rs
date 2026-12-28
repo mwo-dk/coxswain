@@ -1319,7 +1319,7 @@ mod tests {
 
     /// The bins' mount points hold `/` and every mount the sidebar shows (NetBSD's first count
     /// of them was 0, so no disk there had a bin of its own).
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris"))]
     #[test]
     fn mount_points_hold_the_root_and_every_mount() {
         // The sidebar's list (getmntinfo) first: a mount made between the two is in both.

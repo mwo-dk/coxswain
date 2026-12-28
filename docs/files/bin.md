@@ -73,8 +73,8 @@ All three ask first, naming how many items and their size, and say that it canno
 The status line then says *Restored 3 items*, *Deleted 2 items for good* or *The bin is empty*.
 What could not be done (a file in use, no permission) is listed in a dialog with its name.
 
-On the BSDs and Linux each of the three acts only on the bins its question counted: a network
-share that did not answer when you were asked is not emptied when it answers a moment later
+On the BSDs, illumos and Linux each of the three acts only on the bins its question counted: a
+network share that did not answer when you were asked is not emptied when it answers a moment later
 (the question names it), and a bin counted then that does not answer now, or is gone, is named
 in that dialog and left as it is ([below](#why-is-a-network-shares-bin-not-listed)).
 

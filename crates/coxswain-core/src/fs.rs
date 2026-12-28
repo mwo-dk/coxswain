@@ -2933,7 +2933,7 @@ pub(crate) struct NoWay {
 #[cfg(unix)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Why {
-    /// A link at its name.
+    /// A link at its name, or a name that is none of a folder in the one held (`..`, a NUL).
     Link,
     /// Something else there that is no folder.
     File,
@@ -2972,8 +2972,12 @@ impl Way {
         let no = |why, error| Err(NoWay { why, folder: folder.clone(), error });
         let c = match std::ffi::CString::new(name.as_bytes()) {
             Ok(c) => c,
-            Err(e) => return no(Why::Error, e.into()),
+            Err(e) => return no(Why::Link, e.into()),
         };
+        // One name in the folder held: `..` or `a/b` would lead out of it, or through a link.
+        if before.is_some() && (matches!(name.as_bytes(), b"" | b"." | b"..") || name.as_bytes().contains(&b'/')) {
+            return no(Why::Link, io::ErrorKind::InvalidInput.into());
+        }
         // Searched, not read: a folder the user may pass but not list (`-wx`) is on the way as
         // with a path. Elsewhere read, which such a folder refuses.
         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -5183,7 +5187,7 @@ mod tests {
         assert!(a.passes(uid) && !b.passes(uid));
         b.mode &= !0o022;
         assert!(b.passes(uid));
-        for (name, why) in [("link", Why::Link), ("file", Why::File), ("none", Why::Error)] {
+        for (name, why) in [("link", Why::Link), ("file", Why::File), ("none", Why::Error), ("..", Why::Link), ("../a", Why::Link), ("b\0", Why::Link)] {
             let no = a.into_folder(name.as_ref()).err().unwrap();
             assert_eq!((no.why, no.folder), (why, top.join("a").join(name)));
         }
