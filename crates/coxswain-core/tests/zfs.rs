@@ -4,6 +4,8 @@
 //! moved to another dataset. Needs root and ZFS, so it runs only when COXSWAIN_ZFS_E2E=1
 //! (the FreeBSD and illumos jobs in CI set it); otherwise it passes at once.
 
+#![cfg(unix)]
+
 use coxswain_core::{flags, fs as cfs, zfs};
 use std::path::{Path, PathBuf};
 use std::process::Command;
