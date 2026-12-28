@@ -78,7 +78,7 @@ The `×` at the top right (or **Esc**) closes the window; the `×` also stops a 
 | Where | Says |
 |---|---|
 | Before a scan | *Pick the folders to compare, then Scan. Nothing goes to the bin without asking.* where the results will be |
-| While scanning | `Comparing the first 16 KB · 1,204 of 3,310 · 64,856 files found · 1.9 GB read`, and a bar |
+| While scanning | `Comparing the first and last 16 KB · 1,204 of 3,310 · 64,856 files found · 1.9 GB read`, and a bar |
 | After it | `42 groups of duplicates · 3.1 GB could be freed · 64,856 files (30 GB) scanned in 1.0 s, 1.9 GB read` |
 | A folder group | A folder icon, `2 identical folders`, `1.2 GB each, 340 files`, `1.2 GB extra` |
 | A file group | `3 copies`, `4.1 MB each`, `8.2 MB extra` |
