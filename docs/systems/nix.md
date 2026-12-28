@@ -160,7 +160,8 @@ cache.nixos.org.
 
 The Mac app is a signed-ad-hoc `.app` bundle with its own Info.plist, folder-prompt texts and
 Metal for search by meaning; Nix would give a bare binary without those. Use the `.dmg` or
-`brew install --cask mwo-dk/coxswain/coxswain-gui`. The terminal app builds on both Macs.
+`brew install --cask mwo-dk/coxswain/coxswain-gui`. The terminal app builds with Nix on a Mac
+with Apple silicon; on an Intel Mac use `brew install mwo-dk/coxswain/coxswain`.
 
 #### The update notice says a new version is out, but `nix profile upgrade` changes nothing.
 
