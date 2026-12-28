@@ -425,6 +425,15 @@ fn page(page: &str, out: &mut Text, titled: bool) {
     }), out, titled, (usize::MAX, usize::MAX));
 }
 
+/// The text of HTML that is part of something else (the body of a mail), without its `<title>`.
+/// Mail programs write worse HTML than pages have: a quote that is never closed ends with its tag
+/// here, not with the text.
+pub(super) fn page_text(html: &str) -> String {
+    let mut out = Text::new();
+    scan(&mut Pieces { lenient: true, ..Pieces::of(html) }, &mut out, false);
+    out.end()
+}
+
 /// What a piece of a page that is longer than the room for it is gone through as, as it comes:
 /// a comment, a script or style that is left out up to its end, a title or text box whose text
 /// is its inside as written, a literal section, or a tag (pictures, in their attributes).
@@ -463,7 +472,7 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
                     None => (buf.len(), buf.len(), true),
                 },
                 Through::LeftOut(name) | Through::Written(name, _) => {
-                    let mut pieces = Pieces { page: &buf, at: 0, ended, wanted: false, begun: true };
+                    let mut pieces = Pieces { page: &buf, at: 0, ended, wanted: false, begun: true, lenient: false };
                     let at = pieces.leave_out(name).len();
                     match pieces.wanted {
                         false => (at, at, false),
@@ -486,7 +495,7 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
             }
             continue;
         }
-        let mut pieces = Pieces { page: &buf, at: 0, ended, wanted: false, begun };
+        let mut pieces = Pieces { page: &buf, at: 0, ended, wanted: false, begun, lenient: false };
         scan(&mut pieces, out, titled);
         let (at, wanted) = (pieces.at, pieces.wanted);
         if !wanted {
@@ -502,7 +511,7 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
                 buf.drain(..at + 9);
                 Through::Literal
             } else if rest.starts_with('<') {
-                let mut tag = Pieces { page: rest, at: 0, ended: true, wanted: false, begun: true };
+                let mut tag = Pieces { page: rest, at: 0, ended: true, wanted: false, begun: true, lenient: false };
                 match tag.next() {
                     Some(Piece::Open(name, _, false)) if tag.at < rest.len() && among(local(name), &LEFT_OUT) => {
                         let (name, past) = (name.to_string(), tag.at);
@@ -537,7 +546,7 @@ fn page_from(more: &mut Chapter, out: &mut Text, titled: bool, (window, cap): (u
                 {
                     cut = amp;
                 }
-                let mut text = Pieces { page: &buf[..cut], at, ended: true, wanted: false, begun };
+                let mut text = Pieces { page: &buf[..cut], at, ended: true, wanted: false, begun, lenient: false };
                 scan(&mut text, out, titled);
                 buf.drain(..cut);
                 begun = true;
@@ -602,7 +611,7 @@ fn scan(pieces: &mut Pieces, out: &mut Text, titled: bool) {
             // of their own. Only a letter alone is the first letter of a chapter, drawn large,
             // and the word goes on after it.
             Piece::Open(name, inside, _) if local(name).eq_ignore_ascii_case("img") => {
-                let says = attributes(inside, 0, "alt").2.unwrap_or_default();
+                let says = attributes(inside, 0, "alt", pieces.lenient).2.unwrap_or_default();
                 let between = if says.chars().count() == 1 { "" } else { " " };
                 out.push_str(between);
                 unescape(says, out);
@@ -659,6 +668,8 @@ struct Pieces<'a> {
     wanted: bool,
     /// Whether the page had more than blank space before `page`.
     begun: bool,
+    /// Whether a quote that is never closed ends where a value without quotes does.
+    lenient: bool,
 }
 
 impl<'a> Pieces<'a> {
@@ -669,6 +680,7 @@ impl<'a> Pieces<'a> {
             ended: true,
             wanted: false,
             begun: false,
+            lenient: false,
         }
     }
 
@@ -712,6 +724,7 @@ impl<'a> Pieces<'a> {
                 ended: self.ended,
                 wanted: false,
                 begun: true,
+                lenient: self.lenient,
             },
             None,
         );
@@ -794,7 +807,7 @@ impl<'a> Pieces<'a> {
                     .iter()
                     .position(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/'))
                     .map_or(bytes.len(), |at| name + at);
-                let (end, empty, _) = attributes(rest, named, "");
+                let (end, empty, _) = attributes(rest, named, "", self.lenient);
                 self.at += end;
                 let name = &rest[name..named];
                 return Some(if closing {
@@ -829,8 +842,10 @@ impl<'a> Pieces<'a> {
 /// Goes through the attributes of a tag, which begin at `at`, to the `>` that ends the tag:
 /// where the tag is over, whether it is also its own end, and the value of the attribute
 /// `wanted` as it is written, if the tag has it. A `>` inside quotes ends no tag, a quote
-/// begins a value only after a `=`, and a `/` at the end of an unquoted value is the value's.
-fn attributes<'a>(tag: &'a str, mut at: usize, wanted: &str) -> (usize, bool, Option<&'a str>) {
+/// begins a value only after a `=`, and a `/` at the end of an unquoted value is the value's. A
+/// quote that is never closed takes all that follows, or when `lenient` what a value without
+/// quotes does.
+fn attributes<'a>(tag: &'a str, mut at: usize, wanted: &str, lenient: bool) -> (usize, bool, Option<&'a str>) {
     let (bytes, mut found, mut empty) = (tag.as_bytes(), None, false);
     let blank = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_whitespace);
     while at < bytes.len() && bytes[at] != b'>' {
@@ -858,10 +873,18 @@ fn attributes<'a>(tag: &'a str, mut at: usize, wanted: &str) -> (usize, bool, Op
         let value = at;
         let value = match bytes.get(at) {
             Some(quote @ (b'"' | b'\'')) => {
-                let end = memchr::memchr(*quote, &bytes[at + 1..])
-                    .map_or(bytes.len(), |end| at + 1 + end);
-                at = (end + 1).min(bytes.len());
-                &tag[value + 1..end]
+                let closed = memchr::memchr(*quote, &bytes[at + 1..]).map(|end| at + 1 + end);
+                if lenient && closed.is_none() {
+                    at += 1;
+                    while at < bytes.len() && !blank(at) && bytes[at] != b'>' {
+                        at += 1;
+                    }
+                    &tag[value + 1..at]
+                } else {
+                    let end = closed.unwrap_or(bytes.len());
+                    at = (end + 1).min(bytes.len());
+                    &tag[value + 1..end]
+                }
             }
             _ => {
                 while at < bytes.len() && !blank(at) && bytes[at] != b'>' {
@@ -880,7 +903,7 @@ fn attributes<'a>(tag: &'a str, mut at: usize, wanted: &str) -> (usize, bool, Op
 /// The value of an attribute of a tag, from the tag's inside.
 fn attribute(inside: &str, name: &str) -> Option<String> {
     let mut value = String::new();
-    unescape_into(attributes(inside, 0, name).2?, &mut value);
+    unescape_into(attributes(inside, 0, name, false).2?, &mut value);
     Some(value)
 }
 

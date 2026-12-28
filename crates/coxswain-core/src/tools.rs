@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+mod run;
+pub use run::{End, Finished, Run};
+pub(crate) use run::shown_lines;
+
 /// Where installers put these outside PATH.
 fn extra_paths(program: &str) -> Vec<PathBuf> {
     let v: &[&str] = match program {
@@ -1030,6 +1034,14 @@ pub fn own_group(c: &mut Command) -> &mut Command {
     c
 }
 
+/// `path` behind `before` as one argument (`file:/a/b.mkv`, `-outdir=/tmp/x`), byte for byte: made
+/// into text on the way, a name that is no valid text would be the name of another file.
+pub(crate) fn with_path(before: &str, path: &Path) -> std::ffi::OsString {
+    let mut a = std::ffi::OsString::from(before);
+    a.push(path);
+    a
+}
+
 /// `child` and everything it started, ended, and reaped. On Unix the group is killed only when
 /// `child` leads it, which is a group `own_group` made; on Windows `taskkill /T` ends its tree.
 pub fn kill_tree(child: &mut Child) {
@@ -1108,17 +1120,6 @@ pub fn tail(mut r: impl Read) -> String {
     String::from_utf8_lossy(&keep[keep.len().saturating_sub(CAP)..]).into_owned()
 }
 
-/// What a program wrote, read to its end like `tail`; `None` when that was more than `max`
-/// bytes (the rest is read and thrown away) or the read failed, so a cut result is never taken
-/// for a whole one.
-pub fn capped(r: impl Read, max: u64) -> Option<Vec<u8>> {
-    let mut r = r.take(max.saturating_add(1));
-    let mut v = vec![];
-    let read = r.read_to_end(&mut v);
-    let _ = std::io::copy(&mut r.into_inner(), &mut std::io::sink());
-    (read.is_ok() && v.len() as u64 <= max).then_some(v)
-}
-
 /// `program` with `args` at the lowest priority, no input, its output kept up to `max` bytes;
 /// `None` when it fails or runs past `timeout`.
 pub fn output(
@@ -1139,38 +1140,18 @@ pub fn output(
 /// 64 KB of its complaints. Both are read while it runs, so a long output never fills a pipe
 /// and holds it up; whatever is past the limit is drained.
 pub fn capture(
-    mut c: Command,
+    c: Command,
     timeout: Duration,
     max: u64,
 ) -> std::io::Result<std::process::Output> {
-    fn drain(
-        pipe: Option<impl Read + Send + 'static>,
-        max: u64,
-    ) -> std::thread::JoinHandle<Vec<u8>> {
-        std::thread::spawn(move || {
-            let mut v = vec![];
-            if let Some(mut p) = pipe {
-                let _ = (&mut p).take(max).read_to_end(&mut v);
-                let _ = std::io::copy(&mut p, &mut std::io::sink());
-            }
-            v
-        })
+    let f = Run::new(c).keep(max).keep_err(64 << 10).within(timeout).run()?;
+    match f.end {
+        End::Exited(status) => Ok(std::process::Output { status, stdout: f.out, stderr: f.err }),
+        _ => {
+            note_too_long();
+            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "took too long"))
+        }
     }
-    own_group(&mut c)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = c.spawn()?;
-    let (out, err) = (
-        drain(child.stdout.take(), max),
-        drain(child.stderr.take(), 64 << 10),
-    );
-    let status = wait(&mut child, timeout)?;
-    Ok(std::process::Output {
-        status,
-        stdout: out.join().unwrap_or_default(),
-        stderr: err.join().unwrap_or_default(),
-    })
 }
 
 /// What a command the user ran printed (`run_stoppable`).
@@ -1507,13 +1488,6 @@ mod tests {
         let kept = tail(said.as_bytes());
         assert_eq!(kept.len(), 64 * 1024);
         assert!(kept.ends_with("the error\n"));
-    }
-
-    #[test]
-    fn capped_never_passes_a_cut_output() {
-        assert_eq!(capped(&b"12345"[..], 5).as_deref(), Some(&b"12345"[..]));
-        assert_eq!(capped(&b"123456"[..], 5), None);
-        assert_eq!(capped(&b""[..], 5).as_deref(), Some(&b""[..]));
     }
 
     #[test]
