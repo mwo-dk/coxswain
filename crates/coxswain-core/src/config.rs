@@ -3406,6 +3406,12 @@ mod tests {
         assert_eq!(made("type %f", "a,b".as_ref()).unwrap().cmd, "type \"%COXSWAIN_0%\"");
         assert_eq!(made("type %f>x", "2".as_ref()).unwrap().cmd, "type \"%COXSWAIN_0%\">x");
         assert_eq!(made("type %f", "ab.txt".as_ref()).unwrap().cmd, "type ab.txt");
+        // `＂` may reach a program without Unicode arguments as `"` (on the Western code page it does).
+        // SAFETY: takes nothing, returns a number.
+        if unsafe { windows_sys::Win32::Globalization::GetACP() } == 1252 {
+            assert!(made("tar czf x.tgz %s", "a＂ ＂--use-compress-program=calc".as_ref()).unwrap().ask);
+            assert!(!made("tar czf x.tgz %s", "æ b".as_ref()).unwrap().ask);
+        }
         let bad = std::ffi::OsString::from_wide(&[0x61, 0xd800]);
         assert_eq!(made("vim %f", bad.as_ref()).unwrap_err(), crate::t!("usermenu.bad_name"));
     }
