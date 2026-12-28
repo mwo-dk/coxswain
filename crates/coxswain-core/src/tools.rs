@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+mod run;
+pub use run::{End, Finished, Run};
+pub(crate) use run::shown_lines;
+
 /// Where installers put these outside PATH.
 fn extra_paths(program: &str) -> Vec<PathBuf> {
     let v: &[&str] = match program {
@@ -1049,6 +1053,14 @@ pub fn own_group(c: &mut Command) -> &mut Command {
     c
 }
 
+/// `path` behind `before` as one argument (`file:/a/b.mkv`, `-outdir=/tmp/x`), byte for byte: made
+/// into text on the way, a name that is no valid text would be the name of another file.
+pub(crate) fn with_path(before: &str, path: &Path) -> std::ffi::OsString {
+    let mut a = std::ffi::OsString::from(before);
+    a.push(path);
+    a
+}
+
 /// `child` and everything it started, ended, and reaped. On Unix the group is killed only when
 /// `child` leads it, which is a group `own_group` made; on Windows `taskkill /T` ends its tree.
 pub fn kill_tree(child: &mut Child) {
@@ -1127,17 +1139,6 @@ pub fn tail(mut r: impl Read) -> String {
     String::from_utf8_lossy(&keep[keep.len().saturating_sub(CAP)..]).into_owned()
 }
 
-/// What a program wrote, read to its end like `tail`; `None` when that was more than `max`
-/// bytes (the rest is read and thrown away) or the read failed, so a cut result is never taken
-/// for a whole one.
-pub fn capped(r: impl Read, max: u64) -> Option<Vec<u8>> {
-    let mut r = r.take(max.saturating_add(1));
-    let mut v = vec![];
-    let read = r.read_to_end(&mut v);
-    let _ = std::io::copy(&mut r.into_inner(), &mut std::io::sink());
-    (read.is_ok() && v.len() as u64 <= max).then_some(v)
-}
-
 /// `program` with `args` at the lowest priority, no input, its output kept up to `max` bytes;
 /// `None` when it fails or runs past `timeout`.
 pub fn output(
@@ -1158,38 +1159,18 @@ pub fn output(
 /// 64 KB of its complaints. Both are read while it runs, so a long output never fills a pipe
 /// and holds it up; whatever is past the limit is drained.
 pub fn capture(
-    mut c: Command,
+    c: Command,
     timeout: Duration,
     max: u64,
 ) -> std::io::Result<std::process::Output> {
-    fn drain(
-        pipe: Option<impl Read + Send + 'static>,
-        max: u64,
-    ) -> std::thread::JoinHandle<Vec<u8>> {
-        std::thread::spawn(move || {
-            let mut v = vec![];
-            if let Some(mut p) = pipe {
-                let _ = (&mut p).take(max).read_to_end(&mut v);
-                let _ = std::io::copy(&mut p, &mut std::io::sink());
-            }
-            v
-        })
+    let f = Run::new(c).keep(max).keep_err(64 << 10).within(timeout).run()?;
+    match f.end {
+        End::Exited(status) => Ok(std::process::Output { status, stdout: f.out, stderr: f.err }),
+        _ => {
+            note_too_long();
+            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "took too long"))
+        }
     }
-    own_group(&mut c)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = c.spawn()?;
-    let (out, err) = (
-        drain(child.stdout.take(), max),
-        drain(child.stderr.take(), 64 << 10),
-    );
-    let status = wait(&mut child, timeout)?;
-    Ok(std::process::Output {
-        status,
-        stdout: out.join().unwrap_or_default(),
-        stderr: err.join().unwrap_or_default(),
-    })
 }
 
 /// What a command the user ran printed (`run_stoppable`).
@@ -1210,9 +1191,9 @@ pub struct Ran {
 /// Run `c` in `dir` with no input, keeping what it prints up to `cap` bytes in all. Past `cap`
 /// it is ended (`cut`), and so it is when `stop` is set (`stopped`): only its own process, by
 /// its PID; what it started ends when it next writes to the pipes, which are closed then. What
-/// was printed until then is kept, also of a side whose pipe a program it started still holds.
-/// A command that prints for ever (`yes`) costs `cap` bytes; one that never ends (`tail -f`)
-/// lasts until it is stopped.
+/// was printed until then is kept, also what still sat in a pipe unread when it was ended, and
+/// also of a side whose pipe a program it started still holds. A command that prints for ever
+/// (`yes`) costs `cap` bytes; one that never ends (`tail -f`) lasts until it is stopped.
 pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::atomic::AtomicBool) -> std::io::Result<Ran> {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, mpsc};
@@ -1220,19 +1201,32 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
     // Both sides' bytes, appended as they come: taken as they are when it ends or is ended.
     let kept: Arc<Mutex<[Vec<u8>; 2]>> = Arc::default();
     let full = Arc::new(AtomicBool::new(false));
-    // Set when it is ended: a reader stops at its next read and closes its pipe.
+    // Set once it has ended or been ended: a reader takes what is still waiting in its pipe,
+    // without waiting for more, and closes it.
     let over = Arc::new(AtomicBool::new(false));
     let (done, finished) = mpsc::channel::<()>();
-    let read = |side: usize, pipe: Option<Box<dyn Read + Send>>| {
+    let pipes = [child.stdout.take().map(Pipe::new), child.stderr.take().map(Pipe::new)];
+    // Whether every reader takes what is left and stops: then they are waited for.
+    let drains = pipes.iter().flatten().all(|p| p.drains);
+    let read = |side: usize, pipe: Option<Pipe>| {
         let (kept, full, over, done) = (kept.clone(), full.clone(), over.clone(), done.clone());
         std::thread::spawn(move || {
             if let Some(mut p) = pipe {
                 let mut buf = vec![0u8; 64 << 10];
-                while !over.load(Ordering::Relaxed) {
+                loop {
+                    let draining = over.load(Ordering::SeqCst);
+                    if draining && !p.drains {
+                        break;
+                    }
+                    if !draining && !p.wait() {
+                        continue;
+                    }
                     let n = match p.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => n,
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        // Nothing waiting: after the end that is all there was.
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && !draining => continue,
                         Err(_) => break,
                     };
                     let mut k = kept.lock().unwrap_or_else(|e| e.into_inner());
@@ -1247,8 +1241,9 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
             let _ = done.send(());
         });
     };
-    read(0, child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    read(1, child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let [out, err] = pipes;
+    read(0, out);
+    read(1, err);
     drop(done);
     let mut ran = Ran::default();
     let (mut open, mut ended) = (2, None);
@@ -1275,14 +1270,74 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
             Err(mpsc::RecvTimeoutError::Disconnected) => open = 0,
         }
     }
-    over.store(true, Ordering::Relaxed);
     if ended.is_none() {
         let _ = child.kill();
         let _ = child.wait();
     }
+    over.store(true, Ordering::SeqCst);
+    // The readers take what is waiting and stop, never waiting on a pipe a program it started
+    // still holds; the cap bounds what one that still prints adds. Where a read cannot be made
+    // not to wait (Windows), what a reader has not taken yet is left.
+    if drains {
+        while open > 0 && finished.recv().is_ok() {
+            open -= 1;
+        }
+    }
+    // What was taken last can have reached the cap.
+    ran.cut |= full.load(Ordering::SeqCst);
     let [out, err] = std::mem::take(&mut *kept.lock().unwrap_or_else(|e| e.into_inner()));
     (ran.out, ran.err, ran.status) = (out, err, ended);
     Ok(ran)
+}
+
+/// One side of a command's output, for `run_stoppable`: on Unix its read end does not wait, so
+/// what is in it can be taken once the command is ended.
+struct Pipe {
+    read: Box<dyn Read + Send>,
+    #[cfg(unix)]
+    fd: std::os::fd::RawFd,
+    /// Its reads do not wait: what is left in it can be taken after the end.
+    drains: bool,
+}
+
+impl Pipe {
+    #[cfg(unix)]
+    fn new<P: Read + Send + std::os::fd::AsRawFd + 'static>(p: P) -> Pipe {
+        let fd = p.as_raw_fd();
+        // SAFETY: `fd` is the pipe's open read end, owned by `p`, which lives as long as this.
+        let drains = unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0
+        };
+        Pipe { read: Box::new(p), fd, drains }
+    }
+
+    #[cfg(not(unix))]
+    fn new<P: Read + Send + 'static>(p: P) -> Pipe {
+        Pipe { read: Box::new(p), drains: false }
+    }
+
+    /// Waits a little for bytes or the pipe's end: true when a read may find either.
+    #[cfg(unix)]
+    fn wait(&self) -> bool {
+        let mut fds = libc::pollfd { fd: self.fd, events: libc::POLLIN, revents: 0 };
+        // SAFETY: one valid `pollfd`, the pipe's open read end.
+        let n = unsafe { libc::poll(&mut fds, 1, 50) };
+        if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            // poll itself failed: read at the pace it would have waited, not in a busy loop.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        n != 0
+    }
+
+    #[cfg(not(unix))]
+    fn wait(&self) -> bool {
+        true
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.read.read(buf)
+    }
 }
 
 /// `program` at the lowest priority the platform offers.
@@ -1452,13 +1507,6 @@ mod tests {
         let kept = tail(said.as_bytes());
         assert_eq!(kept.len(), 64 * 1024);
         assert!(kept.ends_with("the error\n"));
-    }
-
-    #[test]
-    fn capped_never_passes_a_cut_output() {
-        assert_eq!(capped(&b"12345"[..], 5).as_deref(), Some(&b"12345"[..]));
-        assert_eq!(capped(&b"123456"[..], 5), None);
-        assert_eq!(capped(&b""[..], 5).as_deref(), Some(&b""[..]));
     }
 
     #[test]

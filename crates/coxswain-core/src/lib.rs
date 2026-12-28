@@ -103,6 +103,7 @@ pub mod neural;
 pub mod notices;
 pub(crate) mod secret_env;
 pub mod tips;
+pub mod panel_tabs;
 pub mod pick;
 pub mod pictures;
 pub mod pinned;
@@ -191,6 +192,7 @@ pub fn invisible(c: char) -> bool {
 /// path is hours. What must be quick by a smaller margin is proved without a clock: by counting
 /// the work, by the state the code is in, or against a good input timed on the same machine
 /// (`assert_costs_at_most`).
+#[cfg(any(test, feature = "test-helpers"))]
 #[doc(hidden)]
 pub fn test_limit(normal: std::time::Duration) -> std::time::Duration {
     let limit = if cfg!(debug_assertions) {
@@ -210,9 +212,11 @@ pub fn test_limit(normal: std::time::Duration) -> std::time::Duration {
 /// a deleted file); the copy stays. It lies in a folder made beside it for it alone (`create_dir` never
 /// takes one that is there, a planted link included), a hard link when the file system allows,
 /// else a copy; folder and file are removed on drop.
+#[cfg(any(test, feature = "test-helpers"))]
 #[doc(hidden)]
 pub struct TestProgram(std::path::PathBuf, std::path::PathBuf);
 
+#[cfg(any(test, feature = "test-helpers"))]
 impl TestProgram {
     pub fn new() -> Self {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -242,6 +246,7 @@ impl TestProgram {
     }
 }
 
+#[cfg(any(test, feature = "test-helpers"))]
 impl Drop for TestProgram {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -249,6 +254,7 @@ impl Drop for TestProgram {
 }
 
 /// Whether the tests run on a slow machine: `COXSWAIN_SLOW_CI=1`, or a BSD or illumos.
+#[cfg(any(test, feature = "test-helpers"))]
 pub(crate) fn slow_test_machine() -> bool {
     cfg!(any(
         target_os = "freebsd",
@@ -267,6 +273,7 @@ pub(crate) fn slow_test_machine() -> bool {
 /// least time of each is compared. Each should take some milliseconds at least, to be measured.
 /// `times` may be a fraction: the speed gate's tripwire allows a migrated preview 1.25 times the
 /// old one's (`tests/preview_speed.rs`).
+#[cfg(any(test, feature = "test-helpers"))]
 #[doc(hidden)]
 pub fn assert_costs_at_most(times: impl Into<f64>, mut good: impl FnMut(), mut bad: impl FnMut()) {
     let times = times.into();

@@ -143,7 +143,10 @@ pub fn pages(path: &Path, max: u64, f: &mut (dyn FnMut(&str) -> bool + Send)) ->
     quiet();
     // The virtual machines the tests run in are slow and busy: the tests' files get four times
     // as long there.
-    let slow = cfg!(test) && crate::slow_test_machine();
+    #[cfg(test)]
+    let slow = crate::slow_test_machine();
+    #[cfg(not(test))]
+    let slow = false;
     let until = super::now() + if slow { TIME * 4 } else { TIME };
     let reader = std::thread::Builder::new()
         .name(THREAD.into())

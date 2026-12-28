@@ -249,7 +249,7 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
     let mut list = target.clone().into_os_string();
     list.push(".sha256");
     let list = PathBuf::from(list);
-    let matches = fs::read_to_string(&list)
+    let matches = crate::fs::read_small(&list, checksum::MAX_LIST)
         .ok()
         .and_then(|text| checksum::parse(&text, &list).into_iter().find(|e| e.name == name && e.algo == Algo::Sha256))
         .map(|e| e.hash == hex(h));
