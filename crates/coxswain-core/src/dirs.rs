@@ -83,7 +83,7 @@ mod tests {
         let profile = crate::extract::installed::libreoffice_profile("test-home-profile");
         let tmp_url = crate::extract::installed::file_url(&tmp.to_string_lossy());
         assert!(
-            profile.as_ref().is_some_and(|p| p.starts_with(&tmp_url)),
+            profile.as_ref().is_ok_and(|p| p.starts_with(&tmp_url)),
             "{profile:?}"
         );
     }

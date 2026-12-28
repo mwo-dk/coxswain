@@ -463,7 +463,7 @@ pub(crate) fn graph_log(at: &At, max: usize) -> io::Result<(Vec<Commit>, bool)> 
     let spec = spec(at);
     // A file's history on its branch goes on past its renames, as `log` does; git rewrites no
     // parents then, so its commits are one line, as they are on that branch.
-    let follow = spec != "." && at.scope == Scope::Branch;
+    let follow = at.target != at.base && at.scope == Scope::Branch;
     if at.scope == Scope::Upstream && rev_oid(&at.base, "@{upstream}").is_none() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -473,7 +473,7 @@ pub(crate) fn graph_log(at: &At, max: usize) -> io::Result<(Vec<Commit>, bool)> 
     let mut c = git(&at.base);
     c.args(["log", "-z", GRAPH_FORMAT, "--date-order", "-n", &(max + 1).to_string()]);
     c.arg(if follow { "--follow" } else { "--parents" });
-    c.args(at.scope.revs()).args(["--", &spec]);
+    c.args(at.scope.revs()).arg("--").arg(spec);
     let mut out = vec![];
     let cut = records(c, 0, |rec| {
         out.extend(graph_commit(rec));
@@ -505,16 +505,10 @@ pub(crate) fn graph_log(at: &At, max: usize) -> io::Result<(Vec<Commit>, bool)> 
     Ok((out, more))
 }
 
-/// What git calls `target` from `base`: its name, or `.` for the folder itself.
-fn spec(at: &At) -> String {
-    if at.target == at.base {
-        ".".into()
-    } else {
-        at.target
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| ".".into())
-    }
+/// What git calls `target` from `base`: its name as it is on the disk, or `.` for the folder
+/// itself.
+fn spec(at: &At) -> &Path {
+    Path::new(at.target.file_name().filter(|_| at.target != at.base).unwrap_or(".".as_ref()))
 }
 
 /// One commit, by its id or name.
@@ -713,9 +707,9 @@ pub(crate) fn git_diff(base: &Path, rev: &str, inner: &str) -> io::Result<Vec<u8
     run(c)
 }
 
-pub(crate) fn git_read(base: &Path, rev: &str, inner: &str, max: usize) -> io::Result<(Vec<u8>, bool)> {
+pub(crate) fn git_read(base: &Path, rev: &str, inner: impl AsRef<Path>, max: usize) -> io::Result<(Vec<u8>, bool)> {
     let mut c = git(base);
-    c.args(["cat-file", "blob", &format!("{rev}:./{inner}")]);
+    c.args(["cat-file", "blob"]).arg(crate::tools::with_path(&format!("{rev}:./"), inner.as_ref()));
     read_out(c, max)
 }
 
@@ -1150,11 +1144,12 @@ static COMMITS: Keyed<Arc<Vec<Commit>>> = Mutex::new(None);
 /// column ask for the same, and for a file seldom changed git walks the whole history.
 fn commits_of(at: &At) -> io::Result<Arc<Vec<Commit>>> {
     let vcs = crate::vcs::of(&at.base);
-    let spec = format!("{:?} {}", at.scope, spec(at));
+    // (`{:?}`: two names that read the same as text are two.)
+    let key_spec = format!("{:?} {:?}", at.scope, spec(at));
     // Jujutsu's working-copy commit moves without HEAD moving: its list is not kept.
     let key = list_key(at)
         .filter(|_| vcs.name() == "git")
-        .map(|oid| (at.base.clone(), oid, spec));
+        .map(|oid| (at.base.clone(), oid, key_spec));
     if let Some(hit) = key
         .as_ref()
         .and_then(|k| COMMITS.lock().unwrap().as_ref()?.get(k).cloned())
@@ -1165,7 +1160,9 @@ fn commits_of(at: &At) -> io::Result<Arc<Vec<Commit>>> {
     let (commits, more) = if vcs.name() == "git" {
         graph_log(at, MAX_COMMITS)?
     } else {
-        vcs.log(&at.base, &self::spec(at), MAX_COMMITS)?
+        // The others are asked by a path below their root, as text.
+        crate::images::exact(&at.target).map_err(io::Error::other)?;
+        vcs.log(&at.base, spec(at).to_str().unwrap_or("."), MAX_COMMITS)?
     };
     let commits = Arc::new(commits);
     // `more` is also a walk stopped for time; a list cut at MAX_COMMITS stays cut, so it is kept.
