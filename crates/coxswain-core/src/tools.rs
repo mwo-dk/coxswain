@@ -1770,6 +1770,9 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
     // without waiting for more, and closes it.
     let over = Arc::new(AtomicBool::new(false));
     let (done, finished) = mpsc::channel::<()>();
+    let pipes = [child.stdout.take().map(Pipe::new), child.stderr.take().map(Pipe::new)];
+    // Whether every reader takes what is left and stops: then they are waited for.
+    let drains = pipes.iter().flatten().all(|p| p.drains);
     let read = |side: usize, pipe: Option<Pipe>| {
         let (kept, full, over, done) = (kept.clone(), full.clone(), over.clone(), done.clone());
         std::thread::spawn(move || {
@@ -1777,7 +1780,7 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
                 let mut buf = vec![0u8; 64 << 10];
                 loop {
                     let draining = over.load(Ordering::SeqCst);
-                    if draining && !Pipe::DRAINS {
+                    if draining && !p.drains {
                         break;
                     }
                     if !draining && !p.wait() {
@@ -1803,8 +1806,9 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
             let _ = done.send(());
         });
     };
-    read(0, child.stdout.take().map(Pipe::new));
-    read(1, child.stderr.take().map(Pipe::new));
+    let [out, err] = pipes;
+    read(0, out);
+    read(1, err);
     drop(done);
     let mut ran = Ran::default();
     let (mut open, mut ended) = (2, None);
@@ -1839,11 +1843,13 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
     // The readers take what is waiting and stop, never waiting on a pipe a program it started
     // still holds; the cap bounds what one that still prints adds. Where a read cannot be made
     // not to wait (Windows), what a reader has not taken yet is left.
-    if Pipe::DRAINS {
+    if drains {
         while open > 0 && finished.recv().is_ok() {
             open -= 1;
         }
     }
+    // What was taken last can have reached the cap.
+    ran.cut |= full.load(Ordering::SeqCst);
     let [out, err] = std::mem::take(&mut *kept.lock().unwrap_or_else(|e| e.into_inner()));
     (ran.out, ran.err, ran.status) = (out, err, ended);
     Ok(ran)
@@ -1851,35 +1857,42 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
 
 /// One side of a command's output, for `run_stoppable`: on Unix its read end does not wait, so
 /// what is in it can be taken once the command is ended.
-struct Pipe(Box<dyn Read + Send>, #[cfg(unix)] std::os::fd::RawFd);
+struct Pipe {
+    read: Box<dyn Read + Send>,
+    #[cfg(unix)]
+    fd: std::os::fd::RawFd,
+    /// Its reads do not wait: what is left in it can be taken after the end.
+    drains: bool,
+}
 
 impl Pipe {
-    const DRAINS: bool = cfg!(unix);
-
     #[cfg(unix)]
     fn new<P: Read + Send + std::os::fd::AsRawFd + 'static>(p: P) -> Pipe {
         let fd = p.as_raw_fd();
         // SAFETY: `fd` is the pipe's open read end, owned by `p`, which lives as long as this.
-        unsafe {
+        let drains = unsafe {
             let flags = libc::fcntl(fd, libc::F_GETFL);
-            if flags >= 0 {
-                libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
-            }
-        }
-        Pipe(Box::new(p), fd)
+            flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0
+        };
+        Pipe { read: Box::new(p), fd, drains }
     }
 
     #[cfg(not(unix))]
     fn new<P: Read + Send + 'static>(p: P) -> Pipe {
-        Pipe(Box::new(p))
+        Pipe { read: Box::new(p), drains: false }
     }
 
     /// Waits a little for bytes or the pipe's end: true when a read may find either.
     #[cfg(unix)]
     fn wait(&self) -> bool {
-        let mut fds = libc::pollfd { fd: self.1, events: libc::POLLIN, revents: 0 };
+        let mut fds = libc::pollfd { fd: self.fd, events: libc::POLLIN, revents: 0 };
         // SAFETY: one valid `pollfd`, the pipe's open read end.
-        unsafe { libc::poll(&mut fds, 1, 50) != 0 }
+        let n = unsafe { libc::poll(&mut fds, 1, 50) };
+        if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            // poll itself failed: read at the pace it would have waited, not in a busy loop.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        n != 0
     }
 
     #[cfg(not(unix))]
@@ -1888,7 +1901,7 @@ impl Pipe {
     }
 
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        self.0.read(buf)
+        self.read.read(buf)
     }
 }
 
