@@ -130,7 +130,9 @@ Reading every file on a large disk would take hours, so Coxswain only reads what
    (your home folder by default) that share a size, so a scan there reads nothing it already
    knows, not even the first 16 KB. Hashes of files that are gone or have changed are dropped at
    its next pass. It looks through all of them once after it starts, in small steps with rests
-   between, and then only at files of a size where one was added or changed.
+   between, and then only at files of a size where one was added or changed. It looks
+   through all of them again, ten minutes later at the earliest, after another program (this
+   finder, for one) wrote to the store.
 
 **Files only in the cloud are never read.** A file that OneDrive, Dropbox, Google Drive, Proton
 Drive or iCloud keeps online only would be downloaded by hashing it, so a scan leaves it out: it is
