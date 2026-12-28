@@ -99,7 +99,8 @@ meanwhile, each name is a file of its own). A
 folder that you may not write (`555`, a read-only checkout) is opened for the move and has its
 own permissions again on the other disk, or where it was when the move fails or is stopped; one
 with an ACL on FreeBSD, NetBSD, illumos or an NFSv4 server is not opened, as that could drop the
-ACL, so its files stay unless you may write there without it (as root): `chmod u+w` it first. When
+ACL, so the move is refused unless you may write there without it (as root); a `chmod u+w` of your
+own before the move may drop the ACL too. When
 a copy's ACL was set in part and cannot be taken off again, the move fails and the original stays. A
 folder the move made on the other disk is yours alone (`700`) while its files go in, and stays
 so when the move fails or is stopped, so undo can empty and remove it; it gets its original's

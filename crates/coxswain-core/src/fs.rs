@@ -2416,7 +2416,7 @@ fn has_acl(from: &fs::File) -> bool {
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
-        if HeldAcl::read(from).is_ok_and(|a| a.has_default()) {
+        if from.metadata().is_ok_and(|m| m.is_dir()) && HeldAcl::read(from).is_ok_and(|a| a.has_default()) {
             return true;
         }
         acl_fd(std::os::fd::AsRawFd::as_raw_fd(from))
