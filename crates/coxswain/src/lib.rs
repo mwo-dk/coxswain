@@ -4457,15 +4457,15 @@ impl App {
     /// The bin in panel `side`; on a Mac without Full Disk Access, in Finder (the notice says
     /// why).
     fn open_bin(&mut self, side: usize) {
-        let s = coxswain_core::bin::summary();
-        if !s.open {
+        // Whether it can be listed here, its folders not measured: that is for the sidebar's row.
+        if coxswain_core::bin::list().is_err() {
             self.status = Some(match coxswain_core::bin::run_finder(false) {
                 Ok(()) => t!("bin.in_finder"),
                 Err(e) => e,
             });
             return;
         }
-        self.cd(side, s.path);
+        self.cd(side, coxswain_core::bin::path().unwrap_or_default());
     }
 
     /// Restore, delete for good or empty the bin, asked first: how many, their size, and that
@@ -5919,7 +5919,7 @@ impl App {
         if self.watch_for.0 != dirs || self.watch_for.1 != roots {
             let mut want = dirs.clone();
             // A panel in the bin follows the bin's own folders.
-            let bin_dirs = if dirs.iter().any(|d| coxswain_core::bin::is_bin(d)) { coxswain_core::bin::summary().watch } else { vec![] };
+            let bin_dirs = if dirs.iter().any(|d| coxswain_core::bin::is_bin(d)) { coxswain_core::bin::watch() } else { vec![] };
             want.extend(bin_dirs.iter().cloned());
             // Jujutsu's operation heads change with every jj command.
             want.extend(roots.iter().flat_map(|r| [r.join(".git"), r.join(".hg/store"), r.join(".jj/repo/op_heads/heads")]).filter(|g| g.is_dir()));
