@@ -156,7 +156,7 @@ there is no file under the cursor or marked.* So `rm -rf %d/%f` on `..` never be
 
 Each is quoted for the shell when it needs it: `'it'\''s here.txt'` on the BSDs, illumos, Linux and macOS.
 Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name that needs
-quotes goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
+quotes, has a `,` in it or is a number goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
 inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become another name. The
 terminal app shows the line with the names in. On the BSDs, illumos, Linux and macOS a name is
 handed to the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line,
@@ -221,8 +221,8 @@ asks there:
 | Runs at once on Windows | Asks first on Windows |
 |---|---|
 | The programs and options of the table above with a name as a word of its own (`vim %f`, `tar czf x.tgz %s`, `python tool.py %f`), also `notepad %f`, `type %f` and `certutil -hashfile %f SHA256` | A name given to any other program: `powershell -Command … %f`, `cmd /c … %f`, `start "" %f`, `call`, `copy`, a shell (`bash x.sh %f`) and a script by its path (`.\x.bat %f`), as a batch file puts a name into its lines as text |
-| Commands joined by `&`, `&&` or `\|\|`; `\` in a path (`tar -xf %f -C C:\out`) | Any `^`, `'`, `;` or `%%`, and any pipe (`echo %f \| sort`), whose sides `cmd.exe` reads a second time |
-| `%d`, which is `.` and so no name (`code %d`, `make -C %d`) | A name right after a `\` or next to a quote or another name (`D:\backup\%f`, `%f"x"`, `%f%f`), where the quotes around it may shift; a word that starts with `/` in a line with a name (`sort /r %f`); any pattern (`del *.tmp`) |
+| Commands joined by `&`, `&&` or `\|\|`; `\` in a path (`tar -xf %f -C C:\out`) | Any `^`, `'` or `;`, any `%` that is no placeholder (`%CD%`, the folder's name, or `%%`), and any pipe (`echo %f \| sort`), whose sides `cmd.exe` reads a second time |
+| `%d`, which is `.` and so no name (`code %d`, `make -C %d`) | A name right after a `\` or next to a quote or another name (`D:\backup\%f`, `%f"x"`, `%f%f`), where the quotes around it may shift; a word that starts with `/` in a line with a name (`sort /r %f`); any pattern (`del *.tmp`); and any entry on a file whose name has a character that an older program may be given as a plain one, such as the wide quote `＂` as `"` |
 
 **An entry trusts the folder it runs in, as running its command there by hand would.** The rules
 above cover the names Coxswain puts in for `%f`, `%d` and `%s`. They cannot cover what the shell

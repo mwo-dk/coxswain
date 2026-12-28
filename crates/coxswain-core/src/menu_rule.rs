@@ -35,7 +35,7 @@
 //! `%d` is `.`, no name. cmd.exe replaces a name's variable (`%COXSWAIN_0%`) before it splits
 //! the line, and each program splits its own words again by its quotes, so what may shift
 //! those quotes asks: a `\` before a name or a quote, a name next to a quote or another name.
-//! So do `^`, `'`, `%%` (`%%CD%%` is the folder's name), a pipe (cmd.exe reads each side a
+//! So do `^`, `'`, any `%` that is no placeholder (`%CD%` is the folder's name), a pipe (cmd.exe reads each side a
 //! second time), every pattern, a `/` option beside a name, a shell, and a script by its path
 //! (a batch file puts a name into its lines as text).
 
@@ -142,7 +142,8 @@ fn lex(line: &str, windows: bool) -> Option<Vec<Command>> {
             let before = k.checked_sub(1).map(|b| chars[b]);
             match c {
                 '\'' | '^' | ';' => return None,
-                '%' if next == Some('%') => return None,
+                // A variable (`%CD%`), written with one `%` or with `%%`.
+                '%' if !placeholder(k) => return None,
                 // A pipe; `||` is read below.
                 '|' if next != Some('|') => return None,
                 '\\' if next == Some('"') || placeholder(k + 1) => return None,
@@ -444,6 +445,22 @@ pub fn shown(line: &crate::tools::Line) -> String {
     // (On Windows a `\` in a name is a folder's: only a `\u{` is doubled.)
     let own = |t: &str| invisible(&t.replace("\\u{", "\\\\u{"));
     line.shown_by(own, |v| if cfg!(windows) { own(v) } else { invisible(&v.replace('\\', "\\\\")) })
+}
+
+/// Whether a program without Unicode arguments may read `name` as other text: Windows gives it
+/// the nearest characters of the system's code page, so `＂` may come as `"` and end the quotes
+/// around the name, or `－` as an option's `-`.
+#[cfg(windows)]
+pub fn narrows(name: &str) -> bool {
+    use windows_sys::Win32::Globalization::{WideCharToMultiByte, CP_ACP};
+    name.chars().filter(|c| !c.is_ascii()).any(|c| {
+        let (mut wide, mut out) = ([0u16; 2], [0u8; 8]);
+        let wide = c.encode_utf16(&mut wide);
+        // SAFETY: both buffers are as long as given; the last two may be null.
+        let n = unsafe { WideCharToMultiByte(CP_ACP, 0, wide.as_ptr(), wide.len() as i32, out.as_mut_ptr(), out.len() as i32, std::ptr::null(), std::ptr::null_mut()) };
+        // (`?` stands for a character the code page has nothing near.)
+        n == 1 && out[0].is_ascii() && out[0] != b'?'
+    })
 }
 
 /// Words that make a command of their own: no name goes to a program after them.
@@ -1025,7 +1042,7 @@ mod tests {
             // The quotes around a name.
             "vim a\\%f", "vim \\%f", "vim \"a\\\" %f", "vim \"a\"\"b\" %f", "vim \"a\"%f", "vim %f\"a\"", "vim %f%f", "vim %f%s", "vim \"%f\"", "vim \\\"a %f", "vim 'a' %f",
             // cmd.exe's own signs, and a variable.
-            "vim ^%f", "echo %%PATH%% %f", "cd %%CD%%", "echo %f | sort", "dir | sort", "vim %f; x", "for %%i in (%s) do x", "if exist %f vim %f", "@vim %f",
+            "vim ^%f", "echo %%PATH%% %f", "cd %%CD%%", "cd %CD%", "explorer %CD%", "tar -czf %CD%.tgz %s", "echo %PATH% %f", "echo 100% & vim %f", "code \"%CD%\"", "echo %f | sort", "dir | sort", "vim %f; x", "for %%i in (%s) do x", "if exist %f vim %f", "@vim %f",
             // Options and programs with `/`, shells, scripts by path, patterns.
             "sort /o x %f", "x/vim %f", "./x.bat %f", ".\\x.bat %f", "~/x %f", "nice ./x %f", "bash x.sh %f", "sh x.sh %f", "nice bash x.sh %f", "vim *.txt", "vim ./*.txt",
             // After a name, and an unknown program.

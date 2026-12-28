@@ -1578,6 +1578,10 @@ impl UserCommand {
             return Err(crate::t!("usermenu.bad_name"));
         }
         let mut line = crate::tools::Line { ask: !crate::menu_rule::at_once(&self.command), ..Default::default() };
+        #[cfg(windows)]
+        {
+            line.ask |= file.into_iter().chain(selected.iter().map(PathBuf::as_path)).any(|p| crate::menu_rule::narrows(&p.to_string_lossy()));
+        }
         // Asked first: a name could be run as a program, so none is taken from PATH.
         let runs = line.ask;
         // The name as a word of its own (`vim %f`), and inside one (`small_%f`).
@@ -1609,7 +1613,7 @@ impl UserCommand {
         // be read on its own, so it keeps `./` there.
         let inside = |i: usize| {
             let head = &self.command[..i];
-            let word: String = head[head.rfind(|c: char| c.is_whitespace() || ";|&<>()".contains(c)).map_or(0, |k| k + 1)..].chars().filter(|c| !matches!(c, '"' | '\'')).collect();
+            let word: String = head.rsplit(|c: char| c.is_whitespace() || ";|&<>()".contains(c)).next().unwrap_or(head).chars().filter(|c| !matches!(c, '"' | '\'')).collect();
             !word.is_empty() && !word.starts_with(['-', '+']) && !word.contains(['=', ':'])
         };
         let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(&dir.to_string_lossy()) };
@@ -3091,6 +3095,8 @@ mod tests {
         // `.` and `source` look on PATH for a name without a `/` (#1871).
         assert_eq!(made(". %f", "x").unwrap().shown(), format!(". .{sep}x"));
         assert_eq!(made("source %f", "x").unwrap().shown(), format!("source .{sep}x"));
+        // A no-break space before the placeholder, as pasted from a page.
+        assert!(made("vim\u{a0}%f", "x").is_ok());
         // A plain name is a variable too: a `2` next to `>` is no file descriptor.
         assert!(made("sort %f>out", "2").unwrap().cmd.contains("\"${COXSWAIN_0}\">out"));
         assert_eq!(made("vim %f", "(x").unwrap().shown(), format!("vim './(x'"));
@@ -3396,6 +3402,10 @@ mod tests {
         assert!(line.ask);
         assert_eq!(crate::menu_rule::shown(&line), "powershell -Command Get-Item \".\\a;calc\"");
         assert!(!made("certutil -hashfile %f SHA256", "a b".as_ref()).unwrap().ask);
+        // cmd.exe would read `a,b` as two names, and `2` before a `>` as a descriptor.
+        assert_eq!(made("type %f", "a,b".as_ref()).unwrap().cmd, "type \"%COXSWAIN_0%\"");
+        assert_eq!(made("type %f>x", "2".as_ref()).unwrap().cmd, "type \"%COXSWAIN_0%\">x");
+        assert_eq!(made("type %f", "ab.txt".as_ref()).unwrap().cmd, "type ab.txt");
         let bad = std::ffi::OsString::from_wide(&[0x61, 0xd800]);
         assert_eq!(made("vim %f", bad.as_ref()).unwrap_err(), crate::t!("usermenu.bad_name"));
     }
