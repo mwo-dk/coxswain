@@ -288,6 +288,8 @@ pub(crate) fn footprint(pid: u32) -> Option<u64> {
 
 /// The processor time taken and the threads held by the program under the helper `pid`, and by
 /// what else it started, its watcher left out as in `footprint`.
+// `libc` would have its clock's names taken from another crate.
+#[allow(deprecated)]
 pub(crate) fn used(pid: u32) -> Option<(std::time::Duration, u64)> {
     let theirs = path_of(pid as libc::pid_t);
     let mut all = None;
@@ -302,10 +304,8 @@ pub(crate) fn used(pid: u32) -> Option<(std::time::Duration, u64)> {
     }
     let (cpu, threads): (u64, u64) = all?;
     // Its times are in the clock's ticks, 125/3 nanoseconds each on Apple silicon.
-    #[allow(deprecated)]
     let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
     // SAFETY: a struct of our own.
-    #[allow(deprecated)]
     unsafe {
         libc::mach_timebase_info(&mut base)
     };
