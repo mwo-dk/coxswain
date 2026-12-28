@@ -39,7 +39,7 @@ jobs:
       matrix:
         os: ${{ inputs.linux_only && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 150 # 110 min on Ubuntu with SQL (DuckDB) and no cached dependencies (#1563), +30% and a margin
+    timeout-minutes: 210 # green runs of 27-28 Dec took up to 126 min on Ubuntu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
