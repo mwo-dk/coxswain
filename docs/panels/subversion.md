@@ -12,7 +12,7 @@ their changes, read-only. **Alt+D** updates the working copy (`svn update`), onl
 changed here was changed on the server too ([Fetch and pull](fetch-and-pull.md)). Branches and commit stay with
 Subversion: **Alt+G** opens a terminal in the working copy for them. Both apps do this.
 
-![The desktop app (Cyber) in ~/projects/balloon, a Subversion working copy: src marked modified, TODO.txt unversioned, and at the right of the pane's footer the line svn r2 trunk with one modified and one unversioned file](../screenshots/svn-line.png)
+![The desktop app in ~/projects/balloon, a Subversion working copy: src marked modified, TODO.txt unversioned, and at the right of the pane's footer the line svn r2 trunk with one modified and one unversioned file](../screenshots/svn-line.png)
 
 ## Contents
 
@@ -63,7 +63,7 @@ a folder or `..` in a working copy first asks, once per server:
 | Desktop app | A dialog with **Read the history** and **Cancel**; **Enter** reads, **Esc** cancels |
 | Terminal app | The same text in a box; **Enter** or **Y** reads, **Esc** or **N** cancels |
 
-![The desktop app (Cyber) in ~/projects/balloon, a Subversion working copy, with the question Read the history from the server? over the panes: Subversion keeps this history on its server, file:///home/demo/repos/balloon, … Settings → Privacy and updates forgets it, and the buttons Read the history and Cancel](../screenshots/svn-ask.png)
+![The desktop app in ~/projects/balloon, a Subversion working copy, with the question Read the history from the server? over the panes: Subversion keeps this history on its server, file:///home/demo/repos/balloon, … Settings → Privacy and updates forgets it, and the buttons Read the history and Cancel](../screenshots/svn-ask.png)
 
 With yes, the pane shows the history as for git: one entry per revision, named `r1234` and the
 first line of its message, newest first, with its date in *Modified* and its author in *Last
@@ -106,7 +106,7 @@ when you look:
 | What the revision changed | **Diff** at the top of the preview pane | – | `svn diff --internal-diff -c` |
 | A copy out | **F5** on a file, a folder or a revision in the list, to the other pane | The same | `svn cat`, one file at a time |
 
-![The desktop app (Cyber) in balloon/@history/r4, with the badge commit r4 in the path bar: burner, envelope.txt and README.md as they were at that revision, envelope.txt under the cursor, and the preview pane on Diff showing what r4 changed in it: Envelope 2200 m3 became 2800 m3 and the line Colour: red and white was added](../screenshots/svn-revision.png)
+![The desktop app in balloon/@history/r4, with the badge commit r4 in the path bar: burner, envelope.txt and README.md as they were at that revision, envelope.txt under the cursor, and the preview pane on Diff showing what r4 changed in it: Envelope 2200 m3 became 2800 m3 and the line Colour: red and white was added](../screenshots/svn-revision.png)
 
 - **Where the folder was then:** a folder moved or renamed since is found where it was at that
   revision (`svn info -r`), within the same repository; for a revision from before the folder

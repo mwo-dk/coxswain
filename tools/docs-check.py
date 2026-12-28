@@ -347,7 +347,6 @@ NEEDS_HARDWARE = {
     "images-update-notice.png": "not a machine: an image with a newer build than the one pulled, which the sandbox cannot make",
     "images-update-notice-tui.png": "not a machine: an image with a newer build than the one pulled, which the sandbox cannot make",
     "tui-chess-pictures.png": "a terminal that draws sixel pictures (foot): the screenshot sandbox draws text only",
-    "previews-container-pull.png": "not a machine: a first pull of the LaTeX image in progress, which podman-relay.py never lets through",
 }
 
 

@@ -8,7 +8,7 @@ outline. *Export 3D model* writes the part as STL or 3MF next to the model, for 
 another CAD program. [OpenSCAD](https://openscad.org/) makes the part, as installed or from its
 container image. Both apps; the picture is the desktop app's.
 
-![The desktop app in the Cyber theme with engine-bell.scad under the cursor in Documents/Models: the preview shows the Rendered / Source switch, the engine buttons openscad and container, a yellow engine bell on its round mount with six bolt holes, seen from the front right and above, and under it the Export 3D model button](../screenshots/openscad-model.png)
+![The desktop app with engine-bell.scad under the cursor in Documents/Models: the preview shows the Rendered / Source switch, the Render with list on podman openscad, a yellow engine bell on its round mount with six bolt holes, seen from the front right and above, and under it the Export 3D model button](../screenshots/openscad-model.png)
 *An OpenSCAD model: the part OpenSCAD makes of it, drawn by Coxswain.*
 
 ## Contents

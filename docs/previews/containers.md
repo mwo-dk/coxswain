@@ -15,8 +15,7 @@ and 3MF, KiCad's shows and exports schematics and boards, Asciidoctor's builds
 and calibre's reads [e-books](ebooks.md). A container gets no network (only ClamAV's database update has it, and it sees nothing but
 the database) and sees your files read-only. Nothing is downloaded until you click.
 
-<!-- screenshot: previews-container-pull.png: flight7.tex with the Render with list (podman texlive:latest), Rendering with podman texlive:latest… and the pull's progress line with Stop, retaken on the preview blocks (needs podman and a first pull) -->
-![The desktop app in the Cyber theme: flight7.tex under the cursor in projects/paper, and the preview pane with the engine buttons podman texlive:latest (lit) and tectonic, and under them Rendering with podman texlive:latest… and Pulling docker.io/texlive/texlive:latest… with podman's progress line, the bar at the bottom of the pane running](../screenshots/previews-container-pull.png)
+![The desktop app: flight7.tex under the cursor in projects/paper, and the preview pane with the Render with list on podman texlive:latest, and under it Rendering with podman texlive:latest…, Pulling docker.io/texlive/texlive:latest… with podman's progress line and the Stop button](../screenshots/previews-container-pull.png)
 
 ## Contents
 

@@ -115,7 +115,7 @@ the runtime's own words under the image's line; in the terminal app **Delete** o
 them in the status line (the key line says *Delete: Details*; nothing is removed, as the image is
 not there).
 
-![Settings, Previews, Preview tools, desktop app: the LaTeX row with its image, Download failed: no network, the next job tries again after 19:15, the buttons Retry now, Remove and Details, and under them the runtime's own error](../screenshots/previews-pull-failed-gui.png)
+![Settings, Previews, Preview tools, desktop app: the LaTeX row with its image, Download failed: no network, the next job tries again after 15:06, the buttons Retry now, Remove and Details, and under them the runtime's own error](../screenshots/previews-pull-failed-gui.png)
 
 ![The terminal app's Settings, Previews: the LaTeX row under the cursor reads Download failed: no network, and the key line ends Delete: Details](../screenshots/previews-pull-failed-tui.png)
 
