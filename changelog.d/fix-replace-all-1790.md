@@ -1,0 +1,1 @@
+| **Replace all in the terminal app's editor no longer freezes on a long line.** Each line with hits is rebuilt once, so replacing the quotes of a 1 MB minified JSON on one line takes a moment instead of locking the app; undo and redo still take it back in one step. | [Editor](commands/editor.md#what-you-see) |

@@ -996,7 +996,9 @@ pub fn check(
 
 /// `check` on what the runtime `rt` has: the digest lookups are the only network use.
 pub fn check_now(cfg: &PreviewConfig, st: &AppState, rt: &Path) -> (BTreeMap<String, String>, bool) {
-    let pins: Vec<(String, String)> = superseded(cfg, st).into_iter().filter(|(old, new)| leaves(rt, old, new)).collect();
+    let pins = superseded(cfg, st);
+    let missing = missing(rt, &pins);
+    let pins: Vec<(String, String)> = pins.into_iter().filter(|(old, new)| !missing.contains(old) && leaves(rt, old, new)).collect();
     check(&pulled(cfg, rt), &pins, |i| local_digests(rt, i), remote_digest)
 }
 
@@ -1057,9 +1059,10 @@ pub fn apply(rt: &Path, image: &str, pins: &[(String, String)], pull: impl Fn(&s
         update(rt, image, || pull(image))?;
         return Ok(vec![]);
     }
+    let missing = missing(rt, pins);
     let mut gone = vec![];
     for (old, new) in mine {
-        if crate::tools::image_size(rt, old).is_some() {
+        if !missing.contains(old) && crate::tools::image_size(rt, old).is_some() {
             pull(new)?;
             // Not removed now (a container uses it): kept in mind for the next round.
             if drop_pin(rt, old, new).is_err() {
@@ -1114,7 +1117,7 @@ pub fn pulled(cfg: &PreviewConfig, rt: &Path) -> Vec<String> {
 /// the `[preview.images]` key it was for). `superseded` replaces them, and Disk use lists them.
 pub const FORMER: &[(&str, &str)] = &[("docker.io/dstmodders/imagemagick:latest", "imagemagick")];
 
-/// Pins Coxswain shipped as a default and has since moved, pulled in Settings perhaps and never
+/// Pins that were a default and have since moved (`tools/images-pin.py` adds them), pulled in Settings perhaps and never
 /// run, so `images_used` does not name them: (the old pin, the `[preview.images]` key). Only
 /// digest pins are listed: a copy pulled by a bare tag alone is not looked for, as it may be the
 /// user's own pull. A copy of a pin carries the pin's own `name:tag` (Coxswain's name for it);
@@ -1165,11 +1168,31 @@ pub fn superseded(cfg: &PreviewConfig, st: &AppState) -> Vec<(String, String)> {
 /// nothing is pulled for those. A pull that fails keeps the old copy for the next round, and so
 /// does a copy whose names cannot be read now (`unreadable`).
 pub fn move_pins(rt: &Path, pairs: &[(String, String)], pull: impl Fn(&str) -> Result<(), String>) -> Vec<String> {
+    let missing = missing(rt, pairs);
     pairs
         .iter()
-        .filter(|(old, new)| !unreadable(rt, old) && (!leaves(rt, old, new) || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok())))
+        .filter(|(old, new)| missing.contains(old) || !unreadable(rt, old) && (!leaves(rt, old, new) || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok())))
         .map(|(old, _)| old.clone())
         .collect()
+}
+
+/// The old pins of `pairs` (`superseded`) the runtime says it does not have, asked for together:
+/// `EARLIER` grows every week, and a call for each would hold Disk use and a round of updates
+/// up. A pin it says nothing certain about (a stuck runtime, no digest) is not among them.
+pub fn missing(rt: &Path, pairs: &[(String, String)]) -> std::collections::HashSet<String> {
+    let pinned: Vec<&String> = pairs.iter().map(|(old, _)| old).filter(|old| old.contains('@')).collect();
+    let mut gone = std::collections::HashSet::new();
+    // A hundred names keep the command line within what Windows takes.
+    for some in pinned.chunks(100) {
+        let mut c = crate::tools::command(rt);
+        c.args(["image", "inspect", "--format", "{{.Id}}"]).args(some);
+        let Ok(out) = crate::tools::capture_aside(c, crate::tools::ASK_RUNTIME, 64 << 10) else { continue };
+        let said = String::from_utf8_lossy(&out.stderr).to_lowercase();
+        // podman: `<name>@<digest>: image not known`; docker: `No such image: <name>@<digest>`.
+        let no: Vec<&str> = said.lines().filter(|l| l.contains("image not known") || l.contains("no such image")).collect();
+        gone.extend(some.iter().filter(|old| old.split_once('@').is_some_and(|(_, d)| no.iter().any(|l| l.contains(d)))).map(|old| old.to_string()));
+    }
+    gone
 }
 
 /// The id of the copy of `image` the runtime has.
@@ -1802,8 +1825,9 @@ def456 coxswain-media-20-500-1 exited
         let mut got = superseded(&cfg, &st);
         got.sort();
         let magick = cfg.images["imagemagick"].clone();
-        // The earlier pins (`EARLIER`) are always looked for too, like a former default.
-        let mut want: Vec<(String, String)> = EARLIER.iter().map(|(old, key)| (old.to_string(), cfg.images[*key].clone())).collect();
+        // The earlier pins (`EARLIER`) are always looked for too, like a former default; not
+        // PlantUML's, replaced above by an image of the user's own.
+        let mut want: Vec<(String, String)> = EARLIER.iter().filter(|(_, key)| *key != "plantuml").map(|(old, key)| (old.to_string(), cfg.images[*key].clone())).collect();
         want.extend([("docker.io/dstmodders/imagemagick:latest".into(), magick.clone()), (tag.clone(), latex.clone()), (format!("{tag}@sha256:old"), latex)]);
         want.sort();
         assert_eq!(
@@ -1893,6 +1917,25 @@ exec sleep 60
         assert_eq!(*pulled.borrow(), ["a:1@sha256:new", "b:1@sha256:new"], "nothing pulled for a copy not there");
         assert_eq!(done, ["a:1@sha256:old", "c:1@sha256:gone"], "a failed pull keeps the old copy");
         assert_eq!(std::fs::read_to_string(d.join("rm.log")).unwrap(), "a:1@sha256:old\n");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// The pins the runtime does not have are found in one call for all; one it has, one it
+    /// says nothing about and a name without a digest are not among them.
+    #[cfg(unix)]
+    #[test]
+    fn images_missing_pins_are_asked_for_together() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("coxswain-test-missing-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let rt = d.join("podman");
+        std::fs::write(&rt, format!("#!/bin/sh\necho call >> {}/calls\necho id\necho 'x/a@sha256:aa: image not known' >&2\necho 'Error: No such image: x/b:1@sha256:bb' >&2\necho 'x/d@sha256:dd: storage is locked' >&2\nexit 1\n", d.display())).unwrap();
+        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let pairs = ["x/a:1@sha256:aa", "x/b:1@sha256:bb", "x/c:1@sha256:cc", "x/d:1@sha256:dd", "x/a:1"].map(|o| (o.to_string(), "new".to_string()));
+        let mut got: Vec<String> = missing(&rt, &pairs).into_iter().collect();
+        got.sort();
+        assert_eq!(got, ["x/a:1@sha256:aa", "x/b:1@sha256:bb"]);
+        assert_eq!(std::fs::read_to_string(d.join("calls")).unwrap(), "call\n");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

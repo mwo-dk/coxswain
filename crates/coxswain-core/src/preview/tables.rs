@@ -135,8 +135,9 @@ impl std::fmt::Debug for Data {
     }
 }
 
-/// SQL over the file (#1563): a Parquet or CSV file is the view `data` of a DuckDB opened on it
-/// alone (`sql`). The answer is a tab of its own, kept in memory.
+/// SQL over the file (#1563, #1900): a Parquet or CSV file is the view `data` of a DuckDB opened
+/// on it alone, a workbook's sheets DuckDB tables (the first also `data`), a database queried by
+/// SQLite (`sql`). The answer is a tab of its own, kept in memory.
 struct Sql {
     path: PathBuf,
     format: crate::sql::Format,
@@ -183,7 +184,7 @@ pub struct Tables {
     lines: Option<Vec<String>>,
     text_hits: Vec<u64>,
     status: String,
-    /// SQL over a Parquet or CSV file, in a build that has it.
+    /// SQL over the file, in a build that runs it for its format.
     sql: Option<Sql>,
 }
 
@@ -497,13 +498,22 @@ impl Tables {
         let sql_format = match format {
             Format::Parquet => Some(crate::sql::Format::Parquet),
             Format::Csv => Some(crate::sql::Format::Csv),
-            _ => None,
+            Format::Sqlite => Some(crate::sql::Format::Sqlite),
+            // Its header as the preview's choice is when the query runs (`event`).
+            Format::Workbook => Some(crate::sql::Format::Workbook { header: true }),
+            Format::Dbf => None,
         };
-        if sql_format.is_some() && !crate::sql::BUILT {
+        if sql_format.is_some_and(|f| !f.runs()) {
             crate::sql::MISSING.store(true, Ordering::Relaxed);
         }
-        if let Some(format) = sql_format.filter(|_| crate::sql::BUILT) {
-            s.sql = Some(Sql { path: path.clone(), format, typed: crate::sql::FIRST.to_string(), running: None, answer: None, error: None, order: None, sorted: None, revision: 0 });
+        if let Some(format) = sql_format.filter(|f| f.runs()) {
+            // A database's first query reads its first table; the others' the view `data`.
+            let typed = match (format, s.tables.first()) {
+                (crate::sql::Format::Sqlite, Some(t)) => crate::sql::first(&t.name),
+                (crate::sql::Format::Sqlite, None) => "SELECT * FROM sqlite_schema".to_string(),
+                _ => crate::sql::FIRST.to_string(),
+            };
+            s.sql = Some(Sql { path: path.clone(), format, typed, running: None, answer: None, error: None, order: None, sorted: None, revision: 0 });
         }
         s.seen = (0..s.tables.len()).map(|t| s.count_of(t)).collect();
         // Opened as unchanging, a database leaves out what its write-ahead log holds.
@@ -973,7 +983,13 @@ impl Preview for Tables {
                     return Ok(Next::Same);
                 }
                 q.typed = text.to_string();
-                q.running = Some(crate::sql::Query::start(&q.path, q.format, text));
+                // A workbook's columns are named as the preview shows them: by the first row, or
+                // A, B, C.
+                let format = match q.format {
+                    crate::sql::Format::Workbook { .. } => crate::sql::Format::Workbook { header: self.header },
+                    f => f,
+                };
+                q.running = Some(crate::sql::Query::start(&q.path, format, text));
                 self.status = crate::t!("sql.running");
                 Ok(Next::View)
             }
@@ -1119,30 +1135,35 @@ impl Preview for Tables {
         let labels = start..out.texts.len() as u32;
         // A workbook: the header choice above its sheets, the two in a split.
         let workbook = self.format == Format::Workbook;
-        if let Some(q) = &self.sql {
-            // SQL over the file: its button above the tabs, the two in a split as a workbook's.
+        // Above the tabs, in a split with them: SQL's button, and a workbook's header choice.
+        if workbook || self.sql.is_some() {
             out.block(n + 3, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
             let first = out.buttons.len() as u32;
-            if q.running.is_some() {
-                let label = out.make(format_args!("{}", crate::t!("sql.stop")));
-                let tip = out.make(format_args!("{}", crate::t!("sql.stop_tip")));
-                out.buttons.push(Button { id: SQL_STOP.into(), label, key: "esc".into(), enabled: true, tip, ..Default::default() });
-            } else {
-                let label = out.make(format_args!("{}", crate::t!("sql.button")));
-                let tip = out.make(format_args!("{}", crate::t!("sql.tip", "table" => crate::sql::VIEW)));
-                let prompt = out.make(format_args!("{}", crate::t!("sql.prompt", "table" => crate::sql::VIEW)));
-                out.buttons.push(Button { id: SQL.into(), label, key: "q".into(), enabled: true, prompt, value: q.typed.as_str().into(), tip });
+            if let Some(q) = &self.sql {
+                if q.running.is_some() {
+                    let label = out.make(format_args!("{}", crate::t!("sql.stop")));
+                    let tip = out.make(format_args!("{}", crate::t!("sql.stop_tip")));
+                    out.buttons.push(Button { id: SQL_STOP.into(), label, key: "esc".into(), enabled: true, tip, ..Default::default() });
+                } else {
+                    let label = out.make(format_args!("{}", crate::t!("sql.button")));
+                    let (tip, prompt) = match q.format {
+                        crate::sql::Format::Sqlite => (crate::t!("sql.tip_db"), crate::t!("sql.prompt_db")),
+                        crate::sql::Format::Workbook { .. } => (crate::t!("sql.tip_book", "table" => crate::sql::VIEW), crate::t!("sql.prompt", "table" => crate::sql::VIEW)),
+                        _ => (crate::t!("sql.tip", "table" => crate::sql::VIEW), crate::t!("sql.prompt", "table" => crate::sql::VIEW)),
+                    };
+                    let tip = out.make(format_args!("{tip}"));
+                    let prompt = out.make(format_args!("{prompt}"));
+                    out.buttons.push(Button { id: SQL.into(), label, key: "q".into(), enabled: true, prompt, value: q.typed.as_str().into(), tip });
+                }
             }
-            out.block(n + 4, u32::from(q.running.is_some()), Block::Buttons { buttons: first..first + 1 });
-        }
-        if workbook {
-            out.block(n + 3, 0, Block::Split { across: false, children: 0..0, shares: 0..0 });
-            // One button that switches: what it would make of the first row.
-            let key = if self.header { "preview.columns_letters" } else { "preview.first_row_header" };
-            let label = out.make(format_args!("{}", crate::t!(key)));
-            let first = out.buttons.len() as u32;
-            out.buttons.push(Button { id: "header".into(), label, key: "h".into(), enabled: true, ..Default::default() });
-            out.block(n + 4, u32::from(self.header), Block::Buttons { buttons: first..first + 1 });
+            if workbook {
+                // One button that switches: what it would make of the first row.
+                let key = if self.header { "preview.columns_letters" } else { "preview.first_row_header" };
+                let label = out.make(format_args!("{}", crate::t!(key)));
+                out.buttons.push(Button { id: "header".into(), label, key: "h".into(), enabled: true, ..Default::default() });
+            }
+            let running = self.sql.as_ref().is_some_and(|q| q.running.is_some());
+            out.block(n + 4, u32::from(running) | u32::from(self.header) << 1, Block::Buttons { buttons: first..out.buttons.len() as u32 });
         }
         let tabs = out.block(0, 0, Block::Tabs { labels: labels.clone(), children: 0..0, shown: 0 });
         let mut kids = vec![];
@@ -1187,7 +1208,15 @@ impl Preview for Tables {
                     let first = out.lines.len() as u32;
                     let (text, role) = match &q.error {
                         Some(e) => (out.make(format_args!("{e}")), Role::Error),
-                        None => (out.make(format_args!("{}", crate::t!("sql.hint", "table" => crate::sql::VIEW))), Role::Plain),
+                        None => {
+                            let hint = match (q.format, self.tables.first()) {
+                                (crate::sql::Format::Sqlite, Some(t)) => crate::t!("sql.hint_db", "table" => crate::sql::ident(&t.name)),
+                                (crate::sql::Format::Sqlite, None) => crate::t!("sql.hint_db", "table" => "sqlite_schema"),
+                                (crate::sql::Format::Workbook { .. }, _) => crate::t!("sql.hint_book", "table" => crate::sql::VIEW),
+                                _ => crate::t!("sql.hint", "table" => crate::sql::VIEW),
+                            };
+                            (out.make(format_args!("{hint}")), Role::Plain)
+                        }
                     };
                     out.line([Span { text, role, link: None }]);
                     kids.push(out.block(n + 6, q.revision, Block::Note { lines: first..out.lines.len() as u32 }));
@@ -1374,7 +1403,7 @@ mod tests {
         drop(db);
         let mut s = open(&p, "sqlite");
         let (names, tables) = labels(&mut s);
-        assert_eq!(names, ["k · 2", "we\"ird · 1000", "v (view) · 500", "Schema"], "each with its count, as today's list");
+        assert_eq!(names, ["k · 2", "we\"ird · 1000", "v (view) · 500", "Schema", "SQL"], "each with its count, as today's list");
         // The schema as written: each table's CREATE statement under its name.
         let mut a = Arena::default();
         s.view(&mut a);
@@ -1595,6 +1624,46 @@ mod tests {
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
+    /// SQL over a database, in every build: the button starts with its first table, the answer
+    /// in the SQL tab; over a workbook the columns are named as the preview's header choice.
+    #[test]
+    fn sql_reaches_databases_and_workbooks() {
+        let p = temp("sql.db");
+        rusqlite::Connection::open(&p).unwrap().execute_batch("CREATE TABLE \"my orders\"(id, total); INSERT INTO \"my orders\" VALUES (1, 9.5), (2, 20);").unwrap();
+        let mut s = open(&p, "sqlite");
+        let mut a = Arena::default();
+        s.view(&mut a);
+        let b = a.buttons.iter().find(|b| a.str(&b.id) == SQL).expect("the SQL button, in every build");
+        assert_eq!(a.str(&b.value), r#"SELECT * FROM "my orders" LIMIT 100"#);
+        assert_eq!(a.str(&b.prompt), crate::t!("sql.prompt_db"));
+        let run = |s: &mut Tables, sql: &str| {
+            assert_eq!(s.event(Event::Press(SQL, Some(sql))).unwrap(), Next::View);
+            let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(30));
+            while s.sql.as_ref().unwrap().running.is_some() {
+                s.event(Event::Tick).unwrap();
+                assert!(std::time::Instant::now() < until, "the query ends");
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            let q = s.sql.as_ref().unwrap();
+            q.answer.clone().ok_or_else(|| q.error.clone().unwrap_or_default())
+        };
+        assert_eq!(run(&mut s, r#"SELECT sum(total) FROM "my orders""#).unwrap().rows, [["29.5"]]);
+        assert_eq!(run(&mut s, r#"DELETE FROM "my orders""#).unwrap_err(), crate::t!("sql.only_select"));
+        // The preview's own connection closed first: Windows keeps an open file.
+        drop(s);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        if crate::sql::BUILT {
+            let p = temp("sql.xlsx");
+            crate::extract::sheet::tests::xlsx(&p);
+            let mut s = open(&p, "sheet");
+            assert_eq!(run(&mut s, "SELECT Post FROM data LIMIT 1").unwrap().rows, [["Café München"]]);
+            s.event(Event::Press("header", None)).unwrap();
+            assert_eq!(run(&mut s, "SELECT A FROM data LIMIT 1").unwrap().rows, [["Post"]], "named A, B, C as the preview now shows");
+            drop(s);
+            std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        }
+    }
+
     #[test]
     fn a_database_is_opened_as_untrusted_and_its_queries_stop() {
         let p = temp("slow.db");
@@ -1711,12 +1780,15 @@ mod tests {
         assert_eq!(s.title, "Excel");
         // As the desktop app drew it: the first row is the header.
         let (names, tables) = labels(&mut s);
-        assert_eq!(names, ["Budget · 3", "Rejse & æøå · 1048575"], "a tab a sheet, each with its rows");
+        assert_eq!(names[..2], ["Budget · 3", "Rejse & æøå · 1048575"], "a tab a sheet, each with its rows");
+        assert_eq!(names.len(), 2 + usize::from(crate::sql::BUILT), "and SQL, where DuckDB is");
         assert_eq!(tables[0].1, Count::Exact(3));
         let mut a = Arena::default();
         s.view(&mut a);
         assert!(matches!(a.blocks[0].block, Block::Split { .. }), "the header choice above the sheets");
-        assert_eq!(a.str(&a.buttons[0].label), crate::t!("preview.columns_letters"), "the button that names the columns instead");
+        let header = a.buttons.iter().find(|b| a.str(&b.id) == "header").expect("the header choice");
+        assert_eq!(a.str(&header.label), crate::t!("preview.columns_letters"), "the button that names the columns instead");
+        assert_eq!(a.buttons.iter().any(|b| a.str(&b.id) == SQL), crate::sql::BUILT, "SQL beside it, where DuckDB is");
         let Some((_, Block::Table { columns, .. })) = a.blocks.iter().map(|b| (b.id, &b.block)).find(|(id, _)| *id == 1) else { panic!() };
         assert_eq!(a.texts[columns.start as usize..columns.end as usize].iter().map(|t| a.str(t)).collect::<Vec<_>>(), ["Post", "Beløb", "C", "D", "E"], "a column with no name keeps its letter");
         assert_eq!(rows(&mut s, 1, 0..2), [["Café München", "1840", "2026-03-14", "12.5%", ""], ["שלום", "你好世界", "", "TRUE", ""]], "an empty cell keeps its place");

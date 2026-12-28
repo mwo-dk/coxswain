@@ -324,6 +324,12 @@ pub fn decode(path: &Path, page: usize) -> Result<Picture, String> {
     with_src(path, |src| decode_in(path, src, page)?.ok_or_else(|| t!("pictures.not_this")))
 }
 
+/// `decode` of a picture whose bytes are held already (`path` names it, for its kind): a page
+/// unpacked out of a comic is not unpacked again, and needs no password a second time (#1821).
+pub fn decode_mem(path: &Path, bytes: &[u8], page: usize) -> Result<Picture, String> {
+    decode_in(path, Src::Mem(bytes), page)?.ok_or_else(|| t!("pictures.not_this"))
+}
+
 /// `decode`; `None` when the first bytes say it is no picture of its kind.
 fn decode_in(path: &Path, src: Src, page: usize) -> Result<Option<Picture>, String> {
     let Some(k) = kind(path, src) else { return Ok(None) };

@@ -351,9 +351,10 @@ Every default image is named with its tag and the digest of the build Coxswain w
 that build, for every processor the image is made for, never whatever the tag points at that
 day; texts and Settings show the name without the digest.
 
-- **A new version of Coxswain moves the pins.** Before a release, `tools/images-pin.py` asks
-  each registry, anonymously, for the digest its tag has now, and writes the new ones into the
-  code; the tests run on them.
+- **A new version of Coxswain moves the pins.** Every Sunday, `images-pin.yml` runs
+  `tools/images-pin.py`, which asks each registry, anonymously, for the digest its tag has now,
+  and opens one pull request with the new ones written into the code; the tests run on them.
+  The pull request is reviewed and merged like any other, so the pins move with the next release.
 - **The builds older versions pin stay.** Coxswain's own images (`ghcr.io/mwo-dk/coxswain-*`)
   are rebuilt every week. A build that a newer one replaced is deleted from GHCR once it is 90
   days old, unless the current code or any published release pins it, or it is among the

@@ -132,7 +132,9 @@ tools show for a zip Coxswain made). A folder made inside an archive (**F7**) is
 taking out all write a complete new archive next to the old one, in a hidden file ending in
 `.coxswain-tmp` (`.tools.zip.4711_9f3a1c2b.coxswain-tmp` for `tools.zip`, the middle part naming
 the app's run, so two apps never write the same file). Only when it is complete and written to
-the disk does it take the old one's place, with a rename in the same folder. A move into an
+the disk does it take the old one's place, with a rename in the same folder. Many marked
+entries of one archive (taken out with **F8**, copied or moved in with **F5** or **F6**, moved out)
+are done in one such writing, not one for each. A move into an
 archive (**F6**) deletes the originals only after that; a move out of one takes the entries out of
 the archive only after the files that came out, and their folders, are on the disk. If anything fails on the way, or
 you stop it ([Stopping it](copy.md#stopping-it)), the new file is removed and the archive is
@@ -151,15 +153,21 @@ date, so it is never shown for the archive as it is now.
 | Format | How it is written anew |
 |---|---|
 | Zip | Every entry that stays is copied over as it is, compressed and (if locked) still locked: nothing is unpacked. New files are compressed with Deflate. Quick even for large zips. |
-| Tar, plain or compressed | Every entry is read and written into a plain tar next to the archive (a hidden `.…-tar.….coxswain-tmp`), which is then compressed into the new file: gzip and bzip2 at their default level, xz at level 6, zstd at its fastest level. A compressed tar is unpacked and packed again in full, so it takes as long as packing it would, and its size may differ afterwards. An entry that keeps its name keeps it byte for byte: a name that is not UTF-8 (Latin-1, Shift-JIS), a `./` in front of it (as `tar -cf x.tar .` writes) and its link's target stay as they were, also inside a folder you rename. On Windows a tar with a name that is not UTF-8 cannot be opened at all. |
+| Tar, plain or compressed | Every entry is read and written into the new file, compressed on its way there: gzip and bzip2 at their default level, xz at level 6, zstd at its fastest level. No unpacked tar is written to the disk first. A compressed tar is unpacked and packed again in full, so it takes as long as packing it would, and its size may differ afterwards. An entry that keeps its name keeps it byte for byte: a name that is not UTF-8 (Latin-1, Shift-JIS), a `./` in front of it (as `tar -cf x.tar .` writes) and its link's target stay as they were, also inside a folder you rename. On Windows a tar with a name that is not UTF-8 cannot be opened at all. |
 | 7z | 7z cannot copy entries as they are: every entry is unpacked and packed again (LZMA2) on its way from the old file to the new, keeping its dates and attributes. Nothing is written to the temp folder. A 7z with locked contents needs its password for this ([Passwords](archive-passwords.md)). |
 
 Copying **from one archive into another** goes through a folder of its own in the cache
 (`scratch/<run>-<n>`, [Where things are kept](../reference/where-things-are-kept.md)), which is
-removed afterwards, or at the next start when the app was ended half way.
+removed afterwards, or at the next start when the app was ended half way. Many marked files go
+into the other archive in one writing of it, so that folder holds all of them at once, and the
+cache's disk needs room for them as well; files of one folder come out of the first archive in
+one pass through it.
 
-Free space needed: room for the new archive next to the old one, and for a tar also the
-unpacked tar. When the disk has less free space than the archive and what goes into it, the pack
+A folder moved into an archive is deleted from the disk only if nothing in it changed while it was
+packed: a file added to it meanwhile was never packed, so the folder stays, with *… changed while
+it was moved into the archive; it was left on the disk*.
+
+Free space needed: room for the new archive next to the old one. When the disk has less free space than the archive and what goes into it, the pack
 dialog, and the copy and move dialogs into an archive, say so before you start (*Space may be
 short: 1.2 GB free here, and this may need 3.4 GB, as the archive is written beside the old one
 first*), in red in the desktop app and on the line under the field in the terminal app. It is a
@@ -424,9 +432,12 @@ through an installed 7-Zip instead, read-only, like a disk image
 - **Permissions that come out:** a file or folder from a zip or a tar keeps its executable bit,
   never write for the group or for everyone else, and never set-user-ID: a script from an
   archive cannot be changed by other users of the machine.
+- **Many files out at once:** several marked files of one folder copied out with **F5** (from
+  any kind but a disk image) come out in one pass through the archive, not each read from its
+  start.
 - **Zip bombs:** a zip whose files share their packed bytes (a few kilobytes that would unpack to
-  gigabytes) is not extracted, nor a folder of it, with a message that says so; one file of it can
-  still be copied out with **F5**. A 7z is unpacked as it is read, so one that unpacks to
+  gigabytes) is not extracted, nor a folder of it, with a message that says so; files of it you
+  mark can still be copied out with **F5**. A 7z is unpacked as it is read, so one that unpacks to
   gigabytes takes the disk space it says, not the memory.
 
 ## Settings and config.toml
@@ -498,6 +509,8 @@ checked again once the archive is Coxswain's to write, so one goes in and the ot
 
 A compressed tar cannot be changed in place: Coxswain reads it all, writes it again and
 compresses it again. A zip is quicker, since its entries are copied over without unpacking.
+Mark all the files first and add them, or take them out, in one go: the archive is then written
+once for all of them, not once for each.
 
 #### Why is a large .tar.zst slow to open near its end?
 
