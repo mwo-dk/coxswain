@@ -78,7 +78,7 @@ The `×` at the top right (or **Esc**) closes the window; the `×` also stops a 
 | Where | Says |
 |---|---|
 | Before a scan | *Pick the folders to compare, then Scan. Nothing goes to the bin without asking.* where the results will be |
-| While scanning | `Comparing the first 16 KB · 1,204 of 3,310 · 64,856 files found · 1.9 GB read`, and a bar |
+| While scanning | `Comparing the first and last 16 KB · 1,204 of 3,310 · 64,856 files found · 1.9 GB read`, and a bar |
 | After it | `42 groups of duplicates · 3.1 GB could be freed · 64,856 files (30 GB) scanned in 1.0 s, 1.9 GB read` |
 | A folder group | A folder icon, `2 identical folders`, `1.2 GB each, 340 files`, `1.2 GB extra` |
 | A file group | `3 copies`, `4.1 MB each`, `8.2 MB extra` |
@@ -87,7 +87,7 @@ The `×` at the top right (or **Esc**) closes the window; the `×` also stops a 
 | Nothing found | *No duplicates found.* |
 | Many groups | *Showing the 500 groups that waste the most space.* |
 
-The phases are *Looking at files*, *Comparing the first 16 KB*, *Comparing whole files* and
+The phases are *Looking at files*, *Comparing the first and last 16 KB*, *Comparing whole files* and
 *Done*.
 
 ## What counts as a duplicate
@@ -116,19 +116,22 @@ Reading every file on a large disk would take hours, so Coxswain only reads what
 
 1. **Sizes first.** A parallel walk lists every file with its size. A file whose size occurs
    only once cannot have a duplicate, and is never opened.
-2. **The first 16 KB.** Files that share a size are compared by a hash of their first 16 KB.
-   Different files usually already differ there.
+2. **The first and last 16 KB.** Files that share a size are compared by a hash of their first
+   16 KB and one of their last 16 KB. Different files usually already differ there.
 3. **The whole file,** only for the files still matching. Hashing uses
    [BLAKE3](https://github.com/BLAKE3-team/BLAKE3), which uses SIMD instructions (AVX2 and
    AVX-512 on x86, NEON on ARM) and runs on all cores.
 4. **Kept.** Full hashes are kept in the search store, `search.db` in Coxswain's cache folder
    ([Where things are kept](../reference/where-things-are-kept.md)), keyed by path, size and
-   modification time. Scanning the same disk again only reads files that changed. A file
+   modification time. Scanning the same disk again reads only files that changed in full. Of a
+   file it already knows, larger than 16 KB, it reads the first and last 16 KB again, and it
+   reads a smaller one whole: a program can rewrite a file and keep its size and time. A change
+   in the middle of a large file, with both kept, is not seen. A file
    changed within the last two seconds is hashed but not kept: its time is counted in whole
    seconds, so a second change of the same size in that second would not show. In the
    background the [search helper](../search/helper.md) hashes the files in the folders it reads
-   (your home folder by default) that share a size, so a scan there reads nothing it already
-   knows, not even the first 16 KB. Hashes of files that are gone or have changed are dropped at
+   (your home folder by default) that share a size, so a scan there reads little of what it
+   already knows. Hashes of files that are gone or have changed are dropped at
    its next pass. It looks through all of them once after it starts, in small steps with rests
    between, and then only at files of a size where one was added or changed. It looks
    through all of them again, ten minutes later at the earliest, after another program (this
@@ -195,7 +198,7 @@ with **Show** before you move them if the folder matters.
 #### Why is the second scan so much faster?
 
 The hashes of the first scan are kept in `search.db`, by path, size and date. Only files that
-changed are read again.
+changed are read again in full; of the others that could match, at most 32 KB each.
 
 #### Does it need search inside files to be on?
 

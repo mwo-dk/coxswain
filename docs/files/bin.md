@@ -165,7 +165,9 @@ system's bin in your file manager, or install Coxswain another way ([Install](..
 #### A USB stick's deleted files are not listed.
 
 Each disk keeps its own bin at its top, the folder it is mounted at (`.Trash-1000` on a stick).
-It is listed while the disk is mounted. On FreeBSD, the other BSDs and Linux, files deleted on
+It is listed while the disk is mounted. The kernel's own file systems (`/proc`, `/sys`, cgroups)
+and an automounter's folders are never looked at: no bin can be made there, and a look would
+mount what the automounter serves. A file deleted there goes to the home bin. On FreeBSD, the other BSDs and Linux, files deleted on
 a disk without a bin of yours went to the bin in your home folder, so look there; elsewhere they were deleted for good
 (see [Delete](delete.md#why-did-f8-on-a-shared-disk-put-my-files-in-the-home-bin)).
 

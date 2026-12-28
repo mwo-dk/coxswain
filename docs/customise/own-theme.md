@@ -105,7 +105,7 @@ only if you copy all of it (see the [questions](#i-set-themescyberpanel-to-tweak
 | `search_hit` | The words found, in Find and the preview | The words found, in Find |
 | `accent` | Buttons, highlights, the active pane's ring, notices; `bold` makes the buttons semibold, as the dark themes do | Not used |
 | `sidebar` | The sidebar | Not used (no sidebar) |
-| `tab`, `tab_active` | Tabs | Not used (no tabs) |
+| `tab`, `tab_active` | Tabs | The tab line above a panel with more than one tab |
 | `preview` | The preview pane | Not used (no preview pane) |
 | `age_new`, `age_old` | The age chip's colour (`bg`) for a new and for a year-old file ([below](#colours-of-the-age-chips)) | Not used (the Modified column shows the date only) |
 
