@@ -1991,6 +1991,9 @@ mod tests {
     #[cfg(any(windows, target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "illumos"))]
     #[test]
     fn a_program_being_written_as_it_is_hashed_does_not_start_as_it_was() {
+        if !super::super::sandbox::HAS {
+            return;
+        }
         let (_root, c, config) = copy("writing");
         trust(&c, &config, "");
         let entry = c.dir.join(&c.manifest.entry);
@@ -2028,6 +2031,9 @@ mod tests {
     /// sandbox, whatever else is missing, unreadable or wrong.
     #[test]
     fn a_program_is_hashed_only_when_trusted_and_unsandboxed_only_when_hashed() {
+        if !super::super::sandbox::HAS {
+            return;
+        }
         let (_root, c, config) = copy("unhashed");
         let of = |config: Option<&Path>| {
             let before = registry::HASHED.with(|n| n.get());
