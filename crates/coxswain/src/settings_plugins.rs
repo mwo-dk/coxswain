@@ -47,7 +47,8 @@ pub fn load(path: Option<&std::path::Path>) -> Listing {
     let checked = plugins.iter().any(|p| p.checking).then(|| {
         let (tx, rx) = mpsc::channel();
         let types = types.clone();
-        std::thread::spawn(move || {
+        // No thread to be had: the channel ends at once, which `poll` takes as no answer.
+        let _ = std::thread::Builder::new().name("plugin-list".into()).spawn(move || {
             let (plugins, errors) = registry::list(&cfg);
             let _ = tx.send(Listing { plugins, errors, types, checked: None });
         });
@@ -196,8 +197,14 @@ pub fn whole(s: &Settings, row: Option<&Row>) -> Option<Vec<String>> {
 /// What a thread read has come: the list with its programs hashed, or a package for *Install from
 /// file*.
 pub fn poll(s: &mut Settings) {
-    if let Some(l) = s.plugins.checked.as_ref().and_then(|rx| rx.try_recv().ok()) {
-        s.plugins = l;
+    match s.plugins.checked.as_ref().map(|rx| rx.try_recv()) {
+        Some(Ok(l)) => s.plugins = l,
+        // No answer will come: shown as not trusted, and it can be trusted again.
+        Some(Err(mpsc::TryRecvError::Disconnected)) => {
+            s.plugins.checked = None;
+            s.plugins.plugins.iter_mut().for_each(|p| p.checking = false);
+        }
+        Some(Err(mpsc::TryRecvError::Empty)) | None => {}
     }
     let Mode::PluginReading(rx) = &s.mode else { return };
     let got = match rx.try_recv() {
@@ -477,5 +484,9 @@ mod tests {
         let after = shown(&s);
         assert!(after.iter().any(|r| matches!(r, Row::PluginTrust(id, true) if id == "p")));
         assert_eq!(before.len(), after.len());
+        // The thread gone without an answer: not trusted, never loading for good.
+        s.plugins = Listing { plugins: vec![one(true)], checked: Some(mpsc::channel().1), ..Listing::default() };
+        poll(&mut s);
+        assert!(shown(&s).iter().any(|r| matches!(r, Row::PluginTrust(id, false) if id == "p")));
     }
 }

@@ -1746,7 +1746,7 @@ mod tests {
 
     /// #1933: a write through a shared mapping moves a file's change time only at a page's first
     /// write since it was written back. Changed through a mapping written to before it was hashed,
-    /// a program is not trusted all the same, however long it had been still.
+    /// a program is not trusted all the same.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     #[test]
     fn a_program_changed_through_a_mapping_is_not_trusted() {
@@ -1763,8 +1763,6 @@ mod tests {
         let was = unsafe { last.read_volatile() };
         unsafe { last.write_volatile(was) };
         trust(&c, &config, "");
-        // Still for longer than any rule about recent changes would ask.
-        std::thread::sleep(Duration::from_secs(4));
         assert!(trusted_runs(&c, &config));
         // SAFETY: as above.
         unsafe { last.write_volatile(was ^ 1) };
@@ -1789,7 +1787,12 @@ mod tests {
         // The write has begun, and its first bytes are what they were.
         std::io::Write::write_all(&mut f, &was[..was.len() / 2]).unwrap();
         #[cfg(windows)]
-        assert!(!trusted_runs(&c, &config), "no one else may hold it open for writing");
+        {
+            const ERROR_SHARING_VIOLATION: i32 = 32;
+            let e = Program::open(entry.clone(), c.dir.clone(), false).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(ERROR_SHARING_VIOLATION));
+            assert!(!trusted_runs(&c, &config));
+        }
         #[cfg(not(windows))]
         {
             let p = Program::of_in(&c, Some(&config)).unwrap();

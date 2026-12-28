@@ -130,8 +130,8 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   file stays open, with no other program allowed to write, rename or delete it, until the
   program has started. On OpenBSD, NetBSD and macOS the file is hashed and then started by its
   path: a program that can write to the plugin's folder can swap the file in that moment.
-- **A trusted program is read in full at every start,** and no answer is remembered, so a change is
-  seen however it was made. One you have not trusted is not hashed, as it stays in the sandbox. In
+- **A trusted program is read in full at every start,** and no answer is remembered, so a change
+  made before that start is seen, whatever the file's times say. One you have not trusted is not hashed, as it stays in the sandbox. In
   Settings → Plugins the terminal app shows *Loading…* on the trust row until the program has been
   read.
 - **Keep a trusted program small if it reads many files:** Find and Ask start it once for each

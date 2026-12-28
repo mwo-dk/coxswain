@@ -695,7 +695,8 @@ fn web_files(web: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
             let rel = if rel.is_empty() { name } else { format!("{rel}/{name}") };
             match e.file_type()? {
                 t if t.is_dir() => walk(&e.path(), &rel, out)?,
-                t if t.is_file() => out.push((rel, e.path())),
+                // Not `is_file` alone: on Windows it holds for some reparse points too.
+                t if t.is_file() && !install::is_link(&std::fs::symlink_metadata(e.path())?) => out.push((rel, e.path())),
                 _ => return Err(std::io::Error::other(format!("web/{rel} is not a plain file"))),
             }
         }
