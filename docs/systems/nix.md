@@ -6,7 +6,8 @@ The repository is a Nix flake. It builds the terminal app, `coxswain`, on Linux 
 the desktop app, `coxswain-gui`, on Linux, from the source of the commit you ask for. Nothing
 is downloaded from the releases page: Nix compiles both apps itself, with the exact crates in
 `Cargo.lock` and the npm packages in `gui/package-lock.json`. Both are built on every change
-that touches them (the *Nix* workflow), on Linux and macOS.
+that touches them (the *Nix* workflow), on Linux and macOS (Apple silicon: nixpkgs has dropped
+Intel Macs). Release runs build on Linux only; the nightly run builds on the Mac too.
 
 A package for nixpkgs itself is prepared ([below](#nixpkgs-and-the-flake)); until it is
 accepted, the flake is the way to get Coxswain with Nix.
@@ -44,7 +45,7 @@ nix profile install github:mwo-dk/coxswain#coxswain-gui   # coxswain-gui, its me
 
 | Flake output | What | Systems |
 |---|---|---|
-| `packages.<system>.default`, `.coxswain` | The terminal app | `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin` |
+| `packages.<system>.default`, `.coxswain` | The terminal app | `x86_64-linux`, `aarch64-linux`, `aarch64-darwin` |
 | `packages.<system>.coxswain-gui` | The desktop app | `x86_64-linux`, `aarch64-linux` |
 | `apps.<system>.default`, `.coxswain`, `.coxswain-gui` | The same, for `nix run` | As above |
 
