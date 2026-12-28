@@ -656,7 +656,9 @@ pub(crate) fn now() -> std::time::Instant {
 /// `test_limit` allows, so a slow or busy test machine reads as far as a quick one. There a limit
 /// only guards against a hang; the tests that prove a limit set `Text::until` themselves.
 pub(crate) fn reading_time(normal: std::time::Duration) -> std::time::Duration {
-    if cfg!(test) { crate::test_limit(normal) } else { normal }
+    #[cfg(test)]
+    let normal = crate::test_limit(normal);
+    normal
 }
 
 #[cfg(test)]

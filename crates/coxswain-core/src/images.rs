@@ -54,9 +54,9 @@ fn sealed_at(rt: &str, rt_path: &Path, name: &str, src: &Path, at: &str, out: Op
     let mut c = crate::tools::command(rt_path);
     c.args(["run", "--rm", "-i", "--network=none", "--security-opt", "label=disable", "--name", name]);
     c.args(tight(rt_path));
-    c.arg("--mount").arg(bind(src, at, true));
+    c.arg("--mount").arg(bind(src, at, true)?);
     if let Some(out) = out {
-        c.arg("--mount").arg(bind(out, "/out", false));
+        c.arg("--mount").arg(bind(out, "/out", false)?);
     }
     c.args(user);
     c.args(["-e", "HOME=/tmp"]);
@@ -65,10 +65,19 @@ fn sealed_at(rt: &str, rt_path: &Path, name: &str, src: &Path, at: &str, out: Op
 
 /// `--mount` of the folder `host` at `at`: not `-v`, which splits at every `:`, so a folder
 /// named `10:30` would not mount. The source is one quoted CSV field, as
-/// podman and docker read it, so a `,` or `"` in the path stays in it.
-pub(crate) fn bind(host: &Path, at: &str, ro: bool) -> String {
-    let src = host.display().to_string().replace('"', "\"\"");
-    format!("type=bind,\"source={src}\",target={at}{}", if ro { ",readonly" } else { "" })
+/// podman and docker read it, so a `,` or `"` in the path stays in it. A path that would mount
+/// another file is an error (`exact`).
+pub(crate) fn bind(host: &Path, at: &str, ro: bool) -> Result<String, String> {
+    let src = exact(host)?.replace('"', "\"\"");
+    Ok(format!("type=bind,\"source={src}\",target={at}{}", if ro { ",readonly" } else { "" }))
+}
+
+/// `path` as a container gets it, for a mount or an argument, or an error where that would be
+/// another path. The runtimes hand both on as JSON, which turns every byte that is no UTF-8 into
+/// `U+FFFD`, also when they are given the raw bytes, and read a mount as CSV, which makes `\r\n`
+/// a `\n`: the file of that name, if there is one, would be read instead.
+pub(crate) fn exact(path: &Path) -> Result<&str, String> {
+    path.to_str().filter(|p| !p.contains("\r\n")).ok_or_else(|| format!("{}: {}", path.display(), t!("err.odd_path")))
 }
 
 /// A result a run wrote into its scratch folder (`/out`, which the container could write
@@ -1971,8 +1980,20 @@ exec sleep 60
 
     #[test]
     fn images_mount_folders_with_colons_commas_and_quotes() {
-        assert_eq!(bind(Path::new("/m/10:30, \"x\""), "/src", true), "type=bind,\"source=/m/10:30, \"\"x\"\"\",target=/src,readonly");
-        assert_eq!(bind(Path::new("/c"), "/out", false), "type=bind,\"source=/c\",target=/out");
+        assert_eq!(bind(Path::new("/m/10:30, \"x\""), "/src", true).unwrap(), "type=bind,\"source=/m/10:30, \"\"x\"\"\",target=/src,readonly");
+        assert_eq!(bind(Path::new("/c"), "/out", false).unwrap(), "type=bind,\"source=/c\",target=/out");
+        // A name a container would get as another one is never given to it: podman mounts
+        // `caf\u{fffd}` for `caf\xe9`, and `a\nb` for `a\r\nb`.
+        assert!(bind(Path::new("/a\r\nb"), "/src", true).is_err() && bind(Path::new("/a\nb\rc \u{fffd}"), "/src", true).is_ok());
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let odd = Path::new(std::ffi::OsStr::from_bytes(b"/caf\xe9"));
+            assert!(bind(odd, "/src", true).is_err());
+            for (src, out) in [(odd, None), (Path::new("/a"), Some(odd))] {
+                assert!(sealed("docker", Path::new("/nonexistent/docker"), "n", src, out).is_err());
+            }
+        }
     }
 
     #[test]

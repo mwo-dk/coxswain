@@ -445,14 +445,28 @@
     const e = item(tb);
     const file = e && e.name !== ".." ? e.path : null;
     const selected = tb.marks.count ? (await pick(tb, "marked")).map((x) => x.path) : [];
-    running(s.label, invoke("run_script", { user: s.user, path: s.path, dir: tb.dir, file, selected })).then(
-      (text) => {
-        // A terminal opened, say: no empty window to close.
-        if (s.wait || text.trim()) showOutput(s.label, text);
-        reloadAll();
-      },
-      (err) => (ui.status = String(err)),
-    );
+    // `shown`: the command the user saw and said yes to; the app runs it only if it is still that.
+    const go = (shown) =>
+      running(s.label, invoke("run_script", { user: s.user, label: s.label, path: s.path, dir: tb.dir, file, selected, shown })).then(
+        (text) => {
+          // A terminal opened, say: no empty window to close.
+          if (s.wait || text.trim()) showOutput(s.label, text);
+          reloadAll();
+        },
+        (err) => (ui.status = String(err)),
+      );
+    // An entry that may give a file's name to a program that reads it as code shows the exact
+    // command first (#1871).
+    let command = null;
+    if (s.user != null) {
+      try {
+        command = await invoke("user_ask", { user: s.user, label: s.label, dir: tb.dir, file, selected });
+      } catch (err) {
+        return void (ui.status = String(err));
+      }
+    }
+    if (command == null) return go(null);
+    ui.modal = { kind: "confirm", feature: "user_menu", title: s.label, text: t("usermenu.ask"), command, ok: t("usermenu.run"), run: () => go(command) };
   }
 
   /** In a git history, a ZFS snapshot (or its list) nothing changes, nor in a package's list of
