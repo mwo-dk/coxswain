@@ -528,7 +528,7 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
             // macros and link updates off. It reads a path as text: one that is none would open
             // the file whose name it is shown as.
             for p in [path, out] {
-                crate::images::exact(p)?;
+                crate::images::text(p)?;
             }
             let url = crate::extract::installed::libreoffice_profile("libreoffice-profile")?;
             c.arg(format!("-env:UserInstallation={url}")).args(["--headless", "--convert-to", "pdf", "--outdir"]).arg(out).arg(path);

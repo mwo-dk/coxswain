@@ -222,7 +222,7 @@ pub fn office(path: &Path, max: u64) -> Option<String> {
     let scratch = crate::fs::Scratch::new().ok()?;
     // LibreOffice reads a path as text: one that is none would open another file.
     for p in [path, &scratch] {
-        crate::images::exact(p).ok()?;
+        crate::images::text(p).ok()?;
     }
     // A profile of its own, so neither a running LibreOffice nor a preview being made holds it.
     let url = format!(
@@ -274,7 +274,7 @@ pub fn libreoffice_profile(name: &str) -> Result<String, String> {
 
 fn profile_in(cache: &Path, name: &str) -> Result<String, String> {
     let profile = cache.join("coxswain").join(name);
-    let url = file_url(crate::images::exact(&profile)?);
+    let url = file_url(crate::images::text(&profile)?);
     lock_profile(&profile).ok_or_else(|| crate::t!("err.no_cache_folder"))?;
     Ok(url)
 }

@@ -607,6 +607,8 @@ pub fn list(dir: &Path, at: &At) -> io::Result<Vec<Entry>> {
         }));
         return Ok(out);
     };
+    // Its folder at the commit leaves names that are no text out: the one like it would show.
+    crate::images::text(spec(at)).map_err(io::Error::other)?;
     let vcs = crate::vcs::of(&at.base);
     let when = vcs.show(&at.base, rev)?.time;
     let mut out = vec![up(dir.parent().unwrap_or(dir).to_path_buf())];
@@ -1161,8 +1163,7 @@ fn commits_of(at: &At) -> io::Result<Arc<Vec<Commit>>> {
         graph_log(at, MAX_COMMITS)?
     } else {
         // The others are asked by a path below their root, as text.
-        crate::images::exact(&at.target).map_err(io::Error::other)?;
-        vcs.log(&at.base, spec(at).to_str().unwrap_or("."), MAX_COMMITS)?
+        vcs.log(&at.base, crate::images::text(spec(at)).map_err(io::Error::other)?, MAX_COMMITS)?
     };
     let commits = Arc::new(commits);
     // `more` is also a walk stopped for time; a list cut at MAX_COMMITS stays cut, so it is kept.
@@ -1187,7 +1188,9 @@ pub(crate) fn walk(base: &Path, rev: &str, inner: &str) -> io::Result<(Lasts, bo
         .split(|&b| b == 0)
         .filter_map(|rec| {
             Some(
-                String::from_utf8_lossy(rec)
+                // (A name that is no text has no last commit: read as text it would be another's.)
+                std::str::from_utf8(rec)
+                    .ok()?
                     .split_once('\t')?
                     .1
                     .strip_prefix(&prefix)?
@@ -1221,7 +1224,7 @@ pub(crate) fn walk(base: &Path, rev: &str, inner: &str) -> io::Result<(Lasts, bo
             now = commit(rec).as_ref().map(Last::from);
             return true;
         }
-        let name = String::from_utf8_lossy(rec);
+        let Ok(name) = std::str::from_utf8(rec) else { return true };
         let name = name.trim_start_matches('\n');
         let Some(first) = name.strip_prefix(&prefix).and_then(|r| r.split('/').next()) else {
             return true;
@@ -1236,14 +1239,17 @@ pub(crate) fn walk(base: &Path, rev: &str, inner: &str) -> io::Result<(Lasts, bo
     Ok((found, !(cut && left > 0)))
 }
 
+/// What `lasts` says of `e`: nothing of one whose name is no valid text, as the name it is shown
+/// as is another's.
+pub fn last_of<'a>(lasts: &'a Lasts, e: &Entry) -> Option<&'a Option<Last>> {
+    e.path.to_str().and_then(|_| lasts.get(&e.name))
+}
+
 /// Sort entries by their last commit, newest first (`..` first, folders before files, as
 /// `fs::sort` does); entries without one last.
 pub fn sort_by_last(entries: &mut [Entry], lasts: &Lasts, reverse: bool) {
     let when = |e: &Entry| {
-        lasts
-            .get(&e.name)
-            .and_then(|l| l.as_ref())
-            .map_or(0, |l| l.time)
+        last_of(lasts, e).and_then(|l| l.as_ref()).map_or(0, |l| l.time)
     };
     crate::fs::sort_keyed(entries, false, |a, ka, b, kb| {
         let group = |e: &Entry| (!e.is_parent(), !e.is_dir);

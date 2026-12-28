@@ -283,11 +283,12 @@ impl History {
 pub fn line_history(path: &Path, text: &str, line: usize, to: usize, stop: &AtomicBool) -> io::Result<History> {
     let (base, name) = parts(path)?;
     let hg = system(base)? == "hg";
-    // Mercurial is asked by the whole path below its root, as text.
-    let text_name = if hg { crate::images::exact(path).map_err(io::Error::other)?; name.to_str().unwrap_or_default() } else { "" };
+    // Mercurial is asked by the path below its root, as text.
+    let text_name = if hg { crate::images::text(name.as_ref()).map_err(io::Error::other)? } else { "" };
     let head = if hg { crate::vcs::of(base).read(base, ".", text_name, MOST_BYTES as usize) } else { crate::history::git_read(base, "HEAD", name, MOST_BYTES as usize) };
     let (head, _) = head
-        .map_err(|_| io::Error::new(io::ErrorKind::NotFound, t!("blame.not_committed_file")))?;
+        // (`InvalidInput`: a folder's name that is no text, `vcs::from_root`.)
+        .map_err(|e| if e.kind() == io::ErrorKind::InvalidInput { e } else { io::Error::new(io::ErrorKind::NotFound, t!("blame.not_committed_file")) })?;
     let head = String::from_utf8_lossy(&head).into_owned();
     let p = path.to_string_lossy();
     let item = (to <= line).then(|| crate::code::item_at(text, &p, line)).flatten();
@@ -408,6 +409,14 @@ mod tests {
             let names: Vec<&str> = listed.iter().filter(|e| !e.is_parent()).map(|e| e.name.as_str()).collect();
             assert!(names.len() == 1 && names[0].contains(subject), "{names:?}");
         }
+        // Opened at a commit, only the look-alike would be listed: refused.
+        let at = crate::history::path(&bad, Some("HEAD").and_then(|r| crate::history::show(&d, r).ok()).map(|c| c.hash).as_deref());
+        assert!(crate::history::list(&at, &crate::history::split(&at).unwrap()).unwrap_err().to_string().ends_with(&t!("err.odd_path")));
+        // *Last commit*: the look-alike's own, and none for the other.
+        let lasts = crate::history::last_changes(&d).unwrap();
+        let entry = |p: &Path| crate::fs::Entry { name: p.file_name().unwrap().to_string_lossy().into_owned(), path: p.into(), ..Default::default() };
+        assert_eq!(crate::history::last_of(&lasts, &entry(&alike)).unwrap().as_ref().unwrap().subject, "The look-alike");
+        assert!(crate::history::last_of(&lasts, &entry(&bad)).is_none());
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -433,7 +442,21 @@ mod tests {
         for e in [line_history(&bad, "x\n", 0, 0, &stop).unwrap_err(), crate::history::list(&d, &crate::history::split(&crate::history::path(&bad, None)).unwrap()).unwrap_err()] {
             assert!(e.to_string().ends_with(&t!("err.odd_path")), "{e}");
         }
-        std::fs::remove_dir_all(&d).unwrap();
+        // A folder below the root is refused too; one above it is not told to Mercurial.
+        let odd = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"d\xff");
+        std::fs::create_dir(d.join(odd)).unwrap();
+        std::fs::write(d.join(odd).join("f"), "x\n").unwrap();
+        assert!(hg(&["commit", "-A", "-u", "Ada", "-m", "A folder"]));
+        let e = line_history(&d.join(odd).join("f"), "x\n", 0, 0, &stop).unwrap_err();
+        assert!(e.to_string().ends_with(&t!("err.odd_path")), "{e}");
+        let above = d.with_extension("above").join(odd);
+        std::fs::create_dir_all(&above).unwrap();
+        std::fs::rename(&d, above.join("repo")).unwrap();
+        let f = above.join("repo").join("a\u{fffd}b");
+        assert_eq!(line_history(&f, "x\n", 0, 0, &stop).unwrap().changes.len(), 1);
+        let at = crate::history::path(&f, None);
+        assert_eq!(crate::history::list(&at, &crate::history::split(&at).unwrap()).unwrap().len(), 2);
+        std::fs::remove_dir_all(d.with_extension("above")).unwrap();
     }
 
     #[test]

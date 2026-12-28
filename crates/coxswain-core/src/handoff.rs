@@ -280,7 +280,7 @@ impl Missing {
             Missing::NotFound(name) => t!("gittool.not_found", "name" => name),
             Missing::Nothing => t!("gittool.nothing"),
             Missing::NoTerminal(name) => t!("gittool.no_terminal", "name" => name),
-            Missing::OddPath(dir) => format!("{}: {}", dir.display(), t!("err.odd_path")),
+            Missing::OddPath(dir) => crate::images::odd(&dir),
         }
     }
 }
@@ -358,7 +358,11 @@ fn plan(
     // `svn update` and the like (unless a command of the user's own is named).
     let no_git_tool = root.join(".svn").is_dir() || root.join("CVS").is_dir();
     let odd = root.to_str().is_none();
-    let emulator = |inner: &[String], none: Missing| if odd { Err(Missing::OddPath(root.clone())) } else { in_emulator(term, &root, inner, s).ok_or(none) };
+    // (A terminal that opens the same for another folder is not told the path: it starts in it.)
+    let emulator = |inner: &[String], none: Missing| {
+        let run = in_emulator(term, &root, inner, s);
+        if odd && run != in_emulator(term, Path::new("/"), inner, s) { Err(Missing::OddPath(root.clone())) } else { run.ok_or(none) }
+    };
     let desktop = matches!(os, "macos" | "windows")
         || os != "android" && var("WAYLAND_DISPLAY").or_else(|| var("DISPLAY")).is_some();
     let tools = known(os);
@@ -574,6 +578,10 @@ mod tests {
             std::fs::remove_file(f.bin.join(t)).unwrap();
         }
         assert_eq!(plan("", false), odd(), "a terminal in the repository");
+        // xterm is not told the folder: it starts in it.
+        std::fs::rename(f.bin.join("foot"), f.bin.join("xterm")).unwrap();
+        let h = plan("", false).unwrap();
+        assert_eq!((h.root, h.run), (repo.clone(), spawn("xterm", &[])));
     }
 
     #[test]
