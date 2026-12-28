@@ -730,6 +730,7 @@ mod tests {
         // Signals, scheduling and limits for itself alone.
         assert_eq!(call(libc::SYS_kill, [4242, 9, 0, 0, 0, 0]), ALLOW);
         assert_eq!(call(libc::SYS_kill, [1, 9, 0, 0, 0, 0]), eperm);
+        assert_eq!(call(libc::SYS_kill, [0, 9, 0, 0, 0, 0]), eperm, "its process group, Coxswain in it");
         assert_eq!(call(libc::SYS_tgkill, [4242, 4243, 23, 0, 0, 0]), ALLOW);
         assert_eq!(call(libc::SYS_tkill, [4242, 6, 0, 0, 0, 0]), ALLOW, "its main thread");
         assert_eq!(call(libc::SYS_tkill, [1, 9, 0, 0, 0, 0]), eperm);

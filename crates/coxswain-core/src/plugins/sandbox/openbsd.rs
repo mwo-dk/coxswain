@@ -4,6 +4,8 @@
 //! promises keeps the unveiled paths too (`execve` drops them only without). So it may read there
 //! and use its handles, threads and memory; it has no promise to write, connect, make a socket
 //! but a pair of its own, start a process or run a program, nor to send a handle to another.
+//! `stdio` lets it signal its own process group (`kill(0, …)`), so it gets a group of its own first:
+//! else that would be Coxswain's. Coxswain stops it by its PID, never by its group.
 
 use std::ffi::{CStr, CString};
 use std::io;
@@ -36,9 +38,13 @@ impl Prepared {
     /// In the child, between fork and exec: the sandbox, then the program. Returns only when that
     /// fails. Only system calls, no allocation.
     pub(crate) fn exec(&self, arg0: &CStr) -> io::Error {
-        // SAFETY: setrlimit, unveil, pledge and execve take strings and structs that live until
-        // exec.
+        // SAFETY: setpgid, setrlimit, unveil, pledge and execve take numbers, and strings and
+        // structs that live until exec.
         unsafe {
+            // Without `proc` it can join no other group afterwards.
+            if libc::setpgid(0, 0) != 0 {
+                return io::Error::last_os_error();
+            }
             let cpu = libc::rlimit { rlim_cur: CPU, rlim_max: CPU };
             if libc::setrlimit(libc::RLIMIT_CPU, &cpu) != 0 {
                 return io::Error::last_os_error();

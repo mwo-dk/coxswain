@@ -59,7 +59,7 @@ On each of them the program:
   file and its loader (`PT_INTERP`), and only a loader that is a plain file under `/lib`,
   `/lib64`, `/usr/lib`, `/usr/lib64` or `/nix/store`; a program naming any other does not start.
 - **cannot reach other processes:** no signals to them (on Linux not even one aimed through a
-  file's owner, `F_SETOWN`), no debugging, no reading their memory. But on macOS a sandboxed
+  file's owner, `F_SETOWN`; on OpenBSD it may signal its process group, which is its own alone), no debugging, no reading their memory. But on macOS a sandboxed
   program can still read the command lines and environment your other programs started with
   (`kern.procargs2`) and their details (`kern.proc`): macOS's sandbox does not keep it from
   them. So Coxswain keeps its own keys out of reach there:
@@ -267,7 +267,7 @@ Unknown fields are ignored. A missing field, a wrong type or an unknown case bre
 | A request for a file | 4 KiB, its line | The same |
 | A read | 1 MiB | The session ends |
 | Memory | 1 GiB: the address space on FreeBSD; on OpenBSD private memory, and in the sandbox Coxswain also watches what it has in memory; private memory on Linux, with its main stack held to 8 MiB, and Coxswain also watches its anonymous memory, in memory or swapped out, its shared memory in memory, and its page tables (in the sandbox a shared anonymous map, and one that grows down as a stack, is refused outright); on macOS Coxswain watches its footprint, and on Windows it is a job's limit | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. Past what Coxswain watches, Coxswain stops it, between calls too: *the plugin ran out of memory* |
-| Shared memory (FreeBSD, in the sandbox) | None to keep: a `shm_open` or `memfd_create` object is memory no limit counts. Coxswain looks four times a second for a handle or a map of one, and for a socket pair that at two looks in a row has something unread or has lost its other end, as a handle may be on its way in it. A lock shared between processes cannot be made (one a user) | *the plugin ran out of memory* |
+| Shared memory (FreeBSD, in the sandbox) | None to keep: a `shm_open` or `memfd_create` object is memory no limit counts. Coxswain looks four times a second for a handle or a map of one, and for a socket pair that at two looks in a row has something unread or has lost its other end, as a handle may be on its way in it. A program that keeps Coxswain from looking (`procctl`, `PROC_TRACE_CTL`) is stopped too. A lock shared between processes cannot be made (one a user) | *the plugin ran out of memory* |
 | Threads, in the sandbox | 512, on FreeBSD, OpenBSD, Linux and macOS: each holds memory of the system's and one of your tasks. Coxswain looks four times a second | The same |
 | Processor time between calls, in the sandbox | 10 seconds (five calls' worth), filled again by your keys, clicks and scrolls | *the plugin took too long* |
 | Open handles | 64 in the sandbox, on FreeBSD, OpenBSD, Linux and macOS: each pipe or socket holds memory of the system's that no memory limit counts. A trusted program keeps your limit | Opening one more fails |
@@ -320,7 +320,8 @@ prints what it wrote to stderr. Make it work with its folder alone, or trust it.
 
 The sandbox could not be set up, so the program does not run: on Linux, a kernel without
 Landlock (or with it turned off) or older than 6.2, or a seccomp filter refused; on FreeBSD, a kernel without
-Capsicum; on macOS, no `/usr/bin/sandbox-exec`. The message names the cause. Coxswain never falls
+Capsicum, or `security.bsd.unprivileged_proc_debug` set to 0 (an option of the installer's hardening
+menu), with which Coxswain cannot see what memory a program holds; on macOS, no `/usr/bin/sandbox-exec`. The message names the cause. Coxswain never falls
 back to running it unsandboxed; trusting it in Settings → Plugins does that, if you choose.
 
 #### Why does a program I trusted stop working after an update?

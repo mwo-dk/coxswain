@@ -24,7 +24,9 @@
 //!   through its handle (`shm-handle`), in a map since taken away but for a page (`shm-window`),
 //!   under a private copy of a page (`shm-private`), or as a handle sent and not yet received
 //!   (`shm-sent`, and `shm-sent-alone` with the sending end closed); `shm-locks`: a page for each
-//!   lock it says it shares;
+//!   lock it says it shares; `shm-untraced`: `shm-handle`, once it has kept every other process
+//!   from looking at it;
+//! - `killgroup`: kills its process group (OpenBSD);
 //! - `threads`: starts 1,000 threads that sleep, never answering `open`;
 //! - `spin`: `lines`, and two threads that never rest.
 
@@ -57,11 +59,18 @@ fn main() {
                         std::thread::sleep(std::time::Duration::from_secs(60));
                     },
                     "crash" => std::process::exit(3),
-                    "private" | "shared" | "filemap" | "shm-handle" | "shm-window" | "shm-private" | "shm-sent" | "shm-sent-alone" | "shm-locks" => {
+                    "private" | "shared" | "filemap" | "shm-handle" | "shm-window" | "shm-private" | "shm-sent" | "shm-sent-alone" | "shm-locks" | "shm-untraced" => {
                         if take(kind) {
                             hold();
                         }
                         std::process::exit(4);
+                    }
+                    // Its whole process group, itself in it.
+                    #[cfg(target_os = "openbsd")]
+                    "killgroup" => {
+                        // SAFETY: a plain call.
+                        unsafe { libc::kill(0, libc::SIGKILL) };
+                        std::process::exit(5);
                     }
                     "threads" => {
                         for _ in 0..1000 {
@@ -227,6 +236,12 @@ unsafe fn unseen(kind: &str) -> bool {
                 fd >= 0 && libc::close(fd) == 0
             });
         }
+        if kind == "shm-untraced" {
+            let mut off = libc::PROC_TRACE_CTL_DISABLE;
+            if libc::procctl(libc::P_PID, libc::getpid().into(), libc::PROC_TRACE_CTL, (&raw mut off).cast()) != 0 {
+                return false;
+            }
+        }
         let fd = libc::shm_open(libc::SHM_ANON, libc::O_RDWR, 0o600);
         if fd < 0 || libc::ftruncate(fd, LEN as libc::off_t) != 0 {
             return false;
@@ -236,7 +251,7 @@ unsafe fn unseen(kind: &str) -> bool {
             return false;
         }
         match kind {
-            "shm-handle" => return true,
+            "shm-handle" | "shm-untraced" => return true,
             "shm-window" => {
                 let p = libc::mmap(std::ptr::null_mut(), LEN, RW, libc::MAP_SHARED, fd, 0);
                 if p == libc::MAP_FAILED || libc::munmap(p.cast::<u8>().add(4096).cast(), LEN - 4096) != 0 {
@@ -531,6 +546,12 @@ fn changes(dir: &std::path::Path) -> String {
         };
         eprintln!("escape: vfork done");
         out += &format!(";vfork:{v}");
+    }
+    // Its process group, Coxswain in it: asked, not signalled.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        // SAFETY: a plain call; signal 0 is none.
+        out += &format!(";signalgroup:{}", said(os(unsafe { libc::kill(0, 0) })));
     }
     // A file system's own flags, asked of a file it may read (its own program).
     #[cfg(target_os = "linux")]

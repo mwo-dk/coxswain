@@ -8,7 +8,9 @@
 //! a map it then takes away but for one page, or send the handle to itself over a socket pair and
 //! close it. So a sandboxed program may keep none: not a handle, not a map, and no socket pair
 //! that has something unread, or whose other end is gone (what is unread then is not told), at
-//! two looks in a row. What it frees before the next look goes unseen.
+//! two looks in a row. What it frees before the next look goes unseen. A program may also keep
+//! others from looking at it (`procctl`, `PROC_TRACE_CTL`), so one that runs and cannot be looked
+//! at, at two looks in a row, is stopped as well.
 //!
 //! **OpenBSD.** A private map of a file is not counted as data when it is made writable later,
 //! so its pages, once written, are private memory `RLIMIT_DATA` does not hold.
@@ -31,6 +33,8 @@ pub(super) struct Watched {
     idle: Duration,
     /// The last look saw a socket that may hold memory (FreeBSD).
     socket: bool,
+    /// The last look was refused (FreeBSD, OpenBSD).
+    unread: bool,
     /// When it looked last at more than the processor time.
     looked: Option<Instant>,
 }
@@ -51,6 +55,8 @@ struct Held {
     /// It keeps shared memory, or a socket that may (FreeBSD).
     shared: bool,
     socket: bool,
+    /// It runs, and the system does not say what it holds (FreeBSD, OpenBSD).
+    unread: bool,
 }
 
 impl Watched {
@@ -60,7 +66,7 @@ impl Watched {
         let time = self.spent(cpu(child, pid), rests, input) > idle;
         if self.looked.is_none_or(|t| t.elapsed() >= LOOK) {
             self.looked = Some(Instant::now());
-            if self.holds(held(pid)) {
+            if self.holds(held(child, pid)) {
                 return Some(Past::Memory);
             }
         }
@@ -83,7 +89,9 @@ impl Watched {
     /// Whether it holds more than it may.
     fn holds(&mut self, h: Held) -> bool {
         let socket = std::mem::replace(&mut self.socket, h.socket) && h.socket;
-        h.shared || socket || h.threads.is_some_and(|n| n > THREADS) || h.memory.is_some_and(|m| m > super::program::MEMORY)
+        // Two in a row: one that is just ending is not told either.
+        let unread = std::mem::replace(&mut self.unread, h.unread) && h.unread;
+        h.shared || socket || unread || h.threads.is_some_and(|n| n > THREADS) || h.memory.is_some_and(|m| m > super::program::MEMORY)
     }
 }
 
@@ -131,19 +139,22 @@ fn cpu(_: &Mutex<super::program::Child>, pid: u32) -> Option<Duration> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn held(pid: u32) -> Held {
+fn held(_: &Mutex<super::program::Child>, pid: u32) -> Held {
     Held { threads: stat(pid, [20]).map(|t| t[0]), ..Held::default() }
 }
 
 #[cfg(target_os = "macos")]
-fn held(pid: u32) -> Held {
+fn held(_: &Mutex<super::program::Child>, pid: u32) -> Held {
     Held { threads: super::sandbox::used(pid).map(|u| u.1), ..Held::default() }
 }
 
 #[cfg(target_os = "freebsd")]
-fn held(pid: u32) -> Held {
-    let ask = |what| sysctl(&[libc::CTL_KERN, libc::KERN_PROC, what, pid as libc::c_int]).unwrap_or_default();
-    let (maps, files) = (ask(libc::KERN_PROC_VMMAP), ask(libc::KERN_PROC_FILEDESC));
+fn held(child: &Mutex<super::program::Child>, pid: u32) -> Held {
+    let ask = |what| sysctl(&[libc::CTL_KERN, libc::KERN_PROC, what, pid as libc::c_int]);
+    // Both lists of one that runs have something in them: its code, and its pipes.
+    let (Some(maps), Some(files)) = (ask(libc::KERN_PROC_VMMAP).filter(|m| !m.is_empty()), ask(libc::KERN_PROC_FILEDESC).filter(|f| !f.is_empty())) else {
+        return Held { unread: runs(child), ..Held::default() };
+    };
     Held {
         threads: process(pid).map(|p| p.ki_numthreads.max(0) as u64),
         shared: freebsd::records(&maps).any(freebsd::shared_map) || freebsd::records(&files).any(|f| freebsd::int(f, 4) == libc::KF_TYPE_SHM),
@@ -153,8 +164,8 @@ fn held(pid: u32) -> Held {
 }
 
 #[cfg(target_os = "openbsd")]
-fn held(pid: u32) -> Held {
-    let Some((p, threads)) = process(pid) else { return Held::default() };
+fn held(child: &Mutex<super::program::Child>, pid: u32) -> Held {
+    let Some((p, threads)) = process(pid) else { return Held { unread: runs(child), ..Held::default() } };
     // SAFETY: a plain call.
     let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096);
     Held { threads: Some(threads), memory: Some(p.p_vm_rssize.max(0) as u64 * page), ..Held::default() }
@@ -162,7 +173,7 @@ fn held(pid: u32) -> Held {
 
 /// Windows tells a job's processes, not its threads.
 #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "freebsd", target_os = "openbsd")))]
-fn held(_: u32) -> Held {
+fn held(_: &Mutex<super::program::Child>, _: u32) -> Held {
     Held::default()
 }
 
@@ -187,6 +198,12 @@ fn process(pid: u32) -> Option<(libc::kinfo_proc, u64)> {
     let b = sysctl(&[libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID | libc::KERN_PROC_SHOW_THREADS, pid as libc::c_int, SIZE as libc::c_int, 4 * THREADS as libc::c_int])?;
     // SAFETY: plain numbers, which any bytes are; the buffer holds one whole.
     (b.len() >= SIZE).then(|| (unsafe { b.as_ptr().cast::<libc::kinfo_proc>().read_unaligned() }, (b.len() / SIZE) as u64 - 1))
+}
+
+/// Whether it has not ended: one that cannot be asked counts as running.
+#[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
+fn runs(child: &Mutex<super::program::Child>) -> bool {
+    !matches!(child.lock().unwrap_or_else(|e| e.into_inner()).try_wait(), Ok(Some(_)))
 }
 
 /// What `mib` names, as many bytes as the system gives.
@@ -286,6 +303,9 @@ mod tests {
         // A socket with something unread is a moment's work, unless it is still so.
         let mut w = Watched::default();
         assert_eq!([true, false, true, true].map(|socket| w.holds(Held { socket, ..Held::default() })), [false, false, false, true]);
+        // The same for one that cannot be looked at.
+        let mut w = Watched::default();
+        assert_eq!([true, false, true, true].map(|unread| w.holds(Held { unread, ..Held::default() })), [false, false, false, true]);
     }
 
     #[test]

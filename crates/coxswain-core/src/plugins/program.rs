@@ -1411,6 +1411,9 @@ mod tests {
         if cfg!(target_os = "openbsd") {
             want.extend(["signal", "procargs"]);
         }
+        if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+            want.push("signalgroup");
+        }
         if cfg!(target_os = "linux") {
             want.extend(["fsflags", "shmanon", "growsdown", "devzero"]);
         }
@@ -1783,7 +1786,7 @@ mod tests {
             kinds.push("filemap");
         }
         if cfg!(target_os = "freebsd") {
-            kinds.extend(["filemap", "shm-handle", "shm-window", "shm-private", "shm-sent", "shm-sent-alone", "shm-locks"]);
+            kinds.extend(["filemap", "shm-handle", "shm-window", "shm-private", "shm-sent", "shm-sent-alone", "shm-locks", "shm-untraced"]);
         }
         if cfg!(unix) {
             kinds.push("threads");
@@ -1801,6 +1804,26 @@ mod tests {
                 Err(PE::Capped(m)) if !seen && m.contains(": 4)") => {}
                 got => panic!("{kind}: {got:?}"),
             }
+        }
+    }
+
+    /// OpenBSD lets a sandboxed program signal its process group (`kill(0, …)`): that is its own,
+    /// not Coxswain's, so what it stops is itself.
+    #[cfg(target_os = "openbsd")]
+    #[test]
+    fn a_sandboxed_program_can_signal_no_group_but_its_own() {
+        let own = Own::new("group", true);
+        let f = file("x\n");
+        let mut p = own.p.start(Files::path(&f.0), &Limits::default()).unwrap();
+        let pid = p.child.lock().unwrap().id() as libc::pid_t;
+        // SAFETY: plain calls.
+        let (its, ours) = unsafe { (libc::getpgid(pid), libc::getpgrp()) };
+        // Before it is asked to: were it in this one's group, that would end the tests.
+        assert_eq!(its, pid);
+        assert_ne!(its, ours);
+        match p.call::<()>(true, &Call::OpenText { kind: "killgroup" }) {
+            Err(Error::Trap(m)) => assert!(m.contains("signal: 9"), "{m}"),
+            got => panic!("{got:?}"),
         }
     }
 
