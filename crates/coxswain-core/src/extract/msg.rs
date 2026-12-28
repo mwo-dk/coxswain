@@ -126,7 +126,7 @@ fn read(path: &Path) -> Option<Summary> {
     let date = when(&mut f).and_then(crate::clock::rfc2822).unwrap_or_default();
     let body = property(&mut f, "", 0x1000).map(|b| String::from_utf8_lossy(&b).into_owned()).filter(|t| !t.trim().is_empty());
     let text = body
-        .or_else(|| property(&mut f, "", 0x1013).map(|h| super::mail::plain(&String::from_utf8_lossy(&h))))
+        .or_else(|| property(&mut f, "", 0x1013).map(|h| super::book::page_text(&String::from_utf8_lossy(&h))))
         .or_else(|| property(&mut f, "", 0x1009).and_then(|r| unpack_rtf(&r)).and_then(|r| super::rtf::read(&r)))
         .unwrap_or_default();
     let mut attachments = vec![];

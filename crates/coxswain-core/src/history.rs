@@ -130,7 +130,10 @@ pub(crate) fn run(c: Command) -> io::Result<Vec<u8>> {
 /// enough, the output ends, or `BUDGET` passes. `true` when it was cut short.
 pub(crate) fn records(c: Command, sep: u8, f: impl FnMut(&[u8]) -> bool) -> io::Result<bool> {
     // A test proves what git lists, not how fast: a busy machine waits longer, never lists nothing.
-    let budget = if cfg!(test) { crate::test_limit(BUDGET) } else { BUDGET };
+    #[cfg(test)]
+    let budget = crate::test_limit(BUDGET);
+    #[cfg(not(test))]
+    let budget = BUDGET;
     records_within(c, sep, budget, f)
 }
 
@@ -650,21 +653,17 @@ pub fn read(at: &At, max: usize) -> io::Result<(Vec<u8>, bool)> {
 
 /// The first `max` bytes of `c`'s output, and whether there was more; ended past `git::LIMIT`.
 pub(crate) fn read_out(c: Command, max: usize) -> io::Result<(Vec<u8>, bool)> {
-    let f = crate::tools::Run::new(c).keep_until(max as u64).tail_err().within(crate::git::LIMIT).run()?;
-    let crate::tools::End::Exited(status) = f.end else {
-        return match f.end {
-            crate::tools::End::Cut => Ok((f.out, true)),
-            _ => Err(io::Error::new(io::ErrorKind::TimedOut, "took too long")),
-        };
-    };
-    if f.more {
-        return Ok((f.out, true));
+    use crate::tools::End;
+    let f = crate::tools::Run::new(c).keep_until(max as u64).keep_err(64 << 10).within(crate::git::LIMIT).run()?;
+    match f.end {
+        End::Exited(s) if !s.success() => {
+            let why = String::from_utf8_lossy(&f.err);
+            let why = why.trim();
+            Err(io::Error::other(if why.is_empty() { "git failed" } else { why }.to_string()))
+        }
+        End::Exited(_) | End::Cut => Ok((f.out, f.more)),
+        End::TimedOut | End::Stopped => Err(io::Error::new(io::ErrorKind::TimedOut, "took too long")),
     }
-    if !status.success() {
-        let why = f.err.trim();
-        return Err(io::Error::other(if why.is_empty() { "git failed" } else { why }.to_string()));
-    }
-    Ok((f.out, false))
 }
 
 /// A copy of a file as it was at a commit, to look at (the preview pane, F3), as

@@ -4117,6 +4117,9 @@ fn scan_for(
     store.reader_changed("readers.xlsb", "1", &[".xlsb"])?;
     // Outlook messages and dBase tables have readers of their own: read once again.
     store.reader_changed("readers.msg-dbf", "1", &[".msg", ".dbf"])?;
+    // The HTML of a mail is read as a web page's is (3.3: cells apart, what a picture says):
+    // every mail, mailbox and Outlook message is read again, once, and gets its vectors again.
+    store.reader_changed("readers.mail", "1", &[".eml", ".mbox", ".msg"])?;
     // Each plugin's part is a reader of its own per ending (#1288), tagged with its manifest's
     // `content` (`plugin_readers`): only what it can claim is read again.
     // Not when what plugins show is not known (config.toml did not load, the plugins folder

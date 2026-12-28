@@ -8,7 +8,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 mod run;
-pub use run::{End, Finished, Run, Side};
+pub use run::{End, Finished, Run};
+pub(crate) use run::shown_lines;
 
 /// Where installers put these outside PATH.
 fn extra_paths(program: &str) -> Vec<PathBuf> {
@@ -1676,17 +1677,6 @@ pub fn tail(mut r: impl Read) -> String {
     String::from_utf8_lossy(&keep[keep.len().saturating_sub(CAP)..]).into_owned()
 }
 
-/// What a program wrote, read to its end like `tail`; `None` when that was more than `max`
-/// bytes (the rest is read and thrown away) or the read failed, so a cut result is never taken
-/// for a whole one.
-pub fn capped(r: impl Read, max: u64) -> Option<Vec<u8>> {
-    let mut r = r.take(max.saturating_add(1));
-    let mut v = vec![];
-    let read = r.read_to_end(&mut v);
-    let _ = std::io::copy(&mut r.into_inner(), &mut std::io::sink());
-    (read.is_ok() && v.len() as u64 <= max).then_some(v)
-}
-
 /// `program` with `args` at the lowest priority, no input, its output kept up to `max` bytes;
 /// `None` when it fails or runs past `timeout`.
 pub fn output(
@@ -1711,10 +1701,13 @@ pub fn capture(
     timeout: Duration,
     max: u64,
 ) -> std::io::Result<std::process::Output> {
-    let f = Run::new(c).keep(max).tail_err().within(timeout).run()?;
+    let f = Run::new(c).keep(max).keep_err(64 << 10).within(timeout).run()?;
     match f.end {
-        End::Exited(status) => Ok(std::process::Output { status, stdout: f.out, stderr: f.err.into_bytes() }),
-        _ => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "took too long")),
+        End::Exited(status) => Ok(std::process::Output { status, stdout: f.out, stderr: f.err }),
+        _ => {
+            note_too_long();
+            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "took too long"))
+        }
     }
 }
 
@@ -2049,13 +2042,6 @@ mod tests {
         let kept = tail(said.as_bytes());
         assert_eq!(kept.len(), 64 * 1024);
         assert!(kept.ends_with("the error\n"));
-    }
-
-    #[test]
-    fn capped_never_passes_a_cut_output() {
-        assert_eq!(capped(&b"12345"[..], 5).as_deref(), Some(&b"12345"[..]));
-        assert_eq!(capped(&b"123456"[..], 5), None);
-        assert_eq!(capped(&b""[..], 5).as_deref(), Some(&b""[..]));
     }
 
     #[test]

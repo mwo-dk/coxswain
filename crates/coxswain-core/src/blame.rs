@@ -4,11 +4,11 @@
 //! a repository names. Bounded (lines, bytes, time) and stopped when asked.
 
 use serde::Serialize;
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::history::Commit;
 use crate::t;
@@ -66,12 +66,15 @@ pub fn margin(w: &Who) -> String {
 /// set or `BUDGET` passes. `true` with the output when there was more.
 fn run(c: Command, max: usize, stop: &AtomicBool) -> io::Result<(Vec<u8>, bool)> {
     use crate::tools::End;
-    let f = crate::tools::Run::new(c).keep_until(max as u64).tail_err().stop(stop).within(BUDGET).run()?;
+    let f = crate::tools::Run::new(c).keep_until(max as u64).keep_err(64 << 10).stop(stop).within(BUDGET).run()?;
     match f.end {
         End::Stopped => Err(io::Error::new(io::ErrorKind::Interrupted, t!("blame.stopped"))),
         End::TimedOut => Err(io::Error::new(io::ErrorKind::TimedOut, t!("blame.too_long"))),
-        End::Exited(s) if !s.success() && !f.more => {
-            let why = f.err.trim();
+        // Stopped as it ended: what it read is not wanted any more.
+        _ if stop.load(Ordering::Relaxed) => Err(io::Error::new(io::ErrorKind::Interrupted, t!("blame.stopped"))),
+        End::Exited(s) if !s.success() => {
+            let why = String::from_utf8_lossy(&f.err);
+            let why = why.trim();
             Err(io::Error::other(if why.is_empty() { "git failed" } else { why }.to_string()))
         }
         _ => Ok((f.out, f.more)),

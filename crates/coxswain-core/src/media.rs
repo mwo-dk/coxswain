@@ -15,7 +15,6 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -660,7 +659,8 @@ fn watch(
     }
     let mut last = Vec::<String>::new();
     let f = run
-        .run_lines(|_, l| {
+        .run_lines(|l| {
+            let l = &*String::from_utf8_lossy(l);
             // ffmpeg's `-progress` lines are `key=value`; the rest is what it has to say.
             if let Some(us) = l.strip_prefix("out_time_us=").and_then(|v| v.parse::<f64>().ok()) {
                 if let Some(total) = seconds.filter(|s| *s > 0.0) {
@@ -1063,8 +1063,11 @@ pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
         run = run.container(rt_path, name);
     }
     let f = run.run().ok()?;
-    let json = String::from_utf8_lossy(&f.out);
-    f.status()?.success().then(|| parse_probe(&json)).flatten()
+    if matches!(f.end, crate::tools::End::TimedOut) {
+        crate::tools::note_too_long();
+    }
+    let ok = f.status()?.success();
+    ok.then(|| parse_probe(std::str::from_utf8(&f.out).ok()?)).flatten()
 }
 
 /// "1:02:03" or "4:05".

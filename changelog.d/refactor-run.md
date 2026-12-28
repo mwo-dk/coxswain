@@ -1,0 +1,1 @@
+| **The HTML of a mail is read as a web page's is.** The cells of a table stay apart and the words a picture stands for (its `alt`) are found too, in `.eml`, `.mbox` and Outlook `.msg` files. Work done again after this update: every mail, mailbox and Outlook message is read again and gets its vectors again, once; no other file is. | [Documents it reads](search/documents.md) |

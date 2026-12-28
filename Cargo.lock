@@ -1139,6 +1139,7 @@ dependencies = [
  "candle-nn",
  "candle-transformers",
  "cfb 0.17.0",
+ "coxswain-core",
  "crc32fast",
  "dirs",
  "dunce",

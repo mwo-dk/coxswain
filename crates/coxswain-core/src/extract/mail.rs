@@ -20,7 +20,6 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use mail_parser::decoders::charsets::map::charset_decoder;
-use mail_parser::decoders::html::add_html_token;
 use mail_parser::parsers::MessageStream;
 use mail_parser::{Addr, Address, MessageParser, MimeHeaders};
 use memchr::{memchr, memmem};
@@ -336,7 +335,7 @@ fn part(head: &Head, body: &[u8], depth: usize, room: usize, found: &mut Found) 
         add(
             &mut found.body,
             &if kind == "text/html" {
-                plain(&text)
+                super::book::page_text(&text)
             } else {
                 text
             },
@@ -638,48 +637,6 @@ fn characters(bytes: &[u8], charset: Option<&str>) -> String {
         }
     });
     lines.collect()
-}
-
-/// HTML as plain text: the tags dropped, with a line break for each that is not part of a
-/// line of text, the comments, style sheets, scripts and title left out, and the entities
-/// resolved. It forgives what a browser forgives: a comment ends at the first "-->", "<"
-/// begins a tag only before a letter, and ">" inside the quotes of an attribute ends none.
-pub(crate) fn plain(html: &str) -> String {
-    const INLINE: [&str; 32] = [
-        "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em",
-        "font", "i", "ins", "kbd", "mark", "nobr", "q", "s", "samp", "small", "span", "strike",
-        "strong", "sub", "sup", "time", "tt", "u", "var", "wbr",
-    ];
-    const HIDDEN: [&str; 4] = ["script", "style", "template", "title"];
-    static MARKUP: LazyLock<Regex> = LazyLock::new(|| {
-        // What opens also ends, at the end of the text when nowhere else. That a comment is
-        // left open is then not found out by reading to the end, from every comment anew.
-        let hidden = HIDDEN
-            .map(|tag| format!(r"<{tag}(?:\s[^>]*)?>.*?(?:</{tag}\s*>|\z)"))
-            .join("|");
-        let tag = r#"</?[a-z](?:=\s*"[^"]*"|=\s*'[^']*'|[^>])*(?:>|\z)"#;
-        pattern(&format!(
-            r"(?is-u)<!--+>|<!--.*?(?:-->|\z)|{hidden}|{tag}|<[!?/][^>]*(?:>|\z)|&#?[a-z0-9]{{1,32}};"
-        ))
-    });
-    let text = MARKUP.replace_all(html.as_bytes(), |found: &Captures| {
-        let (found, mut text) = (&found[0], String::new());
-        let letters = found[1..]
-            .iter()
-            .skip_while(|b| **b == b'/')
-            .take_while(|b| b.is_ascii_alphanumeric());
-        let name: String = letters.map(|b| b.to_ascii_lowercase() as char).collect();
-        if found.starts_with(b"&") {
-            add_html_token(&mut text, found, false);
-        } else if !name.is_empty()
-            && !INLINE.contains(&name.as_str())
-            && !HIDDEN.contains(&name.as_str())
-        {
-            text.push('\n');
-        }
-        text
-    });
-    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// The text without the colours of a terminal, which mail from cron and from build servers

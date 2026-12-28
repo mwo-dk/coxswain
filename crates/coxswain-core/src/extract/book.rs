@@ -425,6 +425,13 @@ fn page(page: &str, out: &mut Text, titled: bool) {
     }), out, titled, (usize::MAX, usize::MAX));
 }
 
+/// The text of HTML that is part of something else (the body of a mail), without its `<title>`.
+pub(super) fn page_text(html: &str) -> String {
+    let mut out = Text::new();
+    page(html, &mut out, false);
+    out.end()
+}
+
 /// What a piece of a page that is longer than the room for it is gone through as, as it comes:
 /// a comment, a script or style that is left out up to its end, a title or text box whose text
 /// is its inside as written, a literal section, or a tag (pictures, in their attributes).

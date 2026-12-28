@@ -8,11 +8,8 @@
 //! gets no network and sees the PDF's folder read-only. Its image is pulled only once the user
 //! has said yes to a first run that says it pulls.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::config::PreviewConfig;
@@ -213,7 +210,8 @@ fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) ->
         }
         let mut last = vec![];
         let f = run
-            .run_lines(|_, l| {
+            .run_lines(|l| {
+                let l = &*String::from_utf8_lossy(l);
                 said(Said::Line(l));
                 last.push(l.to_string());
                 if last.len() > 12 {
@@ -244,34 +242,6 @@ fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) ->
 }
 
 static N: AtomicUsize = AtomicUsize::new(0);
-
-/// The lines `child` writes to its standard error, as they come; progress bars that redraw
-/// with `\r` count as lines.
-pub(crate) fn follow(child: &mut Child) -> mpsc::Receiver<String> {
-    let (tx, rx) = mpsc::channel();
-    if let Some(mut err) = child.stderr.take() {
-        std::thread::spawn(move || {
-            let (mut buf, mut acc) = ([0u8; 4096], String::new());
-            while let Ok(n) = err.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                acc.push_str(&String::from_utf8_lossy(&buf[..n]));
-                while let Some(i) = acc.find(['\n', '\r']) {
-                    let line = acc[..i].trim().to_string();
-                    acc.drain(..=i);
-                    if !line.is_empty() && tx.send(line).is_err() {
-                        return;
-                    }
-                }
-            }
-            if !acc.trim().is_empty() {
-                let _ = tx.send(acc.trim().to_string());
-            }
-        });
-    }
-    rx
-}
 
 /// A folder of its own in the cache for one run, removed when dropped.
 pub(crate) struct Scratch(pub(crate) PathBuf);

@@ -885,7 +885,7 @@ mod latex {
 fn wait(c: Command, timeout: Duration, container: Option<(&Path, &str)>) -> Res<()> {
     let f = finish(crate::tools::Run::hosted(c).tail_err(), timeout, container)?;
     let status = f.status().expect("ended by itself");
-    if status.success() { Ok(()) } else { Err(last_lines(&f.err, 12).unwrap_or_else(|| t!("convert.failed", "status" => status))) }
+    if status.success() { Ok(()) } else { Err(last_lines(&String::from_utf8_lossy(&f.err), 12).unwrap_or_else(|| t!("convert.failed", "status" => status))) }
 }
 
 /// Run with `input` on stdin and its stdout saved as `file`.
@@ -897,14 +897,11 @@ fn capture(c: Command, input: Option<&Path>, timeout: Duration, file: &Path, con
     }
     let f = finish(run, timeout, container)?;
     let status = f.status().expect("ended by itself");
-    if !status.success() {
-        return Err(last_lines(&f.err, 12).unwrap_or_else(|| t!("convert.failed", "status" => status)));
-    }
-    if f.more {
+    if status.success() && f.more {
         return Err(t!("render.too_large"));
     }
-    if f.out.is_empty() {
-        return Err(last_lines(&f.err, 12).unwrap_or_else(|| t!("convert.failed", "status" => status)));
+    if !status.success() || f.out.is_empty() {
+        return Err(last_lines(&String::from_utf8_lossy(&f.err), 12).unwrap_or_else(|| t!("convert.failed", "status" => status)));
     }
     std::fs::write(file, f.out).map_err(|e| e.to_string())
 }
@@ -918,7 +915,10 @@ fn finish(mut run: crate::tools::Run, timeout: Duration, container: Option<(&Pat
     let f = run.run().map_err(|e| e.to_string())?;
     match f.end {
         crate::tools::End::Exited(_) => Ok(f),
-        _ => Err(t!("convert.timed_out", "seconds" => timeout.as_secs())),
+        _ => {
+            crate::tools::note_too_long();
+            Err(t!("convert.timed_out", "seconds" => timeout.as_secs()))
+        }
     }
 }
 

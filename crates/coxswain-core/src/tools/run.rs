@@ -2,43 +2,41 @@
 //! time limit ends what it started too; its output bounded, read while it runs so it is never
 //! held up writing; its lines handed over as they come; a stop flag, a time budget and the
 //! container to end with it.
+//!
+//! Not run here: what is streamed with the reader holding the program back, and what is started
+//! or ended in a way of its own (`history::records_within`, `wc::run_server`, `remote::tool`'s
+//! session without a terminal, `images::pull_until`'s SIGTERM, `run_stoppable`).
 
-use std::io::Read;
+use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// A line longer than this is dropped: a program that never breaks its lines costs no memory.
+/// A line longer than this is left out: a program that never breaks its lines costs no memory.
 const LINE_MAX: usize = 64 << 10;
-/// What `Errs::Tail` keeps of the complaints.
-const TAIL_MAX: u64 = 64 << 10;
 
-/// Which of the two outputs a line came from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Out,
-    Err,
-}
-
-/// What is done with the standard output.
+/// What is done with one of the outputs.
 #[derive(Clone, Copy, Debug)]
-enum Outs {
+enum Take {
     Null,
     /// The first `max` bytes are kept. Past them the rest is read and thrown away, or (`end`)
     /// the program is ended there.
     Keep { max: u64, end: bool },
-    Lines,
+    /// The last 64 KiB are kept (`tools::tail`).
+    Tail,
+    Lines(Cut),
 }
 
-/// What is done with the standard error.
-#[derive(Clone, Copy, Debug)]
-enum Errs {
-    Null,
-    /// The last 64 KiB are kept.
-    Tail,
-    Lines,
+/// How an output is cut into lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cut {
+    /// At a line feed only; every line as its bytes are, blank ones too.
+    Raw,
+    /// At a line feed or a carriage return (progress bars redraw with it), trimmed, none blank.
+    Shown,
 }
 
 /// How a run ended.
@@ -62,8 +60,8 @@ pub struct Finished {
     pub out: Vec<u8>,
     /// The output was longer than the limit.
     pub more: bool,
-    /// The last 64 KiB of the complaints (`Run::tail_err`).
-    pub err: String,
+    /// The complaints kept (`Run::keep_err`, `Run::tail_err`).
+    pub err: Vec<u8>,
 }
 
 impl Finished {
@@ -80,8 +78,9 @@ impl Finished {
 pub struct Run<'a> {
     c: Command,
     stdin: Option<std::fs::File>,
-    out: Outs,
-    err: Errs,
+    input: Option<Vec<u8>>,
+    out: Take,
+    err: Take,
     stop: Option<&'a AtomicBool>,
     timeout: Option<Duration>,
     container: Option<(PathBuf, String)>,
@@ -91,7 +90,7 @@ impl<'a> Run<'a> {
     /// `c` with no input, its output and complaints thrown away, in a process group of its own.
     pub fn new(mut c: Command) -> Run<'a> {
         super::own_group(&mut c);
-        Run { c, stdin: None, out: Outs::Null, err: Errs::Null, stop: None, timeout: None, container: None }
+        Run { c, stdin: None, input: None, out: Take::Null, err: Take::Null, stop: None, timeout: None, container: None }
     }
 
     /// As `new`, for a program that may run on the host (`tools::hosted`).
@@ -105,35 +104,49 @@ impl<'a> Run<'a> {
         self
     }
 
+    /// `bytes` are written to the program's input, while its output is read.
+    pub fn input(mut self, bytes: Vec<u8>) -> Run<'a> {
+        self.input = Some(bytes);
+        self
+    }
+
     /// Keep the first `max` bytes of the output; the rest is read and thrown away, so the
     /// program is never held up writing it. `Finished::more` says there was more.
     pub fn keep(mut self, max: u64) -> Run<'a> {
-        self.out = Outs::Keep { max, end: false };
+        self.out = Take::Keep { max, end: false };
         self
     }
 
     /// Keep the first `max` bytes of the output; the program is ended once it prints more
     /// (`End::Cut`), when it is `Finished::more`.
     pub fn keep_until(mut self, max: u64) -> Run<'a> {
-        self.out = Outs::Keep { max, end: true };
+        self.out = Take::Keep { max, end: true };
         self
     }
 
-    /// Hand the output's lines to the callback of `run_lines` (`Side::Out`).
-    pub fn out_lines(mut self) -> Run<'a> {
-        self.out = Outs::Lines;
+    /// Hand the output's lines to the callback of `run_lines`, byte for byte: cut at line feeds
+    /// only, not trimmed, blank ones too, so a file's name in one stays the name it is.
+    pub fn out_lines_raw(mut self) -> Run<'a> {
+        self.out = Take::Lines(Cut::Raw);
+        self
+    }
+
+    /// Keep the first `max` bytes of the complaints; the rest is read and thrown away.
+    pub fn keep_err(mut self, max: u64) -> Run<'a> {
+        self.err = Take::Keep { max, end: false };
         self
     }
 
     /// Keep the last 64 KiB of the complaints.
     pub fn tail_err(mut self) -> Run<'a> {
-        self.err = Errs::Tail;
+        self.err = Take::Tail;
         self
     }
 
-    /// Hand the complaints' lines to the callback of `run_lines` (`Side::Err`).
+    /// Hand the complaints' lines to the callback of `run_lines`, to be shown: cut at line feeds
+    /// and carriage returns, trimmed, none blank.
     pub fn err_lines(mut self) -> Run<'a> {
-        self.err = Errs::Lines;
+        self.err = Take::Lines(Cut::Shown);
         self
     }
 
@@ -157,76 +170,93 @@ impl<'a> Run<'a> {
     }
 
     /// Run it to its end.
-    pub fn run(self) -> std::io::Result<Finished> {
-        self.run_lines(|_, _| {})
+    pub fn run(self) -> io::Result<Finished> {
+        self.run_lines(|_| {})
     }
 
-    /// Run it to its end, `lines` getting each line of the sides asked for (`out_lines`,
-    /// `err_lines`) as it comes, on this thread. A line ends at a line feed or a carriage
-    /// return (progress bars redraw with it); blank lines are not handed over.
-    pub fn run_lines(mut self, mut lines: impl FnMut(Side, &str)) -> std::io::Result<Finished> {
-        self.c.stdin(self.stdin.take().map_or_else(Stdio::null, Stdio::from));
-        self.c.stdout(if matches!(self.out, Outs::Null) { Stdio::null() } else { Stdio::piped() });
-        self.c.stderr(if matches!(self.err, Errs::Null) { Stdio::null() } else { Stdio::piped() });
-        let mut child = self.c.spawn()?;
-        let (tx, rx) = mpsc::channel::<(Side, String)>();
-        let enough = std::sync::Arc::new(AtomicBool::new(false));
-        let kept = child.stdout.take().filter(|_| matches!(self.out, Outs::Keep { .. })).map(|o| {
-            let Outs::Keep { max, end } = self.out else { unreachable!() };
-            let enough = enough.clone();
-            std::thread::spawn(move || keep(o, max, end.then_some(enough)))
+    /// Run it to its end, `line` getting each line asked for (`out_lines_raw`, `err_lines`) as
+    /// it comes, on this thread. It has ended once what is kept of its outputs is read to their
+    /// end too: a program it left behind that holds one open counts against the time budget and
+    /// is ended with it, never waited for without a limit where there is one.
+    pub fn run_lines(mut self, mut line: impl FnMut(&[u8])) -> io::Result<Finished> {
+        let piped = |t: Take| if matches!(t, Take::Null) { Stdio::null() } else { Stdio::piped() };
+        self.c.stdin(match (self.stdin.take(), &self.input) {
+            (Some(f), _) => Stdio::from(f),
+            (None, Some(_)) => Stdio::piped(),
+            (None, None) => Stdio::null(),
         });
-        if let Some(o) = child.stdout.take().filter(|_| matches!(self.out, Outs::Lines)) {
-            spawn_lines(o, Side::Out, tx.clone());
+        self.c.stdout(piped(self.out)).stderr(piped(self.err));
+        let mut child = self.c.spawn()?;
+        if let (Some(mut pipe), Some(bytes)) = (child.stdin.take(), self.input.take()) {
+            std::thread::spawn(move || {
+                let _ = pipe.write_all(&bytes);
+            });
         }
-        let complaints = child.stderr.take().filter(|_| matches!(self.err, Errs::Tail)).map(|e| std::thread::spawn(move || super::tail(e.take(u64::MAX))));
-        if let Some(e) = child.stderr.take().filter(|_| matches!(self.err, Errs::Lines)) {
-            spawn_lines(e, Side::Err, tx.clone());
-        }
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let enough = Arc::new(AtomicBool::new(false));
+        let out = child.stdout.take().and_then(|r| read(r, self.out, &tx, &enough));
+        let err = child.stderr.take().and_then(|r| read(r, self.err, &tx, &enough));
         drop(tx);
         let (start, mut nap) = (Instant::now(), Duration::from_millis(1));
         let end = loop {
-            while let Ok((side, l)) = rx.try_recv() {
-                lines(side, &l);
+            while let Ok(l) = rx.try_recv() {
+                line(&l);
             }
-            let ended = if self.stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
-                Some(End::Stopped)
-            } else if self.timeout.is_some_and(|t| start.elapsed() > t) {
-                super::note_too_long();
-                Some(End::TimedOut)
-            } else if enough.load(Ordering::SeqCst) {
-                Some(End::Cut)
-            } else {
-                None
-            };
-            if let Some(end) = ended {
-                super::kill_tree(&mut child);
-                self.stop_container();
-                break end;
+            if self.stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+                break End::Stopped;
             }
-            match child.try_wait() {
-                Ok(Some(s)) => break End::Exited(s),
-                Ok(None) => {}
-                Err(e) => {
-                    super::kill_tree(&mut child);
-                    self.stop_container();
-                    return Err(e);
+            if enough.load(Ordering::SeqCst) {
+                break End::Cut;
+            }
+            // Asked only then: asking reaps it, and its group could not be ended any more.
+            if [&out, &err].into_iter().flatten().all(|k| k.is_finished()) {
+                match child.try_wait() {
+                    Ok(Some(s)) => break End::Exited(s),
+                    Ok(None) => {}
+                    Err(e) => {
+                        self.end(&mut child);
+                        return Err(e);
+                    }
                 }
+            }
+            if self.timeout.is_some_and(|t| start.elapsed() > t) {
+                break End::TimedOut;
             }
             std::thread::sleep(nap);
             nap = (nap * 2).min(Duration::from_millis(20));
         };
-        let over = matches!(end, End::TimedOut | End::Stopped);
-        if !over {
-            // What it wrote last: the readers end with the pipes, which what it started may
-            // still hold, so a line not yet in is waited for only a while.
-            while let Ok((side, l)) = rx.recv_timeout(Duration::from_millis(500)) {
-                lines(side, &l);
-            }
+        if !matches!(end, End::Exited(_)) {
+            self.end(&mut child);
         }
-        let (out, more) = if over { (vec![], false) } else { kept.and_then(|k| k.join().ok()).unwrap_or_default() };
-        let err = if over { String::new() } else { complaints.and_then(|c| c.join().ok()).unwrap_or_default() };
+        if matches!(end, End::TimedOut | End::Stopped) {
+            return Ok(Finished { end, out: vec![], more: false, err: vec![] });
+        }
+        // The lines it wrote last: their reader ends with the pipe, which what it started may
+        // still hold, so a line not yet in is waited for only a while.
+        while let Ok(l) = rx.recv_timeout(Duration::from_millis(500)) {
+            line(&l);
+        }
+        // Read to the end already, unless it was ended for having printed enough: then what it
+        // complained is not waited for.
+        let whole = |k: Option<Kept>| match k {
+            Some(k) if k.is_finished() => k.join().unwrap_or_else(|_| Err(io::Error::other("reader"))),
+            _ => Ok((vec![], false)),
+        };
+        // `enough` is set just before the reader ends.
+        let (out, more) = match (&end, out) {
+            (End::Cut, Some(k)) => k.join().unwrap_or_else(|_| Err(io::Error::other("reader")))?,
+            (_, k) => whole(k)?,
+        };
+        let (err, _) = whole(err)?;
+        // It ended by itself just as its output passed the limit.
+        let end = if enough.load(Ordering::SeqCst) { End::Cut } else { end };
         Ok(Finished { end, out, more, err })
+    }
+
+    /// `child` and what it started, ended, and its container.
+    fn end(&self, child: &mut Child) {
+        super::kill_tree(child);
+        self.stop_container();
     }
 
     fn stop_container(&self) {
@@ -236,52 +266,88 @@ impl<'a> Run<'a> {
     }
 }
 
-/// The first `max` bytes of `r`, and whether there were more. Past them the rest is read and
-/// dropped, or (`end`) `enough` is set and the read stops.
-fn keep(mut r: impl Read, max: u64, end: Option<std::sync::Arc<AtomicBool>>) -> (Vec<u8>, bool) {
-    let mut v = vec![];
-    let _ = (&mut r).take(max.saturating_add(1)).read_to_end(&mut v);
-    let more = v.len() as u64 > max;
-    v.truncate(max as usize);
-    if more && let Some(enough) = end {
-        enough.store(true, Ordering::SeqCst);
-        return (v, true);
+/// What was kept of an output, and whether there was more.
+type Kept = JoinHandle<io::Result<(Vec<u8>, bool)>>;
+
+/// Reads `r` on a thread of its own as `how` says: what is kept is the thread's result, lines go
+/// to `tx`.
+fn read(r: impl Read + Send + 'static, how: Take, tx: &mpsc::Sender<Vec<u8>>, enough: &Arc<AtomicBool>) -> Option<Kept> {
+    match how {
+        Take::Null => None,
+        Take::Keep { max, end } => {
+            let enough = end.then(|| enough.clone());
+            Some(std::thread::spawn(move || keep(r, max, enough)))
+        }
+        Take::Tail => Some(std::thread::spawn(move || Ok((super::tail(r).into_bytes(), false)))),
+        Take::Lines(cut) => {
+            let tx = tx.clone();
+            std::thread::spawn(move || lines(r, cut, |l| drop(tx.send(l))));
+            None
+        }
     }
-    // Read and dropped, so the program is never held up writing it.
-    let _ = std::io::copy(&mut r, &mut std::io::sink());
-    (v, more)
 }
 
-/// The lines of `r`, split at `\n` and `\r`, trimmed, none blank, sent as they come. A
-/// closed receiver does not stop the reading: a closed pipe would stop the program.
-fn spawn_lines(mut r: impl Read + Send + 'static, side: Side, tx: mpsc::Sender<(Side, String)>) {
-    std::thread::spawn(move || {
-        let (mut buf, mut acc) = ([0u8; 8192], Vec::<u8>::new());
-        let mut send = |bytes: &[u8]| {
-            let l = String::from_utf8_lossy(bytes);
-            let l = l.trim();
-            if !l.is_empty() {
-                let _ = tx.send((side, l.to_string()));
-            }
-        };
-        loop {
-            let n = match r.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
-            };
-            acc.extend_from_slice(&buf[..n]);
-            while let Some(i) = acc.iter().position(|&b| b == b'\n' || b == b'\r') {
-                send(&acc[..i]);
-                acc.drain(..=i);
-            }
-            if acc.len() > LINE_MAX {
-                acc.clear();
+/// The first `max` bytes of `r`, and whether there were more. Past them the rest is read and
+/// dropped, or `enough` is set and the read stops. A read that fails is an error, so a part is
+/// never taken for the whole.
+fn keep(mut r: impl Read, max: u64, enough: Option<Arc<AtomicBool>>) -> io::Result<(Vec<u8>, bool)> {
+    let mut v = vec![];
+    (&mut r).take(max.saturating_add(1)).read_to_end(&mut v)?;
+    let more = v.len() as u64 > max;
+    v.truncate(max as usize);
+    match enough {
+        Some(enough) if more => enough.store(true, Ordering::SeqCst),
+        // Read and dropped, so the program is never held up writing it.
+        _ => drop(io::copy(&mut r, &mut io::sink())),
+    }
+    Ok((v, more))
+}
+
+/// The lines of `r` as they come, to be shown (`Run::err_lines`), for a program whose output goes
+/// somewhere of its own while it runs (`ebook`, `export`).
+pub(crate) fn shown_lines(r: impl Read + Send + 'static) -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || lines(r, Cut::Shown, |l| drop(tx.send(String::from_utf8_lossy(&l).into_owned()))));
+    rx
+}
+
+/// The lines of `r`, cut as `cut` says, to `send` as they come. One longer than `LINE_MAX` is
+/// left out whole.
+fn lines(mut r: impl Read, cut: Cut, mut send: impl FnMut(Vec<u8>)) {
+    let (mut buf, mut acc, mut long) = ([0u8; 8192], Vec::<u8>::new(), false);
+    let mut give = |l: &[u8]| match cut {
+        Cut::Raw => send(l.to_vec()),
+        Cut::Shown => {
+            let l = String::from_utf8_lossy(l);
+            if !l.trim().is_empty() {
+                send(l.trim().as_bytes().to_vec());
             }
         }
-        send(&acc);
-    });
+    };
+    loop {
+        let mut rest = match r.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => &buf[..n],
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        while let Some(i) = rest.iter().position(|&b| b == b'\n' || (cut == Cut::Shown && b == b'\r')) {
+            acc.extend_from_slice(&rest[..i]);
+            if !long && acc.len() <= LINE_MAX {
+                give(&acc);
+            }
+            (long, rest) = (false, &rest[i + 1..]);
+            acc.clear();
+        }
+        acc.extend_from_slice(rest);
+        if acc.len() > LINE_MAX {
+            long = true;
+            acc.clear();
+        }
+    }
+    if !long && !acc.is_empty() {
+        give(&acc);
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -294,33 +360,63 @@ mod tests {
         c
     }
 
-    /// Lines come as they are written, split at `\r` too; its output and complaints are kept.
+    /// Every output asked for as lines is handed over as lines, whatever is done with the other.
     #[test]
-    fn lines_and_what_is_kept() {
-        let mut seen = vec![];
-        let f = Run::new(sh("echo one; printf 'two\\rthree\\n\\n'; echo err >&2; echo out2"))
-            .out_lines()
-            .err_lines()
-            .run_lines(|s, l| seen.push((s, l.to_string())))
-            .unwrap();
-        assert!(f.status().unwrap().success());
-        seen.sort_by_key(|(s, _)| *s as u8);
-        let outs: Vec<_> = seen.iter().filter(|(s, _)| *s == Side::Out).map(|(_, l)| l.as_str()).collect();
-        assert_eq!(outs, ["one", "two", "three", "out2"]);
-        assert!(seen.contains(&(Side::Err, "err".to_string())));
-        let f = Run::new(sh("echo hi; echo bad >&2; exit 3")).keep(100).tail_err().run().unwrap();
-        assert_eq!((f.out.as_slice(), f.err.as_str(), f.more), (&b"hi\n"[..], "bad\n", false));
-        assert_eq!(f.status().and_then(|s| s.code()), Some(3));
+    fn lines_of_either_side() {
+        let gather = |run: Run| {
+            let mut seen = vec![];
+            let f = run.run_lines(|l| seen.push(l.to_vec())).unwrap();
+            assert!(f.status().unwrap().success());
+            (seen, f)
+        };
+        let script = r"printf ' a\351\r\n\nb '; printf 'one\rtwo \n\nthree' >&2";
+        let (seen, f) = gather(Run::new(sh(script)).out_lines_raw().keep_err(100));
+        assert_eq!(seen, [&b" a\xe9\r"[..], b"", b"b "], "byte for byte, cut at line feeds only");
+        assert_eq!(f.err, b"one\rtwo \n\nthree");
+        let (seen, f) = gather(Run::new(sh(script)).keep(100).err_lines());
+        assert_eq!(seen, [&b"one"[..], b"two", b"three"]);
+        assert_eq!(f.out, b" a\xe9\r\n\nb ");
+    }
+
+    /// A line past the limit is left out whole: its end is not taken for a line.
+    #[test]
+    fn a_line_too_long_is_left_out() {
+        let mut text = b"first\n".to_vec();
+        text.extend(std::iter::repeat_n(b'x', 3 * LINE_MAX));
+        text.extend(b": OK\nlast");
+        for cut in [Cut::Raw, Cut::Shown] {
+            let mut seen = vec![];
+            lines(&text[..], cut, |l| seen.push(l));
+            assert_eq!(seen, [&b"first"[..], b"last"]);
+        }
     }
 
     /// Output past the limit is read and dropped (the program finishes), or ends the program.
     #[test]
     fn output_past_the_limit() {
-        let f = Run::new(sh("head -c 1000000 /dev/zero; echo done >&2")).keep(10).tail_err().run().unwrap();
-        assert_eq!((f.out.len(), f.more, f.err.as_str()), (10, true, "done\n"));
-        assert!(f.status().unwrap().success(), "never held up by a full pipe");
-        let f = Run::new(sh("yes")).keep_until(10).run().unwrap();
+        let f = Run::new(sh("head -c 1000000 /dev/zero; echo done >&2; exit 3")).keep(10).tail_err().run().unwrap();
+        assert_eq!((f.out.len(), f.more, f.err.as_slice()), (10, true, &b"done\n"[..]));
+        assert_eq!(f.status().and_then(|s| s.code()), Some(3), "never held up by a full pipe");
+        let f = Run::new(sh("yes")).keep_until(10).tail_err().run().unwrap();
         assert!(matches!(f.end, End::Cut) && f.more && f.out == b"y\ny\ny\ny\ny\n");
+    }
+
+    /// What is written to it comes back, more than a pipe holds.
+    #[test]
+    fn its_input() {
+        let bytes = vec![b'z'; 1 << 20];
+        let f = Run::new(sh("cat")).input(bytes.clone()).keep(2 << 20).run().unwrap();
+        assert!(f.out == bytes && !f.more);
+    }
+
+    /// The program ended, and one it left behind holds its output: the time budget still ends
+    /// the run, and that program with it.
+    #[test]
+    fn a_program_left_behind_is_ended_at_the_budget() {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || tx.send(Run::new(sh("sleep 100000 & echo $!")).keep(100).within(Duration::from_millis(300)).run().unwrap()));
+        let f = rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("waited for what it left behind");
+        assert!(matches!(f.end, End::TimedOut));
     }
 
     /// A stop and a time budget end the program and what it started.
@@ -331,7 +427,7 @@ mod tests {
         let script = format!("sleep 100000 & echo $! > {}/pid; wait", dir.display());
         let f = Run::new(sh(&script)).within(Duration::from_millis(300)).run().unwrap();
         assert!(matches!(f.end, End::TimedOut));
-        assert!(super::super::took_too_long());
+        assert!(!super::super::took_too_long(), "noted by the callers that read a file, not here");
         let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
         // Ended with the program: a signal 0 finds nothing (the zombie is init's to reap).
         let limit = Instant::now() + crate::test_limit(Duration::from_secs(10));
