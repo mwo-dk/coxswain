@@ -489,7 +489,14 @@ MEASURE = """(async () => {
   key("ArrowUp"); await sleep(300);
   const t0 = performance.now(); key("ArrowDown");
   while (performance.now() - t0 < limit * 1000) {
-    if (title() === name && [...document.querySelectorAll(".preview .body " + ready)].some((e) => e.textContent.includes(text) && e.checkVisibility({ visibilityProperty: true }) && tall(e))) return Math.round(performance.now() - t0);
+    if (title() === name && [...document.querySelectorAll(".preview .body " + ready)].some((e) => e.textContent.includes(text) && e.checkVisibility({ visibilityProperty: true }) && tall(e))) {
+      const ms = Math.round(performance.now() - t0);
+      await sleep(500);
+      // Blocks higher than their box are drawn over what is under them (#1998).
+      const k = document.querySelector(".preview .body > .blocks");
+      if (k && k.scrollHeight > k.clientHeight + 1 && getComputedStyle(k).overflowY === "visible") return `blocks ${k.scrollHeight} px high in a box of ${k.clientHeight} px: drawn over what is under them`;
+      return ms;
+    }
     await sleep(20);
   }
   const shown = document.querySelector(".preview .body " + ready);

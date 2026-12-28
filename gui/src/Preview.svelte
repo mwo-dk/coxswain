@@ -1142,6 +1142,11 @@
     flex-direction: column;
     overflow: hidden;
   }
+  /* Blocks as high as their content (a map with its facts) are never squeezed: where they are
+     higher than the pane, the whole body scrolls (#1998). */
+  .body.logs:has(> :global(.blocks.fit)) {
+    overflow: auto;
+  }
   /* Under blocks: a long list scrolls on its own, the blocks keep the rest. */
   .body.logs > .facts.extra {
     flex: 0 0 auto;

@@ -514,7 +514,7 @@
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   /* A picture, a player or a note with its facts: as high as they are, so what the preview shows
      under them (Convert or edit pictures) sits right below, as in 2.40 (#1573). */
-  .blocks.fit { height: auto; }
+  .blocks.fit { height: auto; flex-shrink: 0; }
   .blocks.fit .body, .blocks.fit :global(.blk), .blocks.fit :global(.part), .blocks.fit :global(.split) { flex: none !important; }
   h4 { margin: 0; }
   .status { margin: 0; color: var(--hidden-fg); font-size: 0.9em; display: flex; gap: 1em; }
