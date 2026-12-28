@@ -100,6 +100,13 @@ class ImagesPin(unittest.TestCase):
                 self.run_script(digest, body)
             self.assertTrue(self.unchanged())
 
+    def test_a_token_address_that_is_not_https_is_refused(self):
+        headers = {"WWW-Authenticate": 'Bearer realm="file:///etc/x.json",service="x"'}
+        with mock.patch.object(pin.urllib.request, "urlopen", side_effect=pin.urllib.error.HTTPError("u", 401, "no", headers, None)) as opened:
+            with self.assertRaises(RuntimeError):
+                pin.request(A.split(":")[0], "1", "HEAD")
+        self.assertEqual(opened.call_count, 1)
+
     def test_a_default_that_cannot_be_read_stops_all(self):
         self.write("crates/coxswain-core/src/ebook.rs", "")
         with self.assertRaises(SystemExit):
@@ -117,6 +124,7 @@ class ImagesPin(unittest.TestCase):
             ("code in the list", rs, lambda t: t.replace("];", "evil!(),\n];")),
             ("an earlier pin lost", rs, lambda t: t.replace(f'    ("{A}@{OLDEST}", "one"),\n', "")),
             ("the list gone", rs, lambda t: ""),
+            ("a list in another file", "docs/x.md", lambda t: t + "pub const EARLIER: x\n];\n"),
         ):
             with self.subTest(name):
                 self.run_script()

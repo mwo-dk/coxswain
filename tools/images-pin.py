@@ -79,6 +79,8 @@ def request(name, ref, method):
             # An anonymous pull token, as the registry asks for one.
             params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
             realm = params.pop("realm")
+            if not realm.startswith("https://"):
+                raise RuntimeError(f"{name}: the registry names a token address that is not https")
             with urllib.request.urlopen(f"{realm}?{urllib.parse.urlencode(params)}", timeout=60) as t:
                 body = json.load(t)
             headers["Authorization"] = "Bearer " + (body.get("token") or body["access_token"])
@@ -178,7 +180,8 @@ def verify():
     blank = lambda t: re.sub(r"(?<=@sha256:)[0-9a-f]+", lambda m: "x" * len(m[0]), t)
     changed = [e for e in git("status", "--porcelain", "-z", "--untracked-files=all").split("\0") if e]
     bad = [e for e in changed if e[:3] != " M " or e[3:] not in now] + git("diff", "--summary").splitlines()
-    bad += [f for f in now if blank(EARLIER.sub("", now[f])) != blank(EARLIER.sub("", head[f]))]
+    rest = lambda f, t: blank(EARLIER.sub("", t) if f == IMAGES_RS else t)
+    bad += [f for f in now if rest(f, now[f]) != rest(f, head[f])]
     if EARLIER.findall(now[IMAGES_RS]) != EARLIER.findall(with_earlier(head[IMAGES_RS], defaults(head), defaults(now))):
         bad.append(f"{IMAGES_RS}: EARLIER")
     if bad:
