@@ -5,14 +5,14 @@
   import { ui, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { Channel } from "@tauri-apps/api/core";
-  import { invoke, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
+  import { invoke, webLink, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
   import { KINDS, prefix, nextKind, step } from "./find.js";
   import DiskNext from "./DiskNext.svelte";
   import Answer from "./Answer.svelte";
   import CopyLine from "./CopyLine.svelte";
-  import { linksOf, webLink } from "./blocks.js";
+  import { linksOf } from "./blocks.js";
 
   let input = $state();
   let listEl = $state();
@@ -200,8 +200,8 @@
     }
   }
   /** A link in an answer: its address shown whole first, as in the previews. */
-  function askLink(m, href) {
-    const w = webLink(href);
+  async function askLink(m, href) {
+    const w = await webLink(href).catch(() => null);
     if (w) ui.modal = { kind: "confirm", title: t("preview.open_in_browser"), text: "", link: w, ok: t("action.open"), safe: true, back: m, run: () => invoke("open_path", { path: w.href }).catch((e) => (ui.status = String(e))) };
   }
   /** An answer as the model wrote it, formulas as LaTeX. */
