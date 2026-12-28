@@ -483,7 +483,7 @@
     </div>
     {#if said || view.status || busy || hint}<p class="status">{said || view.status}{#if hint && !said}<span>{t("logs.hint")}</span>{/if}{#if busy}<span class="busy">{t("preview.reading")}</span>{/if}</p>{/if}
     {#if asked}
-      <div class="ask" use:reveal role="menu" aria-label={asked.question} style:left="{asked.x}px" style:top="{asked.y}px">
+      <div class="ask" {@attach reveal} role="menu" aria-label={asked.question} style:left="{asked.x}px" style:top="{asked.y}px">
         <p>{asked.question}</p>
         {#each asked.options as o, i (i)}
           {@const s = symbol(o.includes(":") ? o : "")}
@@ -492,7 +492,7 @@
       </div>
     {/if}
     {#if picking}
-      <form class="link-ask pick-file" use:reveal aria-label={picking.prompt} onsubmit={(ev) => (ev.preventDefault(), pickDone(picking.value))}>
+      <form class="link-ask pick-file" {@attach reveal} aria-label={picking.prompt} onsubmit={(ev) => (ev.preventDefault(), pickDone(picking.value))}>
         <p>{picking.prompt}</p>
         <input class="mono" spellcheck="false" bind:value={picking.value} onkeydown={(ev) => ev.key === "Escape" && (ev.stopPropagation(), pickDone(null))} />
         <button class="primary" type="submit" disabled={!picking.value.trim()}>{t("action.open")}</button>
@@ -500,7 +500,7 @@
       </form>
     {/if}
     {#if link}
-      <div class="link-ask" use:reveal role="dialog" aria-label={t("preview.open_in_browser")}>
+      <div class="link-ask" {@attach reveal} role="dialog" aria-label={t("preview.open_in_browser")}>
         <p>{opened.plugin ? t("preview.by", { name: opened.plugin, label: t("preview.open_in_browser") }) : t("preview.open_in_browser")}</p>
         <p class="host"><bdi>{link.host}</bdi></p>
         <p class="address"><bdi>{link.href}</bdi></p>

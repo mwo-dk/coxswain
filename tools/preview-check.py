@@ -497,6 +497,17 @@ MEASURE = """(async () => {
       const k = document.querySelector(".preview .body > .blocks"), b = k?.parentElement;
       if (k && k.scrollHeight > k.clientHeight + 1 && getComputedStyle(k).overflowY === "visible") return `blocks ${k.scrollHeight} px high in a box of ${k.clientHeight} px: drawn over what is under them`;
       if (b && b.scrollHeight > b.clientHeight + 1 && getComputedStyle(b).overflowY === "hidden") return `${b.scrollHeight} px of preview in a body of ${b.clientHeight} px that does not scroll`;
+      // A board's squares and every button can be brought into sight: none ends outside a box
+      // that only clips (#1998).
+      for (const el of document.querySelectorAll(".preview .body .gcell, .preview .body button")) {
+        if (!el.checkVisibility({ visibilityProperty: true })) continue;
+        let { top, bottom } = el.getBoundingClientRect();
+        for (let p = el.parentElement; p && !p.matches(".preview"); p = p.parentElement) {
+          const how = getComputedStyle(p).overflowY, box = p.getBoundingClientRect();
+          if (how === "auto" || how === "scroll") ({ top, bottom } = box);
+          else if (how !== "visible" && (top < box.top - 1 || bottom > box.bottom + 1)) return `out of reach: <${el.tagName.toLowerCase()} class="${el.className}"> ${el.textContent.trim().slice(0, 30)} is cut off by <${p.tagName.toLowerCase()} class="${p.className}">`;
+        }
+      }
       return ms;
     }
     await sleep(20);
