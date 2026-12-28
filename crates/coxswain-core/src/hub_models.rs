@@ -28,6 +28,9 @@ pub const EMBED: &str = "hfe--";
 /// The start of the folders of Whisper models.
 pub const WHISPER: &str = "hfw--";
 
+/// The lock of a download under way, in its folder.
+const LOCK: &str = ".lock";
+
 /// The files of a model for search by meaning that must be in its repository.
 const CONFIG: &str = "config.json";
 const TOKENIZER: &str = "tokenizer.json";
@@ -166,16 +169,19 @@ pub fn whisper_prefix(repo: &str, file: &str) -> String {
 }
 
 /// Every whole download of the folders that start with `prefix` (and eight characters of a
-/// revision, nothing more), each with its folder, for `repo`'s `file` when it is one.
+/// revision, nothing more), each with its folder, for `repo`'s `file` when it is one. The name's
+/// case does not count, as on the Hub: the settings may hold it as it was typed, the folder and
+/// the record as the Hub spells it, or the other way round.
 fn downloads(models: &Path, prefix: &str, repo: &str, file: Option<&str>) -> Vec<(PathBuf, Record)> {
     let Ok(rd) = std::fs::read_dir(models) else { return vec![] };
     rd.flatten()
         .filter(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            name.strip_prefix(prefix).is_some_and(|rev| rev.len() == 8 && rev.chars().all(|c| c.is_ascii_alphanumeric()))
+            let rev = name.get(..prefix.len()).filter(|start| start.eq_ignore_ascii_case(prefix)).map(|_| &name[prefix.len()..]);
+            rev.is_some_and(|rev| rev.len() == 8 && rev.chars().all(|c| c.is_ascii_alphanumeric()))
         })
         .filter_map(|e| Some((e.path(), whole(&e.path())?)))
-        .filter(|(_, r)| r.repo == repo && file.is_none_or(|f| r.weights().name == f))
+        .filter(|(_, r)| r.repo.eq_ignore_ascii_case(repo) && file.is_none_or(|f| r.weights().name == f))
         .collect()
 }
 
@@ -448,7 +454,7 @@ pub(crate) fn check_embedding(hub: &str, repo: &str, revision: &str, files: &[Hu
     // the record says what they were.
     let mut wanted = vec![weights, tokenizer, config];
     wanted.dedup_by(|a, b| a.name == b.name);
-    Ok(Checked { record, wanted, config: text })
+    Ok(Checked { record, wanted, config: text, values })
 }
 
 /// What `check_embedding` made of a repository: the record, the files to fetch, and the bytes of
@@ -457,6 +463,8 @@ pub(crate) struct Checked {
     pub record: Record,
     pub wanted: Vec<HubFile>,
     pub config: Vec<u8>,
+    /// How many values the weights' header says they hold.
+    pub values: u64,
 }
 
 /// A BERT model's `config.json`, as candle reads it, refused when it is another family or its
@@ -492,7 +500,7 @@ fn head_of(path: &Path, n: u64) -> Result<Vec<u8>, String> {
 
 /// The checks of before the download, made again on the files that were kept: `config.json` is
 /// the bytes that were checked, and the weights' header says what the config does.
-fn verify_embedding(dir: &Path, config: &[u8]) -> Result<(), String> {
+fn verify_embedding(dir: &Path, config: &[u8], checked: u64) -> Result<(), String> {
     let kept = std::fs::read(dir.join(CONFIG)).map_err(|e| refused(CONFIG, e))?;
     if kept != config {
         return Err(refused(CONFIG, t!("models.why_changed")));
@@ -500,7 +508,11 @@ fn verify_embedding(dir: &Path, config: &[u8]) -> Result<(), String> {
     let c = bert_config(&kept)?;
     let weights = dir.join(WEIGHTS);
     let size = std::fs::metadata(&weights).map_err(|e| refused(WEIGHTS, e))?.len();
-    let (_, words) = weights_header(size, |n| head_of(&weights, n).map_err(|e| refused(WEIGHTS, e)))?;
+    let (values, words) = weights_header(size, |n| head_of(&weights, n).map_err(|e| refused(WEIGHTS, e)))?;
+    // The memory was reckoned from the values counted before.
+    if values != checked {
+        return Err(refused(WEIGHTS, t!("models.why_changed")));
+    }
     words_match(&words, &c)
 }
 
@@ -623,13 +635,26 @@ fn now() -> u64 {
 /// rename: a folder without it is an unfinished download.
 fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted: &[HubFile], verify: &dyn Fn(&Path) -> Result<(), String>, p: &Progress) -> io::Result<(PathBuf, Record)> {
     let dir = models.join(format!("{prefix}{}", record.short()));
+    std::fs::create_dir_all(&dir)?;
+    // One download into a folder at a time, by any Coxswain: another could be writing the files
+    // that are deleted below. Where the disk has no locks it goes on without.
+    let lock = std::fs::File::create(dir.join(LOCK))?;
+    let _held = match crate::fs::Held::try_lock(lock) {
+        Err(std::fs::TryLockError::WouldBlock) => return Err(io::Error::other(refused(&record.repo, t!("models.why_busy")))),
+        held => held.ok(),
+    };
+    // A folder with a record was finished once: never deleted here, and never written over with
+    // another revision that starts with the same eight characters.
+    let finished = dir.join(RECORD).exists();
+    if finished && std::fs::read(dir.join(RECORD)).ok().and_then(|b| serde_json::from_slice::<Record>(&b).ok()).is_some_and(|r| r.revision != record.revision) {
+        return Err(io::Error::other(t!("models.not_expected", "file" => format!("{}@{}", record.repo, record.revision))));
+    }
     let pins: Vec<Pinned> = wanted.iter().map(|f| Pinned { repo: &record.repo, revision: &record.revision, name: &f.name, sha: f.sha256.as_deref(), len: f.size }).collect();
     let shas = crate::meaning::fetch_from(hub, &dir, &pins, p)?;
     // The checks of before the download, on the files kept: a stranger's server may send
     // other bytes the second time, and files left by an earlier try are not trusted.
     if let Err(why) = verify(&dir) {
-        // A folder without a record is an unfinished download: nothing of anyone's is lost.
-        if whole(&dir).is_none() {
+        if !finished {
             let _ = std::fs::remove_dir_all(&dir);
         }
         return Err(io::Error::other(why));
@@ -695,8 +720,8 @@ pub(crate) fn download_embedding_from(hub: &str, models: &Path, repo: &str, newe
     if let Some(same) = have.iter().find(|(_, r)| r.revision == revision || weights.is_some_and(|w| w.sha256.as_deref() == Some(r.weights().sha256.as_str()) && r.files.iter().all(|f| files.iter().any(|g| g.name == f.name && g.size == f.len)))) {
         return Ok(same.clone());
     }
-    let Checked { record, wanted, config } = check_embedding(hub, repo, &revision, &files).map_err(io::Error::other)?;
-    fetch_into(hub, models, &embed_prefix(repo), record, &wanted, &|dir| verify_embedding(dir, &config), p)
+    let Checked { record, wanted, config, values } = check_embedding(hub, repo, &revision, &files).map_err(io::Error::other)?;
+    fetch_into(hub, models, &embed_prefix(repo), record, &wanted, &|dir| verify_embedding(dir, &config, values), p)
 }
 
 /// The revision the settings name is the Hub's newest: another cannot be downloaded again.
@@ -959,7 +984,7 @@ mod tests {
         assert!(refuse("dense", v).contains("Dense"));
         let mut v = ok();
         v.push(("1_Pooling/config.json", br#"{"pooling_mode_cls_token":false,"pooling_mode_mean_tokens":false,"pooling_mode_max_tokens":true}"#.to_vec(), false));
-        assert!(refuse("max", v).contains("pools"));
+        assert!(refuse("max", v).contains("first token"));
     }
 
     #[test]
@@ -1063,6 +1088,10 @@ mod tests {
         let _ = asked.try_iter().count();
         assert_eq!(download_embedding_from(&url, &models, "ORG/tiny-E5", false, &Progress::default()).unwrap().0, dir);
         assert!(!asked.try_iter().any(|p| p.contains("/resolve/")), "nothing fetched");
+        // Settings that hold the name in the case it was typed find it too.
+        let typed = Embedding::parse("org/tiny-e5@aaaaaaaa").unwrap();
+        assert_eq!(embedding_in(&models, &typed).unwrap().0, dir);
+        assert_eq!(embedding_notice_from(&url, Some(&models), "org/tiny-e5@aaaaaaaa", true), Ok(None));
         let _ = std::fs::remove_dir_all(&models);
     }
 
@@ -1114,6 +1143,35 @@ mod tests {
         assert!(verify_whisper(&w, "ggml-x.bin").is_err());
         std::fs::write(w.join("ggml-x.bin"), whisper_file(&|_| {})).unwrap();
         assert!(verify_whisper(&w, "ggml-x.bin").is_ok());
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// A finished download is neither written over nor deleted by a revision that starts with the
+    /// same eight characters, and a folder another download holds is left alone.
+    #[test]
+    fn a_finished_or_busy_folder_is_left_alone() {
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let files = |c: &[u8]| vec![("config.json", c.to_vec(), false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", weights.clone(), true)];
+        let models = scratch("same8");
+        let (url, _) = hub(vec![("org/same", "aaaaaaaa11", files(&config))]);
+        let (dir, r) = download_embedding_from(&url, &models, "org/same", false, &Progress::default()).unwrap();
+        let mut longer = config.clone();
+        longer.push(b' ');
+        let (config2, tok2, weights2) = tiny_bert(48, 8);
+        let (url, _) = hub(vec![("org/same", "aaaaaaaa22", vec![("config.json", config2, false), ("tokenizer.json", tok2, false), ("model.safetensors", weights2, true)])]);
+        assert!(download_embedding_from(&url, &models, "org/same", true, &Progress::default()).is_err());
+        assert_eq!(whole(&dir).unwrap().revision, r.revision, "still whole");
+        assert_eq!(std::fs::read(dir.join("config.json")).unwrap(), config);
+        // Another Coxswain is downloading into the folder.
+        let busy = models.join("hfe--org--busy--bbbbbbbb");
+        std::fs::create_dir_all(&busy).unwrap();
+        std::fs::write(busy.join("model.part"), "half").unwrap();
+        let held = crate::fs::Held::try_lock(std::fs::File::create(busy.join(LOCK)).unwrap()).unwrap();
+        let (url, _) = hub(vec![("org/busy", "bbbbbbbb11", files(&longer))]);
+        assert!(download_embedding_from(&url, &models, "org/busy", false, &Progress::default()).is_err());
+        assert!(busy.join("model.part").exists());
+        drop(held);
+        assert!(download_embedding_from(&url, &models, "org/busy", false, &Progress::default()).is_ok());
         let _ = std::fs::remove_dir_all(&models);
     }
 

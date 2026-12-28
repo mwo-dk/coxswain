@@ -1805,10 +1805,16 @@ async fn setup_speed(server: coxswain_core::setup::Found, ctx: tauri::State<'_, 
 }
 
 /// What downloading the model for search by meaning typed takes, and from where, to say before
-/// anything is fetched; none when it is downloaded already.
+/// anything is fetched; none when it is downloaded already. Without a name, the one the settings
+/// name, whose download is gone.
 #[tauri::command]
-async fn meaning_named_notice(repo: String) -> Res<Option<String>> {
-    blocking(move || coxswain_core::hub_models::embedding_download_notice(&repo)).await
+async fn meaning_named_notice(repo: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+    let key = ctx.cfg().search.meaning_builtin.clone();
+    blocking(move || match repo {
+        Some(repo) => coxswain_core::hub_models::embedding_download_notice(&repo),
+        None => coxswain_core::hub_models::embedding_again_notice(&key),
+    })
+    .await
 }
 
 /// Download a model for search by meaning from Hugging Face by the name typed, beside what is

@@ -1193,6 +1193,8 @@ pub fn is_named_id(id: &str) -> bool {
 pub fn same_model(a: &str, b: &str) -> bool {
     let norm = |id: &str| match id.strip_prefix("ollama:") {
         Some(m) => server_id(false, m),
+        // A Hugging Face name is the same in any case.
+        None if is_named_id(id) => id.to_lowercase(),
         None => id.to_string(),
     };
     norm(a) == norm(b)
@@ -3096,6 +3098,7 @@ mod tests {
         assert_eq!(config_id(&cfg("org/bge@aaaaaaaa")), "builtin:org/bge@aaaaaaaa");
         assert!(!same_model(&config_id(&cfg("")), &config_id(&cfg("not a name"))), "a name that is none is not the default");
         assert!(!same_model(&config_id(&cfg("")), &config_id(&cfg("org/bge@aaaaaaaa"))));
+        assert!(same_model("builtin:Org/BGE@aaaaaaaa", "builtin:org/bge@aaaaaaaa"), "the name's case wipes no vectors");
         assert!(!same_model(&config_id(&cfg("org/bge@aaaaaaaa")), &config_id(&cfg("org/bge@bbbbbbbb"))), "a newer revision is chosen, then it asks");
         assert!(change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), 0, 0).is_none(), "no vectors yet: nothing to lose");
         let said = change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), 120, 900).unwrap();
