@@ -447,7 +447,7 @@ fn watch(mut child: std::process::Child, most: Duration, stop: &dyn Fn() -> bool
     let o = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let e = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let began = Instant::now();
-    let _runs = crate::gentle::program_runs(&child);
+    let _runs = crate::gentle::program_runs(child.id());
     let status = loop {
         // A run that ended is taken first: one ending just as the limit came is not too long.
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {

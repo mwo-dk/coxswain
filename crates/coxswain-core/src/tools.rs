@@ -1634,7 +1634,7 @@ pub fn note_too_long() {
 /// Wait for `child`, ending it and what it started (`kill_tree`) when it runs past `timeout`, or
 /// when it works for the search helper's backlog and that gives way (`gentle::backlog`).
 pub fn wait(child: &mut Child, timeout: Duration) -> std::io::Result<ExitStatus> {
-    let _runs = crate::gentle::program_runs(child);
+    let _runs = crate::gentle::program_runs(child.id());
     let start = Instant::now();
     // Short at first: most programs here end in a few milliseconds.
     let mut nap = Duration::from_millis(1);

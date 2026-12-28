@@ -474,24 +474,29 @@ pub(crate) fn children() -> (f64, f64) {
     children.0.iter().filter_map(|p| crate::busy::child(*p)).fold((children.1, 0.0), |a, c| (a.0 + c.0, a.1 + c.1))
 }
 
-/// `child` works for this process: in the helper at the lowest priority from now on.
-pub(crate) fn program_runs(child: &std::process::Child) -> Run {
+/// The program `pid`, a child not waited for yet, works for this process: in the helper at the
+/// lowest priority from now on.
+pub(crate) fn program_runs(pid: u32) -> Run {
     if crate::helper::SERVING.load(Ordering::Relaxed) {
         #[cfg(unix)]
         // SAFETY: takes plain numbers; the child is not waited for yet, so its number is its own.
         unsafe {
-            libc::setpriority(libc::PRIO_PROCESS as _, child.id() as _, 19);
+            libc::setpriority(libc::PRIO_PROCESS as _, pid as _, 19);
         }
         #[cfg(windows)]
-        // SAFETY: the child's handle is open for as long as `child` lives.
+        // SAFETY: the number is the child's own while its handle is open; ours is closed once.
         unsafe {
-            use windows_sys::Win32::System::Threading::{IDLE_PRIORITY_CLASS, SetPriorityClass};
-            SetPriorityClass(std::os::windows::io::AsRawHandle::as_raw_handle(child) as _, IDLE_PRIORITY_CLASS);
+            use windows_sys::Win32::System::Threading::{IDLE_PRIORITY_CLASS, OpenProcess, PROCESS_SET_INFORMATION, SetPriorityClass};
+            let process = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
+            if !process.is_null() {
+                SetPriorityClass(process, IDLE_PRIORITY_CLASS);
+                windows_sys::Win32::Foundation::CloseHandle(process);
+            }
         }
     }
-    CHILDREN.lock().unwrap().0.push(child.id());
+    CHILDREN.lock().unwrap().0.push(pid);
     let mut run = PROGRAMS.begin();
-    run.1 = Some(child.id());
+    run.1 = Some(pid);
     run
 }
 
