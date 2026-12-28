@@ -125,11 +125,6 @@ fn no(key: &str) -> String {
     t!(key)
 }
 
-/// A name a new file may have (`place::plain_new_name`, the rule `plugins::check` holds an answer to).
-fn plain_name(name: &str) -> bool {
-    super::place::plain_new_name(name)
-}
-
 /// File 0's folder, where an edit's passing name is written: refused before fetching when the
 /// user may not write there.
 fn folder_writable(seen: &Seen) -> Result<(), String> {
@@ -348,7 +343,7 @@ pub fn stage(seen: &Seen, proposal: &Proposal, stop: &AtomicBool, mut fetch: imp
 fn begin(seen: &Seen, proposal: &Proposal, stop: &AtomicBool) -> Result<Staging, String> {
     let (len, target) = match &proposal.change {
         Change::NewFile(name, len) => {
-            if !plain_name(name) {
+            if !super::place::plain_new_name(name) {
                 return Err(t!("propose.bad_name", "name" => crate::meaning::printable(name)));
             }
             // Inside an archive the user says where at Save: beside the archive by default.

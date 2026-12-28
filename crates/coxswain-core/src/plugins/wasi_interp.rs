@@ -3,16 +3,10 @@
 //! read from the same `wit-wasi` files, unstable ones left out as wasmtime leaves them out.
 
 use super::cabi::{Ty, Val};
-use super::engine::{CALL_FUEL, MAX_HANDLES, MAX_RANDOM, OUTPUT_KEPT};
+use super::engine::{MAX_RANDOM, Sealed, Stop, TICK_NS, WRITE_PERMIT, random, random_u64};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-/// What a monotonic clock reading moves the clock on by, in nanoseconds (as `wasi.rs`).
-const TICK_NS: u64 = 1000;
-/// The wall clock's start: 2000-01-01T00:00:00Z.
-const WALL_START: u64 = 946_684_800;
-/// What `check-write` allows at once.
-const WRITE_PERMIT: u64 = 64 * 1024;
 /// `stream-error.closed`, `network.error-code.access-denied`: their case numbers.
 const CLOSED: u32 = 1;
 const ACCESS_DENIED: u32 = 1;
@@ -26,23 +20,11 @@ enum Thing {
     Wait(u64),
 }
 
-/// The sealed WASI of one instance.
-#[derive(Default)]
+/// The sealed WASI of one instance: what both engines keep alike, and its handles.
 pub(super) struct Wasi {
-    fuel: u64,
-    pub spent: u64,
+    pub(super) sealed: Sealed,
     things: Vec<Option<Thing>>,
     free: Vec<u32>,
-    handles: usize,
-    clock: u64,
-    pub output: Vec<u8>,
-    pub dropped: u64,
-}
-
-/// A WASI function's failure: a trap with its reason, or out of fuel.
-pub(super) enum Stop {
-    Trap(String),
-    OutOfFuel,
 }
 
 type R<T> = Result<T, Stop>;
@@ -53,32 +35,11 @@ fn gone<T>() -> R<T> {
 
 impl Wasi {
     pub fn new(fuel: u64) -> Wasi {
-        Wasi { fuel, ..Wasi::default() }
-    }
-
-    /// A new call: its own budget, as large as the call's fuel.
-    pub fn renew(&mut self, fuel: u64) {
-        self.fuel = fuel;
-        self.spent = 0;
-    }
-
-    fn cost(&mut self, bytes: u64) -> R<()> {
-        let c = CALL_FUEL.saturating_add(bytes / 8);
-        if c > self.fuel {
-            self.spent += self.fuel;
-            self.fuel = 0;
-            return Err(Stop::OutOfFuel);
-        }
-        self.fuel -= c;
-        self.spent += c;
-        Ok(())
+        Wasi { sealed: Sealed::new(fuel), things: vec![], free: vec![] }
     }
 
     fn make(&mut self, t: Thing) -> R<Val> {
-        if self.handles >= MAX_HANDLES {
-            return Err(Stop::Trap(format!("more than {MAX_HANDLES} WASI handles at once")));
-        }
-        self.handles += 1;
+        self.sealed.handle()?;
         let rep = match self.free.pop() {
             Some(i) => {
                 self.things[i as usize] = Some(t);
@@ -110,24 +71,14 @@ impl Wasi {
         if self.thing(v)? == t { Ok(()) } else { gone() }
     }
 
-    fn write(&mut self, n: u64, bytes: Option<&[u8]>) {
-        let room = OUTPUT_KEPT - self.output.len();
-        let kept = usize::try_from(n).unwrap_or(usize::MAX).min(room);
-        match bytes {
-            Some(b) => self.output.extend_from_slice(&b[..kept]),
-            None => self.output.resize(self.output.len() + kept, 0),
-        }
-        self.dropped = self.dropped.saturating_add(n - kept as u64);
-    }
-
     /// The plugin dropped a handle the host made (`[resource-drop]`), of any of its kinds.
     pub fn drop_handle(&mut self, rep: u32) -> R<()> {
-        self.cost(0)?;
+        self.sealed.cost(0)?;
         match self.things.get_mut(rep as usize) {
             Some(t @ Some(_)) => {
                 *t = None;
                 self.free.push(rep);
-                self.handles -= 1;
+                self.sealed.dropped();
                 Ok(())
             }
             _ => gone(),
@@ -147,85 +98,84 @@ impl Wasi {
         let ok = |v: Option<Val>| Some(Val::ok(v));
         Ok(match (iface, name) {
             ("wasi:cli/environment", "get-environment" | "get-arguments") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(Val::List(vec![]))
             }
             ("wasi:cli/environment", "initial-cwd") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(Val::none())
             }
             ("wasi:cli/exit", "exit") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 let how = if matches!(arg(0)?, Val::Variant(0, _)) { "success" } else { "failure" };
                 return Err(Stop::Trap(format!("the plugin exited ({how})")));
             }
             ("wasi:cli/exit", "exit-with-code") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 let Val::U8(code) = arg(0)? else { return gone() };
                 return Err(Stop::Trap(format!("the plugin exited ({code})")));
             }
             ("wasi:cli/stdin", "get-stdin") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(self.make(Thing::Stdin)?)
             }
             ("wasi:cli/stdout", "get-stdout") | ("wasi:cli/stderr", "get-stderr") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(self.make(Thing::Output)?)
             }
             ("wasi:cli/terminal-stdin", "get-terminal-stdin") | ("wasi:cli/terminal-stdout", "get-terminal-stdout") | ("wasi:cli/terminal-stderr", "get-terminal-stderr") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(Val::none())
             }
             ("wasi:clocks/monotonic-clock", "now") => {
-                self.cost(0)?;
-                self.clock = self.clock.saturating_add(TICK_NS);
-                Some(Val::U64(self.clock))
+                self.sealed.cost(0)?;
+                Some(Val::U64(self.sealed.tick()))
             }
             ("wasi:clocks/monotonic-clock", "resolution") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(Val::U64(TICK_NS))
             }
             ("wasi:clocks/monotonic-clock", "subscribe-instant") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 let when = u64_at(0)?;
                 Some(self.make(Thing::Wait(when))?)
             }
             ("wasi:clocks/monotonic-clock", "subscribe-duration") => {
-                self.cost(0)?;
-                let until = self.clock.saturating_add(u64_at(0)?);
+                self.sealed.cost(0)?;
+                let until = self.sealed.clock.saturating_add(u64_at(0)?);
                 Some(self.make(Thing::Wait(until))?)
             }
             ("wasi:clocks/wall-clock", "now") => {
-                self.cost(0)?;
-                Some(Val::Record(vec![Val::U64(WALL_START + self.clock / 1_000_000_000), Val::U32((self.clock % 1_000_000_000) as u32)]))
+                self.sealed.cost(0)?;
+                let (seconds, nanos) = self.sealed.wall();
+                Some(Val::Record(vec![Val::U64(seconds), Val::U32(nanos)]))
             }
             ("wasi:clocks/wall-clock", "resolution") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(Val::Record(vec![Val::U64(0), Val::U32(TICK_NS as u32)]))
             }
-            // A look is a clock reading: a plugin that spins on it sees time pass.
             ("wasi:io/poll", "[method]pollable.ready") => {
-                self.cost(0)?;
-                self.clock = self.clock.saturating_add(TICK_NS);
-                Some(Val::Bool(self.until(&arg(0)?)? <= self.clock))
+                self.sealed.cost(0)?;
+                let now = self.sealed.tick();
+                Some(Val::Bool(self.until(&arg(0)?)? <= now))
             }
             ("wasi:io/poll", "[method]pollable.block") => {
-                self.cost(0)?;
-                self.clock = self.clock.max(self.until(&arg(0)?)?);
+                self.sealed.cost(0)?;
+                self.sealed.clock = self.sealed.clock.max(self.until(&arg(0)?)?);
                 None
             }
             ("wasi:io/poll", "poll") => {
                 let Val::List(waits) = arg(0)? else { return gone() };
-                self.cost(waits.len() as u64 * 8)?;
+                self.sealed.cost(waits.len() as u64 * 8)?;
                 let until = waits.iter().map(|w| self.until(w)).collect::<R<Vec<u64>>>()?;
                 let Some(&next) = until.iter().min() else {
                     return Err(Stop::Trap("poll of no pollables".into()));
                 };
-                self.clock = self.clock.max(next);
-                Some(Val::List((0..until.len() as u32).filter(|&i| until[i as usize] <= self.clock).map(Val::U32).collect()))
+                self.sealed.clock = self.sealed.clock.max(next);
+                Some(Val::List((0..until.len() as u32).filter(|&i| until[i as usize] <= self.sealed.clock).map(Val::U32).collect()))
             }
             ("wasi:io/streams", m) if m.starts_with("[method]input-stream.") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 self.is(&arg(0)?, Thing::Stdin)?;
                 match m {
                     "[method]input-stream.subscribe" => Some(self.make(Thing::Wait(0))?),
@@ -236,32 +186,32 @@ impl Wasi {
                 self.is(&arg(0)?, Thing::Output)?;
                 match m.trim_start_matches("[method]output-stream.") {
                     "check-write" => {
-                        self.cost(0)?;
+                        self.sealed.cost(0)?;
                         ok(Some(Val::U64(WRITE_PERMIT)))
                     }
                     "write" | "blocking-write-and-flush" => {
                         let Val::Bytes(b) = arg(1)? else { return gone() };
-                        self.cost(b.len() as u64)?;
-                        self.write(b.len() as u64, Some(&b));
+                        self.sealed.cost(b.len() as u64)?;
+                        self.sealed.write(b.len() as u64, Some(&b));
                         ok(None)
                     }
                     "flush" | "blocking-flush" => {
-                        self.cost(0)?;
+                        self.sealed.cost(0)?;
                         ok(None)
                     }
                     "subscribe" => {
-                        self.cost(0)?;
+                        self.sealed.cost(0)?;
                         Some(self.make(Thing::Wait(0))?)
                     }
                     "write-zeroes" | "blocking-write-zeroes-and-flush" => {
-                        self.cost(0)?;
+                        self.sealed.cost(0)?;
                         let n = u64_at(1)?;
-                        self.write(n, None);
+                        self.sealed.write(n, None);
                         ok(None)
                     }
                     // The only input stream is stdin, which is closed.
                     "splice" | "blocking-splice" => {
-                        self.cost(0)?;
+                        self.sealed.cost(0)?;
                         closed()
                     }
                     _ => return gone(),
@@ -269,33 +219,33 @@ impl Wasi {
             }
             ("wasi:random/random", "get-random-bytes") | ("wasi:random/insecure", "get-insecure-random-bytes") => {
                 let len = u64_at(0)?;
-                self.cost(len.min(MAX_RANDOM + 1))?;
+                self.sealed.cost(len.min(MAX_RANDOM + 1))?;
                 Some(Val::Bytes(random(len)?))
             }
             ("wasi:random/random", "get-random-u64") | ("wasi:random/insecure", "get-insecure-random-u64") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(Val::U64(random_u64()?))
             }
             ("wasi:random/insecure-seed", "insecure-seed") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(Val::Record(vec![Val::U64(random_u64()?), Val::U64(random_u64()?)]))
             }
             ("wasi:filesystem/preopens", "get-directories") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(Val::List(vec![]))
             }
             ("wasi:sockets/instance-network", "instance-network") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 Some(self.make(Thing::Network)?)
             }
             ("wasi:sockets/tcp-create-socket", "create-tcp-socket") | ("wasi:sockets/udp-create-socket", "create-udp-socket") => {
-                self.cost(0)?;
+                self.sealed.cost(0)?;
                 denied()
             }
             ("wasi:sockets/ip-name-lookup", "resolve-addresses") => {
                 self.is(&arg(0)?, Thing::Network)?;
                 let Val::String(name) = arg(1)? else { return gone() };
-                self.cost(name.len() as u64)?;
+                self.sealed.cost(name.len() as u64)?;
                 denied()
             }
             // The functions of handles that are never made: files, folder listings, sockets,
@@ -353,19 +303,6 @@ pub(super) fn expected(iface: &str, name: &str) -> Option<(Vec<Ty>, Option<Ty>)>
         ("wasi:sockets/ip-name-lookup", "resolve-addresses") => f(vec![borrow(), Ty::String], Some(result(Some(own()), error_code()))),
         _ => None,
     }
-}
-
-fn random(len: u64) -> R<Vec<u8>> {
-    if len > MAX_RANDOM {
-        return Err(Stop::Trap(format!("{len} random bytes asked for, at most {MAX_RANDOM}")));
-    }
-    let mut b = vec![0; len as usize];
-    getrandom::fill(&mut b).map_err(|e| Stop::Trap(e.to_string()))?;
-    Ok(b)
-}
-
-fn random_u64() -> R<u64> {
-    Ok(u64::from_le_bytes(random(8)?.try_into().unwrap_or_default()))
 }
 
 /// What a plugin may import of WASI: each interface of `wasi:cli/imports` (without its version)

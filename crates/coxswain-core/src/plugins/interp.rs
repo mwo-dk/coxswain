@@ -23,13 +23,13 @@ use super::limits::{MAX_READ, MAX_RESULT};
 use super::screen::{self, Caps};
 use super::types::{self as w, Abi};
 use super::wasi_interp::{self, Wasi};
-use super::{Error, Limits, Usage, content};
+use super::{Error, Limits, content};
 use crate::preview::Files;
 use std::collections::HashMap;
 use wasmparser::component_types::ComponentFuncTypeId;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use wasmi::{AsContext, AsContextMut, Caller, Engine, Extern, Func, FuncType, Memory, Module, ResumableCall, Store, TrapCode, Val as W, ValType};
 use wasmparser::component_types::{AliasableResourceId, ComponentAnyTypeId, ComponentDefinedType as D, ComponentEntityType, ComponentValType, ResourceId};
 use wasmparser::types::TypesRef;
@@ -112,6 +112,14 @@ fn fault(f: Fault) -> wasmi::Error {
         Fault::Budget => halt(Halt::Budget),
         Fault::Guest(e) => e,
     }
+}
+
+/// A WASI function's failure as the call's.
+fn refused(s: Stop) -> wasmi::Error {
+    halt(match s {
+        Stop::OutOfFuel => Halt::OutOfFuel,
+        Stop::Trap(m) => Halt::Trap(m),
+    })
 }
 
 fn load_error(e: impl std::fmt::Display) -> Error {
@@ -1160,10 +1168,7 @@ fn host_answer(caller: &mut Caller<'_, State>, f: &HostFn, args: Vec<Val>) -> Re
             Some(got.map_or(Val::none(), |b| Val::some(Val::Bytes(b))))
         }
         HostFn::Gone => unreachable!("trapped above"),
-        HostFn::Wasi(iface, name) => caller.data_mut().wasi.call(iface, name, args).map_err(|s| match s {
-            wasi_interp::Stop::OutOfFuel => halt(Halt::OutOfFuel),
-            wasi_interp::Stop::Trap(m) => halt(Halt::Trap(m)),
-        })?,
+        HostFn::Wasi(iface, name) => caller.data_mut().wasi.call(iface, name, args).map_err(refused)?,
     })
 }
 
@@ -1325,10 +1330,7 @@ impl Built<'_> {
                     let W::I32(h) = p[0] else { return Err(halt(Halt::Trap("no handle".into()))) };
                     let rep = caller.data_mut().handles.take(h as u32, res).map_err(fault)?;
                     if !local {
-                        return caller.data_mut().wasi.drop_handle(rep).map_err(|s| match s {
-                            wasi_interp::Stop::OutOfFuel => halt(Halt::OutOfFuel),
-                            wasi_interp::Stop::Trap(m) => halt(Halt::Trap(m)),
-                        });
+                        return caller.data_mut().wasi.drop_handle(rep).map_err(refused);
                     }
                     match dtor {
                         // As the canonical ABI has it, a destructor may call the host; `MAX_NESTED`
@@ -1521,12 +1523,7 @@ pub(super) struct Instance {
     /// `Plan::parallel` and `Plan::switched`: where those optional exports are in `exports`.
     parallel: Option<usize>,
     switched: Option<usize>,
-    limits: Limits,
-    tank: u64,
-    pub(super) usage: Usage,
-    dead: bool,
-    floor: u64,
-    pub(super) opening: Option<Instant>,
+    pub(super) meter: Meter,
     #[cfg(test)]
     in_flight: Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -1554,12 +1551,7 @@ impl Plugin {
             exports: vec![],
             parallel: self.plan.parallel,
             switched: self.plan.switched,
-            limits: limits.clone(),
-            tank: limits.fuel.saturating_mul(TANK_CALLS),
-            usage: Usage::default(),
-            dead: false,
-            floor: 0,
-            opening: Some(Instant::now() + limits.deadline),
+            meter: Meter::new(limits),
             #[cfg(test)]
             in_flight: self.in_flight.clone(),
         };
@@ -1570,29 +1562,6 @@ impl Plugin {
 }
 
 impl Instance {
-    pub(super) fn floor(&mut self) {
-        self.floor = self.limits.fuel / 20;
-    }
-
-    pub(super) fn spend(&mut self, fuel: u64) -> bool {
-        let Some(left) = self.tank.checked_sub(fuel) else { return false };
-        self.tank = left;
-        true
-    }
-
-    pub(super) fn fuel(&self) -> (u64, u64) {
-        (self.limits.fuel, self.tank)
-    }
-
-    pub(super) fn stop(&mut self) {
-        self.dead = true;
-    }
-
-    pub(super) fn deadline(&mut self, d: Duration) {
-        self.opening = None;
-        self.limits.deadline = d;
-    }
-
     /// One call of export `which`, its result as the contract's type `T`.
     fn export<T: Abi + Send>(&mut self, input: bool, which: usize, args: Vec<Val>) -> Result<T, Error> {
         self.run(input, false, |store, ex| {
@@ -1620,14 +1589,6 @@ impl Instance {
     pub(super) fn switch_view(&mut self, input: bool, h: Session, kind: w::Kind) -> Option<Answer<w::View>> {
         let at = self.switched?;
         Some(self.export(input, at, vec![h.lower(), kind.lower()]))
-    }
-
-    pub(super) fn tank(&mut self, fuel: u64) {
-        self.tank = fuel;
-    }
-
-    pub(super) fn tank_left(&self) -> u64 {
-        self.tank
     }
 
     #[cfg(test)]
@@ -1660,40 +1621,19 @@ impl Instance {
 
     /// One call into the plugin, on a thread of its own with a known stack, as with wasmtime.
     fn run<T: Send>(&mut self, input: bool, starting: bool, f: impl FnOnce(&mut Store<State>, &[Lifted]) -> Result<T, wasmi::Error> + Send) -> Result<T, Error> {
-        if self.dead {
-            return Err(Error::Trap("the plugin is not running".into()));
-        }
-        // Stopped: no call starts, said as a deadline passed (the caller knows its Stop).
-        if self.store.data().stops.iter().any(|s| s.load(Ordering::Relaxed)) {
-            self.dead = true;
-            return Err(Error::TimedOut);
-        }
-        if input {
-            self.tank = self.limits.fuel.saturating_mul(TANK_CALLS);
-        }
-        let fuel = self.limits.fuel.min(self.tank);
-        if fuel == 0 {
-            self.dead = true;
-            return Err(Error::OutOfFuel);
-        }
-        let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now()));
-        if time.is_zero() {
-            self.dead = true;
-            return Err(Error::TimedOut);
-        }
+        let stopped = self.store.data().stops.iter().any(|s| s.load(Ordering::Relaxed));
+        let (fuel, end) = self.meter.begin(input, stopped)?;
         let store = &mut self.store;
         store.set_fuel(0).map_err(|e| Error::Load(e.to_string()))?;
         let d = store.data_mut();
         d.budget = fuel.saturating_mul(SCALE);
-        d.deadline = Instant::now() + time;
+        d.deadline = end;
         d.lifted = MAX_RESULT as u64;
-        d.wasi.renew(fuel);
+        d.wasi.sealed.renew(fuel);
         #[cfg(test)]
         {
             d.host = 0;
         }
-        d.wasi.output.clear();
-        d.wasi.dropped = 0;
         d.may_leave = true;
         d.nested = 0;
         let exports = &self.exports;
@@ -1713,22 +1653,12 @@ impl Instance {
         let left = store.get_fuel().unwrap_or(0).saturating_add(store.data().budget);
         let d = store.data_mut();
         let run = fuel.saturating_mul(SCALE).saturating_sub(left).div_ceil(SCALE);
-        let used = run.saturating_add(d.wasi.spent).max(std::mem::take(&mut self.floor));
-        self.usage = Usage {
-            fuel: used,
-            memory: d.memory_used,
-            output: std::mem::take(&mut d.wasi.output),
-            output_dropped: d.wasi.dropped,
-            #[cfg(test)]
-            host: d.host + d.wasi.spent,
-        };
-        self.tank = self.tank.saturating_sub(used);
-        got.map_err(|e| {
-            self.dead = true;
-            let e = fail(self.store.data(), e, starting);
-            // The store ran dry, not the call: the session's cap, said as such.
-            if e == Error::OutOfFuel && fuel < self.limits.fuel { Error::OutOfFuel } else { e }
-        })
+        #[cfg(test)]
+        let host = d.host;
+        #[cfg(not(test))]
+        let host = 0;
+        self.meter.end(run, d.memory_used, host, &mut d.wasi.sealed);
+        got.map_err(|e| self.meter.failed(fail(self.store.data(), e, starting)))
     }
 }
 
@@ -1763,7 +1693,7 @@ mod tests {
         s.limiter(|s| s as &mut dyn wasmi::ResourceLimiter);
         let d = s.data_mut();
         d.budget = u64::MAX;
-        d.deadline = Instant::now() + crate::test_limit(Duration::from_secs(60));
+        d.deadline = Instant::now() + crate::test_limit(std::time::Duration::from_secs(60));
         s
     }
 

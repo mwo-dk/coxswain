@@ -204,7 +204,7 @@ fn an_svg_past_its_cap_and_a_broken_one_are_refused_plainly() {
 
 #[test]
 fn a_footprint_past_the_cap_or_unreadable_stops_the_child() {
-    let past = super::super::process::past;
+    let past = crate::process_limits::past;
     assert!(!past(Some(MEMORY), MEMORY));
     assert!(past(Some(MEMORY + 1), MEMORY));
     assert!(past(None, MEMORY), "a watch that cannot read the footprint fails closed");

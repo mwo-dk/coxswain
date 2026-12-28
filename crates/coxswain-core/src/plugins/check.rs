@@ -544,12 +544,13 @@ pub(super) fn drawn_tile(d: &[u8], size: (u32, u32)) -> Result<(), Vec<String>> 
     p.done()
 }
 
-/// A proposed change: its summary, and a new file's name one `place::plain_new_name` takes.
+/// A proposed change: its summary, and a new file's name plain (`place::plain_new_name`) and, as it
+/// is a plugin's, with none of the characters its manifest may not have.
 pub(super) fn proposal(pr: &w::Proposal) -> Result<(), Vec<String>> {
     let mut p = Problems::default();
     p.len("the summary", &pr.summary, MAX_NAME);
     if let w::Change::NewFile((name, _)) = &pr.change
-        && !crate::preview::place::plain_new_name(name)
+        && (!crate::preview::place::plain_new_name(name) || name.chars().any(super::manifest::disguising))
     {
         p.add(|| "a new file's name is not a plain name".into());
     }

@@ -113,23 +113,23 @@ type Installed = Arc<Vec<(Manifest, PathBuf)>>;
 /// so an install or a remove in the other app is seen too.
 type Stamp = Vec<(String, Option<SystemTime>)>;
 
-static CACHE: Mutex<Option<(Stamp, Installed)>> = Mutex::new(None);
+/// The installed list, what it was read from, and when that was last looked at.
+static CACHE: Mutex<Option<(Stamp, Installed, Instant)>> = Mutex::new(None);
 
-/// When the folders were last looked at (`installed`): `claim`, asked per file in a scan, looks
-/// again only after `RECHECK`, so a scan lists the plugins folder once, not twice a file (#1933).
-static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
-
-/// How long `claim` trusts the list it has: what another app installs or removes is seen within
-/// it.
+/// How long `claim`, asked twice per file in a scan, takes the installed list as it was: what the
+/// other app installs or removes is seen that much later. Only which plugin is asked: whether a
+/// program is trusted is looked at each time it starts (`fingerprint_of`).
 const RECHECK: Duration = Duration::from_secs(1);
 
-/// How many times the folders were stamped: what the test counts.
 #[cfg(test)]
-static STAMPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// How many times this thread looked at the folders.
+    pub(super) static STAMPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 fn stamp(root: &Path) -> Stamp {
     #[cfg(test)]
-    STAMPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    STAMPS.set(STAMPS.get() + 1);
     let time = |p: &Path| std::fs::symlink_metadata(p).and_then(|m| m.modified()).ok();
     let names = |p: &Path| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
     let mut out = vec![(String::new(), time(root))];
@@ -148,31 +148,26 @@ fn stamp(root: &Path) -> Stamp {
 /// The installed list is read again at the next claim: after an install or a remove here.
 pub fn changed() {
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    *LOOKED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// `installed`, as it was a moment ago when it is not long since the folders were looked at.
+/// `installed`, as it was at most `RECHECK` ago.
 fn installed_lately() -> Installed {
-    if LOOKED.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < RECHECK)
-        && let Some((_, list)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-    {
-        return list.clone();
-    }
-    installed()
+    let kept = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|c| c.2.elapsed() < RECHECK).map(|c| c.1.clone());
+    kept.unwrap_or_else(installed)
 }
 
 /// The plugins installed that can run here, by id, read again when their folders changed.
 pub(crate) fn installed() -> Installed {
     let Some(root) = install::folder() else { return Installed::default() };
-    *LOOKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    let looked = Instant::now();
     let now = stamp(&root);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let old = match cache.take() {
-        Some((at, list)) if at == now => {
-            *cache = Some((at, list.clone()));
+        Some((at, list, _)) if at == now => {
+            *cache = Some((at, list.clone(), looked));
             return list;
         }
-        old => old.map(|(_, list)| list).unwrap_or_default(),
+        old => old.map(|(_, list, _)| list).unwrap_or_default(),
     };
     let list: Installed = Arc::new(
         install::list()
@@ -193,7 +188,7 @@ pub(crate) fn installed() -> Installed {
             }
         }
     }
-    *cache = Some((now, list.clone()));
+    *cache = Some((now, list.clone(), looked));
     list
 }
 
@@ -621,59 +616,8 @@ pub(super) fn fingerprint(m: &Manifest, dir: &Path, entry: &std::fs::File) -> st
 /// `fingerprint`, of the manifest's bytes as read. The folder must hold nothing but those (a
 /// library beside the program would load unhashed). The entry is hashed from its start.
 pub(super) fn fingerprint_of(m: &Manifest, dir: &Path, manifest: &[u8], entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
-    #[cfg(test)]
-    HASHED.with(|h| h.set(h.get() + 1));
     only_its_files(dir, &m.entry)?;
     Ok(crate::config::Trusted { id: m.id.clone(), program: kept_hash(entry)?, manifest: sha256(manifest)?, web: web_hash(&dir.join("web"))? })
-}
-
-#[cfg(test)]
-thread_local! {
-    /// How many times this thread hashed a program: what the test counts.
-    pub(super) static HASHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// What tells a file is the one hashed a moment ago: its size, its times (the change time too on
-/// Unix, which no program can set back) and where it is.
-type FileId = (u64, Option<SystemTime>, i64, u64);
-
-fn file_id(f: &std::fs::File) -> std::io::Result<FileId> {
-    let m = f.metadata()?;
-    #[cfg(unix)]
-    let (changed, ino) = {
-        use std::os::unix::fs::MetadataExt as _;
-        (m.ctime() * 1_000_000_000 + m.ctime_nsec(), m.ino())
-    };
-    #[cfg(not(unix))]
-    let (changed, ino) = (0, 0);
-    Ok((m.len(), m.modified().ok(), changed, ino))
-}
-
-/// What `fingerprint_lately` kept: the folder, the manifest's bytes, the entry's id, when, and the hashes.
-type Print = (PathBuf, Vec<u8>, FileId, Instant, crate::config::Trusted);
-
-static PRINTS: Mutex<Vec<Print>> = Mutex::new(Vec::new());
-
-/// `fingerprint_of`, not again within `RECHECK` for the same folder, manifest and entry file as
-/// the first time: a scan runs the program once per file and would hash it once per file (#1933).
-/// A plugin with a `web/` folder is always hashed, its files not being watched here.
-pub(super) fn fingerprint_lately(m: &Manifest, dir: &Path, manifest: &[u8], entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
-    if std::fs::symlink_metadata(dir.join("web")).is_ok() {
-        return fingerprint_of(m, dir, manifest, entry);
-    }
-    let id = file_id(entry)?;
-    {
-        let mut kept = PRINTS.lock().unwrap_or_else(|e| e.into_inner());
-        kept.retain(|k| k.3.elapsed() < RECHECK);
-        if let Some(k) = kept.iter().find(|k| k.0 == dir && k.1 == manifest && k.2 == id) {
-            return Ok(k.4.clone());
-        }
-    }
-    let t = fingerprint_of(m, dir, manifest, entry)?;
-    let mut kept = PRINTS.lock().unwrap_or_else(|e| e.into_inner());
-    kept.retain(|k| k.0 != dir);
-    kept.push((dir.to_path_buf(), manifest.to_vec(), id, Instant::now(), t.clone()));
-    Ok(t)
 }
 
 /// Whether `entry` may be a program's entry: on Windows only an `.exe`, as starting it by its
@@ -753,7 +697,7 @@ fn web_hash(web: &Path) -> std::io::Result<String> {
 /// same open file, and a `#!` script's interpreter may read it through /dev/fd). Kept for the
 /// file as it is (device, inode, size, its times) on a file system whose change time no program
 /// can set, so Find and Ask do not hash a large program again for every file they hand it
-/// (on FreeBSD, Linux, Android and macOS; elsewhere it is hashed every time).
+/// (on FreeBSD, Linux and Android; elsewhere it is hashed every time).
 fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
     use std::io::Seek as _;
     let hash = |mut f: &std::fs::File| {
@@ -762,8 +706,10 @@ fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
         f.seek(std::io::SeekFrom::Start(0))?;
         Ok::<_, std::io::Error>(h)
     };
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
-    if ctime_holds(file) {
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    // Written back first: a page changed through a shared mapping moves the change time only at the
+    // first write after it was written back, so without this a program could change unseen.
+    if ctime_holds(file) && file.sync_all().is_ok() {
         use std::os::unix::fs::MetadataExt as _;
         type Key = (u64, u64, u64, i64, i64, i64, i64);
         static KEPT: Mutex<Vec<(Key, String)>> = Mutex::new(Vec::new());
@@ -792,13 +738,13 @@ fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
 }
 
 /// How near now a change time is too near to trust it for the hash cache (`kept_hash`).
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
 const RACY_SECS: i64 = 2;
 
 /// Whether `file`'s change time is the kernel's own: on a local file system of these, yes; on
-/// FAT, exFAT, FUSE or a network share it may be what a driver or server says, so it is hashed
-/// again every time.
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
+/// FAT, exFAT, FUSE or a network share it may be what a driver or server says, and a tmpfs moves
+/// none for a write through a mapping, so there it is hashed again every time.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
 fn ctime_holds(file: &std::fs::File) -> bool {
     use std::os::fd::AsRawFd as _;
     // SAFETY: fstatfs fills the struct it is given, for the file's own descriptor.
@@ -808,15 +754,15 @@ fn ctime_holds(file: &std::fs::File) -> bool {
     }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {
-        // ext2-4, XFS, Btrfs, tmpfs, F2FS, ZFS, bcachefs.
-        const LOCAL: [u32; 7] = [0xEF53, 0x5846_5342, 0x9123_683E, 0x0102_1994, 0xF2F5_2010, 0x2FC1_2FC1, 0xCA45_1A4E];
+        // ext2-4, XFS, Btrfs, F2FS, ZFS, bcachefs.
+        const LOCAL: [u32; 6] = [0xEF53, 0x5846_5342, 0x9123_683E, 0xF2F5_2010, 0x2FC1_2FC1, 0xCA45_1A4E];
         LOCAL.contains(&(st.f_type as u32))
     }
-    #[cfg(any(target_os = "freebsd", target_os = "macos"))]
+    #[cfg(target_os = "freebsd")]
     {
         // SAFETY: the name ends with a NUL inside its array.
         let name = unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) };
-        matches!(name.to_bytes(), b"ufs" | b"zfs" | b"tmpfs" | b"apfs" | b"hfs")
+        matches!(name.to_bytes(), b"ufs" | b"zfs")
     }
 }
 
