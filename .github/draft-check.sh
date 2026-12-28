@@ -6,9 +6,11 @@
 # from its own commit, into that one; and a rehearsal's, whose draft `discard` deleted, would fail
 # later and less clearly. The build jobs cannot run it: they have a read token only, which does
 # not see drafts.
+# With FILES (publish, rehearse) the draft must also hold exactly the files `verify` checked
+# (draft-files.sh), so one emptied or changed since is never published.
 # Needs GH_TOKEN, REPO, TAG and ID; run from the root.
 set -euo pipefail
-again="start this run again in full (gh run rerun $GITHUB_RUN_ID, without --failed), or Release by hand (gh workflow run release.yml)"
+again="go on from the newest Release run for $TAG; if this is it, start it again in full (gh run rerun $GITHUB_RUN_ID, without --failed)"
 q="[.draft, .tag_name, (.body | tostring | contains(\"<!-- release run $GITHUB_RUN_ID -->\"))] | @tsv"
 if ! out=$(bash packaging/retry.sh gh api "repos/$REPO/releases/$ID" -q "$q"); then
   printf '%s\n' "$out"
@@ -25,8 +27,18 @@ IFS=$'\t' read -r draft tag ours <<<"$line"
 if [ "$draft" = false ] && [ "${PUBLISHED:-}" = ok ] && [ "$tag" = "$TAG" ] && [ "$ours" = true ]; then
   echo "$TAG (id $ID) is published already, by this run."; exit 0
 fi
+if [ "$draft" = false ] && [ "$tag" = "$TAG" ] && [ "$ours" = true ]; then
+  echo "::error title=Published already::this run has published $TAG. Channels left to update: gh run rerun $GITHUB_RUN_ID --failed."; exit 1
+fi
 if [ "$draft" != true ] || [ "$tag" != "$TAG" ] || [ "$ours" != true ]; then
   echo "::error title=Not this run's draft::release $ID is draft=$draft, tag $tag, this run's: $ours. Expected this run's draft of $TAG: $again."
   exit 1
+fi
+if [ -n "${FILES+set}" ]; then
+  now=$(.github/draft-files.sh)
+  if [ -z "$FILES" ] || [ "$now" != "$FILES" ]; then
+    echo "::error title=Not the files checked::the draft $TAG (id $ID) does not hold the files the verify job checked. Start this run again in full (gh run rerun $GITHUB_RUN_ID)."
+    exit 1
+  fi
 fi
 echo "The draft $TAG (id $ID) is this run's."

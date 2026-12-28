@@ -158,8 +158,10 @@ These rules hold for every contributor and every Claude session in this reposito
   (`gh run rerun <id> --failed`); one of ours is fixed in a PR. A Release run that failed
   between its draft and publishing (`boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `publish`)
   is rerun with `--failed` too: its draft stays, and the files of the jobs that passed are kept
-  for 3 days (later, or when `.github/draft-check.sh` says the draft is gone, rerun it in full: `gh run rerun <id>`). The next Release
-  run for that version replaces the draft; that of a version given up is deleted by hand. A
+  for 3 days (later, rerun it in full: `gh run rerun <id>`). The next Release
+  run for that version replaces the draft; that of a version given up is deleted by hand. Once a
+  newer run for the version is started (a fix of ours), never rerun the older one: it would
+  publish the commit without the fix. A
   rehearsal that failed after its draft (`rehearse` and `freebsd-port` too) is always rerun in
   full: its draft and branch are deleted. A workflow-only PR whose checks
   are not required (the virtual machines, Termux, Flatpak) merges only after those checks have

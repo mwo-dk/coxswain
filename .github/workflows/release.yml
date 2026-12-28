@@ -474,7 +474,7 @@ jobs:
               case "$status" in
                 completed) return 1 ;;
                 queued|in_progress|waiting|pending|requested) return 0 ;;
-                *) echo "::error::could not read the status of run $owner, which made the draft $TAG: $status"; exit 1 ;;
+                *) echo "::error::could not read the status of run $owner, which made the draft $TAG: $status. If that run is deleted, delete its draft too: gh release delete $TAG"; exit 1 ;;
               esac
             }
             if [ -n "$owner" ] && [ "$owner" != "$GITHUB_RUN_ID" ] && busy; then
@@ -1271,6 +1271,8 @@ jobs:
       macos-sign,
     ]
     runs-on: ubuntu-24.04
+    outputs:
+      files: ${{ steps.files.outputs.files }} # the draft's files as checked: publish takes no others
     permissions:
       contents: write
       id-token: write
@@ -1347,6 +1349,7 @@ jobs:
           packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" up/*
       - name: Every file, uploaded completely
         run: |
+          set -o pipefail
           gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[] | [.name, .state, .size] | @tsv' | tee listed.tsv
           bad=$(awk -F'\t' '$2 != "uploaded" || $3 == 0 { print $1 " (" $2 ", " $3 " bytes)" }' listed.tsv | xargs)
           [ -z "$bad" ] || { echo "::error title=$TAG is not complete::not uploaded completely: $bad"; exit 1; }
@@ -1370,13 +1373,16 @@ jobs:
           .github/draft-check.sh
           packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" SHA256SUMS
       - name: The draft, as it will be published
+        id: files
         run: |
+          files=$(.github/draft-files.sh)
           # Exactly the list and SHA256SUMS, and SHA256SUMS naming every one.
           gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[].name' | LC_ALL=C sort > names
           { packaging/release-assets.sh "$TAG"; echo SHA256SUMS; } | LC_ALL=C sort | diff -u - names ||
             { echo "::error title=$TAG is not complete::the draft's files differ from the list (above)"; exit 1; }
           awk '{ sub(/^\*/, "", $2); print $2 }' SHA256SUMS | LC_ALL=C sort | diff -u <(grep -vx SHA256SUMS names) - ||
             { echo "::error title=$TAG is not complete::SHA256SUMS does not name every file (above)"; exit 1; }
+          echo "files=$files" >> "$GITHUB_OUTPUT"
       # Signed provenance: which commit and workflow built each download, verifiable with
       # `gh attestation verify <file> --repo mwo-dk/coxswain`. The release goes out without it
       # when the attestation service is down. A rehearsal attests nothing.
@@ -1432,6 +1438,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.draft.outputs.tag }}
           ID: ${{ needs.draft.outputs.id }}
+          FILES: ${{ needs.verify.outputs.files }}
           PUBLISHED: ok
           REPO: ${{ github.repository }}
         # Two versions can be on their way at once: only the higher one becomes Latest.
@@ -1467,6 +1474,15 @@ jobs:
           cargo package --no-verify --locked -p coxswain-core -p coxswain
           cargo package --no-verify --locked --manifest-path plugins/Cargo.toml -p coxswain-plugin --target-dir "$PWD/target"
           (cd target/package && sha256sum -c - <<<"$SUMS")
+      - name: The draft holds the files verify checked, as publish asks
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.draft.outputs.tag }}
+          ID: ${{ needs.draft.outputs.id }}
+          FILES: ${{ needs.verify.outputs.files }}
+          REPO: ${{ github.repository }}
+        run: .github/draft-check.sh
       # The token only to read the draft's SHA256SUMS; `brew audit` runs without it.
       - name: Homebrew formula and cask
         id: tap
@@ -1533,12 +1549,14 @@ jobs:
             fi
           else
             failed=$(jq -r 'to_entries[] | select(.key != "rehearse" and .key != "freebsd-port" and .value.result != "success") | "\(.key) (\(.value.result))"' <<<"$NEEDS" | xargs)
-            # The publish job can fail after its edit went through.
-            if [ "$(gh release view "$TAG" --repo "$REPO" --json isDraft -q .isDraft)" = false ]; then
-              echo "::error title=Channels not updated::$TAG is published, but not by a green publish job here: $failed. If this run published it: gh run rerun $GITHUB_RUN_ID --failed (never in full, which only tests)."
-            else
-              echo "::error title=No release::$TAG is not released: $failed. A passing fault: gh run rerun $GITHUB_RUN_ID --failed (it carries on in this run's draft, which stays; within 3 days, then in full); one of ours: fix it, then gh workflow run release.yml, which replaces the draft."
-            fi
+            info="$(gh release view "$TAG" --repo "$REPO" --json isDraft,body)" || info='{}'
+            ours=$(jq -r '.body // ""' <<<"$info" | grep -cx "<!-- release run $GITHUB_RUN_ID -->" || true)
+            case "$(jq -r .isDraft <<<"$info") $ours" in
+              # The publish job can fail after its edit went through.
+              "false 1") echo "::error title=Channels not updated::this run published $TAG, but its publish job is not green: $failed. Go on with gh run rerun $GITHUB_RUN_ID --failed (never in full, which only tests)." ;;
+              "true 1") echo "::error title=No release::$TAG is not released: $failed. A passing fault: gh run rerun $GITHUB_RUN_ID --failed (it carries on in this run's draft, which stays; the builds' files are kept 3 days, then in full); one of ours: fix it, then gh workflow run release.yml, which replaces the draft." ;;
+              *) echo "::error title=No release::this run did not release $TAG: $failed. Its draft is gone, replaced by another Release run, or could not be read. Go on from the newest Release run for $TAG; if this is it, gh run rerun $GITHUB_RUN_ID (in full)." ;;
+            esac
           fi
 
   # After publishing, the channels. Each tries again on a passing fault (packaging/retry.sh); one
