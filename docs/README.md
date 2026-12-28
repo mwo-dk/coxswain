@@ -75,7 +75,7 @@ mindmap
 | [Quick search](panels/quick-search.md) | Type letters (desktop app) or Alt+letter to jump to a name |
 | [Marking files](panels/marking.md) | Insert, + - *, patterns, marking with the mouse, what uses the marks |
 | [Sorting and hidden files](panels/sorting.md) | Ctrl+F3 to Ctrl+F6, headers, the rules, Alt+. and show_hidden |
-| [Tabs, back and forward, one pane or two](panels/tabs-and-panes.md) | Tabs, back and forward, one pane or two (Ctrl+O; in the terminal app the last output, with *Panels hidden · any key brings them back*), the splitter |
+| [Tabs, back and forward, one pane or two](panels/tabs-and-panes.md) | Tabs in each pane of both apps (open, close, switch, move to the other pane; the terminal app's kept in state.json), back and forward, one pane or two (Ctrl+O; in the terminal app the last output, with *Panels hidden · any key brings them back*), the splitter |
 | [Views: details, columns, thumbnails](panels/views.md) | Details, Miller columns, thumbnails, the columns menu, the age chip |
 | [Folder sizes](panels/folder-sizes.md) | Where they come from, how fresh, the size on `..` once known, measuring again, switching off |
 | [Space: where the space goes](panels/space.md) | Alt+U, a treemap of a folder or a drive: every file a rectangle by its size, coloured by kind, the bytes by type, the largest files, zoom, Delete from there; both apps |
@@ -167,7 +167,7 @@ mindmap
 | [Run a page's own scripts](previews/html-scripts.md) | **Alt+Q** runs an HTML file's own scripts in a sealed window with no network and no other file, until you leave the file; why a window of its own, what macOS and Windows get |
 | [PowerPoint and Office: quick view and LibreOffice's exact view](previews/office.md) | PowerPoint quick view drawn in the app, LibreOffice's exact view after it, every other Office format, old ones (Works, Write, WordPerfect, Lotus 1-2-3, StarOffice, AbiWord, iWork) and Windows clip art (WMF, EMF); LibreOffice installed or Gotenberg's image |
 | [Data: trees, spreadsheets, databases and certificates](previews/data.md) | JSON/YAML/TOML trees, spreadsheets and CSV, SQLite, Parquet, DuckDB, certificates, property lists, Coxswain's own index.bin and search.db |
-| [SQL over Parquet and CSV files](previews/sql.md) | Queries over a Parquet, CSV or TSV file in its preview, by DuckDB built in, held to that file: no other file, no network, no extensions; Esc stops a query; both apps |
+| [SQL over Parquet, CSV, Excel and SQLite files](previews/sql.md) | Queries over a Parquet, CSV or TSV file or a workbook in its preview, by DuckDB built in, or over a SQLite database by SQLite, held to that file: no other file, no network, no extensions; Esc stops a query; both apps |
 | [Cryptography bills of materials](previews/bom.md) | CycloneDX CBOMs as a rated tree or sunburst, with filters and a compare of two scans, in both apps |
 | [Build provenance](previews/provenance.md) | SLSA and in-toto provenance as inputs → build → outputs: who signed, do the files here match, is the commit in your checkout, two builds compared; in both apps |
 | [Chess games](previews/chess.md) | PGN files (also .pgn.gz, .pgn.zst), SCID databases (.si4, .si5) and ChessBase databases (.cbh, .cbv) as a table of games to filter and sort, a game on a board with its moves, variations, comments and their arrows (Alt+K, F3 in the terminal app), EPD and FEN positions, Polyglot opening books' moves for each position, figurines or letters, the board's colours, Find by player or opening, [chess] |
