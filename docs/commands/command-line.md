@@ -144,7 +144,7 @@ brings the panels back (on Windows it ends the terminal app too, for now).
 #### Why does `cd -` not work?
 
 `cd` takes a folder, and `-` (the previous folder) is not supported: it looks for a folder
-named `-`. Use **Alt+Left** (*Back*) in the desktop app ([Tabs, back and forward](../panels/tabs-and-panes.md)).
+named `-`. Use **Alt+Left** (*Back*), in both apps ([Tabs, back and forward](../panels/tabs-and-panes.md)).
 
 #### Does my fish (or zsh) syntax work here?
 

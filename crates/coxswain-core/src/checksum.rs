@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Algo {
     Sha256,
@@ -305,16 +305,26 @@ fn inside(dir: &Path, name: &str) -> Option<PathBuf> {
     rel.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)).then(|| dir.join(rel))
 }
 
+/// The most a list of sums may hold (about a million files): a file of the right name but
+/// another kind (a disk image) is refused, never read into memory.
+pub(crate) const MAX_LIST: u64 = 128 << 20;
+
 /// Check every file a list names against its sum. A stopped run gives what it checked so far,
 /// with `true`.
 pub fn verify(list: &Path, stop: &AtomicBool, mut at: impl FnMut(&Progress)) -> io::Result<(Vec<Checked>, bool)> {
-    let text = std::fs::read(list)?;
+    let text = crate::fs::read_small_bytes(list, MAX_LIST).map_err(|e| match e.kind() {
+        // `read_small_bytes` gives this kind for a file over the cap only.
+        io::ErrorKind::InvalidData => io::Error::new(e.kind(), crate::t!("sums.list_large")),
+        _ => e,
+    })?;
     let entries = parse(&String::from_utf8_lossy(&text), list);
     let dir = list.parent().unwrap_or(Path::new("."));
     let places: Vec<Option<PathBuf>> = entries.iter().map(|e| inside(dir, &e.name)).collect();
     let size = |p: &Option<PathBuf>| p.as_ref().and_then(|p| std::fs::symlink_metadata(p).ok()).filter(|m| m.is_file()).map_or(0, |m| m.len());
     let mut p = Progress { all: entries.len(), total: places.iter().map(size).sum(), ..Default::default() };
     let mut out = vec![];
+    // A file named again in the list is read once for each algorithm: its sum is kept.
+    let mut sums: std::collections::HashMap<(PathBuf, Algo), Result<String, String>> = Default::default();
     for (i, (e, place)) in entries.iter().zip(places).enumerate() {
         (p.at, p.name) = (i, e.name.clone());
         at(&p);
@@ -327,15 +337,27 @@ pub fn verify(list: &Path, stop: &AtomicBool, mut at: impl FnMut(&Progress)) -> 
             Err(e) => State::Unreadable(e.to_string()),
             Ok(m) if m.file_type().is_symlink() => State::Unreadable(crate::t!("sums.link")),
             Ok(m) if !m.is_file() => State::Unreadable(crate::t!("sums.not_file")),
-            Ok(_) => match hash_file(&path, e.algo, stop, |n| {
-                p.done += n;
-                at(&p);
-            }) {
-                Ok(h) if h == e.hash => State::Ok,
-                Ok(_) => State::Changed,
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => return Ok((out, true)),
-                Err(err) => State::Unreadable(err.to_string()),
-            },
+            Ok(m) => {
+                let key = (path.clone(), e.algo);
+                if sums.contains_key(&key) {
+                    p.done += m.len();
+                    at(&p);
+                } else {
+                    let r = hash_file(&path, e.algo, stop, |n| {
+                        p.done += n;
+                        at(&p);
+                    });
+                    if r.as_ref().is_err_and(|err| err.kind() == io::ErrorKind::Interrupted) {
+                        return Ok((out, true));
+                    }
+                    sums.insert(key.clone(), r.map_err(|err| err.to_string()));
+                }
+                match &sums[&key] {
+                    Ok(h) if *h == e.hash => State::Ok,
+                    Ok(_) => State::Changed,
+                    Err(err) => State::Unreadable(err.clone()),
+                }
+            }
         };
         out.push(Checked { name: e.name.clone(), path, state });
     }
@@ -403,6 +425,31 @@ mod tests {
         assert!(make(dir, &items, Algo::Sha512, &yes, |_| {}).is_err());
         assert!(!dir.join("SHA512SUMS").exists());
         assert!(verify(&made.path, &yes, |_| {}).unwrap().1);
+    }
+
+    /// A file named three times in one list is read once; a list that is no list is refused.
+    #[test]
+    fn a_file_named_again_is_read_once_and_a_huge_list_is_not_read() {
+        let d = crate::fs::Scratch::named("checksum-again");
+        let dir: &Path = &d;
+        std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
+        let h = "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03";
+        let list = dir.join("SHA256SUMS");
+        std::fs::write(&list, format!("{h}  a.txt\n{h}  a.txt\n{h}  ./a.txt\n")).unwrap();
+        let no = AtomicBool::new(false);
+        let mut read = 0;
+        let (all, _) = verify(&list, &no, |p| read = p.done).unwrap();
+        assert!(all.len() == 3 && all.iter().all(|c| c.state == State::Ok), "{all:?}");
+        assert_eq!(read, 3 * 6, "all three counted as done");
+        let big = dir.join("big.sha256");
+        std::fs::File::create(&big).unwrap().set_len(MAX_LIST + 1).unwrap();
+        assert_eq!(verify(&big, &no, |_| {}).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        #[cfg(unix)]
+        {
+            let pipe = dir.join("pipe.sha256");
+            crate::fs::fifo(&pipe);
+            assert!(crate::fs::returns(move || verify(&pipe, &AtomicBool::new(false), |_| {}).is_err()));
+        }
     }
 
     #[test]

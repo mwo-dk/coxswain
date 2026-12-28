@@ -97,12 +97,28 @@ pub static LIMITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// it elsewhere): the notice says once why its items are not listed.
 pub static UNTRUSTED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// What is in the bin, newest first.
+/// What is in the bin, newest first. A folder's `size` is 0: `list_sized` measures it.
 pub fn list() -> io::Result<Vec<Item>> {
+    listed(false)
+}
+
+/// `list`, each folder's bytes measured too (once per item, `measured`): for the counts the
+/// sidebar and the questions show.
+pub fn list_sized() -> io::Result<Vec<Item>> {
+    listed(true)
+}
+
+/// The folders that change when something goes in or out of the bin, watched where they can
+/// be: worked out without listing the bin, once when a panel enters it.
+pub fn watch() -> Vec<PathBuf> {
+    sys::watch()
+}
+
+fn listed(sized: bool) -> io::Result<Vec<Item>> {
     if limited_here() {
         LIMITED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    let mut items = sys::list()?;
+    let mut items = sys::list(sized)?;
     items.sort_by(|a, b| b.deleted.cmp(&a.deleted).then_with(|| a.name.cmp(&b.name)));
     Ok(items)
 }
@@ -183,7 +199,7 @@ pub struct Summary {
 
 pub fn summary() -> Summary {
     let path = path().unwrap_or_default();
-    match list() {
+    match list_sized() {
         Ok(items) => Summary {
             count: items.len(),
             bytes: items.iter().map(|i| i.size).sum(),
@@ -233,9 +249,10 @@ fn measured(path: &Path, deleted: i64) -> u64 {
     n
 }
 
-fn sized(path: &Path, deleted: i64) -> (bool, bool, u64) {
+/// Whether `path` is a folder, a link, and its bytes: a folder's measured only when `measure`.
+fn sized(path: &Path, deleted: i64, measure: bool) -> (bool, bool, u64) {
     match fs::symlink_metadata(path) {
-        Ok(m) if m.is_dir() => (true, false, measured(path, deleted)),
+        Ok(m) if m.is_dir() => (true, false, if measure { measured(path, deleted) } else { 0 }),
         Ok(m) => (false, m.file_type().is_symlink(), m.len()),
         Err(_) => (false, false, 0),
     }
@@ -253,7 +270,8 @@ pub enum Op {
 /// The question asked before `op` on `paths` (the bin's items; all of them to empty it):
 /// how many, their size, and that it cannot be undone. `None` when none of them is in the bin.
 pub fn question(op: Op, paths: &[PathBuf]) -> Option<String> {
-    let all = list().ok()?;
+    let all = list_sized().ok()?;
+    let paths: std::collections::HashSet<&PathBuf> = paths.iter().collect();
     let chosen: Vec<&Item> = all
         .iter()
         .filter(|i| op == Op::Empty || paths.contains(&i.path))
@@ -311,21 +329,11 @@ pub fn empty() -> Done {
     sys::empty()
 }
 
-/// The free name for `name` in `dir`: itself, else `name (2)`, `name (3)` … As bytes, as
-/// `crate::fs::name_candidates` splits a name, so a name that is not UTF-8 keeps its bytes.
+/// The free name for `name` in `dir`: itself, else `name (2)`, `name (3)` … (`fs::numbered`, as
+/// bytes, so a name that is not UTF-8 keeps them).
 fn free_in(dir: &Path, name: &std::ffi::OsStr) -> PathBuf {
-    let (stem, ext) = (Path::new(name).file_stem().unwrap_or(name), Path::new(name).extension());
-    let numbered = (2..).map(|n| {
-        let mut s = stem.to_os_string();
-        s.push(format!(" ({n})"));
-        if let Some(e) = ext {
-            s.push(".");
-            s.push(e);
-        }
-        s
-    });
     std::iter::once(name.to_os_string())
-        .chain(numbered)
+        .chain(crate::fs::numbered(name, false))
         .map(|n| dir.join(n))
         .find(|p| fs::symlink_metadata(p).is_err())
         .expect("some name is free")
@@ -531,7 +539,7 @@ pub(crate) mod fd {
             not(target_os = "solaris")
         ))]
         if crate::tools::flatpak().is_none() {
-            dirs.extend(disk_candidates(crate::machine::mount_points().into_iter()));
+            dirs.extend(disk_candidates(bin_tops(crate::machine::mount_table()).into_iter()));
         }
         #[cfg(all(
             not(any(test, feature = "test-home")),
@@ -637,6 +645,19 @@ pub(crate) mod fd {
         out
     }
 
+    /// The tops of the disks in the mount `table` that may hold a bin: never the kernel's own
+    /// file systems, which hold no file of the user's (`/proc`, `/sys`, cgroups) or would mount
+    /// what an automounter serves when looked into. The put looks for its disk's top among the
+    /// same (`fs::put_bin`), so no put goes into a bin this list leaves out.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    pub(crate) fn bin_tops(table: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
+        table
+            .into_iter()
+            .filter(|(_, fstype)| !crate::machine::kernel_fs(fstype))
+            .map(|(top, _)| top)
+            .collect()
+    }
+
     /// The bins' `info` folders: what changes when something goes in or comes out.
     pub fn watch() -> Vec<PathBuf> {
         bins()
@@ -646,8 +667,17 @@ pub(crate) mod fd {
             .collect()
     }
 
-    /// Everything in `bins`: each info file whose item is there.
+    /// Everything in `bins`: each info file whose item is there. A folder's size is 0.
     pub fn list_in(bins: &[Bin]) -> Vec<Item> {
+        list_with(bins, false)
+    }
+
+    /// `list_in`, each folder's bytes measured.
+    pub fn list_sized_in(bins: &[Bin]) -> Vec<Item> {
+        list_with(bins, true)
+    }
+
+    fn list_with(bins: &[Bin], sized: bool) -> Vec<Item> {
         let mut out = vec![];
         for b in bins.iter().filter(|b| real(b)) {
             let Ok(rd) = fs::read_dir(b.dir.join("info")) else {
@@ -658,7 +688,7 @@ pub(crate) mod fd {
                 // names its item and info file only as it is (#900).
                 let file = PathBuf::from(e.file_name());
                 if file.extension() == Some("trashinfo".as_ref()) {
-                    out.extend(file.file_stem().and_then(|name| item(b, name)));
+                    out.extend(file.file_stem().and_then(|name| item(b, name, sized)));
                 }
             }
         }
@@ -666,7 +696,7 @@ pub(crate) mod fd {
     }
 
     /// The item `name` of bin `b`: its info file, read, and its item in `files/`.
-    fn item(b: &Bin, name: &std::ffi::OsStr) -> Option<Item> {
+    fn item(b: &Bin, name: &std::ffi::OsStr, measure: bool) -> Option<Item> {
         #[cfg(test)]
         LOOKS.set(LOOKS.get() + 1);
         // `.`, `..` or nothing would name `files` or the bin itself.
@@ -676,7 +706,7 @@ pub(crate) mod fd {
         let path = b.dir.join("files").join(name);
         fs::symlink_metadata(&path).ok()?;
         let (origin, deleted) = read_info(&info_of(&path), b.top.as_deref())?;
-        let (is_dir, is_symlink, size) = sized(&path, deleted);
+        let (is_dir, is_symlink, size) = sized(&path, deleted, measure);
         Some(Item {
             name: origin
                 .file_name()
@@ -764,7 +794,7 @@ pub(crate) mod fd {
             .find(|b| path.parent() == Some(b.dir.join("files").as_path()) && real(b))?;
         // That item alone: listing the whole bin for each one made Empty and a restore of
         // many items quadratic.
-        item(b, path.file_name()?).filter(|i| i.path == path).map(|i| (b, i))
+        item(b, path.file_name()?, false).filter(|i| i.path == path).map(|i| (b, i))
     }
 
     /// Where an item of `b` goes back to: `origin`, its info file's `Path=`, with the folders on
@@ -1560,8 +1590,9 @@ pub(crate) mod fd {
 mod sys {
     use super::*;
 
-    pub fn list() -> io::Result<Vec<Item>> {
-        Ok(fd::list_in(&fd::bins()))
+    pub fn list(sized: bool) -> io::Result<Vec<Item>> {
+        let bins = fd::bins();
+        Ok(if sized { fd::list_sized_in(&bins) } else { fd::list_in(&bins) })
     }
     pub fn watch() -> Vec<PathBuf> {
         fd::watch()
@@ -1585,12 +1616,12 @@ mod sys {
     use crate::os_bin::{self, Entry};
 
     /// Each item of every drive's Recycle Bin, with its place there.
-    fn items() -> io::Result<Vec<(Entry, Item)>> {
+    fn items(sized: bool) -> io::Result<Vec<(Entry, Item)>> {
         Ok(os_bin::list()?
             .into_iter()
             .map(|e| {
                 let path = PathBuf::from(&e.id);
-                let (is_dir, is_symlink, size) = sized(&path, e.deleted);
+                let (is_dir, is_symlink, size) = super::sized(&path, e.deleted, sized);
                 let item = Item {
                     name: e.name.to_string_lossy().into_owned(),
                     path,
@@ -1605,8 +1636,8 @@ mod sys {
             .collect())
     }
 
-    pub fn list() -> io::Result<Vec<Item>> {
-        Ok(items()?.into_iter().map(|(_, i)| i).collect())
+    pub fn list(sized: bool) -> io::Result<Vec<Item>> {
+        Ok(items(sized)?.into_iter().map(|(_, i)| i).collect())
     }
     // ponytail: the Recycle Bin's folders are named by the user's SID; listed again on focus
     // and every half minute instead of watched.
@@ -1615,7 +1646,8 @@ mod sys {
     }
 
     fn chosen(paths: &[PathBuf]) -> Result<Vec<(Entry, Item)>, String> {
-        Ok(items()
+        let paths: std::collections::HashSet<&PathBuf> = paths.iter().collect();
+        Ok(items(false)
             .map_err(|e| e.to_string())?
             .into_iter()
             .filter(|(_, i)| paths.contains(&i.path))
@@ -1725,7 +1757,7 @@ mod sys {
     }
 
     /// `~/.Trash`'s entries; without Full Disk Access the folder cannot be read.
-    pub fn list() -> io::Result<Vec<Item>> {
+    pub fn list(sized: bool) -> io::Result<Vec<Item>> {
         use std::os::unix::fs::MetadataExt;
         let d = dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
         let mut out = vec![];
@@ -1742,7 +1774,7 @@ mod sys {
             let path = e.path();
             // Put in the bin: the moment its entry last changed.
             let deleted = fs::symlink_metadata(&path).map_or(0, |m| m.ctime());
-            let (is_dir, is_symlink, size) = sized(&path, deleted);
+            let (is_dir, is_symlink, size) = super::sized(&path, deleted, sized);
             out.push(Item {
                 name,
                 path,
@@ -1770,7 +1802,7 @@ mod sys {
     pub fn delete(paths: &[PathBuf]) -> Done {
         let mut done = Done::default();
         // Only what the bin lists: never a path elsewhere, nor `.DS_Store`.
-        let listed: Vec<PathBuf> = list()
+        let listed: std::collections::HashSet<PathBuf> = list(false)
             .map(|l| l.into_iter().map(|i| i.path).collect())
             .unwrap_or_default();
         for p in paths {
@@ -1793,7 +1825,7 @@ mod sys {
     }
     /// By Finder, which empties every disk's bin and knows what is locked.
     pub fn empty() -> Done {
-        let n = list().map_or(0, |l| l.len());
+        let n = list(false).map_or(0, |l| l.len());
         match run_finder(true) {
             Ok(()) => Done {
                 done: n,
@@ -1882,7 +1914,7 @@ mod tests {
         )
         .unwrap();
         fs::write(b.dir.join("files/stray"), "").unwrap();
-        let mut l = list_in(std::slice::from_ref(&b));
+        let mut l = list_sized_in(std::slice::from_ref(&b));
         l.sort_by_key(|i| i.deleted);
         assert_eq!(
             l.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
@@ -1891,6 +1923,8 @@ mod tests {
         assert_eq!(l[1].origin, Path::new(&home).join("other/a b.txt"));
         assert_eq!(l[1].path, b.dir.join("files/a.2.txt"));
         assert_eq!((l[0].size, l[2].size, l[2].is_dir), (3, 5, true));
+        let bare = list_in(std::slice::from_ref(&b));
+        assert_eq!(bare.iter().find(|i| i.is_dir).map(|i| i.size), Some(0), "a folder not measured");
         let want =
             crate::clock::parse_local("2026-10-01T12:00:00", "%Y-%m-%dT%H:%M:%S").unwrap();
         assert_eq!(l[0].deleted, want);
@@ -2689,6 +2723,19 @@ mod tests {
         for p in ro.iter().chain([&docs.join("dir/sub/ro")]) {
             fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
         }
+    }
+
+    /// The disks whose bins are looked at, and where a put looks for its disk's top: never the
+    /// kernel's own file systems or an automounter's trigger; every disk that can hold a file
+    /// (`/dev`'s devtmpfs, tmpfs, a network share) stays.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn bins_are_looked_for_on_disks_not_on_the_kernels_file_systems() {
+        let table: Vec<(PathBuf, String)> = [("/", "ext4"), ("/proc", "proc"), ("/sys/fs/cgroup", "cgroup2"), ("/net", "autofs"), ("/dev", "devtmpfs"), ("/mnt/nas", "nfs4"), ("/mnt/drive", "fuse.rclone"), ("/media/usb", "vfat"), ("/tmp", "tmpfs"), ("/mnt/test", "")]
+            .iter()
+            .map(|(p, t)| (PathBuf::from(p), t.to_string()))
+            .collect();
+        assert_eq!(bin_tops(table), ["/", "/dev", "/mnt/nas", "/mnt/drive", "/media/usb", "/tmp", "/mnt/test"].map(PathBuf::from));
     }
 
     /// An info file named `..`, `.` or nothing names `files` or the bin itself: never an item.
