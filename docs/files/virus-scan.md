@@ -11,7 +11,7 @@ quarantine. Nothing is ever deleted by itself. Both apps.
 It is off until you turn it on (*Settings → Previews → Scan for viruses with ClamAV*), because
 ClamAV's virus database is fetched from ClamAV's server, `database.clamav.net`.
 
-![The desktop app's dialog Found by ClamAV over the Downloads folder: eicar.com set to Quarantine and test-files.zip to Leave it, each with Eicar-Test-Signature and its path, the quarantine folder named, the line The virus database is from …, and the buttons Do it and Close; behind it both files marked in the panel](../screenshots/virus-scan.png)
+![The desktop app's dialog Found by ClamAV over the Downloads folder: eicar.com set to Quarantine and test-files.zip to Leave it, each with Eicar-Test-Signature and its path, the quarantine folder named and the buttons Do it and Close; behind it both files marked in the panel](../screenshots/virus-scan.png)
 
 ## Contents
 

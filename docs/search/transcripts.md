@@ -9,7 +9,7 @@ on this machine, in the background. Find then finds those words like any [text](
 the desktop app's preview shows the transcript under the player. It is off until you turn it on,
 and nothing is ever transcribed unless you ask.
 
-<!-- screenshot: search-transcripts.png: retake in Nord, as the alt text below says -->
+<!-- screenshot: search-transcripts.png: retake in Nord; the picture below still shows Cyber -->
 ![The desktop app with inaugural-1961.mp3 under the cursor: the preview pane shows Transcript and the line [0:00] And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country, above the length, bit rate and format](../screenshots/search-transcripts.png)
 
 ## Contents
@@ -139,7 +139,7 @@ whisper.cpp.
   why; and **Transcribe speech** when there is none yet.
 - **Find**: a recording's words in *In files*, the passage with its time, like any text hit.
 
-  <!-- screenshot: search-transcripts-find.png: retake in Nord, as the alt text below says -->
+  <!-- screenshot: search-transcripts-find.png: retake in Nord; the picture below still shows Cyber -->
   ![Find with fellow americans typed, the line Every kind, five hits each · Tab: Names under the kinds: In files lists inaugural-1961.mp3 with the passage [0:00] And so, my fellow Americans, ask not what your country can do for you, the words marked](../screenshots/search-transcripts-find.png)
 
 - **A notice**, once, when transcribing is on but cannot run here (no whisper.cpp, no podman or
