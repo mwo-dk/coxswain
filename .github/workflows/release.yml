@@ -667,8 +667,11 @@ jobs:
     strategy:
       matrix:
         include:
+          # Built on Intel for Apple silicon: GitHub's Apple silicon runners ran out on 27 Dec 2026
+          # ("not acquired ... even after multiple attempts", six Release runs in a day), and
+          # nothing here runs the program, so the build machine's own chip does not matter.
           - id: macos-arm64
-            os: macos-latest
+            os: macos-26-intel
             args: --target aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     outputs:
@@ -682,7 +685,7 @@ jobs:
       matrix:
         include:
           - id: macos-x64
-            os: macos-latest
+            os: macos-26-intel
             args: --target x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     outputs:
@@ -728,7 +731,7 @@ jobs:
   macos-sign:
     needs: [draft, desktop-macos-arm64, desktop-macos-x64]
     if: needs.draft.outputs.id != ''
-    runs-on: macos-latest
+    runs-on: macos-26-intel # Intel, as the desktop jobs: codesign, hdiutil and notarytool work for either chip
     outputs:
       signed: ${{ steps.have.outputs.sign }}
       sums: ${{ steps.sign.outputs.sums }} # verify checks the signed artifacts against these
@@ -948,7 +951,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-26-intel, target: aarch64-apple-darwin } # on Intel, as desktop-macos-arm64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -963,7 +966,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: macos-26-intel, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
