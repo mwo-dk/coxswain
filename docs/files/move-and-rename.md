@@ -97,14 +97,17 @@ illumos and Linux (when its group came too), its owner
 file there (up to 65,536 such files in one move; past them, or when the file or its copy changed
 meanwhile, each name is a file of its own). A
 folder that you may not write (`555`, a read-only checkout) is opened for the move and has its
-own permissions again on the other disk, or where it was when the move fails or is stopped. A
+own permissions again on the other disk, or where it was when the move fails or is stopped; one
+with an ACL on FreeBSD, NetBSD, illumos or an NFSv4 server is not opened, as that could drop the
+ACL, so its files stay unless you may write there without it (as root): `chmod u+w` it first. When
+a copy's ACL was set in part and cannot be taken off again, the move fails and the original stays. A
 folder the move made on the other disk is yours alone (`700`) while its files go in, and stays
 so when the move fails or is stopped, so undo can empty and remove it; it gets its original's
 permissions, and as root its owner and group, once everything in it is over; a file gets its
 owner, group and extended attributes while it is still closed to everyone else, before it has
 its name. A file or folder whose group the other disk or your rights do not take gives its group
 and others only what both had (`664` becomes `644`, `705` becomes `700`), and one whose ACL does
-not come over (the other disk has none, or an NFSv4 server keeps another than the one it was given)
+not come over (the other disk has none or another kind, or an NFSv4 server keeps another than the one it was given)
 is its owner's alone (`600`, `700`), so it is never open to
 more people than its original, but for an ACL the folder it goes into gives what is made in it.
 On Linux that holds for an NFSv4 server's ACL too, when it says more than the permissions do. A link gets
