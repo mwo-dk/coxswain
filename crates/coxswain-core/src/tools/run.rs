@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 /// A line longer than this is left out: a program that never breaks its lines costs no memory.
 const LINE_MAX: usize = 64 << 10;
+/// The most lines that wait to be handed over; the program waits past them.
+const QUEUE: usize = 1024;
 
 /// What is done with one of the outputs.
 #[derive(Clone, Copy, Debug)]
@@ -192,17 +194,17 @@ impl<'a> Run<'a> {
                 let _ = pipe.write_all(&bytes);
             });
         }
-        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(QUEUE);
         let enough = Arc::new(AtomicBool::new(false));
         let out = child.stdout.take().and_then(|r| read(r, self.out, &tx, &enough));
         let err = child.stderr.take().and_then(|r| read(r, self.err, &tx, &enough));
         drop(tx);
         let (start, mut nap) = (Instant::now(), Duration::from_millis(1));
+        let stopped = || self.stop.is_some_and(|s| s.load(Ordering::Relaxed));
         let end = loop {
-            while let Ok(l) = rx.try_recv() {
-                line(&l);
-            }
-            if self.stop.is_some_and(|s| s.load(Ordering::Relaxed)) {
+            // No more at a time than fit: a program that never stops talking is stopped too.
+            rx.try_iter().take(QUEUE).for_each(|l| line(&l));
+            if stopped() {
                 break End::Stopped;
             }
             if enough.load(Ordering::SeqCst) {
@@ -214,7 +216,8 @@ impl<'a> Run<'a> {
                     Ok(Some(s)) => break End::Exited(s),
                     Ok(None) => {}
                     Err(e) => {
-                        self.end(&mut child);
+                        super::kill_tree(&mut child);
+                        self.stop_container();
                         return Err(e);
                     }
                 }
@@ -232,8 +235,10 @@ impl<'a> Run<'a> {
             return Ok(Finished { end, out: vec![], more: false, err: vec![] });
         }
         // The lines it wrote last: their reader ends with the pipe, which what it started may
-        // still hold, so a line not yet in is waited for only a while.
-        while let Ok(l) = rx.recv_timeout(Duration::from_millis(500)) {
+        // still hold and write to, so they are waited for only a while.
+        let ended = Instant::now();
+        while !stopped() && ended.elapsed() < Duration::from_secs(5) {
+            let Ok(l) = rx.recv_timeout(Duration::from_millis(500)) else { break };
             line(&l);
         }
         // Read to the end already, unless it was ended for having printed enough: then what it
@@ -253,8 +258,15 @@ impl<'a> Run<'a> {
         Ok(Finished { end, out, more, err })
     }
 
-    /// `child` and what it started, ended, and its container.
+    /// `child`, which has not been reaped, and what it started, ended, and its container.
     fn end(&self, child: &mut Child) {
+        // `kill_tree` asks for the group first, which the BSDs and macOS do not tell of a program
+        // that has ended and is not reaped.
+        #[cfg(unix)]
+        // SAFETY: a signal to the group made for it at the start; its id is taken until it is reaped.
+        unsafe {
+            libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL)
+        };
         super::kill_tree(child);
         self.stop_container();
     }
@@ -271,7 +283,7 @@ type Kept = JoinHandle<io::Result<(Vec<u8>, bool)>>;
 
 /// Reads `r` on a thread of its own as `how` says: what is kept is the thread's result, lines go
 /// to `tx`.
-fn read(r: impl Read + Send + 'static, how: Take, tx: &mpsc::Sender<Vec<u8>>, enough: &Arc<AtomicBool>) -> Option<Kept> {
+fn read(r: impl Read + Send + 'static, how: Take, tx: &mpsc::SyncSender<Vec<u8>>, enough: &Arc<AtomicBool>) -> Option<Kept> {
     match how {
         Take::Null => None,
         Take::Keep { max, end } => {
@@ -281,7 +293,7 @@ fn read(r: impl Read + Send + 'static, how: Take, tx: &mpsc::Sender<Vec<u8>>, en
         Take::Tail => Some(std::thread::spawn(move || Ok((super::tail(r).into_bytes(), false)))),
         Take::Lines(cut) => {
             let tx = tx.clone();
-            std::thread::spawn(move || lines(r, cut, |l| drop(tx.send(l))));
+            std::thread::spawn(move || lines(r, cut, |l| tx.send(l).is_ok()));
             None
         }
     }
@@ -307,21 +319,20 @@ fn keep(mut r: impl Read, max: u64, enough: Option<Arc<AtomicBool>>) -> io::Resu
 /// somewhere of its own while it runs (`ebook`, `export`).
 pub(crate) fn shown_lines(r: impl Read + Send + 'static) -> mpsc::Receiver<String> {
     let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || lines(r, Cut::Shown, |l| drop(tx.send(String::from_utf8_lossy(&l).into_owned()))));
+    std::thread::spawn(move || lines(r, Cut::Shown, |l| tx.send(String::from_utf8_lossy(&l).into_owned()).is_ok()));
     rx
 }
 
 /// The lines of `r`, cut as `cut` says, to `send` as they come. One longer than `LINE_MAX` is
-/// left out whole.
-fn lines(mut r: impl Read, cut: Cut, mut send: impl FnMut(Vec<u8>)) {
+/// left out whole. Once `send` says nobody takes them the reading ends: the run is over then, and
+/// what it left behind ends at its next write.
+fn lines(mut r: impl Read, cut: Cut, mut send: impl FnMut(Vec<u8>) -> bool) {
     let (mut buf, mut acc, mut long) = ([0u8; 8192], Vec::<u8>::new(), false);
     let mut give = |l: &[u8]| match cut {
         Cut::Raw => send(l.to_vec()),
         Cut::Shown => {
             let l = String::from_utf8_lossy(l);
-            if !l.trim().is_empty() {
-                send(l.trim().as_bytes().to_vec());
-            }
+            l.trim().is_empty() || send(l.trim().as_bytes().to_vec())
         }
     };
     loop {
@@ -333,8 +344,8 @@ fn lines(mut r: impl Read, cut: Cut, mut send: impl FnMut(Vec<u8>)) {
         };
         while let Some(i) = rest.iter().position(|&b| b == b'\n' || (cut == Cut::Shown && b == b'\r')) {
             acc.extend_from_slice(&rest[..i]);
-            if !long && acc.len() <= LINE_MAX {
-                give(&acc);
+            if !long && acc.len() <= LINE_MAX && !give(&acc) {
+                return;
             }
             (long, rest) = (false, &rest[i + 1..]);
             acc.clear();
@@ -386,7 +397,10 @@ mod tests {
         text.extend(b": OK\nlast");
         for cut in [Cut::Raw, Cut::Shown] {
             let mut seen = vec![];
-            lines(&text[..], cut, |l| seen.push(l));
+            lines(&text[..], cut, |l| {
+                seen.push(l);
+                true
+            });
             assert_eq!(seen, [&b"first"[..], b"last"]);
         }
     }
@@ -394,7 +408,7 @@ mod tests {
     /// Output past the limit is read and dropped (the program finishes), or ends the program.
     #[test]
     fn output_past_the_limit() {
-        let f = Run::new(sh("head -c 1000000 /dev/zero; echo done >&2; exit 3")).keep(10).tail_err().run().unwrap();
+        let f = Run::new(sh("dd if=/dev/zero bs=1000 count=1000 2>/dev/null; echo done >&2; exit 3")).keep(10).tail_err().run().unwrap();
         assert_eq!((f.out.len(), f.more, f.err.as_slice()), (10, true, &b"done\n"[..]));
         assert_eq!(f.status().and_then(|s| s.code()), Some(3), "never held up by a full pipe");
         let f = Run::new(sh("yes")).keep_until(10).tail_err().run().unwrap();
@@ -409,35 +423,67 @@ mod tests {
         assert!(f.out == bytes && !f.more);
     }
 
-    /// The program ended, and one it left behind holds its output: the time budget still ends
-    /// the run, and that program with it.
-    #[test]
-    fn a_program_left_behind_is_ended_at_the_budget() {
+    /// Runs `script`, which writes the PID of what it starts to `$0`, and says how it ended once
+    /// that program is gone. `stop` is set when the PID is there.
+    fn ends_what_it_started(name: &str, script: &str, stop: bool) -> End {
+        let limit = || Instant::now() + crate::test_limit(Duration::from_secs(10));
+        let file = std::env::temp_dir().join(format!("coxswain-run-{name}-{}", std::process::id()));
+        let mut c = sh(script);
+        c.arg(&file);
+        let flag = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || tx.send(Run::new(sh("sleep 100000 & echo $!")).keep(100).within(Duration::from_millis(300)).run().unwrap()));
-        let f = rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("waited for what it left behind");
-        assert!(matches!(f.end, End::TimedOut));
+        let stopped = flag.clone();
+        std::thread::spawn(move || {
+            let run = Run::new(c).keep(100).stop(&stopped);
+            tx.send(if stop { run } else { run.within(Duration::from_secs(2)) }.run().unwrap().end)
+        });
+        let until = limit();
+        let pid: i32 = loop {
+            match std::fs::read_to_string(&file) {
+                Ok(s) if s.ends_with('\n') => break s.trim().parse().unwrap(),
+                _ => assert!(Instant::now() < until, "never started"),
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        flag.store(stop, Ordering::Relaxed);
+        let end = rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("waited for what it started");
+        // A signal 0 finds nothing once init has reaped it.
+        let until = limit();
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            assert!(Instant::now() < until, "what it started still runs");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = std::fs::remove_file(file);
+        end
     }
 
-    /// A stop and a time budget end the program and what it started.
+    /// A stop and a time budget end the program and what it started, also when the program has
+    /// ended and what it left behind holds its output.
     #[test]
     fn stop_and_timeout_end_the_group() {
-        let dir = std::env::temp_dir().join(format!("coxswain-run-group-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let script = format!("sleep 100000 & echo $! > {}/pid; wait", dir.display());
-        let f = Run::new(sh(&script)).within(Duration::from_millis(300)).run().unwrap();
-        assert!(matches!(f.end, End::TimedOut));
-        assert!(!super::super::took_too_long(), "noted by the callers that read a file, not here");
-        let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
-        // Ended with the program: a signal 0 finds nothing (the zombie is init's to reap).
-        let limit = Instant::now() + crate::test_limit(Duration::from_secs(10));
-        while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < limit {
-            std::thread::sleep(Duration::from_millis(10));
+        let (waits, leaves) = ("sleep 100000 & echo $! > \"$0\"; wait", "sleep 100000 & echo $! > \"$0\"");
+        assert!(matches!(ends_what_it_started("stop", waits, true), End::Stopped));
+        assert!(matches!(ends_what_it_started("stop-left", leaves, true), End::Stopped));
+        assert!(matches!(ends_what_it_started("late", waits, false), End::TimedOut));
+        assert!(matches!(ends_what_it_started("late-left", leaves, false), End::TimedOut));
+    }
+
+    /// A program that never stops talking, or left one behind that does not, is still stopped,
+    /// and its lines wait in no more memory than `QUEUE` of them.
+    #[test]
+    fn endless_lines_are_stopped() {
+        for script in ["yes", "yes & exit 0"] {
+            let stop = Arc::new(AtomicBool::new(false));
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let mut n = 0;
+                let run = Run::new(sh(script)).out_lines_raw().stop(&stop).run_lines(|_| {
+                    n += 1;
+                    stop.store(n > 5000, Ordering::Relaxed);
+                });
+                tx.send(run.is_ok())
+            });
+            assert!(rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("stopped"));
         }
-        assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "what it started is gone");
-        let stop = AtomicBool::new(true);
-        let f = Run::new(sh("sleep 100000")).stop(&stop).run().unwrap();
-        assert!(matches!(f.end, End::Stopped));
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -205,6 +205,19 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// A message with nothing but an HTML body: read as a web page is.
+    #[test]
+    fn outlook_message_in_html() {
+        let d = crate::pictures::tests::folder("msg-html");
+        let p = d.join("html.msg");
+        let mut f = cfb::CompoundFile::create(std::fs::File::create(&p).unwrap()).unwrap();
+        f.create_stream("/__substg1.0_10130102").unwrap().write_all(b"<title>no</title><p>Go &eacute;t <b>f</b>ar<table><tr><td>One<td>Two</table>").unwrap();
+        drop(f);
+        let text = summary(&p).unwrap().text;
+        assert_eq!(text.split_whitespace().collect::<Vec<_>>(), ["Go", "\u{e9}t", "far", "One", "Two"]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     #[test]
     fn compressed_rtf_unpacks() {
         // The example of MS-OXRTFCP 3.1.1: "{\rtf1\ansi\ansicpg1252\pard hello world}\r\n".

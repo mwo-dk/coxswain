@@ -418,9 +418,13 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
         };
         list.extend_from_slice(&inside);
         list.push(b'\n');
-        back.insert(inside, f.clone());
+        // Two names that read the same here (Windows, names that are no text): one is not told of.
+        if back.insert(inside, f.clone()).is_some() {
+            report.left_out += 1;
+        }
     }
     let all = back.len();
+    let longest = back.keys().map(Vec::len).max().unwrap_or(0);
     std::fs::write(scratch.0.join("files"), &list).map_err(|e| e.to_string())?;
     let name = crate::images::name("clamscan");
     let mut c = sealed(&rt_path, &name, &who, bounds, false);
@@ -435,7 +439,7 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
     c.args(["--entrypoint", "clamscan", image.as_str(), "--database=/db", "--file-list=/list/files", "--tempdir=/tmp", "--no-summary", "--stdout", "--alert-exceeds-max=yes"]);
     said(Said::Scanned(0, all));
     let (mut told, mut stray) = (HashSet::<&Path>::new(), None);
-    let (status, err) = follow(c, &rt_path, &name, stop, |line| match judged(line, &back) {
+    let (status, err) = follow(c, &rt_path, &name, stop, |line| match judged(line, &back, longest) {
         Some((file, verdict)) => {
             told.insert(file);
             report.tally(file, verdict);
@@ -450,9 +454,10 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
 }
 
 /// The file a line of clamscan's is about and its verdict: of the files in `back` the one whose
-/// name is the longest start of the line, as an error can have a `: ` of its own.
-fn judged<'l, 'b>(line: &'l [u8], back: &'b HashMap<Vec<u8>, PathBuf>) -> Option<(&'b Path, &'l str)> {
-    let mut end = line.len();
+/// name is the longest start of the line, as an error can have a `: ` of its own. No name is
+/// longer than `longest`: nothing past it is looked at.
+fn judged<'l, 'b>(line: &'l [u8], back: &'b HashMap<Vec<u8>, PathBuf>, longest: usize) -> Option<(&'b Path, &'l str)> {
+    let mut end = line.len().min(longest + 2);
     while let Some(at) = line[..end].windows(2).rposition(|w| w == b": ") {
         if let Some(file) = back.get(&line[..at]) {
             return Some((file, std::str::from_utf8(&line[at + 2..]).ok()?.trim_end()));
@@ -869,7 +874,7 @@ mod tests {
     #[test]
     fn viruses_lines_are_read_from_the_right_and_only_for_listed_files() {
         let back: HashMap<Vec<u8>, PathBuf> = [("/src/a", "a"), ("/src/a: b", "b"), ("/src/x: OK", "x")].map(|(k, v)| (k.into(), v.into())).into();
-        let of = |l: &'static str| judged(l.as_bytes(), &back).map(|(f, v)| (f.to_str().unwrap(), v));
+        let of = |l: &'static str| judged(l.as_bytes(), &back, 10).map(|(f, v)| (f.to_str().unwrap(), v));
         assert_eq!(of("/src/a: b: Eicar-Test-Signature FOUND"), Some(("b", "Eicar-Test-Signature FOUND")));
         assert_eq!(of("/src/x: OK: OK\r"), Some(("x", "OK")));
         assert_eq!(of("/src/a: Can't open: denied"), Some(("a", "Can't open: denied")));
@@ -885,13 +890,13 @@ mod tests {
     #[cfg(unix)]
     fn viruses_names_are_bytes() {
         let mut c = crate::tools::command("sh");
-        c.args(["-c", r"head -c 3000000 /dev/zero >&2; printf '/src/caf\351 : Eicar FOUND\n/src/a\rb: OK\n'; exit 1"]);
+        c.args(["-c", r"dd if=/dev/zero bs=1000 count=3000 2>/dev/null >&2; printf '/src/caf\351 : Eicar FOUND\n/src/a\rb: OK\n'; exit 1"]);
         let mut seen = vec![];
         let (status, _) = follow(c, Path::new("/nonexistent/podman"), "none", &AtomicBool::new(false), |l| seen.push(l.to_vec())).unwrap();
         assert_eq!(status, Some(1));
         assert_eq!(seen, [&b"/src/caf\xe9 : Eicar FOUND"[..], b"/src/a\rb: OK"]);
         let back: HashMap<Vec<u8>, PathBuf> = [(b"/src/caf\xe9 ".to_vec(), "cafe".into())].into();
-        assert_eq!(judged(&seen[0], &back), Some((Path::new("cafe"), "Eicar FOUND")));
+        assert_eq!(judged(&seen[0], &back, 10), Some((Path::new("cafe"), "Eicar FOUND")));
     }
 
     /// A run whose verdicts do not add up is never clean.

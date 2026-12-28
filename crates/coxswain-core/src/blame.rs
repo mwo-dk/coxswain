@@ -367,6 +367,7 @@ pub fn parse_log(out: &str) -> Vec<Change> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Stdio;
 
     fn git(dir: &Path, args: &[&str]) {
         let ok = crate::tools::command("git")

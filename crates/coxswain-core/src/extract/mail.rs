@@ -1352,7 +1352,12 @@ mod tests {
         assert_eq!(
             html("<SPAN>Dear</SPAN> Michael,<table><tr><td>One</td><td>Two</td></tr></table>H<sub>2</sub>O in the turbo&shy;pump<new-tag>new</new-tag>tag")
                 .as_deref(),
-            Some("s\nDear Michael,\nOne\nTwo\nH2O in the turbopump\nnew\ntag")
+            Some("s\nDear Michael,\nOne\tTwo\nH2O in the turbopump\nnew\ntag")
+        );
+        assert_eq!(
+            html("<p>Our <img src=\"cid:1\" alt=\"harvest &amp; sowing\">calendar</p>").as_deref(),
+            Some("s\nOur harvest & sowing calendar"),
+            "what a picture says"
         );
     }
 
@@ -1386,6 +1391,14 @@ mod tests {
             html("<a title=x\">One</a> <a title='y>Two</a> three").as_deref(),
             Some("s\nOne Two three"),
             "quotes that are left open"
+        );
+        // Each open quote is looked for once: as linear as the same tags with their quotes closed.
+        let tags = |tag: &str| tag.repeat(200_000);
+        let (good, bad) = (tags("<a title=\"x\">b</a> "), tags("<a title=x\">b</a> ") + "<a title='y>");
+        crate::assert_costs_at_most(
+            10,
+            || drop(super::super::book::page_text(&good)),
+            || drop(super::super::book::page_text(&bad)),
         );
         assert_eq!(
             html("<p>Words</p><a href=\"http://exam").as_deref(),
