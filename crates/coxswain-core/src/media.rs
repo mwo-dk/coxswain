@@ -1163,9 +1163,6 @@ pub fn facts(cfg: &PreviewConfig, path: &Path) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    /// A result that is a link (to a secret, say) is never put next to the file: neither as a
-    /// hard link of the link nor as a copy of what it points at.
-    #[cfg(unix)]
     /// A file whose name is no valid text, beside one whose name is what a lossy conversion
     /// makes of it: an installed program gets the first, in an argument of its own (GDAL,
     /// OpenSCAD, KiCad) and behind `file:` (ffmpeg). Where it cannot be exact it is refused.
@@ -1193,6 +1190,9 @@ mod tests {
         assert_eq!(a.last().unwrap().as_os_str(), crate::tools::with_path("file:", &d.0.join("out.mp3")));
     }
 
+    /// A result that is a link (to a secret, say) is never put next to the file: neither as a
+    /// hard link of the link nor as a copy of what it points at.
+    #[cfg(unix)]
     #[test]
     fn a_result_that_is_a_link_is_never_put_beside_the_file() {
         let d = std::env::temp_dir().join(format!("coxswain-media-put-{}", std::process::id()));

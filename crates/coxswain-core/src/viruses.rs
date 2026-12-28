@@ -132,7 +132,7 @@ fn chosen(targets: &[PathBuf]) -> Vec<PathBuf> {
 /// not downloaded to be read). The second number: files left out for that. The last: what could
 /// not be looked at, a folder that may not be opened as itself, and why (`shut_out`).
 fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<String>) {
-    let (mut files, mut left, mut shut) = (vec![], 0, vec![]);
+    let (mut files, mut left, mut shut) = (vec![], 0, Vec::<(PathBuf, String)>::new());
     let mut todo: Vec<PathBuf> = targets.to_vec();
     while let Some(p) = todo.pop() {
         if stop.load(Ordering::Relaxed) {
@@ -143,14 +143,14 @@ fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<Str
             // Gone since its folder was listed.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(e) => {
-                shut.push(shut_out(&p, &e.to_string()));
+                shut.push((p, e.to_string()));
                 continue;
             }
         };
         if m.is_dir() {
             match std::fs::read_dir(&p).and_then(|rd| rd.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>()) {
                 Ok(inside) => todo.extend(inside),
-                Err(e) => shut.push(shut_out(&p, &e.to_string())),
+                Err(e) => shut.push((p, e.to_string())),
             }
         } else if m.is_file() {
             if crate::cloud::unasked(&p) {
@@ -163,8 +163,9 @@ fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<Str
     files.sort();
     files.dedup();
     shut.sort();
-    shut.dedup();
-    (files, left, shut)
+    // By their paths: two may read the same once they are shown.
+    shut.dedup_by(|a, b| a.0 == b.0);
+    (files, left, shut.iter().map(|(p, why)| shut_out(p, why)).collect())
 }
 
 /// The line of a report for `path`, which was not read, and why. The path alone is cut short.
@@ -310,8 +311,9 @@ impl Report {
         if again && (verdict.starts_with("Virus(es) detected") || matches!(verdict, "OK" | "Empty file")) {
             return;
         }
+        let read = usize::from(!again);
         match verdict.strip_suffix(" FOUND") {
-            None if matches!(verdict, "OK" | "Empty file") => self.scanned += 1,
+            None if matches!(verdict, "OK" | "Empty file") => self.scanned += read,
             None => {
                 self.unread += 1;
                 if self.problems.len() < 20 {
@@ -319,14 +321,14 @@ impl Report {
                 }
             }
             Some(sig) if sig.starts_with("Heuristics.Limits.Exceeded") => {
-                self.scanned += 1;
+                self.scanned += read;
                 self.partly += 1;
                 if self.partly_files.len() < 20 {
                     self.partly_files.push(clean(&file.display().to_string()));
                 }
             }
             Some(sig) => {
-                self.scanned += 1;
+                self.scanned += read;
                 if self.found.len() < FOUND_MAX {
                     self.found.push(Finding { path: file.to_path_buf(), name: clean(sig), id: Ident::of(file) });
                 } else {
@@ -1044,6 +1046,19 @@ mod tests {
             mode(0);
             let told = std::fs::read_dir(d.join("sub")).is_ok() || walk(std::slice::from_ref(&d), &AtomicBool::new(false)) .2.iter().any(|l| l.starts_with(&d.join("sub").display().to_string()));
             mode(0o755);
+            // Two that read the same once shown are two.
+            let long = |c: &str| d.join("n".repeat(250)).join(c);
+            let shut = |p: &Path| {
+                std::fs::create_dir_all(p).unwrap();
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0)).unwrap();
+                std::fs::read_dir(p).is_err()
+            };
+            if shut(&long("a")) && shut(&long("b")) {
+                assert_eq!(walk(&[d.join("n".repeat(250)), long("a")], &AtomicBool::new(false)).2.len(), 2);
+            }
+            for p in [long("a"), long("b")] {
+                let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755));
+            }
             assert!(told, "the shut folder is named");
         }
         assert_eq!(root(std::slice::from_ref(&d)), d);
@@ -1074,7 +1089,8 @@ mod tests {
         assert_eq!((many.unread, many.problems.len(), many.problems[0].as_str()), (31, 20, "/x/locked: denied"));
         let mut twice = Report::default();
         [false, true].into_iter().for_each(|again| twice.tally(Path::new("x"), "OK", again));
-        assert_eq!(twice.scanned, 1, "one file is counted once");
+        twice.tally(Path::new("x"), "Eicar FOUND", true);
+        assert_eq!((twice.scanned, twice.found.len()), (1, 1), "one file is counted once, and what is found in it told");
         assert_eq!((r.scanned, r.unread, r.partly, r.found.len()), (4, 1, 1, 1));
         assert_eq!((r.partly_files.as_slice(), r.found[0].name.as_str()), (["big.iso".to_string()].as_slice(), "Win.Test.EICAR_HDB-1"));
         let said = notes(&r).join("\n");
