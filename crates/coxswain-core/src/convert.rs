@@ -386,7 +386,7 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
     let name = path.file_name().ok_or_else(|| t!("err.no_file_name"))?.to_string_lossy().into_owned();
     // The document as a path, never a bare name: TeX tools read a name starting with `-` as an
     // option, and latexmk runs `-pdflatex=COMMAND` through the shell.
-    let doc = format!("./{name}");
+    let doc = crate::tools::with_path("./", Path::new(path.file_name().unwrap_or_default()));
     // latexmk hands the name to the shell in double quotes: a name with `$`, a backquote and the
     // like is built by the engine itself, which uses no shell.
     let plain = latex::shell_safe(&name);
@@ -433,6 +433,7 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
         if !matches!(tool, "plantuml" | "pandoc") && kroki(tool).is_none() {
             crate::images::exact(path)?;
         }
+        let doc = format!("./{name}");
         let mut c = crate::images::sealed(rt, &rt_path, &container_name, &mount, Some(out))?;
         c.arg("-w").arg(workdir.to_string_lossy().replace('\\', "/"));
         let stdin = match tool {
@@ -497,7 +498,7 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
     match (tool, which_one) {
         ("latex", "latexmk") if plain => {
             // No -halt-on-error: past a first error LaTeX usually still makes the PDF.
-            c.args([flag.unwrap_or_else(|| latex::engine_flag(path)), "-interaction=nonstopmode"]).arg(format!("-outdir={}", out.display()));
+            c.args([flag.unwrap_or_else(|| latex::engine_flag(path)), "-interaction=nonstopmode"]).arg(crate::tools::with_path("-outdir=", out));
             latex::own_rc(&mut c);
             c.arg(&doc);
         }
@@ -520,7 +521,7 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
             } else if which_one == "latexmk" {
                 return Err(t!("convert.not_installed", "program" => engine));
             }
-            c.args(["-interaction=nonstopmode", "-halt-on-error"]).arg(format!("-output-directory={}", out.display())).arg(&doc);
+            c.args(["-interaction=nonstopmode", "-halt-on-error"]).arg(crate::tools::with_path("-output-directory=", out)).arg(&doc);
         }
         ("libreoffice", _) => {
             // Its own profile, so a running LibreOffice does not swallow the conversion, with
@@ -553,7 +554,7 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
             return done;
         }
         ("ghostscript" | "gxps", _) => {
-            c.args(ghostscript(path)).arg(format!("-sOutputFile={}", file.display())).arg(path);
+            c.args(ghostscript(path)).arg(crate::tools::with_path("-sOutputFile=", file)).arg(path);
         }
         (t, _) if kroki(t).is_some() => {
             c.args(installed_kroki_args(t));

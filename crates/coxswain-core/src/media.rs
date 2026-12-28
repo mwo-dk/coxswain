@@ -520,6 +520,17 @@ fn inner_name(path: &Path) -> String {
     if e.is_empty() { "in".into() } else { format!("in.{e}") }
 }
 
+/// The arguments of an installed ffmpeg for `op`, `path` and `out` in them byte for byte.
+fn ffmpeg_args(op: &Op, path: &Path, out: &Path) -> Vec<std::ffi::OsString> {
+    let (input, output) = ("file:in", "file:out");
+    let real = |a: String| match a.as_str() {
+        "file:in" => crate::tools::with_path("file:", path),
+        "file:out" => crate::tools::with_path("file:", out),
+        _ => a.into(),
+    };
+    args(Program::Ffmpeg, op, input, output, path).into_iter().map(real).collect()
+}
+
 /// The arguments of `op`, reading `input` and writing `output` (both already safe: `file:…`
 /// for ffmpeg, `in.<ending>` for ImageMagick).
 fn args(program: Program, op: &Op, input: &str, output: &str, src: &Path) -> Vec<String> {
@@ -731,9 +742,9 @@ fn make(
     let mut kill = None;
     let c = match how {
         How::Local { program: Program::Ffmpeg, path: program } => {
+            let abs = std::path::absolute(path).map_err(|e| e.to_string())?;
             let mut c = crate::tools::low(program);
-            let input = format!("file:{}", std::path::absolute(path).map_err(|e| e.to_string())?.display());
-            c.args(args(Program::Ffmpeg, op, &input, &format!("file:{}", out.display()), path));
+            c.args(ffmpeg_args(op, &abs, &out));
             c
         }
         How::Local { path: program, .. } => {
@@ -841,7 +852,8 @@ pub(crate) fn in_folder<R>(
     // A plain name stays as it is (GeoJSON names its layer after it); any other gets an `f`.
     let alone = if alone == file && !file.starts_with('-') { format!("/src/{alone}") } else { format!("/src/f{alone}") };
     let (input, out) = match how {
-        How::Local { .. } => (abs.display().to_string(), scratch.display().to_string()),
+        // The steps put `out` before names of their own: it must be the same as text.
+        How::Local { .. } => (abs.display().to_string(), scratch.to_str().ok_or_else(|| format!("{}: {}", scratch.display(), t!("err.odd_path")))?.to_string()),
         How::Container { .. } if whole => (format!("/src/{file}"), "/out".to_string()),
         How::Container { .. } => (alone.clone(), "/out".to_string()),
     };
@@ -850,6 +862,7 @@ pub(crate) fn in_folder<R>(
     // kicad-cli's cache, when this run makes it, is Coxswain's doing: Disk use lists it.
     let kicad = matches!(how, How::Local { program: Program::Kicad, .. });
     let mut absent = if kicad { crate::disk::absent(&crate::disk::KICAD) } else { vec![] };
+    let shown = input.clone();
     let mut exec = |program: &str, args: &[String]| -> Result<Vec<u8>, String> {
         let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
         if left.is_some_and(|l| l.is_zero()) {
@@ -859,7 +872,8 @@ pub(crate) fn in_folder<R>(
             How::Local { .. } => {
                 let p = crate::tools::which(program).ok_or_else(|| t!("convert.not_installed", "program" => program))?;
                 let mut c = crate::tools::low(&p);
-                c.args(args).envs(env.iter().copied());
+                // The file is an argument of its own in every step: given byte for byte.
+                c.args(args.iter().map(|a| if *a == shown { abs.as_os_str() } else { a.as_ref() })).envs(env.iter().copied());
                 (c, None)
             }
             How::Container { rt, path: rt_path, image, .. } => {
@@ -1040,7 +1054,7 @@ pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
     let (c, kill) = match local {
         Some(p) => {
             let mut c = crate::tools::command(p);
-            c.args(base).arg(format!("file:{}", std::path::absolute(path).ok()?.display()));
+            c.args(base).arg(crate::tools::with_path("file:", &std::path::absolute(path).ok()?));
             (c, None)
         }
         None => {
@@ -1152,6 +1166,33 @@ mod tests {
     /// A result that is a link (to a secret, say) is never put next to the file: neither as a
     /// hard link of the link nor as a copy of what it points at.
     #[cfg(unix)]
+    /// A file whose name is no valid text, beside one whose name is what a lossy conversion
+    /// makes of it: an installed program gets the first, in an argument of its own (GDAL,
+    /// OpenSCAD, KiCad) and behind `file:` (ffmpeg). Where it cannot be exact it is refused.
+    #[test]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn media_installed_programs_get_the_very_file() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = crate::searchable::Scratch::named("odd-names").unwrap();
+        let odd = d.0.join(std::ffi::OsStr::from_bytes(b"caf\xe9.gpkg"));
+        std::fs::write(&odd, "this one").unwrap();
+        std::fs::write(d.0.join("caf\u{fffd}.gpkg"), "another").unwrap();
+        let how = How::Local { program: Program::Gdal, path: "/nonexistent/ogrinfo".into() };
+        let read = |scratch: &Path| {
+            in_folder(&how, &odd, scratch, &AtomicBool::new(false), None, &mut |_| {}, &[], |run| {
+                let input = run.input.clone();
+                run.go("cat", &[&input])
+            })
+        };
+        assert_eq!(read(&d.0).unwrap(), b"this one");
+        let e = read(&d.0.join(std::ffi::OsStr::from_bytes(b"out\xe9"))).unwrap_err();
+        assert!(e.contains(&t!("err.odd_path")), "a folder that stands inside a longer text: {e}");
+        let a = ffmpeg_args(&Op::Mp3, &odd, &d.0.join("out.mp3"));
+        let given = a.iter().position(|a| a == "-i").map(|i| a[i + 1].as_bytes()[5..].to_vec()).unwrap();
+        assert_eq!(std::fs::read(std::ffi::OsStr::from_bytes(&given)).unwrap(), b"this one");
+        assert_eq!(a.last().unwrap().as_os_str(), crate::tools::with_path("file:", &d.0.join("out.mp3")));
+    }
+
     #[test]
     fn a_result_that_is_a_link_is_never_put_beside_the_file() {
         let d = std::env::temp_dir().join(format!("coxswain-media-put-{}", std::process::id()));

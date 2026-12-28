@@ -1599,6 +1599,14 @@ pub fn own_group(c: &mut Command) -> &mut Command {
     c
 }
 
+/// `path` behind `before` as one argument (`file:/a/b.mkv`, `-outdir=/tmp/x`), byte for byte: made
+/// into text on the way, a name that is no valid text would be the name of another file.
+pub(crate) fn with_path(before: &str, path: &Path) -> std::ffi::OsString {
+    let mut a = std::ffi::OsString::from(before);
+    a.push(path);
+    a
+}
+
 /// `child` and everything it started, ended, and reaped. On Unix the group is killed only when
 /// `child` leads it, which is a group `own_group` made; on Windows `taskkill /T` ends its tree.
 pub fn kill_tree(child: &mut Child) {

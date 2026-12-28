@@ -5891,7 +5891,7 @@
  "sql.no_limit": "這裡無法執行 SQL：在這個系統上無法限制查詢的記憶體",
  "sql.one_statement": "一次只能一個陳述式：只寫一個查詢，它的 ; 後面不要再有內容",
  "sql.only_select": "只能執行讀取的查詢：SELECT、FROM、DESCRIBE、SUMMARIZE 或 PIVOT。COPY、SET、CREATE 等會被拒絕。",
- "err.odd_path": "容器會因這個路徑得到另一個檔案：其中含有不是有效文字的字元。請重新命名，或使用副本。",
+ "err.odd_path": "這個路徑無法原樣傳遞：其中一些字元會在途中改變，結果會讀取另一個檔案。請重新命名，或使用副本。",
  "sql.odd_name": "SQL 無法開啟路徑不是有效 UTF-8 的檔案：DuckDB 會去找另一個名稱。請重新命名，或查詢副本。",
  "setting.ask_url": "聊天伺服器",
  "setting.ask_url.hint": "只聊天、不產生向量的伺服器（Basalt、Strata、llama.cpp 等）的位址。留空：提問使用上方的伺服器。依語意搜尋保留自己的向量，不會重新產生任何向量。",
