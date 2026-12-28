@@ -37,6 +37,8 @@ changes it in either app). **Enter** runs the line with the shell in the active 
 2. To put the name under the cursor into the line, press **Ctrl+Enter** or **Ctrl+J** (*Path to
    command line*). The name is quoted for the shell when it needs it (`'My Files'`) and a space
    is added after it, so you can add several in a row.
+   A name that is not valid text is not added, as the line would name another file
+   ([why](user-menu.md#what-happens-with-a-name-that-is-not-valid-text)).
 3. Press **Enter**. The line runs in the active panel's folder.
 4. Afterwards both panels are read again, so files the command made or removed show at once.
 

@@ -6072,6 +6072,7 @@
  "sql.no_limit": "Le SQL ne peut pas tourner ici : la mémoire d'une requête ne peut pas être limitée sur ce système",
  "sql.one_statement": "Une instruction à la fois : une seule requête, sans rien après son ;",
  "sql.only_select": "Seule une requête qui lit peut tourner : SELECT, FROM, DESCRIBE, SUMMARIZE ou PIVOT. COPY, SET, CREATE et les autres sont refusées.",
+ "err.odd_path": "Ce chemin ne peut pas être transmis tel quel : certains de ses caractères changeraient en route et un autre fichier serait lu. Renommez-le ou utilisez une copie.",
  "sql.odd_name": "Le SQL ne peut pas ouvrir un fichier dont le chemin n'est pas de l'UTF-8 valide : DuckDB chercherait un autre nom. Renommez-le ou interrogez une copie.",
  "setting.ask_url": "Serveur de discussion",
  "setting.ask_url.hint": "L’adresse d’un serveur qui ne fait que discuter (Basalt, Strata, llama.cpp …), quand il ne produit pas les vecteurs. Vide : Demander utilise le serveur ci-dessus. La recherche par sens garde ses propres vecteurs ; aucun n’est refait.",

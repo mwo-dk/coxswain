@@ -205,8 +205,9 @@ so everything else asks.
 around a name, it could not show you what runs: a placeholder after a here-document (`<<`), inside
 `'…'` or after `\`, or in quotes left open. Such an entry says *%f stands where Coxswain cannot
 tell how the shell reads it…* on the status line and runs nothing; give the name to a program as
-an argument instead. So does an entry on a file whose name is not valid text (UTF-8): *Not run: a
-name here is not valid text (UTF-8)…*.
+an argument instead. On Windows an entry on a file whose name is not valid text does not run
+either: *Not run: a name here is not valid text…*. Elsewhere it does
+([below](#what-happens-with-a-name-that-is-not-valid-text)).
 
 Coxswain's lists only decide between running at once and asking, and what is not on them asks:
 a program Coxswain does not know may run what it is given, so an entry that gives it a name shows
@@ -422,6 +423,17 @@ It uses `%f` or `%s`, and `..` is no file to put there; an empty panel is the sa
 also needs a marked file or a file under the cursor. Before, the placeholder became nothing,
 so `rm -rf %d/%f` removed the folder itself. Move the cursor onto a file, mark some, or use
 `%d` for the folder.
+
+#### What happens with a name that is not valid text?
+
+On Linux, the BSDs and illumos a file name may hold bytes that are not UTF-8 (a file from an old
+system or a broken archive). The panel shows such a byte as `�`, and another file may really be
+called that. The program gets the name byte for byte, for `%f`, `%s`, `%d`, your scripts, the
+editor and the viewer, so it works on the file under the cursor and never on the other one. In
+the dialog that asks first, and in the line printed before a command runs, the byte is shown by its
+number, `a\xffb`. The command line holds text only: **Ctrl+Enter** does not add such a name and
+says so on the status line. The desktop app shows an error instead of a folder that holds such a
+name: use the terminal app there.
 
 #### Should I put quotes around %f?
 

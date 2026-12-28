@@ -1078,6 +1078,22 @@ mod tests {
         assert_eq!(shown(&own), "printf 'a\\n' x\\u{a}");
     }
 
+    /// A byte that is no valid text is shown as its number: such a name looks like no other.
+    #[cfg(unix)]
+    #[test]
+    fn the_shown_command_tells_a_broken_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let name = |n: &[u8]| {
+            let mut line = crate::tools::Line { ask: true, ..Default::default() };
+            line.cmd = format!("vim {}", line.var(std::ffi::OsStr::from_bytes(n)));
+            shown(&line)
+        };
+        assert_eq!(name(b"a\xff b"), "vim 'a\\xff b'");
+        assert_eq!(name(b"a\xc3'\n"), "vim 'a\\xc3'\\\\''\\u{a}'");
+        assert_eq!(name(b"\\xff"), "vim '\\\\xff'");
+        assert_eq!(name("a\u{fffd}b".as_bytes()), "vim 'a\u{fffd}b'");
+    }
+
     /// The shown line puts each value in once: a name that holds the text of another's
     /// variable is shown as it is.
     #[test]

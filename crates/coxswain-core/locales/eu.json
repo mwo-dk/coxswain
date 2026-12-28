@@ -5978,6 +5978,7 @@
  "sql.no_limit": "SQL-k ezin du hemen exekutatu: sistema honetan ezin da kontsulta baten memoria mugatu",
  "sql.one_statement": "Agindu bat aldi bakoitzean: kontsulta bakarra, bere ; ondoren ezer gabe",
  "sql.only_select": "Irakurtzen duen kontsulta bakarrik exekuta daiteke: SELECT, FROM, DESCRIBE, SUMMARIZE edo PIVOT. COPY, SET, CREATE eta antzekoak baztertzen dira.",
+ "err.odd_path": "Bide hau ezin da dagoen bezala pasatu: karaktere batzuk aldatu egingo lirateke bidean, eta beste fitxategi bat irakurriko litzateke. Aldatu izena edo erabili kopia bat.",
  "sql.odd_name": "SQL-k ezin du ireki bidea UTF-8 baliozkoa ez duen fitxategirik: DuckDB-k beste izen bat bilatuko luke. Aldatu izena edo kontsultatu kopia bat.",
  "setting.ask_url": "Txat-zerbitzaria",
  "setting.ask_url.hint": "Txateatu baino ez duen zerbitzari baten helbidea (Basalt, Strata, llama.cpp …), bektoreak egiten ez dituenean. Hutsik: Galdetu-k goiko zerbitzaria erabiltzen du. Esanahiaren bilaketak bere bektoreak gordetzen ditu; ez da bat ere berriro egiten.",

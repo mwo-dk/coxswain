@@ -2213,6 +2213,10 @@ impl App {
             Action::CommandLine => self.cmd_open = true,
             Action::CopyPath => {
                 if let Some(e) = self.panel().current().filter(|e| !e.is_parent()) {
+                    // The line is text: what it would name is another file.
+                    if e.path.to_str().is_none() {
+                        return self.status = Some(t!("err.odd_path"));
+                    }
                     // For the shell that runs the line: fish quotes otherwise.
                     let q = config::quote_for(&std::env::var("SHELL").unwrap_or_default(), &e.name);
                     if !self.cmdline.is_empty() && !self.cmdline.ends_with(' ') {
@@ -3180,7 +3184,9 @@ impl App {
         let dir = self.panel().dir.clone();
         if e.is_exec {
             let mut line = Line::default();
-            line.cmd = if cfg!(windows) { line.word(&e.name) } else { format!("./{}", line.word(&e.name)) };
+            // By its own name: the shown one may be another's (a name that is no valid text).
+            let name = line.word(e.path.file_name().unwrap_or(e.name.as_ref()));
+            line.cmd = if cfg!(windows) { name } else { format!("./{name}") };
             self.run = Some(Run::Shell { line, typed: false, dir, wait: true });
             return;
         }
@@ -4607,7 +4613,7 @@ impl App {
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
         let mut line = Line::default();
-        line.cmd = format!("{prog} {}", line.word(&file.to_string_lossy()));
+        line.cmd = format!("{prog} {}", line.word(file));
         self.run = Some(Run::Shell { line, typed: false, dir, wait: false });
     }
 
@@ -8046,6 +8052,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A file whose name is no valid text is run, viewed and edited as itself, never as the one
+    /// it is shown as; the command line, which is text, does not take it (#2000).
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_name_that_is_no_text_never_reaches_a_look_alike() {
+        use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+        let d = std::env::temp_dir().join(format!("coxswain-test-look-alike-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (bad, alike) = (d.join(std::ffi::OsStr::from_bytes(b"a\xffb")), d.join("a\u{fffd}b"));
+        let ran = |app: &mut App| {
+            let Some(Run::Shell { line, dir, .. }) = app.run.take() else { panic!("nothing to run: {:?}", app.status) };
+            assert!(line.command().current_dir(dir).status().unwrap().success());
+        };
+        let start = |mode| {
+            for (p, says) in [(&bad, "bad"), (&alike, "alike")] {
+                std::fs::write(p, format!("#!/bin/sh\ntouch ran-{says}\n")).unwrap();
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+            let mut app = app(d.clone(), d.clone());
+            (app.cfg.editor, app.cfg.viewer) = (Some("rm".into()), Some("rm".into()));
+            app.panels[0].cursor = app.panels[0].entries.iter().position(|e| e.path_in(&d) == bad.as_path()).unwrap();
+            app
+        };
+        for act in ["view", "edit", "edit_at", "source"] {
+            let mut app = start(0o644);
+            match act {
+                "view" => app.view_or_edit(Action::View, &bad),
+                "edit" => app.view_or_edit(Action::Edit, &bad),
+                "edit_at" => app.edit_at(&bad, 3),
+                _ => app.source(&bad, Dialog::Message { title: String::new(), text: String::new() }),
+            }
+            ran(&mut app);
+            assert!(!bad.exists() && alike.exists(), "{act}");
+        }
+        let mut app = start(0o755);
+        app.open();
+        ran(&mut app);
+        assert!(d.join("ran-bad").exists() && !d.join("ran-alike").exists());
+        app.act(Action::CopyPath);
+        assert_eq!((app.cmdline.as_str(), app.status.as_deref()), ("", Some(&t!("err.odd_path")[..])));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// A user-menu entry that asks runs only once its whole command has been on screen: on a
     /// screen too small for it, Enter runs nothing and says why (#1871).
     #[test]
@@ -8054,7 +8105,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let mut app = app(d.clone(), d.clone());
-        let line = Line { cmd: "xargs vim \"${COXSWAIN_1}\"".into(), env: vec![("COXSWAIN_1".into(), format!("{}tail", "x".repeat(300)))], ask: true };
+        let line = Line { cmd: "xargs vim \"${COXSWAIN_1}\"".into(), env: vec![("COXSWAIN_1".into(), format!("{}tail", "x".repeat(300)).into())], ask: true };
         let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::shown(&line));
         app.dialog = Some(Dialog::RunUser { title: "T".into(), text, line, dir: d.clone(), wait: false, fits: false });
         let draw = |app: &mut App, h| {

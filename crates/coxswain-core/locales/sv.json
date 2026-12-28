@@ -5978,6 +5978,7 @@
  "sql.no_limit": "SQL kan inte köras här: en frågas minne kan inte begränsas på det här systemet",
  "sql.one_statement": "En sats i taget: en enda fråga, utan något efter dess ;",
  "sql.only_select": "Bara en fråga som läser kan köras: SELECT, FROM, DESCRIBE, SUMMARIZE eller PIVOT. COPY, SET, CREATE och liknande avvisas.",
+ "err.odd_path": "Sökvägen kan inte skickas vidare som den är: några av dess tecken skulle ändras på vägen, och en annan fil skulle läsas. Byt namn på den eller använd en kopia.",
  "sql.odd_name": "SQL kan inte öppna en fil vars sökväg inte är giltig UTF-8: DuckDB skulle leta efter ett annat namn. Byt namn på den eller fråga en kopia.",
  "setting.ask_url": "Chattserver",
  "setting.ask_url.hint": "Adressen till en server som bara chattar (Basalt, Strata, llama.cpp …), när den inte gör vektorerna. Tom: Fråga använder servern ovan. Sökning efter betydelse behåller sina egna vektorer; inga görs om.",

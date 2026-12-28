@@ -5978,6 +5978,7 @@
  "sql.no_limit": "SQL kan ikkje køyre her: minnet til ei spørjing kan ikkje avgrensast på dette systemet",
  "sql.one_statement": "Éi setning om gongen: éi einaste spørjing, utan noko etter ; -en hennar",
  "sql.only_select": "Berre ei spørjing som les, kan køyre: SELECT, FROM, DESCRIBE, SUMMARIZE eller PIVOT. COPY, SET, CREATE og liknande vert avviste.",
+ "err.odd_path": "Stien kan ikkje gjevast vidare som han er: nokre av teikna ville blitt endra undervegs, og ei anna fil ville blitt lesen. Gje ho nytt namn, eller bruk ein kopi.",
  "sql.odd_name": "SQL kan ikkje opne ei fil der stien ikkje er gyldig UTF-8: DuckDB ville leite etter eit anna namn. Gje ho nytt namn, eller spør ein kopi.",
  "setting.ask_url": "Chattserver",
  "setting.ask_url.hint": "Adressa til ein server som berre chattar (Basalt, Strata, llama.cpp …), når han ikkje lagar vektorane. Tom: Spør brukar tenaren over. Søk etter tyding held på sine eigne vektorar; ingen vert laga på nytt.",
