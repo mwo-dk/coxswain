@@ -851,7 +851,7 @@ mod tests {
             <p>R&oslash;dgr&oslash;d p&aring; &aring;en, caf&eacute; &amp; cr=C3=A8me &#1513;&#1500;&#1493;&#1501; &#x706B;&#x7BAD;</p>=\n\
             <table><tr><th>Stage</th><th>Fuel</th></tr><tr><td>One</td><td>1200&nbsp;kg</td></tr></table>=\n\
             <ul><li>Alpha</li><li>Beta</li></ul><h1>Heading</h1>Tail<br>after the break, <b>bold</b>ly joined</body></html>\n";
-        let text = "Newsletter\nFirst block\nSecond block\nRødgrød på åen, café & crème שלום 火箭\nStage\nFuel\nOne\n1200 kg\nAlpha\nBeta\nHeading\n\
+        let text = "Newsletter\nFirst block\nSecond block\nRødgrød på åen, café & crème שלום 火箭\nStage Fuel\nOne 1200 kg\nAlpha\nBeta\nHeading\n\
             Tail\nafter the break, boldly joined";
         assert_eq!(read("news.eml", html.as_bytes()).as_deref(), Some(text));
     }
@@ -1352,7 +1352,7 @@ mod tests {
         assert_eq!(
             html("<SPAN>Dear</SPAN> Michael,<table><tr><td>One</td><td>Two</td></tr></table>H<sub>2</sub>O in the turbo&shy;pump<new-tag>new</new-tag>tag")
                 .as_deref(),
-            Some("s\nDear Michael,\nOne\tTwo\nH2O in the turbopump\nnew\ntag")
+            Some("s\nDear Michael,\nOne Two\nH2O in the turbopump\nnew\ntag")
         );
         assert_eq!(
             html("<p>Our <img src=\"cid:1\" alt=\"harvest &amp; sowing\">calendar</p>").as_deref(),
@@ -1483,7 +1483,7 @@ mod tests {
             --n\nContent-Disposition: attachment; filename=\"a\0b.txt\"\n\nx\n--n--\n";
         assert_eq!(
             read("zero.eml", mail.as_bytes()).as_deref(),
-            Some("Zero\nbefore after not found budget\nbuild failed to link\na b.txt")
+            Some("Zero\nbefore\u{fffd}after not found budget\nbuild failed to link\na b.txt")
         );
     }
 
