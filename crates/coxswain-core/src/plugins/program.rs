@@ -119,8 +119,8 @@ impl Program {
     }
 
     /// The program of an installed plugin, when it may run: the very copy the user trusted (its
-    /// entry and manifest hashed now, from the file that will run), unsandboxed; any other in the
-    /// system's sandbox. Otherwise why not, for the preview to say: this system has no sandbox,
+    /// files hashed now, the entry from the file that will run), unsandboxed; any other in the
+    /// system's sandbox, hashed only when some copy of it is trusted. Otherwise why not, for the preview to say: this system has no sandbox,
     /// or it cannot be set up here.
     pub fn of(c: &super::registry::Claim) -> Result<Program, String> {
         Program::of_in(c, crate::config::Config::path().as_deref())
@@ -140,10 +140,10 @@ impl Program {
         }
         match super::sandbox::ready() {
             Ok(()) => {
-                // As a trusted one: a plain entry, with nothing unhashed beside it, which the
-                // program would load from its own folder.
+                // As a trusted one: a plain entry in a plain folder. Not hashed: no answer here
+                // can lead out of the sandbox.
                 let p = Program::new(&c.manifest, &c.dir)?;
-                super::registry::fingerprint(&c.manifest, &c.dir, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
+                super::registry::plain(&c.manifest, &c.dir).map_err(|e| format!("{}: {e}", c.manifest.name))?;
                 Ok(Program { sandboxed: true, ..p })
             }
             Err(why) if super::sandbox::HAS => Err(crate::t!("plugins.no_sandbox_here", "name" => c.manifest.name, "why" => why)),
@@ -1806,6 +1806,49 @@ mod tests {
         f.set_modified(time).unwrap();
         drop(f);
         assert!(!trusted_runs(&c, &config));
+    }
+
+    /// A program nobody trusted is not hashed, and only a hash taken at this start leads out of the
+    /// sandbox, whatever else is missing, unreadable or wrong.
+    #[test]
+    fn a_program_is_hashed_only_when_trusted_and_unsandboxed_only_when_hashed() {
+        let (_root, c, config) = copy("unhashed");
+        let of = |config: Option<&Path>| {
+            let before = registry::HASHED.with(|n| n.get());
+            let unsandboxed = Program::of_in(&c, config).is_ok_and(|p| !p.sandboxed());
+            let hashed = registry::HASHED.with(|n| n.get()) - before;
+            assert!(!unsandboxed || hashed > 0, "unsandboxed, and not hashed");
+            (unsandboxed, hashed > 0)
+        };
+        // No config.toml, an empty one, another program's trust: not hashed.
+        assert_eq!(of(None), (false, false));
+        assert_eq!(of(Some(&config)), (false, false));
+        std::fs::write(&config, "").unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        trust(&c, &config, "");
+        let ok = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, ok.replace(&c.manifest.id, "another-program")).unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        // Trusted: hashed at each start.
+        std::fs::write(&config, &ok).unwrap();
+        assert_eq!(of(Some(&config)), (true, true));
+        assert_eq!(of(Some(&config)), (true, true));
+        // Each of its hashes wrong or empty, or a mistake in the file: never unsandboxed.
+        let t = crate::config::Config::lenient(&ok).plugins.trusted.remove(0);
+        for h in [&t.program, &t.manifest, &t.web] {
+            for wrong in ["", "0"] {
+                std::fs::write(&config, ok.replacen(h.as_str(), wrong, 1)).unwrap();
+                assert!(!of(Some(&config)).0, "{h} as {wrong:?}");
+            }
+        }
+        std::fs::write(&config, format!("{ok}\nno such line")).unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        // Its manifest, then its entry, gone: neither trusted nor run.
+        std::fs::write(&config, &ok).unwrap();
+        for f in ["plugin.toml", c.manifest.entry.as_str()] {
+            std::fs::remove_file(c.dir.join(f)).unwrap();
+            assert!(Program::of_in(&c, Some(&config)).is_err(), "{f}");
+        }
     }
 
     /// What a start costs by the program's size: `cargo test --release -p coxswain-core --features

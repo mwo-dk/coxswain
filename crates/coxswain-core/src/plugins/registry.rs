@@ -676,10 +676,18 @@ pub(super) fn stray(dir: &Path, entry: &str) -> std::io::Result<Option<String>> 
     Ok(None)
 }
 
-/// The SHA-256 of `web/`: each file's path in it (sorted, `/` between its parts), length and
-/// bytes; of nothing when there is no `web/`. A link in it is refused.
-fn web_hash(web: &Path) -> std::io::Result<String> {
-    use sha2::Digest as _;
+/// Whether a program's folder is plain, for one the user has not trusted, which runs in the sandbox:
+/// what `fingerprint` refuses (a file beside the program, a link in `web/`, a manifest that is no
+/// plain file) is refused here too. Nothing is hashed: there is no hash to hold it against.
+pub(super) fn plain(m: &Manifest, dir: &Path) -> std::io::Result<()> {
+    only_its_files(dir, &m.entry)?;
+    install::read_plain(&dir.join("plugin.toml"), manifest::MAX_BYTES).map_err(std::io::Error::other)?;
+    web_files(&dir.join("web")).map(|_| ())
+}
+
+/// The files of `web/`, sorted: each one's path in it (`/` between its parts) and on the disk; none
+/// when there is no `web/`. A link in it is refused.
+fn web_files(web: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
     fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) -> std::io::Result<()> {
         for e in std::fs::read_dir(dir)? {
             let e = e?;
@@ -700,6 +708,14 @@ fn web_hash(web: &Path) -> std::io::Result<String> {
         _ => return Err(std::io::Error::other("web/ is not a folder")),
     }
     files.sort();
+    Ok(files)
+}
+
+/// The SHA-256 of `web/`: each file's path in it, length and bytes; of nothing when there is no
+/// `web/`.
+fn web_hash(web: &Path) -> std::io::Result<String> {
+    use sha2::Digest as _;
+    let files = web_files(web)?;
     let mut h = sha2::Sha256::new();
     for (rel, path) in files {
         let f = open_entry(&path)?;
@@ -712,12 +728,20 @@ fn web_hash(web: &Path) -> std::io::Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many files of programs this thread has hashed (`file_hash`).
+    pub(super) static HASHED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// The SHA-256 of an opened file, read from its start and left there (a program runs from that
 /// same open file, and a `#!` script's interpreter may read it through /dev/fd). Read in full each
 /// time, never remembered: no file time tells on every system that the bytes are still the same
 /// (a write moves it before its last byte is in, a write through a mapping later or never).
 fn file_hash(mut f: &std::fs::File) -> std::io::Result<String> {
     use std::io::Seek as _;
+    #[cfg(test)]
+    HASHED.with(|n| n.set(n.get() + 1));
     f.seek(std::io::SeekFrom::Start(0))?;
     let h = sha256(f)?;
     f.seek(std::io::SeekFrom::Start(0))?;

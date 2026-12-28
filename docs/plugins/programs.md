@@ -130,11 +130,13 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   file stays open, with no other program allowed to write, rename or delete it, until the
   program has started. On OpenBSD, NetBSD and macOS the file is hashed and then started by its
   path: a program that can write to the plugin's folder can swap the file in that moment.
-- **The whole program is read at every start,** and no answer is remembered, so a change is seen
-  however it was made. Find and Ask start a program once for each file they read: on a fast laptop
-  the check takes about 4 ms for a program of 5 MB and about 75 ms for one of 100 MB, so keep a
-  program that reads many files small. In Settings → Plugins the terminal app shows *Loading…* on
-  the trust row until the program has been read.
+- **A trusted program is read in full at every start,** and no answer is remembered, so a change is
+  seen however it was made. One you have not trusted is not hashed, as it stays in the sandbox. In
+  Settings → Plugins the terminal app shows *Loading…* on the trust row until the program has been
+  read.
+- **Keep a trusted program small if it reads many files:** Find and Ask start it once for each
+  file, and on a fast laptop the check takes about 4 ms at 5 MB and about 75 ms at 100 MB, so 40
+  seconds or 12 minutes for 10,000 files.
 - **A config.toml with a mistake trusts nothing.** When `config.toml` cannot be read, or has a
   mistake anywhere, no program runs unsandboxed until it is mended.
 - **Two Coxswains writing trust at once** (the terminal app and the desktop app) take turns:
