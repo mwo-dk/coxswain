@@ -136,6 +136,13 @@ Yes. Coxswain copies them out into a folder of its own first and hands the copie
 [Out of archives and histories](#out-of-archives-and-histories)). Over 200 MB or 2,000 files,
 or locked with a password not given yet, use **F5** instead.
 
+#### Why was my drop refused with "This path cannot be passed on as it is"?
+
+A dropped file has a name that is not valid text, and the system hands it to the desktop app
+changed, so that it may read as another file in the same folder. The message names the file;
+nothing of the drop is copied or moved. Drop the others without it, and copy or rename that one in
+the terminal app.
+
 #### Why is there no menu when I drag between two of my other programs?
 
 The copy-or-move menu is Coxswain's own, for drops on its panes. Where a drag out lands, the

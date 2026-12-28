@@ -50,6 +50,7 @@ mod sealed;
 mod sealed_check;
 #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
 mod media_limits;
+mod names;
 mod tabs;
 mod viruses;
 
@@ -330,7 +331,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         show_hidden: cfg.show_hidden,
         folder_sizes: cfg.folder_sizes,
         confirm_delete: cfg.confirm_delete,
-        start: ctx.start.clone(),
+        start: ctx.start.each_ref().map(|p| names::path(p)),
         duplicates: ctx.duplicates.clone(),
         pick: ctx.pick.clone(),
         pick_ask: ctx.pick.as_ref().map(|r| r.ask()).unwrap_or_default(),
@@ -805,7 +806,8 @@ async fn dir_summary(dir: PathBuf, show_hidden: bool) -> Res<bfs::Summary> {
 }
 
 /// The entries as the page gets them: with their icon and tag, and without the path when it
-/// is `prefix` and the name (see `tabs::Rows::prefix`).
+/// is `prefix` and the name (see `tabs::Rows::prefix`). A name that is no text comes marked, so
+/// that it is never taken for the file it looks like (`names`).
 fn to_page(dir: &Path, entries: Vec<Entry>, tag: impl Fn(&Path) -> Option<String>, plain: Option<&Glyphs>) -> (String, Vec<Item>) {
     let joined = dir.join("x").to_string_lossy().into_owned();
     let prefix = joined.strip_suffix('x').unwrap_or_default().to_string();
@@ -813,10 +815,16 @@ fn to_page(dir: &Path, entries: Vec<Entry>, tag: impl Fn(&Path) -> Option<String
         .into_iter()
         .map(|mut e| {
             let tag = tag(&e.path);
+            let icon = icons::entry(&e.name, e.is_dir, e.is_symlink, plain);
+            if e.path.to_str().is_none() {
+                e.path = names::path(&e.path);
+                e.name.push('\0');
+            }
+            e.origin = names::path(&e.origin);
             if e.path.to_str().and_then(|p| p.strip_prefix(prefix.as_str())) == Some(e.name.as_str()) {
                 e.path = PathBuf::new();
             }
-            Item { icon: icons::entry(&e.name, e.is_dir, e.is_symlink, plain), tag, entry: e }
+            Item { icon, tag, entry: e }
         })
         .collect();
     (prefix, items)
@@ -978,7 +986,7 @@ fn terminals() -> (Option<String>, Vec<(&'static str, &'static str)>) {
 
 /// The statuses of `dir`'s entries, from git's alone: the folder is not read again.
 fn children(s: &git::Status, dir: &Path) -> (BTreeMap<String, git::FileStatus>, Option<git::FileStatus>) {
-    let files = s.files.iter().filter(|(p, _)| p.parent() == Some(dir)).filter_map(|(p, st)| Some((p.file_name()?.to_string_lossy().into_owned(), *st))).collect();
+    let files = s.files.iter().filter(|(p, _)| p.parent() == Some(dir)).filter_map(|(p, st)| Some((names::name(p.file_name()?), *st))).collect();
     let all = s.get(dir).filter(|st| matches!(st.kind, git::Kind::Untracked | git::Kind::Ignored));
     (files, all)
 }
@@ -2009,8 +2017,12 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
         let rows = rows
             .iter()
             .map(|r| {
-                let mut v = serde_json::to_value(r).unwrap_or_default();
-                match r {
+                let mut r = r.clone();
+                if let find::Row::Hit { hit, .. } = &mut r {
+                    hit.path = names::path(&hit.path);
+                }
+                let mut v = serde_json::to_value(&r).unwrap_or_default();
+                match &r {
                     find::Row::Ask { off: Some(off) } | find::Row::Off { off, .. } => {
                         v["text"] = off.text().into();
                         v["step"] = off.step().into();
@@ -2361,6 +2373,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     let mut u = u?;
     ctx.undo.lock().map_err(|e| e.to_string())?.undone(&mut u);
     ctx.changed(&u.touched);
+    u.back.iter_mut().for_each(|p| *p = names::path(p));
     Ok(u)
 }
 
@@ -2710,7 +2723,12 @@ fn to_clip(p: &Path) -> String {
 
 fn from_clip(s: &str) -> PathBuf {
     let Some(rest) = s.strip_prefix("file://") else { return PathBuf::from(s) };
-    PathBuf::from(String::from_utf8_lossy(&coxswain_core::fs::percent_decode(rest.as_bytes())).into_owned())
+    let bytes = coxswain_core::fs::percent_decode(rest.as_bytes());
+    // Its very bytes: read as text, a name that is none would be another file's.
+    #[cfg(unix)]
+    return PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes));
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn os_clipboard() -> Option<clipboard_rs::ClipboardContext> {
@@ -2728,6 +2746,11 @@ fn clip_set(paths: Vec<PathBuf>, cut: bool, ctx: tauri::State<Ctx>) -> Res<()> {
     }
     *ctx.clip.lock().map_err(|e| e.to_string())? = (paths, cut);
     Ok(())
+}
+
+/// The name `p` is pasted under. One that is no text is refused: it would come out changed.
+fn paste_name(p: &Path) -> std::io::Result<&str> {
+    p.file_name().unwrap_or_default().to_str().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, coxswain_core::t!("err.odd_path")))
 }
 
 /// Paste into `dir`: files from the system clipboard, else what Coxswain copied. Moves when
@@ -2756,7 +2779,7 @@ async fn paste(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<(usize, bool)> {
         if cut && p.parent() == Some(dir.as_path()) {
             return Ok(()); // cut and pasted in place
         }
-        let to = bfs::free_name(&dir, &p.file_name().unwrap_or_default().to_string_lossy());
+        let to = bfs::free_name(&dir, paste_name(p)?);
         sizer.forget(&to);
         if cut {
             sizer.forget(p);
@@ -2836,6 +2859,12 @@ fn native_drag(window: &tauri::Window, paths: Vec<PathBuf>, image: Vec<u8>, scal
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 fn native_drag(window: &tauri::Window, paths: Vec<PathBuf>, image: Vec<u8>, _scale: i32) -> bool {
     drag::start_drag(window, drag::DragItem::Files(paths), drag::Image::Raw(image), |_, _| {}, drag::Options::default()).is_ok()
+}
+
+/// Whether the files of a drop are surely the ones dropped (`drag::sure`), else why not.
+#[tauri::command]
+async fn drop_sure(paths: Vec<PathBuf>) -> Res<()> {
+    blocking(move || coxswain_core::drag::sure(&paths)).await
 }
 
 /// The keys held at a drop on a pane: copy (Ctrl; Option on macOS) or move (Shift; Command on
@@ -2958,7 +2987,7 @@ fn start_watcher(app: &tauri::AppHandle) -> Option<coxswain_core::DirWatcher> {
 async fn dupes_scan(options: coxswain_core::dupes::Options, ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::dupes::Report> {
     let p = Arc::new(coxswain_core::dupes::Progress::default());
     *ctx.dupes.lock().map_err(|e| e.to_string())? = Some(p.clone());
-    let report = tauri::async_runtime::spawn_blocking(move || coxswain_core::dupes::scan(&options, &p)).await.map_err(|e| e.to_string());
+    let report = tauri::async_runtime::spawn_blocking(move || names::text_only(coxswain_core::dupes::scan(&options, &p))).await.map_err(|e| e.to_string());
     let cancelled = ctx.dupes.lock().map_err(|e| e.to_string())?.take().is_some_and(|p| p.cancel.load(std::sync::atomic::Ordering::Relaxed));
     if cancelled { Err(coxswain_core::t!("err.cancelled")) } else { report }
 }
@@ -3156,7 +3185,7 @@ async fn space_info(id: u32, ctx: tauri::State<'_, Ctx>) -> Res<Option<(PathBuf,
     let space = ctx.space.clone();
     blocking(move || {
         let g = space.lock().map_err(|e| e.to_string())?;
-        Ok(g.tree.as_ref().filter(|t| t.alive(id)).map(|t| (t.path(id), t.node(id).dir)))
+        Ok(g.tree.as_ref().filter(|t| t.alive(id)).map(|t| (names::path(&t.path(id)), t.node(id).dir)))
     })
     .await
 }
@@ -3258,7 +3287,7 @@ fn scripts(dir: PathBuf, file: Option<PathBuf>, ctx: tauri::State<Ctx>) -> Vec<S
         .collect();
     for p in coxswain_core::user_menu::scripts() {
         let label = coxswain_core::user_menu::script_label(&p);
-        out.push(Script { key: String::new(), label, user: None, path: Some(p), wait: true });
+        out.push(Script { key: String::new(), label, user: None, path: Some(names::path(&p)), wait: true });
     }
     let key = if out.iter().any(|s| s.key == "+") { "" } else { "+" };
     out.push(Script { key: key.into(), label: coxswain_core::t!("usermenu.add"), user: None, path: None, wait: false });
@@ -3382,6 +3411,12 @@ fn refuse_in_pick_mode<R: tauri::Runtime>(picking: bool, handler: impl Fn(tauri:
         // address, which Tauri counts as the app's own, so its access lists would not stop it.
         if invoke.message.webview().label() != "main" {
             invoke.resolver.reject("not the app's page");
+            return true;
+        }
+        if let tauri::ipc::InvokeBody::Json(args) = invoke.message.payload()
+            && let Some(why) = names::refused(invoke.message.command(), args)
+        {
+            invoke.resolver.reject(why);
             return true;
         }
         if picking && PICK_REFUSES.contains(&invoke.message.command()) {
@@ -3592,7 +3627,7 @@ fn main() {
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, run_stop, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, media_from_memory, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
+            clip_set, paste, start_drag, drop_keys, drop_sure, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,
             dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, whisper_name, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
@@ -3887,7 +3922,7 @@ mod tests {
         "archive_peek", "archive_beside", "inside_forget", "media_from_memory", "sealed_open", "sealed_beside", "sealed_close", "page_scripts", "page_scripts_stop",
         "page_scripts_running", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop", "sealed_check_plugin_pages",
         "sealed_check_keys", "sealed_check", "sealed_check_done", "sealed_check_titles", "sealed_check_page_windows", "sealed_check_ipc", "storage_place", "properties", "clip_set",
-        "drop_keys", "watch_dirs", "chess_looks", "chess_hit", "chess_is_book", "chess_streams", "chess_sniffed", "chess_memory", "chess_engines", "plugins_list", "plugin_show",
+        "drop_keys", "drop_sure", "watch_dirs", "chess_looks", "chess_hit", "chess_is_book", "chess_streams", "chess_sniffed", "chess_memory", "chess_engines", "plugins_list", "plugin_show",
         "plugin_cancel", "plugin_claims", "plugins_done", "preview_open", "preview_event", "preview_fetch", "preview_close", "preview_output", "git_diff", "file_facts",
         "old_picture", "module_names", "preview_cache", "job_progress", "job_stop", "pack_room", "preview_tools", "long_files_change", "long_files_choices", "preview_sample",
         "ebook_plan", "ebook_progress", "ebook_stop", "pull_stop", "searchable_plan", "searchable_progress", "searchable_stop", "pdf_scanned", "viruses_plan", "viruses_progress",
@@ -3991,6 +4026,56 @@ mod tests {
             assert!(!ok(bad), "{bad}");
         }
         assert!(!ok("https://example.com/") && !ok("http://example.com/") && !ok("file:///etc/passwd") && !ok("javascript:alert(1)"));
+    }
+
+    /// A name that is no text (`a\xffb`) next to the file it looks like (`a\u{FFFD}b`), in a folder
+    /// of its own.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn twins(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let d = std::env::temp_dir().join(format!("coxswain-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let odd = d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb"));
+        let like = d.join("a\u{FFFD}b");
+        std::fs::write(&odd, "odd").unwrap();
+        std::fs::write(&like, "like").unwrap();
+        (d, odd, like)
+    }
+
+    /// A folder with a name that is no text is listed whole, and what the page sends back of that
+    /// row is refused, not taken for its look-alike.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_folder_with_a_name_that_is_no_text_is_listed_and_the_name_refused() {
+        let (d, odd, _) = twins("odd-listing");
+        let (mut entries, _) = bfs::list_lean(&d, true).unwrap();
+        bfs::sort(&mut entries, SortKey::Name, false);
+        let (prefix, items) = to_page(&d, entries, |_| None, None);
+        let sent: Vec<serde_json::Value> = serde_json::from_str(&serde_json::to_string(&items).expect("the folder is sent")).unwrap();
+        // As paged.svelte.js joins them.
+        let paths: Vec<String> = sent.iter().map(|e| e["path"].as_str().map_or_else(|| format!("{prefix}{}", e["name"].as_str().unwrap()), str::to_string)).collect();
+        assert_eq!(paths.len(), 3, "`..` and both files: {paths:?}");
+        let (texts, marked): (Vec<_>, Vec<_>) = paths.iter().partition(|p| !p.contains('\0'));
+        assert_eq!((texts.len(), marked.len()), (2, 1), "{paths:?}");
+        assert_eq!(marked[0].trim_end_matches('\0'), odd.to_string_lossy(), "readable");
+        assert!(std::fs::symlink_metadata(marked[0]).is_err(), "it names no file");
+        for cmd in ["copy", "rename", "delete", "clip_set", "preview_open", "properties"] {
+            assert!(names::refused(cmd, &serde_json::json!({ "paths": [marked[0]] })).is_some());
+            assert!(names::refused(cmd, &serde_json::json!({ "paths": texts })).is_none(), "the look-alike itself is a file as any");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Pasted from another file manager: the very file, never its look-alike, and as its name
+    /// would change, refused.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_pasted_name_that_is_no_text_is_refused() {
+        let (d, odd, like) = twins("odd-paste");
+        assert_eq!(from_clip(&to_clip(&odd)), odd);
+        assert!(paste_name(&odd).is_err());
+        assert_eq!(paste_name(&like).unwrap(), "a\u{FFFD}b");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

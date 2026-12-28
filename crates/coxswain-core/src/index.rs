@@ -593,13 +593,14 @@ impl Index {
             return vec![];
         };
         rd.flatten()
-            .map(|de| Scanned {
-                name: de.file_name().to_string_lossy().into_owned(),
+            // A name that is no text is left out: a hit would lead to the file it looks like.
+            .filter_map(|de| Some(Scanned {
+                name: de.file_name().into_string().ok()?,
                 // d_type from readdir: no stat, and symlinks are not followed.
                 is_dir: de.file_type().is_ok_and(|t| t.is_dir()),
                 children: vec![],
                 stamp: None,
-            })
+            }))
             .filter(|s| !(s.is_dir && self.excluded(&dir.join(&s.name), &s.name)))
             .collect()
     }
@@ -1866,6 +1867,21 @@ mod tests {
         assert!(!m("!tax") && !m("invoice") && !m("case: tax") && !m("folder:"));
         assert!(m("case: Tax") && m("file:"));
         assert!(matcher("  ").is_none());
+    }
+
+    /// A hit is a path as text: a file or folder whose name is none is left out, as it would lead
+    /// to the one it looks like.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_name_that_is_no_text_is_no_hit() {
+        let d = tree("odd-name");
+        let odd = d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"walrus\xff"));
+        fs::create_dir(&odd).unwrap();
+        fs::write(odd.join("walrus-in"), "").unwrap();
+        fs::write(d.join("walrus"), "").unwrap();
+        let ix = Index::build(std::slice::from_ref(&d), &[], None, None);
+        assert_eq!(names(&ix, "walrus"), ["walrus"]);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -247,8 +247,17 @@ impl AppState {
                 ),
             ));
         }
+        // A path that is no text cannot be written down, and one would keep all the rest from it.
+        let mut st = self.clone();
+        let text = |p: &PathBuf| p.to_str().is_some();
+        for list in st.favorites.iter_mut().map(|f| &mut f.paths).chain([&mut st.recent_repos, &mut st.pinned_repos]) {
+            list.retain(text);
+        }
+        for map in [&mut st.tags, &mut st.notes] {
+            map.retain(|p, _| text(p));
+        }
         // Notes, tags, favourites and recent folders: readable by the user alone.
-        crate::fs::replace(path, &serde_json::to_vec_pretty(self)?, true)
+        crate::fs::replace(path, &serde_json::to_vec_pretty(&st)?, true)
     }
 
     /// A copy kept in memory (the desktop app's) takes what was written since it was read (hint
@@ -415,6 +424,26 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One path that is no text (a repository visited in such a folder) does not keep all the
+    /// rest from being saved.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_no_text_does_not_stop_the_state_from_being_saved() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-odd-state-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let odd = Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/src/a\xffb"));
+        let mut st = AppState::default();
+        st.touch_repo(Path::new("/src/good"));
+        st.touch_repo(odd);
+        st.set_tag(odd, "red");
+        st.set_tag(Path::new("/src/good"), "blue");
+        st.save_to(&d.join("state.json")).unwrap();
+        let back = AppState::load_from(&d.join("state.json"));
+        assert_eq!(back.recent_repos, [PathBuf::from("/src/good")]);
+        assert_eq!(back.tags.into_iter().collect::<Vec<_>>(), [(PathBuf::from("/src/good"), "blue".to_string())]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn changes_made_at_once_on_many_threads_are_all_kept() {
