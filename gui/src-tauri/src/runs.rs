@@ -128,28 +128,51 @@ impl<T: Clone> Planned<T> {
 /// The one download of a model there may be of a kind: which model, how far it is, and the error
 /// that stopped it, kept until the next.
 #[derive(Default)]
-pub struct Downloads(Mutex<Option<(String, Arc<Progress>, Option<String>)>>);
+pub struct Downloads(Slot);
+type Slot = Arc<Mutex<Option<(String, Arc<Progress>, Option<String>)>>>;
+
+/// The download under way, over when dropped: one whose thread panics does not stay in the way.
+pub struct Download {
+    slot: Slot,
+    progress: Arc<Progress>,
+}
+
+impl std::ops::Deref for Download {
+    type Target = Progress;
+    fn deref(&self) -> &Progress {
+        &self.progress
+    }
+}
+
+impl Drop for Download {
+    fn drop(&mut self) {
+        lock(&self.slot).take_if(|(.., error)| error.is_none());
+    }
+}
+
+impl Download {
+    /// Over: its error stays to be shown, unless it was cancelled.
+    pub fn end<T>(self, done: &Res<T>) {
+        if let Err(e) = done
+            && !self.cancel.load(Ordering::Relaxed)
+            && let Some((.., error)) = lock(&self.slot).as_mut()
+        {
+            *error = Some(e.clone());
+        }
+    }
+}
 
 impl Downloads {
     /// Take the one download there may be; `None` when one is under way, which keeps its progress
     /// and its Cancel.
-    pub fn begin(&self, model: &str) -> Option<Arc<Progress>> {
+    pub fn begin(&self, model: &str) -> Option<Download> {
         let mut now = lock(&self.0);
         if now.as_ref().is_some_and(|(.., error)| error.is_none()) {
             return None;
         }
         let progress = Arc::new(Progress::default());
         *now = Some((model.to_string(), progress.clone(), None));
-        Some(progress)
-    }
-
-    /// The download is over: its error stays to be shown, unless it was cancelled.
-    pub fn end<T>(&self, done: &Res<T>) {
-        let mut now = lock(&self.0);
-        match (now.as_mut(), done) {
-            (Some((_, p, error)), Err(e)) if !p.cancel.load(Ordering::Relaxed) => *error = Some(e.clone()),
-            _ => *now = None,
-        }
+        Some(Download { slot: self.0.clone(), progress })
     }
 
     pub fn cancel(&self) {
@@ -198,21 +221,24 @@ mod tests {
         let turn = runs.begin(Mutex::new(0), String::new()).unwrap();
         let (said, says) = mpsc::channel();
         let (go, goes) = mpsc::channel::<()>();
-        let ran = tauri::async_runtime::spawn(turn.run(move |r| {
+        // Polled once, which starts the thread, and not again until it is over: the thread alone
+        // must end the turn, as the app that ends waits without the command being polled.
+        let mut ran = Box::pin(turn.run(move |r| {
             r.set(|n| *n = 7);
             said.send(()).unwrap();
             goes.recv().unwrap();
             r.stop.load(Ordering::Relaxed)
         }));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(ran.as_mut().poll(&mut cx).is_pending());
         says.recv().unwrap();
         assert_eq!(runs.progress(), Some(7));
         assert!(runs.begin(Mutex::new(0), "busy".into()).is_err());
         runs.stop();
         go.send(()).unwrap();
-        // The app that ends does not poll the command: the thread alone ends the turn.
         runs.end();
         assert!(runs.now().is_none());
-        assert!(block_on(ran).unwrap().unwrap(), "it saw the stop");
+        assert!(block_on(ran).unwrap(), "it saw the stop");
         // No run under way: a stop is for none, not for the next.
         runs.stop();
         let next = runs.begin(Mutex::new(0), String::new()).unwrap();
@@ -246,15 +272,18 @@ mod tests {
         assert_eq!(d.now(), Some(("a".into(), 5, 0)));
         d.cancel();
         assert!(first.cancel.load(Ordering::Relaxed));
-        d.end(&Err::<(), _>("cancelled".into()));
+        first.end(&Err::<(), _>("cancelled".into()));
         assert_eq!((d.now(), d.error()), (None, None), "a cancelled one leaves no error");
         // One that failed says why, and the next may start.
-        d.begin("b").unwrap();
-        d.end(&Err::<(), _>("no room".into()));
+        d.begin("b").unwrap().end(&Err::<(), _>("no room".into()));
         assert_eq!((d.now(), d.error()), (None, Some("no room".into())));
-        d.begin("c").unwrap();
+        let c = d.begin("c").unwrap();
         assert_eq!(d.error(), None);
-        d.end(&Ok(()));
+        c.end(&Ok(()));
         assert_eq!((d.now(), d.error()), (None, None));
+        // One whose thread panicked is over too.
+        let e = d.begin("e").unwrap();
+        assert!(std::thread::spawn(move || { let _e = e; panic!("a bad answer") }).join().is_err());
+        assert!(d.begin("f").is_some());
     }
 }

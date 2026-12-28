@@ -1613,9 +1613,8 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
             let key = models::named_of(&e).map(|m| m.key()).unwrap_or_default();
             // One download at a time: the one under way keeps its progress and its Cancel.
             let Some(p) = ctx.chat.begin(&key) else { return Ok(String::new()) };
-            let said = blocking(move || models::update(&e, &p)).await;
             // Its error is this command's answer, not kept to be shown again.
-            ctx.chat.end(&Ok::<(), String>(()));
+            let said = blocking(move || models::update(&e, &p)).await;
             index.unload();
             said
         }
@@ -1686,7 +1685,7 @@ async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: ta
             let Some(p) = ctx.chat.begin(&model) else { return Ok(()) };
             std::thread::spawn(move || {
                 let done = m.download(&p).map_err(|e| e.to_string()).and_then(|()| use_it(&app, &model));
-                app.state::<Ctx>().chat.end(&done);
+                p.end(&done);
             });
         }
         "cancel" => ctx.chat.cancel(),
@@ -1772,7 +1771,7 @@ async fn ask_check(try_it: bool, ctx: tauri::State<'_, Ctx>) -> Res<Option<Strin
 
 /// Ask Ollama to pull `model`; the progress is the download's, in `meaning_status`.
 #[tauri::command]
-fn meaning_pull(model: String, url: String, kind: Option<coxswain_core::setup::Kind>, app: tauri::AppHandle, ctx: tauri::State<Ctx>) -> Res<()> {
+fn meaning_pull(model: String, url: String, kind: Option<coxswain_core::setup::Kind>, ctx: tauri::State<Ctx>) -> Res<()> {
     use coxswain_core::setup;
     // One download at a time: the one under way keeps its progress and its Cancel.
     let Some(p) = ctx.meaning.begin(&model) else { return Ok(()) };
@@ -1781,7 +1780,7 @@ fn meaning_pull(model: String, url: String, kind: Option<coxswain_core::setup::K
     let server = setup::Found { kind: kind.unwrap_or(setup::Kind::Ollama), url, engine: String::new(), models: vec![] };
     std::thread::spawn(move || {
         let done = setup::pull(&server, &model, &p);
-        app.state::<Ctx>().meaning.end(&done);
+        p.end(&done);
         index.restart();
     });
     Ok(())
@@ -1880,9 +1879,12 @@ async fn meaning_named(repo: String, ctx: tauri::State<'_, Ctx>) -> Res<String> 
     let Some(p) = (if ctx.chat.now().is_none() { ctx.meaning.begin(&repo) } else { None }) else {
         return Err(coxswain_core::t!("models.hub_refused", "file" => repo.as_str(), "why" => "another download is under way"));
     };
-    let done = blocking(move || coxswain_core::hub_models::embedding_key(&repo, &p)).await;
-    ctx.meaning.end(&done);
-    done
+    blocking(move || {
+        let done = coxswain_core::hub_models::embedding_key(&repo, &p);
+        p.end(&done);
+        done
+    })
+    .await
 }
 
 /// "download": fetch the model, then turn search by meaning on with it, and search inside files
@@ -1914,7 +1916,7 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
                     let _ = app.emit("config-changed", ());
                     Ok(())
                 });
-                ctx.meaning.end(&done);
+                p.end(&done);
                 index.restart();
             });
             return Ok(());
