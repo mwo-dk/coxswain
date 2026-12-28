@@ -322,7 +322,7 @@ fn command(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<
             let at = format!("/src/in.{ending}");
             let mut c = crate::images::sealed_file(rt, path, name, file, &at, None)?;
             c.arg("--pull=never");
-            c.arg("--mount").arg(crate::images::bind(model.parent().ok_or("no command")?, "/models", true));
+            c.arg("--mount").arg(crate::images::bind(model.parent().ok_or("no command")?, "/models", true)?);
             c.args(["--entrypoint", "sh", image.as_str(), "-c", SCRIPT, "sh", &at]);
             c.args([start.to_string(), len, model_name.to_string(), threads().to_string()]);
             Ok(c)
@@ -345,7 +345,7 @@ fn command(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<
 fn cut(ffmpeg: &Path, file: &Path, start: u64, secs: Option<u64>, scratch: &Path) -> Result<(), String> {
     let mut c = crate::tools::low(ffmpeg);
     c.args(["-nostdin", "-loglevel", "error", "-y", "-ss", &start.to_string(), "-t", &secs.unwrap_or(360_000).to_string(), "-i"]);
-    c.arg(format!("file:{}", std::path::absolute(file).map_err(|e| e.to_string())?.display()));
+    c.arg(crate::tools::with_path("file:", &std::path::absolute(file).map_err(|e| e.to_string())?));
     c.args(["-vn", "-ar", "16000", "-ac", "1", "-f", "wav"]).arg(scratch.join("a.wav"));
     let out = crate::tools::capture(c, Duration::from_secs(600), 64 << 10).map_err(|e| e.to_string())?;
     if out.status.success() { Ok(()) } else { Err(last_line(&out.stderr)) }

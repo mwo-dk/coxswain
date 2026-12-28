@@ -1,5 +1,9 @@
-//! SQL over one table file, the one its preview shows (#1563, `docs/previews/sql.md`): DuckDB,
-//! compiled in, run in a child process of its own, stopped by Esc. The file is the view `data`.
+//! SQL over one file of tables, the one its preview shows (#1563, #1900, `docs/previews/sql.md`),
+//! run in a child process of its own, stopped by Esc. A Parquet or CSV file is the view `data` of
+//! DuckDB, compiled in; a workbook's sheets are DuckDB tables, loaded from what Coxswain's own
+//! reader finds in it (`extract::sheet::grid`), the first also the view `data`; a SQLite database
+//! is queried by SQLite itself, in SQLite's SQL, opened as any file from anywhere is
+//! (`wc::untrusted_sqlite`).
 //!
 //! The child is the app itself, started with [`ARG`] (as a plugin's SVG is drawn,
 //! `plugins::svg`): it holds its own memory to [`CHILD_MEMORY`] before it reads a byte, so a
@@ -19,6 +23,11 @@
 //! limit and a few threads, and the settings locked so the SQL cannot change them back. Then the
 //! SQL must be exactly one statement, by DuckDB's own parser (`duckdb_extract_statements`), and
 //! a `SELECT` once prepared, or nothing runs.
+//!
+//! A SQLite database needs no DuckDB, so every build has SQL over one: SQLite opens it to read
+//! only (`immutable`, `query_only`, defensive, its schema not trusted), an authorizer lets the
+//! statement read and call functions and nothing else (no `ATTACH`, no `PRAGMA` that sets), and
+//! it must be one statement that SQLite finds read-only.
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -28,18 +37,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
-/// Whether this build has SQL: the `sql` feature, on every system but illumos, where DuckDB
-/// does not build.
+/// Whether this build has DuckDB: the `sql` feature, on every system but illumos, where DuckDB
+/// does not build. SQL over a SQLite database needs none ([`Format::runs`]).
 pub const BUILT: bool = cfg!(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))));
 
-/// A Parquet or CSV file was previewed in a build without SQL: a notice says so once.
+/// A Parquet, CSV or workbook file was previewed in a build without DuckDB: a notice says so once.
 pub static MISSING: AtomicBool = AtomicBool::new(false);
 
-/// The view the file is, in the user's SQL.
+/// The view the file is, in the user's SQL (a workbook's first sheet).
 pub const VIEW: &str = "data";
 
-/// The query a prompt starts with.
+/// The query a prompt starts with (a database's names its first table: [`first`]).
 pub const FIRST: &str = "SELECT * FROM data LIMIT 100";
+
+/// The query a prompt over a database starts with: its first table's rows.
+pub fn first(table: &str) -> String {
+    format!("SELECT * FROM {} LIMIT 100", ident(table))
+}
+
+/// A name as an SQL identifier, in double quotes.
+pub fn ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
 
 /// DuckDB's own memory: a query whose data needs more ends with DuckDB's *Out of Memory Error*
 /// (nothing spills to disk). What DuckDB does not count against it is held by [`CHILD_MEMORY`].
@@ -53,7 +72,8 @@ pub const CHILD_MEMORY: u64 = 2 << 30;
 pub const CHILD_SPACE: u64 = 6 << 30;
 
 /// The hidden argument the apps start themselves with to run one query: the format (`parquet`,
-/// `csv`) and the file after it, the query on stdin, the answer on stdout.
+/// `csv`, `sqlite`, `workbook` or `workbook-letters`) and the file after it, the query on stdin,
+/// the answer on stdout.
 pub const ARG: &str = "--sql-query";
 
 /// The most rows, cells and bytes of text an answer keeps; the rest are left out and said so.
@@ -84,6 +104,12 @@ pub enum Format {
     Parquet,
     /// CSV or TSV text: DuckDB finds the separator and the header itself.
     Csv,
+    /// A SQLite database, queried by SQLite.
+    Sqlite,
+    /// A workbook (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods`): each sheet a DuckDB table. With
+    /// `header`, a sheet's first row names its columns, as the preview shows it; without, they are
+    /// A, B, C and the first row is data.
+    Workbook { header: bool },
 }
 
 impl Format {
@@ -91,7 +117,25 @@ impl Format {
         match self {
             Format::Parquet => "parquet",
             Format::Csv => "csv",
+            Format::Sqlite => "sqlite",
+            Format::Workbook { header: true } => "workbook",
+            Format::Workbook { header: false } => "workbook-letters",
         }
+    }
+
+    fn of_arg(arg: &str) -> Option<Format> {
+        [Format::Parquet, Format::Csv, Format::Sqlite, Format::Workbook { header: true }, Format::Workbook { header: false }].into_iter().find(|f| f.arg() == arg)
+    }
+
+    /// Whether this build runs SQL over a file of this format: a database in every build, the
+    /// others where DuckDB is ([`BUILT`]).
+    pub fn runs(self) -> bool {
+        self == Format::Sqlite || BUILT
+    }
+
+    /// Whether DuckDB reads the file by its path, which must then be no glob (`globbed`).
+    fn read_by_duckdb(self) -> bool {
+        matches!(self, Format::Parquet | Format::Csv)
     }
 }
 
@@ -233,16 +277,16 @@ fn globbed(path: &Path) -> bool {
 /// starts the child, feeds it the query, waits for it (killed by a stop, or past its memory where
 /// the system does not enforce it) and reads its answer.
 fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, String> {
-    if !BUILT {
+    if !format.runs() {
         return Err(crate::t!("sql.not_built"));
     }
     // A Windows path may come verbatim (`\\?\C:\…`): its `?` is no glob, and DuckDB wants it plain.
     let path = dunce::simplified(path);
-    // DuckDB takes a path as UTF-8 text: another name would open another file, or none.
+    // DuckDB and SQLite take a path as UTF-8 text: another name would open another file, or none.
     if path.to_str().is_none() {
         return Err(crate::t!("sql.odd_name"));
     }
-    if globbed(path) {
+    if format.read_by_duckdb() && globbed(path) {
         return Err(crate::t!("sql.glob_name"));
     }
     if sql.len() > MAX_SQL {
@@ -412,13 +456,9 @@ fn child(format: Option<OsString>, path: Option<OsString>) -> i32 {
     if !crate::process_limits::limit_private(CHILD_MEMORY, CHILD_SPACE) {
         return NO_LIMIT;
     }
-    let format = match format.as_deref().and_then(|f| f.to_str()) {
-        Some("parquet") => Format::Parquet,
-        Some("csv") => Format::Csv,
-        _ => {
-            eprintln!("{ARG} needs a format (parquet or csv) and a file");
-            return MISUSED;
-        }
+    let Some(format) = format.as_deref().and_then(|f| f.to_str()).and_then(Format::of_arg) else {
+        eprintln!("{ARG} needs a format (parquet, csv, sqlite, workbook or workbook-letters) and a file");
+        return MISUSED;
     };
     let Some(path) = path.map(PathBuf::from) else {
         eprintln!("{ARG} needs a file");
@@ -483,15 +523,132 @@ impl From<String> for Refusal {
     }
 }
 
+/// The answer as it is gathered, a row at a time, held to [`MOST_ROWS`], [`MOST_CELLS`] and
+/// [`MOST_BYTES`].
+#[derive(Default)]
+struct Gather {
+    answer: Answer,
+    bytes: usize,
+}
+
+impl Gather {
+    /// Keeps the row: false, and the answer cut, once it is past a limit, so the rest is not read.
+    fn take(&mut self, row: Vec<String>) -> bool {
+        let a = &mut self.answer;
+        let width = row.len().max(1);
+        if a.rows.len() >= MOST_ROWS || (a.rows.len() + 1) * width > MOST_CELLS || self.bytes > MOST_BYTES {
+            a.cut = true;
+            return false;
+        }
+        self.bytes += row.iter().map(|c| c.len() + 24).sum::<usize>();
+        a.rows.push(row);
+        true
+    }
+}
+
+/// The query over the file, in the child: a database by SQLite, any other by DuckDB.
+fn answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
+    match format {
+        Format::Sqlite => sqlite_answer(path, sql),
+        _ => duck_answer(path, format, sql),
+    }
+}
+
+/// SQLite's functions a query may not call, though the build should have none of them working:
+/// loading a library, and the shell's file functions.
+const SQLITE_REFUSED: [&str; 4] = ["load_extension", "fts3_tokenizer", "readfile", "writefile"];
+
+/// The pragmas a query may name with an argument: each only reads the schema.
+const SQLITE_PRAGMAS: [&str; 7] = ["table_info", "table_xinfo", "table_list", "index_list", "index_info", "index_xinfo", "foreign_key_list"];
+
+/// The query over a database, in the child: SQLite opened as any file from anywhere is
+/// (`wc::untrusted_sqlite`: read only, immutable, defensive, its schema not trusted, `query_only`),
+/// no database attached, and an authorizer that lets the statement read and call functions and
+/// nothing else. It must be one statement, and one SQLite finds read-only.
+fn sqlite_answer(path: &Path, sql: &str) -> Result<Answer, Refusal> {
+    use rusqlite::hooks::{AuthAction, Authorization};
+    let mut conn = crate::wc::untrusted_sqlite(path).ok_or_else(|| Refusal::Duck(crate::t!("preview.not_a_database")))?;
+    // SAFETY: the connection's own handle, used while it is open, for one limit.
+    unsafe { rusqlite::ffi::sqlite3_limit(conn.handle(), rusqlite::ffi::SQLITE_LIMIT_ATTACHED, 0) };
+    // A sort or a temporary index is held in memory, where the child's limit bounds it, never
+    // spilled to a file (the bundled SQLite's default).
+    conn.execute_batch("PRAGMA temp_store = MEMORY").map_err(|e| Refusal::Duck(e.to_string()))?;
+    let refused = Arc::new(AtomicBool::new(false));
+    let r = refused.clone();
+    conn.authorizer(Some(move |ctx: rusqlite::hooks::AuthContext<'_>| {
+        let ok = match ctx.action {
+            AuthAction::Select | AuthAction::Read { .. } | AuthAction::Recursive => true,
+            AuthAction::Function { function_name } => !SQLITE_REFUSED.iter().any(|f| function_name.eq_ignore_ascii_case(f)),
+            // `pragma_table_info('t')` in a query, or `PRAGMA table_info(t)`: what reads the schema.
+            AuthAction::Pragma { pragma_name, .. } => SQLITE_PRAGMAS.iter().any(|p| pragma_name.eq_ignore_ascii_case(p)),
+            _ => false,
+        };
+        if !ok {
+            r.store(true, Ordering::SeqCst);
+        }
+        if ok { Authorization::Allow } else { Authorization::Deny }
+    }))
+    .map_err(|e| Refusal::Duck(e.to_string()))?;
+    let sql = sql.trim().trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+    let mut q = match conn.prepare(sql) {
+        Ok(q) => q,
+        Err(rusqlite::Error::MultipleStatement | rusqlite::Error::Empty) => return Err(Refusal::NotOne),
+        Err(_) if refused.load(Ordering::SeqCst) => return Err(Refusal::NotSelect),
+        Err(e) => return Err(Refusal::Duck(e.to_string())),
+    };
+    if !q.readonly() || q.column_count() == 0 {
+        return Err(Refusal::NotSelect);
+    }
+    let mut gather = Gather::default();
+    gather.answer.columns = q.column_names().into_iter().map(cell).collect();
+    let width = gather.answer.columns.len();
+    let mut rows = q.raw_query();
+    // A table-valued pragma or function is authorized as it first runs: refused, it ends here.
+    let failed = |e: rusqlite::Error| if refused.load(Ordering::SeqCst) { Refusal::NotSelect } else { Refusal::Duck(e.to_string()) };
+    while let Some(row) = rows.next().map_err(failed)? {
+        let mut cells = Vec::with_capacity(width);
+        for i in 0..width {
+            use rusqlite::types::ValueRef;
+            cells.push(match row.get_ref(i).map_err(|e| Refusal::Duck(e.to_string()))? {
+                ValueRef::Null => String::new(),
+                ValueRef::Integer(v) => v.to_string(),
+                ValueRef::Real(v) => real(v),
+                ValueRef::Text(v) => cell(&String::from_utf8_lossy(&v[..v.len().min(4 * (CELL + 1))])),
+                ValueRef::Blob(v) => format!("<{} bytes>", v.len()),
+            });
+        }
+        if !gather.take(cells) {
+            break;
+        }
+    }
+    Ok(gather.answer)
+}
+
+/// A real number as SQLite writes one: `3.0`, `2.5`, `1.0e+300`.
+fn real(v: f64) -> String {
+    let a = v.abs();
+    if v.is_finite() && a != 0.0 && !(1e-4..1e15).contains(&a) {
+        let e = format!("{v:e}");
+        let (m, x) = e.split_once('e').unwrap_or((&e, "0"));
+        let m = if m.contains('.') { m.to_string() } else { format!("{m}.0") };
+        let x = x.strip_prefix('-').map_or(format!("+{x:0>2}"), |x| format!("-{x:0>2}"));
+        format!("{m}e{x}")
+    } else if v.is_finite() && v.fract() == 0.0 {
+        format!("{v:.1}")
+    } else {
+        v.to_string()
+    }
+}
+
 #[cfg(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))))]
-fn answer(_: &Path, _: Format, _: &str) -> Result<Answer, Refusal> {
+fn duck_answer(_: &Path, _: Format, _: &str) -> Result<Answer, Refusal> {
     Err(Refusal::Duck(crate::t!("sql.not_built")))
 }
 
-/// The query over the file, in the child: DuckDB opened by [`open`], the SQL found to be one
-/// `SELECT` by DuckDB's parser, then run as [`statement`] makes it.
+/// The query over a file DuckDB reads, in the child: DuckDB opened by [`open`], the SQL found to
+/// be one `SELECT` by DuckDB's parser, then run as [`statement`] makes it.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
-fn answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
+fn duck_answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
     let db = open(path, format)?;
     if !db.prepare_one(sql)?.is_select() {
         return Err(Refusal::NotSelect);
@@ -500,21 +657,12 @@ fn answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
     if !q.is_select() {
         return Err(Refusal::NotSelect);
     }
-    let mut answer = Answer::default();
-    let mut bytes = 0;
-    q.run(&mut answer.columns, |row| {
-        let width = row.len().max(1);
-        if answer.rows.len() >= MOST_ROWS || (answer.rows.len() + 1) * width > MOST_CELLS || bytes > MOST_BYTES {
-            answer.cut = true;
-            // The rest is not read: dropping the result ends the query.
-            return false;
-        }
-        bytes += row.iter().map(|c| c.len() + 24).sum::<usize>();
-        answer.rows.push(row);
-        true
-    })
-    .map_err(unwrapped)?;
-    Ok(answer)
+    let mut gather = Gather::default();
+    // Past a limit the rest is not read: dropping the result ends the query.
+    let mut columns = vec![];
+    q.run(&mut columns, |row| gather.take(row)).map_err(unwrapped)?;
+    gather.answer.columns = columns;
+    Ok(gather.answer)
 }
 
 /// DuckDB's error without the lines that quote the statement around the user's query (`LINE 1:
@@ -530,10 +678,11 @@ fn unwrapped(r: Refusal) -> Refusal {
     }
 }
 
-/// DuckDB on `path`, shut in, with the file as the view `data`: the only way Coxswain opens
-/// DuckDB for a query. Every setting is set before the view is made and locked after, so the
-/// user's SQL reads this file and nothing else, reaches no network, loads no extension, writes
-/// nothing to disk and cannot change any of that.
+/// DuckDB on `path`, shut in, with the file as the view `data` (a workbook's sheets as tables):
+/// the only way Coxswain opens DuckDB for a query. Every setting is set before the view is made
+/// and locked after, so the user's SQL reads this file and nothing else (a workbook: nothing at
+/// all, its cells are in memory), reaches no network, loads no extension, writes nothing to disk
+/// and cannot change any of that.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4));
@@ -546,19 +695,264 @@ fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
     ])?;
     let file = literal(&path.to_string_lossy());
     let read = match format {
-        Format::Parquet => format!("read_parquet({file})"),
-        Format::Csv => format!("read_csv({file})"),
+        Format::Parquet => Some(format!("read_parquet({file})")),
+        Format::Csv => Some(format!("read_csv({file})")),
+        Format::Workbook { .. } | Format::Sqlite => None,
     };
-    for s in [
-        "SET temp_directory = ''".to_string(),
-        format!("SET allowed_paths = [{file}]"),
-        "SET enable_external_access = false".to_string(),
-        format!("CREATE VIEW {VIEW} AS SELECT * FROM {read}"),
-        "SET lock_configuration = true".to_string(),
-    ] {
+    // A workbook's cells are read by Coxswain, not DuckDB: DuckDB may open no file at all.
+    let allowed = if read.is_some() { format!("SET allowed_paths = [{file}]") } else { "SET allowed_paths = []".to_string() };
+    for s in ["SET temp_directory = ''".to_string(), allowed, "SET enable_external_access = false".to_string()] {
         db.exec(&s)?;
     }
+    match (read, format) {
+        (Some(read), _) => db.exec(&format!("CREATE VIEW {VIEW} AS SELECT * FROM {read}"))?,
+        (None, Format::Workbook { header }) => book::load(&db, path, header)?,
+        (None, _) => return Err("DuckDB reads no database".into()),
+    }
+    db.exec("SET lock_configuration = true")?;
     Ok(db)
+}
+
+/// A workbook's sheets as DuckDB tables, in the child.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+mod book {
+    use super::{VIEW, cell, duck::Db, ident};
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    /// The most columns of a sheet, as the preview shows them: past them a cell is left out.
+    const COLUMNS: usize = 4096;
+
+    /// The most places a workbook's tables may hold, its empty cells between full ones too (a row
+    /// of one cell in its last column holds as many as the sheet is wide): past them nothing runs.
+    /// Well inside what the child's memory holds.
+    pub(super) const PLACES: usize = 8 << 20;
+
+    /// The places added before the appender writes them to its table, so its buffer stays small.
+    const FLUSH: usize = 1 << 20;
+
+    /// What a value of a column looks like, read strictly: a type is given only when no value of
+    /// the column would change by it.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Kind {
+        /// Digits, a sign before them, no leading zero, within 64 bits.
+        Whole,
+        /// A number with a point or an exponent (or a whole one of the above).
+        Number,
+        /// `2026-03-14`, a real day.
+        Date,
+        /// `2026-03-14 10:30` or with seconds (and their fraction), `T` or a blank between.
+        Stamp,
+        /// `TRUE` or `FALSE`, case aside.
+        Bool,
+        Text,
+    }
+
+    fn kind(v: &str) -> Kind {
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        let unsigned = v.strip_prefix(['+', '-']).unwrap_or(v);
+        if digits(unsigned) {
+            // `02134` is a code, not a number; past 64 bits an id would lose its digits.
+            let leading = unsigned.len() > 1 && unsigned.starts_with('0');
+            return if !leading && v.parse::<i64>().is_ok() { Kind::Whole } else { Kind::Text };
+        }
+        if v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false") {
+            return Kind::Bool;
+        }
+        // A day before a number: `2026-03-14` is made of a number's characters too.
+        match date(v) {
+            Some("") => return Kind::Date,
+            Some(rest) if rest.starts_with([' ', 'T']) && time(&rest[1..]) => return Kind::Stamp,
+            Some(_) => return Kind::Text,
+            None => {}
+        }
+        if v.bytes().all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b)) && v.bytes().any(|b| b.is_ascii_digit()) {
+            let lead = unsigned.split(['.', 'e', 'E']).next().unwrap_or("");
+            let leading = lead.len() > 1 && lead.starts_with('0');
+            return if !leading && v.parse::<f64>().is_ok_and(f64::is_finite) { Kind::Number } else { Kind::Text };
+        }
+        Kind::Text
+    }
+
+    /// `YYYY-MM-DD` at the start, a day the calendar has: what follows it.
+    fn date(v: &str) -> Option<&str> {
+        let b = v.as_bytes();
+        if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
+            return None;
+        }
+        let num = |r: std::ops::Range<usize>| v.get(r).filter(|s| s.bytes().all(|c| c.is_ascii_digit()))?.parse::<u32>().ok();
+        let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+        let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        let days = match m {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if leap => 29,
+            2 => 28,
+            _ => return None,
+        };
+        (y >= 1 && (1..=days).contains(&d)).then(|| &v[10..])
+    }
+
+    /// `HH:MM`, `HH:MM:SS` or `HH:MM:SS.ffffff`, a time of day.
+    fn time(v: &str) -> bool {
+        let (hms, frac) = v.split_once('.').map_or((v, None), |(a, b)| (a, Some(b)));
+        let parts: Vec<&str> = hms.split(':').collect();
+        let two = |s: &str, most: u32| s.len() == 2 && s.bytes().all(|c| c.is_ascii_digit()) && s.parse::<u32>().is_ok_and(|n| n <= most);
+        let ok = match parts.as_slice() {
+            [h, m] => frac.is_none() && two(h, 23) && two(m, 59),
+            [h, m, s] => two(h, 23) && two(m, 59) && two(s, 59),
+            _ => false,
+        };
+        ok && frac.is_none_or(|f| (1..=6).contains(&f.len()) && f.bytes().all(|c| c.is_ascii_digit()))
+    }
+
+    /// The type a column of these kinds takes, the first that every value fits: else text.
+    fn column_type(kinds: &[Kind]) -> &'static str {
+        let all = |ok: &[Kind]| !kinds.is_empty() && kinds.iter().all(|k| ok.contains(k));
+        if all(&[Kind::Whole]) {
+            "BIGINT"
+        } else if all(&[Kind::Whole, Kind::Number]) {
+            "DOUBLE"
+        } else if all(&[Kind::Date]) {
+            "DATE"
+        } else if all(&[Kind::Date, Kind::Stamp]) {
+            "TIMESTAMP"
+        } else if all(&[Kind::Bool]) {
+            "BOOLEAN"
+        } else {
+            "VARCHAR"
+        }
+    }
+
+    /// Each sheet of the workbook at `path` as a table named as the sheet (`sheetN` when it has
+    /// no name, the N its place from 1), read by Coxswain's own reader (`extract::sheet::grid`,
+    /// held to its bounds); the first sheet also the view `data`, unless a sheet has that name.
+    /// With `header`, a sheet's first row names its columns (one with none keeps its letter);
+    /// without, the columns are A, B, C. Each column takes the type all its values fit
+    /// ([`column_type`], read strictly), and the appender casts the text into it.
+    pub(super) fn load(db: &Db, path: &Path, header: bool) -> Result<(), String> {
+        let grid = crate::extract::sheet::grid(path).ok_or_else(|| crate::t!("sql.not_a_workbook"))?;
+        let mut names: Vec<String> = vec![];
+        let mut places = 0usize;
+        for (i, mut sheet) in grid.sheets.into_iter().enumerate() {
+            // As a cell shows it: no control character (a NUL would end the name in C).
+            let name = cell(&sheet.name);
+            let name = if name.trim().is_empty() { format!("sheet{}", i + 1) } else { name };
+            // DuckDB's names are the same in any case: a second sheet of one name is left out.
+            if names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+                continue;
+            }
+            sheet.cells.retain(|c| (c.1 as usize) < COLUMNS);
+            sheet.cells.sort_unstable_by_key(|c| (c.0, c.1));
+            let width = sheet.cells.iter().map(|c| c.1 as usize + 1).max().unwrap_or(1);
+            let mut columns: Vec<String> = (0..width as u32).map(letters).collect();
+            let from = u32::from(header);
+            if header {
+                for (_, c, text) in sheet.cells.iter().take_while(|c| c.0 == 0) {
+                    if !text.trim().is_empty() {
+                        columns[*c as usize] = cell(text);
+                    }
+                }
+            }
+            unique(&mut columns);
+            let body: Vec<&(u32, u32, String)> = sheet.cells.iter().filter(|c| c.0 >= from).collect();
+            // An empty row is left out: only the rows that hold a cell take room.
+            let rows = body.chunk_by(|a, b| a.0 == b.0).count();
+            places = places.saturating_add(rows.saturating_mul(width));
+            if places > PLACES {
+                return Err(crate::t!("sql.book_too_large", "cells" => PLACES));
+            }
+            let mut kinds: Vec<Vec<Kind>> = vec![vec![]; width];
+            for (_, c, text) in &body {
+                kinds[*c as usize].push(kind(text.trim()));
+            }
+            let types: Vec<&str> = kinds.iter().map(|k| column_type(k)).collect();
+            let list: Vec<String> = columns.iter().zip(&types).map(|(c, t)| format!("{} {t}", ident(c))).collect();
+            db.exec(&format!("CREATE TABLE {} ({})", ident(&name), list.join(", ")))?;
+            let mut app = db.appender(&name)?;
+            let mut row = vec![None::<&str>; width];
+            let mut since = 0;
+            for one in body.chunk_by(|a, b| a.0 == b.0) {
+                row.iter_mut().for_each(|c| *c = None);
+                for (_, c, text) in one {
+                    let c = *c as usize;
+                    // A typed value goes in without the blanks around it, which its type would refuse.
+                    row[c] = Some(if types[c] == "VARCHAR" { text.as_str() } else { text.trim() });
+                }
+                app.row(&row)?;
+                since += width;
+                if since >= FLUSH {
+                    app.flush()?;
+                    since = 0;
+                }
+            }
+            app.close()?;
+            names.push(name);
+        }
+        match names.first() {
+            Some(first) if !names.iter().any(|n| n.eq_ignore_ascii_case(VIEW)) => db.exec(&format!("CREATE VIEW {VIEW} AS SELECT * FROM {}", ident(first))),
+            _ => Ok(()),
+        }
+    }
+
+    /// A spreadsheet's name of column `n` (from 0): A, B, … Z, AA.
+    fn letters(n: u32) -> String {
+        let (mut n, mut out) = (n + 1, vec![]);
+        while n > 0 {
+            n -= 1;
+            out.push(b'A' + (n % 26) as u8);
+            n /= 26;
+        }
+        out.reverse();
+        String::from_utf8(out).unwrap_or_default()
+    }
+
+    /// Column names made apart, case aside, as DuckDB tells them: a second `x` is `x_2`.
+    fn unique(columns: &mut [String]) {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut next: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for c in columns.iter_mut() {
+            let base = c.to_lowercase();
+            if seen.insert(base.clone()) {
+                continue;
+            }
+            let n = next.entry(base).or_insert(1);
+            let name = loop {
+                *n += 1;
+                let name = format!("{c}_{n}");
+                if seen.insert(name.to_lowercase()) {
+                    break name;
+                }
+            };
+            *c = name;
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn values_are_typed_strictly() {
+        let t = |vals: &[&str]| column_type(&vals.iter().map(|v| kind(v)).collect::<Vec<_>>());
+        assert_eq!(t(&["3", "-4"]), "BIGINT");
+        assert_eq!(t(&["3", "4.5", "1e3"]), "DOUBLE");
+        assert_eq!(t(&["02134", "7"]), "VARCHAR", "a leading zero is a code");
+        assert_eq!(t(&["123456789012345678901", "1"]), "VARCHAR", "past 64 bits an id keeps its digits");
+        assert_eq!(t(&["2026-03-14", "2024-02-29"]), "DATE");
+        assert_eq!(t(&["2026-02-29"]), "VARCHAR", "no such day");
+        assert_eq!(t(&["2026-03-14 10:30:00", "2026-03-15"]), "TIMESTAMP", "a time is kept");
+        assert_eq!(t(&["2026-03-14T23:59", "2026-03-14 10:30:00.25"]), "TIMESTAMP");
+        assert_eq!(t(&["2026-03-14 24:00"]), "VARCHAR");
+        assert_eq!(t(&["TRUE", "false"]), "BOOLEAN");
+        assert_eq!(t(&["yes", "no"]), "VARCHAR");
+        assert_eq!(t(&["inf"]), "VARCHAR");
+        assert_eq!(t(&["12.5%"]), "VARCHAR");
+        assert_eq!(t(&[]), "VARCHAR");
+        let mut names: Vec<String> = ["a", "A", "a", "a_2"].map(String::from).to_vec();
+        unique(&mut names);
+        assert_eq!(names, ["a", "A_2", "a_3", "a_2_2"]);
+        let mut many = vec!["x".to_string(); 4096];
+        unique(&mut many);
+        assert_eq!((many[1].as_str(), many[4095].as_str()), ("x_2", "x_4096"));
+    }
 }
 
 /// DuckDB through its C API (`libduckdb-sys`): a database in memory and its one connection, a
@@ -641,6 +1035,19 @@ mod duck {
             }
         }
 
+        /// An appender to the table `name` in the main schema, which adds rows of text.
+        pub(super) fn appender(&self, name: &str) -> Result<Appender<'_>, String> {
+            let table = c(name)?;
+            let mut a: ffi::duckdb_appender = null_mut();
+            // SAFETY: the appender made here is destroyed once, by Appender's Drop (even when
+            // making it failed, as DuckDB asks).
+            unsafe {
+                let ok = ffi::duckdb_appender_create(self.conn, null(), table.as_ptr(), &mut a) == ffi::DuckDBSuccess;
+                let app = Appender { a, _db: std::marker::PhantomData };
+                if ok { Ok(app) } else { Err(app.error()) }
+            }
+        }
+
         /// `sql` prepared, when DuckDB's parser finds exactly one statement in it. Preparing
         /// runs nothing.
         pub(super) fn prepare_one(&self, sql: &str) -> Result<Prepared<'_>, Refusal> {
@@ -674,6 +1081,68 @@ mod duck {
             unsafe {
                 ffi::duckdb_disconnect(&mut self.conn);
                 ffi::duckdb_close(&mut self.db);
+            }
+        }
+    }
+
+    /// Rows added to a table of text columns, which it cannot outlive.
+    pub(super) struct Appender<'a> {
+        a: ffi::duckdb_appender,
+        _db: std::marker::PhantomData<&'a Db>,
+    }
+
+    impl Appender<'_> {
+        fn error(&self) -> String {
+            // SAFETY: the appender's error lives as long as the appender, and is copied here.
+            let e = unsafe { text(ffi::duckdb_appender_error(self.a)) };
+            if e.is_empty() { "DuckDB could not add the rows".into() } else { e }
+        }
+
+        /// One row: a value a column, as text, or NULL.
+        pub(super) fn row(&mut self, cells: &[Option<&str>]) -> Result<(), String> {
+            // SAFETY: an appender made without error; each text is given with its length, and
+            // DuckDB copies it.
+            unsafe {
+                for v in cells {
+                    let ok = match v {
+                        Some(t) => ffi::duckdb_append_varchar_length(self.a, t.as_ptr().cast(), t.len() as ffi::idx_t),
+                        None => ffi::duckdb_append_null(self.a),
+                    };
+                    if ok != ffi::DuckDBSuccess {
+                        return Err(self.error());
+                    }
+                }
+                if ffi::duckdb_appender_end_row(self.a) != ffi::DuckDBSuccess {
+                    return Err(self.error());
+                }
+            }
+            Ok(())
+        }
+
+        /// The rows added so far, written to the table.
+        pub(super) fn flush(&mut self) -> Result<(), String> {
+            // SAFETY: an appender made without error.
+            if unsafe { ffi::duckdb_appender_flush(self.a) } != ffi::DuckDBSuccess {
+                return Err(self.error());
+            }
+            Ok(())
+        }
+
+        /// The rows added, written to the table.
+        pub(super) fn close(self) -> Result<(), String> {
+            // SAFETY: an appender made without error; Drop then destroys it.
+            if unsafe { ffi::duckdb_appender_close(self.a) } != ffi::DuckDBSuccess {
+                return Err(self.error());
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for Appender<'_> {
+        fn drop(&mut self) {
+            // SAFETY: made by `Db::appender`, destroyed only here.
+            unsafe {
+                ffi::duckdb_appender_destroy(&mut self.a);
             }
         }
     }
