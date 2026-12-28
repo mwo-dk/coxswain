@@ -259,6 +259,7 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
+          sync: "no" # nothing to copy, and rsync mode runs `pkg_add rsync` from mirrors we do not choose
           envs: TAG
           run: |
             set -e

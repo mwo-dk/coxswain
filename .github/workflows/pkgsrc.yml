@@ -39,8 +39,9 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
+          sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
           prepare: |
-            /usr/sbin/pkg_add pkgin || true
+            sh packaging/netbsd/get-pkgin.sh || exit 1
             pkgin -y install rust digest
           run: |
             set -e

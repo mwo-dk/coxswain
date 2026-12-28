@@ -89,7 +89,7 @@ jobs:
           mem: 12288
           custom-shell-name: vmsh
           prepare: |
-            /usr/sbin/pkg_add pkgin || true
+            sh packaging/netbsd/get-pkgin.sh || exit 1
             # The image has no X: the base system's X sets (libraries, headers and .pc files, Xvfb and its fonts),
             # checked against the release's SHA512, before pkgsrc's GTK and WebKitGTK, which link to them.
             sh packaging/pkg-retry.sh sh -c 'u=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-$(uname -r)/amd64/binary/sets && cd /var/tmp && ftp -V -o SHA512 "$u/SHA512" && for s in xbase xcomp xfont xserver; do ftp -V -o $s.tar.xz "$u/$s.tar.xz" &&
