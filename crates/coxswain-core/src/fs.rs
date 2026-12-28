@@ -1516,6 +1516,10 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
         let out = new.open(tmp)?;
+        #[cfg(target_vendor = "apple")]
+        if moving {
+            clear_inherited(&from, &out);
+        }
         // The data and, as the system's own copy does, extended attributes and ACLs. Not
         // `COPYFILE_STAT`: it would give root's copy the original's owner and copy flags such as
         // locked; the date and mode are set below, as for a large file.
@@ -1600,6 +1604,10 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool) -> io
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
     let mut out = new.open(&tmp)?;
+    #[cfg(target_vendor = "apple")]
+    if moving {
+        clear_inherited(&from, &out);
+    }
     let r = (|| {
         let mut buf = vec![0u8; 1 << 20];
         loop {
@@ -1963,6 +1971,10 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
             .ok()
             .filter(|f| f.metadata().is_ok_and(|n| (n.dev(), n.ino()) == (meta.dev(), meta.ino())))
     };
+    #[cfg(target_vendor = "apple")]
+    if let (Some(from), Ok((onto, _))) = (&from, made.open()) {
+        clear_inherited(from, &onto);
+    }
     log.made.push(to.to_path_buf());
     let mark = log.done.len();
     let filled = fs::read_dir(src)
@@ -2133,12 +2145,6 @@ fn keep_on(meta: &fs::Metadata, from: Option<&fs::File>, onto: Onto) -> Cut {
         // rights at once: only once the group came over.
         let acl_came = !refused.list.contains(&meta.dev()) && give_attributes(refused, meta, &copy, from, f, grouped);
         let has_acl = has_acl(from);
-        // What the folder it was made in gave it, which the original's ACL replaces (`acl_last`)
-        // and which could open it until then.
-        #[cfg(target_vendor = "apple")]
-        if has_acl {
-            let _ = MacAcl::clear(f);
-        }
         if has_acl && !acl_came {
             Cut::ToOwner
         } else if !grouped {
@@ -2206,6 +2212,16 @@ fn acl_last(onto: &fs::File, mode: u32, gid: u32, set: impl FnOnce(&fs::File) ->
     let now = onto.metadata()?;
     let bits = cut_mode(mode & 0o777, if now.gid() == gid { Cut::Nothing } else { Cut::Group });
     onto.set_permissions(fs::Permissions::from_mode(now.mode() & 0o7000 | bits))
+}
+
+/// What the folder a move's copy `onto` was made in gave it (entries it inherits) taken away while
+/// it is empty, when its original has an ACL, which replaces that in the end (`acl_last`) and may
+/// keep out a user those entries let in.
+#[cfg(target_vendor = "apple")]
+fn clear_inherited(from: &fs::File, onto: &fs::File) {
+    if has_acl(from) {
+        let _ = MacAcl::clear(onto);
+    }
 }
 
 /// The copy `id` a move made at `to`, opened: only while that very file stands there.
