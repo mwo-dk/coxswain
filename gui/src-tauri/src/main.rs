@@ -4000,7 +4000,7 @@ mod tests {
         "attrs_progress", "attrs_stop", "pull_stop", "searchable_progress", "searchable_stop", "media_progress", "media_stop", "export_progress", "export_stop",
         "ebook_progress", "ebook_stop", "sync_progress", "sync_stop", "manual_translate_stop", "git_lines_cancel", "ask_stop", "job_progress", "job_stop", "dupes_progress",
         "dupes_cancel", "space_progress", "space_cancel", "remote_progress", "remote_stop", "replace_progress", "replace_stop", "viruses_progress", "viruses_stop",
-        "work_progress", "work_stop", "page_scripts_running",
+        "work_progress", "work_stop", "page_scripts_running", "run_stop",
         // The open compare and folder compare, held in memory.
         "compare_close", "compare_state", "compare_undo", "folders_close", "folders_diff_only", "folders_state",
         // Words, settings and texts built in or already loaded.
