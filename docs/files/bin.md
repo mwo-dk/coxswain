@@ -198,7 +198,7 @@ uses: mount it with those options, and its bin is listed again.
 
 #### Why is a network share's bin not listed?
 
-Its server did not answer in time. On FreeBSD, the other BSDs and Linux the bins on disks that
+Its server did not answer in time. On FreeBSD, the other BSDs, illumos and Linux the bins on disks that
 answer from another machine (NFS, SMB, and FUSE disks such as sshfs or rclone) are looked at
 on a thread of their own, for at most 2 seconds; a share whose server is gone would otherwise
 hang the listing, and with it the terminal app. One that has not answered by then is left out,
@@ -207,10 +207,10 @@ desktop app: *Settings → What's new*), once each time it stops answering; the 
 a restore, delete for good or Empty names it too. Nothing in it is deleted or changed. That look goes on
 by itself and no other is started on that share until it ends, so later listings do not wait
 again; once the server answers, the next listing shows the share's bin again. A file deleted
-on that share meanwhile goes to the home bin. A share that answers, only slowly, is listed with
+on that share meanwhile goes to the home bin (on illumos, as from any disk but the home
+folder's, Coxswain asks to delete it for good). A share that answers, only slowly, is listed with
 what its last look found while the next one runs. A disk mounted inside a share is looked at
-the same way, as it is reached through it. On illumos the disks' bins are not looked at this
-way yet.
+the same way, as it is reached through it.
 
 Restore, delete for good and Empty act on the bins their question counted, so Empty never
 deletes from a share that came back after you were asked, and an undo puts back only out of
