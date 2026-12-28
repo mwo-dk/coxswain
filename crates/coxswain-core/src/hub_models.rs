@@ -41,6 +41,11 @@ const PROMPTS: &str = "config_sentence_transformers.json";
 const MOST_SMALL: u64 = 1 << 20;
 const MOST_TOKENIZER: u64 = 64 << 20;
 const MOST_SAFETENSORS_HEADER: u64 = 16 << 20;
+/// The fewest positions a model for search by meaning can have.
+const MOST_POSITIONS_LEAST: usize = 8;
+/// How many times the weights' header is read before it is refused: once, then once more at
+/// the length it says (and a third time should it say another length).
+const HEADER_READS: usize = 3;
 
 /// How a model's token vectors become the passage's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,7 +231,7 @@ fn head(hub: &str, repo: &str, revision: &str, file: &str, most: u64) -> Result<
 /// A small file of the repository: all of it, or none when it is longer than `most`.
 fn small(hub: &str, repo: &str, revision: &str, f: &HubFile, most: u64) -> Result<Vec<u8>, String> {
     if f.size > most {
-        return Err(format!("{} is {} bytes", f.name, f.size));
+        return Err(t!("models.why_value", "name" => f.name.as_str(), "value" => crate::settings::human(f.size)));
     }
     head(hub, repo, revision, &f.name, f.size.max(1))
 }
@@ -253,12 +258,12 @@ fn extras(hub: &str, repo: &str, revision: &str, files: &[HubFile]) -> Result<Ex
         // other would change the vectors, which would then not be the model's.
         let m = json(f)?;
         if m.as_array().is_some_and(|a| a.len() > 16) {
-            return Err(refused(MODULES, "more than 16 modules"));
+            return Err(refused(MODULES, t!("models.why_value", "name" => "modules", "value" => m.as_array().map_or(0, Vec::len))));
         }
         for module in m.as_array().into_iter().flatten() {
             let kind = module["type"].as_str().unwrap_or_default().rsplit('.').next().unwrap_or_default();
             if !["Transformer", "Pooling", "Normalize"].contains(&kind) {
-                return Err(refused(MODULES, format!("a {kind} layer, which Coxswain does not run")));
+                return Err(refused(MODULES, t!("models.why_layer", "kind" => kind)));
             }
         }
     }
@@ -272,7 +277,7 @@ fn extras(hub: &str, repo: &str, revision: &str, files: &[HubFile]) -> Result<Ex
             match (cls, mean, other) {
                 (true, false, false) => Pooling::Cls,
                 (false, true, false) => Pooling::Mean,
-                _ => return Err(refused(POOLING, "it pools another way than the mean or the first token")),
+                _ => return Err(refused(POOLING, t!("models.why_pooling"))),
             }
         }
     };
@@ -352,15 +357,33 @@ pub(crate) fn safetensors_values(head: &[u8], file_len: u64) -> Result<(u64, Vec
     Ok((values, words))
 }
 
+/// Reads a safetensors file's header through `read` (the first `n` bytes of it) within bounds:
+/// a megabyte, then the length it says, a few times at most.
+fn weights_header(size: u64, mut read: impl FnMut(u64) -> Result<Vec<u8>, String>) -> Result<(u64, Vec<usize>), String> {
+    let mut want = MOST_SMALL.min(size);
+    for _ in 0..HEADER_READS {
+        let bytes = read(want)?;
+        let n = bytes.get(..8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap_or_default()));
+        if n.saturating_add(8) > want && n <= MOST_SAFETENSORS_HEADER && want < size {
+            want = (n + 8).min(size);
+            continue;
+        }
+        return safetensors_values(&bytes, size).map_err(|e| refused(WEIGHTS, e));
+    }
+    Err(refused(WEIGHTS, t!("models.why_unreadable")))
+}
+
 /// The sizes of a BERT model's `config.json` that candle builds it from, in sane ranges.
 fn bert_sane(c: &candle_transformers::models::bert::Config) -> Result<(), String> {
-    let range = |name: &str, v: usize, most: usize| if v == 0 || v > most { Err(format!("{name} is {v}")) } else { Ok(()) };
+    let range_from = |name: &str, v: usize, least: usize, most: usize| if v < least || v > most { Err(t!("models.why_value", "name" => name, "value" => v)) } else { Ok(()) };
+    let range = |name: &str, v: usize, most: usize| range_from(name, v, 1, most);
     range("hidden_size", c.hidden_size, 4096)?;
     range("num_hidden_layers", c.num_hidden_layers, 64)?;
     range("num_attention_heads", c.num_attention_heads, 64)?;
     range("intermediate_size", c.intermediate_size, 16384)?;
     range("vocab_size", c.vocab_size, 1 << 20)?;
-    range("max_position_embeddings", c.max_position_embeddings, 8192)?;
+    // Fewer than eight positions is no model that reads a passage.
+    range_from("max_position_embeddings", c.max_position_embeddings, MOST_POSITIONS_LEAST, 8192)?;
     range("type_vocab_size", c.type_vocab_size, 16)?;
     if c.hidden_size % c.num_attention_heads != 0 {
         return Err("hidden_size is not a whole number of heads".into());
@@ -395,39 +418,22 @@ pub(crate) fn prefixes_of(model: &str) -> (&'static str, &'static str) {
 /// Checks a model for search by meaning in `repo` at `revision` against its listing, and reads
 /// what it says: nothing of it is trusted before. The record it would have, without hashes
 /// (`files` are filled in by the download), and the files to fetch.
-pub(crate) fn check_embedding(hub: &str, repo: &str, revision: &str, files: &[HubFile]) -> Result<(Record, Vec<HubFile>), String> {
-    let get = |n: &str| files.iter().find(|f| f.name == n).cloned().ok_or_else(|| refused(repo, format!("it has no {n}")));
+pub(crate) fn check_embedding(hub: &str, repo: &str, revision: &str, files: &[HubFile]) -> Result<Checked, String> {
+    let get = |n: &str| files.iter().find(|f| f.name == n).cloned().ok_or_else(|| refused(repo, t!("models.why_no_file", "file" => n)));
     let (config, tokenizer, weights) = (get(CONFIG)?, get(TOKENIZER)?, get(WEIGHTS)?);
     if tokenizer.size == 0 || tokenizer.size > MOST_TOKENIZER {
-        return Err(refused(TOKENIZER, format!("{} bytes", tokenizer.size)));
+        return Err(refused(TOKENIZER, t!("models.why_value", "name" => TOKENIZER, "value" => crate::settings::human(tokenizer.size))));
     }
     // Weights are in LFS, which lists their SHA-256: without one there is nothing to check them by.
     if weights.sha256.is_none() || weights.size < 16 {
         return Err(t!("models.not_expected", "file" => WEIGHTS));
     }
     let text = small(hub, repo, revision, &config, MOST_SMALL).map_err(|e| refused(CONFIG, e))?;
-    let c: candle_transformers::models::bert::Config = serde_json::from_slice(&text).map_err(|e| refused(CONFIG, e))?;
-    // Only BERT: another family (RoBERTa's positions start after the padding) would give vectors
-    // that are not the model's.
-    if c.model_type.as_deref() != Some("bert") {
-        return Err(refused(CONFIG, format!("model_type is {}, Coxswain runs bert", c.model_type.as_deref().unwrap_or("not set"))));
-    }
-    bert_sane(&c).map_err(|e| refused(CONFIG, e))?;
+    let c = bert_config(&text)?;
     let extras = extras(hub, repo, revision, files)?;
     // The weights' header: a megabyte, then what it says it needs.
-    let mut want = MOST_SMALL.min(weights.size);
-    let (values, words) = loop {
-        let bytes = head(hub, repo, revision, WEIGHTS, want)?;
-        let n = bytes.get(..8).map_or(0, |b| u64::from_le_bytes(b.try_into().unwrap_or_default()));
-        if n.saturating_add(8) > want && n <= MOST_SAFETENSORS_HEADER && want < weights.size {
-            want = (n + 8).min(weights.size);
-            continue;
-        }
-        break safetensors_values(&bytes, weights.size).map_err(|e| refused(WEIGHTS, e))?;
-    };
-    if words != [c.vocab_size, c.hidden_size] {
-        return Err(refused(WEIGHTS, format!("its word embeddings are {words:?}, config.json says [{}, {}]", c.vocab_size, c.hidden_size)));
-    }
+    let (values, words) = weights_header(weights.size, |want| head(hub, repo, revision, WEIGHTS, want))?;
+    words_match(&words, &c)?;
     let tokens = c.max_position_embeddings.min(512);
     let memory = bert_memory(values, &c, tokens, tokenizer.size);
     if !chat_hub::fits_memory(memory, 0, crate::setup::ram_gb()) {
@@ -442,7 +448,66 @@ pub(crate) fn check_embedding(hub: &str, repo: &str, revision: &str, files: &[Hu
     // the record says what they were.
     let mut wanted = vec![weights, tokenizer, config];
     wanted.dedup_by(|a, b| a.name == b.name);
-    Ok((record, wanted))
+    Ok(Checked { record, wanted, config: text })
+}
+
+/// What `check_embedding` made of a repository: the record, the files to fetch, and the bytes of
+/// `config.json` it read, which the kept file must be.
+pub(crate) struct Checked {
+    pub record: Record,
+    pub wanted: Vec<HubFile>,
+    pub config: Vec<u8>,
+}
+
+/// A BERT model's `config.json`, as candle reads it, refused when it is another family or its
+/// sizes are outside any real model.
+fn bert_config(text: &[u8]) -> Result<candle_transformers::models::bert::Config, String> {
+    let c: candle_transformers::models::bert::Config = serde_json::from_slice(text).map_err(|e| refused(CONFIG, e))?;
+    // Only BERT: another family (RoBERTa's positions start after the padding) would give vectors
+    // that are not the model's.
+    if c.model_type.as_deref() != Some("bert") {
+        return Err(refused(CONFIG, match c.model_type.as_deref() {
+            Some(other) => t!("models.why_family", "found" => other),
+            None => t!("models.why_family_unset"),
+        }));
+    }
+    bert_sane(&c).map_err(|e| refused(CONFIG, e))?;
+    Ok(c)
+}
+
+/// The word embeddings the weights say, against what `config.json` says.
+fn words_match(words: &[usize], c: &candle_transformers::models::bert::Config) -> Result<(), String> {
+    if words != [c.vocab_size, c.hidden_size] {
+        return Err(refused(WEIGHTS, t!("models.why_words", "words" => format!("{words:?}"), "vocab" => c.vocab_size, "hidden" => c.hidden_size)));
+    }
+    Ok(())
+}
+
+/// The first `n` bytes of a file kept on the disk.
+fn head_of(path: &Path, n: u64) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(n).read_to_end(&mut out)).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// The checks of before the download, made again on the files that were kept: `config.json` is
+/// the bytes that were checked, and the weights' header says what the config does.
+fn verify_embedding(dir: &Path, config: &[u8]) -> Result<(), String> {
+    let kept = std::fs::read(dir.join(CONFIG)).map_err(|e| refused(CONFIG, e))?;
+    if kept != config {
+        return Err(refused(CONFIG, t!("models.why_changed")));
+    }
+    let c = bert_config(&kept)?;
+    let weights = dir.join(WEIGHTS);
+    let size = std::fs::metadata(&weights).map_err(|e| refused(WEIGHTS, e))?.len();
+    let (_, words) = weights_header(size, |n| head_of(&weights, n).map_err(|e| refused(WEIGHTS, e)))?;
+    words_match(&words, &c)
+}
+
+/// A Whisper file kept on the disk has the header that was checked.
+fn verify_whisper(dir: &Path, file: &str) -> Result<(), String> {
+    let bytes = head_of(&dir.join(file), 48).map_err(|e| refused(file, e))?;
+    caught_header(&bytes).map(|_| ()).map_err(|e| refused(file, e))
 }
 
 /// The settings' name (`owner/repository@revision`) of the model for search by meaning the user
@@ -453,7 +518,7 @@ pub fn embedding_key(input: &str, p: &Progress) -> Result<String, String> {
     let have = crate::models::folder().and_then(|m| embedding_in(&m, &n));
     let r = match (have, &n.revision) {
         (Some((_, r)), _) => r,
-        (None, Some(_)) => return Err(refused(input, "that revision is not downloaded; name the repository alone to download its newest")),
+        (None, Some(_)) => return Err(refused(input, t!("models.why_not_downloaded"))),
         (None, None) => download_embedding(&n.repo, false, p).map_err(|e| e.to_string())?.1,
     };
     Ok(format!("{}@{}", r.repo, r.short()))
@@ -486,7 +551,7 @@ pub(crate) struct Hparams {
 pub(crate) fn whisper_header(head: &[u8]) -> Result<Hparams, String> {
     let num = |i: usize| head.get(4 * i..4 * i + 4).map(|b| i32::from_le_bytes(b.try_into().unwrap_or_default())).ok_or("it ends within its header");
     if head.get(..4) != Some(&0x6767_6d6cu32.to_le_bytes()) {
-        return Err("it is not a whisper.cpp ggml file".into());
+        return Err(t!("models.why_not_ggml"));
     }
     let (vocab, a_ctx, a_state, a_head, a_layer, t_ctx, t_state, t_head, t_layer, mels, ftype) = (num(1)?, num(2)?, num(3)?, num(4)?, num(5)?, num(6)?, num(7)?, num(8)?, num(9)?, num(10)?, num(11)?);
     let within = |name: &str, v: i32, most: i32| if (1..=most).contains(&v) { Ok(()) } else { Err(format!("{name} is {v}")) };
@@ -542,7 +607,7 @@ pub(crate) fn check_whisper(hub: &str, repo: &str, revision: &str, file: &HubFil
 }
 
 fn caught_header(bytes: &[u8]) -> Result<Hparams, String> {
-    chat_hub::caught(|| whisper_header(bytes)).unwrap_or_else(|| Err("its header could not be read".into()))
+    chat_hub::caught(|| whisper_header(bytes)).unwrap_or_else(|| Err(t!("models.why_unreadable")))
 }
 
 // ---------------------------------------------------------------- downloading
@@ -554,10 +619,19 @@ fn now() -> u64 {
 /// Fetches `wanted` of `repo` at `revision` into `models`'s folder `prefix` + eight characters,
 /// each checked against its listed length and SHA-256, and writes the record last, by a
 /// rename: a folder without it is an unfinished download.
-fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted: &[HubFile], p: &Progress) -> io::Result<(PathBuf, Record)> {
+fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted: &[HubFile], verify: &dyn Fn(&Path) -> Result<(), String>, p: &Progress) -> io::Result<(PathBuf, Record)> {
     let dir = models.join(format!("{prefix}{}", record.short()));
     let pins: Vec<Pinned> = wanted.iter().map(|f| Pinned { repo: &record.repo, revision: &record.revision, name: &f.name, sha: f.sha256.as_deref(), len: f.size }).collect();
     let shas = crate::meaning::fetch_from(hub, &dir, &pins, p)?;
+    // The checks of before the download, on the files kept: a stranger's server may send
+    // other bytes the second time, and files left by an earlier try are not trusted.
+    if let Err(why) = verify(&dir) {
+        // A folder without a record is an unfinished download: nothing of anyone's is lost.
+        if whole(&dir).is_none() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        return Err(io::Error::other(why));
+    }
     record.files = wanted.iter().zip(shas).map(|(f, sha256)| Fetched { repo: record.repo.clone(), revision: record.revision.clone(), name: f.name.clone(), sha256, len: f.size }).collect();
     record.downloaded = now();
     let part = dir.join(format!("{RECORD}.part"));
@@ -566,12 +640,17 @@ fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted
     Ok((dir, record))
 }
 
-/// The files of the first revision of `repo` on the Hub: its listing.
-fn newest(hub: &str, repo: &str) -> io::Result<(String, Vec<HubFile>)> {
+/// The files of the first revision of `repo` on the Hub: its listing, and the name the Hub
+/// spells the repository with (a name typed in other case is that one).
+fn newest_as(hub: &str, repo: &str) -> io::Result<(String, String, Vec<HubFile>)> {
     if !chat_hub::valid_repo(repo) {
         return Err(io::Error::other(t!("models.hub_bad_name", "name" => repo, "want" => "owner/repository")));
     }
-    chat_hub::listing(hub, repo).map_err(io::Error::other)
+    chat_hub::listing_as(hub, repo).map_err(io::Error::other)
+}
+
+fn newest(hub: &str, repo: &str) -> io::Result<(String, Vec<HubFile>)> {
+    newest_as(hub, repo).map(|(_, sha, files)| (sha, files))
 }
 
 /// Download the model for search by meaning `repo` into the built-in models' folder: its newest
@@ -594,7 +673,7 @@ pub fn download_embedding_at(repo: &str, revision: &str, p: &Progress) -> io::Re
     let hub = crate::meaning::hub();
     let (newest_revision, _) = newest(&hub, repo)?;
     if !newest_revision.to_lowercase().starts_with(&revision.to_lowercase()) {
-        return Err(io::Error::other(t!("models.hub_refused", "file" => format!("{repo}@{revision}"), "why" => format!("that revision is gone from this computer and the Hub's newest is {}: choose the model again in Settings; its vectors are made again", &newest_revision[..8.min(newest_revision.len())]))));
+        return Err(io::Error::other(refused(&format!("{repo}@{revision}"), t!("models.why_gone", "newest" => &newest_revision[..8.min(newest_revision.len())]))));
     }
     download_embedding_from(&hub, &models, repo, false, p)
 }
@@ -604,14 +683,44 @@ pub(crate) fn download_embedding_from(hub: &str, models: &Path, repo: &str, newe
     if let Some(first) = have.first().filter(|_| !newer) {
         return Ok(first.clone());
     }
-    let (revision, files) = newest(hub, repo)?;
+    let (repo, revision, files) = newest_as(hub, repo)?;
+    let repo = repo.as_str();
+    // The Hub spells the name another way than it was typed: what is there under that name counts.
+    let have = if have.is_empty() { embeddings_of(models, repo) } else { have };
+    if let Some(first) = have.first().filter(|_| !newer) {
+        return Ok(first.clone());
+    }
     // The same weights as a download there: nothing to download.
     let weights = files.iter().find(|f| f.name == WEIGHTS);
     if let Some(same) = have.iter().find(|(_, r)| r.revision == revision || weights.is_some_and(|w| w.sha256.as_deref() == Some(r.weights().sha256.as_str()) && r.files.iter().all(|f| files.iter().any(|g| g.name == f.name && g.size == f.len)))) {
         return Ok(same.clone());
     }
-    let (record, wanted) = check_embedding(hub, repo, &revision, &files).map_err(io::Error::other)?;
-    fetch_into(hub, models, &embed_prefix(repo), record, &wanted, p)
+    let Checked { record, wanted, config } = check_embedding(hub, repo, &revision, &files).map_err(io::Error::other)?;
+    fetch_into(hub, models, &embed_prefix(repo), record, &wanted, &|dir| verify_embedding(dir, &config), p)
+}
+
+/// What downloading the model for search by meaning `input` names takes, said for the user to
+/// agree to first, or None when it is downloaded already. The repository is listed and checked
+/// as the download does, so a model that is refused is refused here, before anything is fetched.
+pub fn embedding_download_notice(input: &str) -> Result<Option<String>, String> {
+    embedding_notice_from(&crate::meaning::hub(), crate::models::folder().as_deref(), input)
+}
+
+pub(crate) fn embedding_notice_from(hub: &str, models: Option<&Path>, input: &str) -> Result<Option<String>, String> {
+    let n = Embedding::parse(input)?;
+    if models.and_then(|m| embedding_in(m, &n)).is_some() {
+        return Ok(None);
+    }
+    if n.revision.is_some() {
+        return Err(refused(input, t!("models.why_not_downloaded")));
+    }
+    let (repo, revision, files) = newest_as(hub, &n.repo).map_err(|e| e.to_string())?;
+    if models.is_some_and(|m| !embeddings_of(m, &repo).is_empty()) {
+        return Ok(None);
+    }
+    let Checked { wanted, .. } = check_embedding(hub, &repo, &revision, &files)?;
+    let bytes: u64 = wanted.iter().map(|f| f.size).sum();
+    Ok(Some(t!("models.hub_size", "model" => repo, "size" => crate::settings::human(bytes), "host" => crate::meaning::hub_shown(hub))))
 }
 
 /// Download the Whisper model `repo`'s `file`: its newest revision (`newer`), or, when one is
@@ -629,7 +738,9 @@ pub(crate) fn download_whisper_from(hub: &str, models: &Path, repo: &str, file: 
     if !chat_hub::valid_file(file) || !file.to_lowercase().ends_with(".bin") {
         return Err(io::Error::other(t!("models.hub_bad_name", "name" => format!("{repo}/{file}"), "want" => "owner/repository/file.bin")));
     }
-    let (revision, files) = newest(hub, repo)?;
+    let (repo, revision, files) = newest_as(hub, repo)?;
+    let repo = repo.as_str();
+    let have = have.or_else(|| whisper_in(models, repo, file));
     let Some(f) = files.iter().find(|f| f.name == file) else {
         let bins: Vec<&str> = files.iter().filter(|f| f.name.to_lowercase().ends_with(".bin")).map(|f| f.name.as_str()).collect();
         return Err(io::Error::other(t!("ask.hub_no_file", "repo" => repo, "file" => file, "files" => if bins.is_empty() { "-".into() } else { bins.join(", ") })));
@@ -638,19 +749,7 @@ pub(crate) fn download_whisper_from(hub: &str, models: &Path, repo: &str, file: 
         return Ok(have);
     }
     let record = check_whisper(hub, repo, &revision, f).map_err(io::Error::other)?;
-    fetch_into(hub, models, &whisper_prefix(repo, file), record, std::slice::from_ref(f), p)
-}
-
-/// The `.bin` files of `repo` a Whisper model could be, with their sizes, smallest first:
-/// what the user picks from after naming a repository.
-pub fn whisper_files(repo: &str) -> Result<Vec<HubFile>, String> {
-    let (_, files) = newest(&crate::meaning::hub(), repo).map_err(|e| e.to_string())?;
-    let mut bins: Vec<HubFile> = files.into_iter().filter(|f| f.name.to_lowercase().ends_with(".bin") && f.sha256.is_some()).collect();
-    if bins.is_empty() {
-        return Err(refused(repo, "it has no .bin file"));
-    }
-    bins.sort_by_key(|f| f.size);
-    Ok(bins)
+    fetch_into(hub, models, &whisper_prefix(repo, file), record, std::slice::from_ref(f), &|dir| verify_whisper(dir, file), p)
 }
 
 /// A Whisper model as `whisper_model` names it: `owner/repository/file.bin`, or a page's or a
@@ -902,6 +1001,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&models);
     }
 
+    /// The `.bin` files of `org/w` on the test Hub.
     fn whisper_files_in(url: &str) -> Result<Vec<HubFile>, String> {
         let (_, files) = newest(url, "org/w").map_err(|e| e.to_string())?;
         Ok(files.into_iter().filter(|f| f.name.ends_with(".bin")).collect())
@@ -932,6 +1032,89 @@ mod tests {
         let f = std::fs::OpenOptions::new().write(true).open(dir.join("model.safetensors")).unwrap();
         f.set_len(100).unwrap();
         assert!(Embedder::from_spec(spec(Pooling::Mean), true).is_none());
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// The Hub spells the name in its case: the record, the folder and the settings carry that.
+    #[test]
+    fn the_name_is_the_one_the_hub_spells() {
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let (url, asked) = hub(vec![("Org/Tiny-E5", "aaaaaaaa11", vec![("config.json", config, false), ("tokenizer.json", tok, false), ("model.safetensors", weights, true)])]);
+        let models = scratch("case");
+        let (dir, r) = download_embedding_from(&url, &models, "org/tiny-e5", false, &Progress::default()).unwrap();
+        assert_eq!((r.repo.as_str(), dir.file_name().unwrap().to_string_lossy().into_owned()), ("Org/Tiny-E5", "hfe--Org--Tiny-E5--aaaaaaaa".to_string()));
+        // Typed in yet another case: what is there under the Hub's name is found, nothing is fetched.
+        let _ = asked.try_iter().count();
+        assert_eq!(download_embedding_from(&url, &models, "ORG/tiny-E5", false, &Progress::default()).unwrap().0, dir);
+        assert!(!asked.try_iter().any(|p| p.contains("/resolve/")), "nothing fetched");
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    #[test]
+    fn a_config_with_too_few_positions_and_a_revision_that_is_no_hash_are_refused() {
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let files = |c: Vec<u8>| vec![("config.json", c, false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", weights.clone(), true)];
+        let models = scratch("few");
+        let few = String::from_utf8(config.clone()).unwrap().replace("\"max_position_embeddings\":32", "\"max_position_embeddings\":4").into_bytes();
+        let (url, _) = hub(vec![("org/few", "aaaaaaaa11", files(few))]);
+        let e = download_embedding_from(&url, &models, "org/few", false, &Progress::default()).unwrap_err().to_string();
+        assert!(e.contains("max_position_embeddings"), "{e}");
+        let (url, _) = hub(vec![("org/nohash", "not-a-hash-at-all", files(config))]);
+        assert!(download_embedding_from(&url, &models, "org/nohash", false, &Progress::default()).is_err());
+        assert!(!models.exists() || std::fs::read_dir(&models).map_or(true, |mut d| d.next().is_none()), "nothing downloaded");
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// A header that keeps asking for more is read a few times, not for ever.
+    #[test]
+    fn the_weights_header_is_read_a_few_times_at_most() {
+        let mut reads = 0;
+        let e = weights_header(1 << 30, |want| {
+            reads += 1;
+            Ok(want.to_le_bytes().to_vec())
+        })
+        .unwrap_err();
+        assert_eq!(reads, HEADER_READS, "{e}");
+    }
+
+    /// The files kept are checked again: a `config.json` left by an earlier try, the length of
+    /// the one checked but other bytes, is not the model's, and the folder is not kept.
+    #[test]
+    fn the_files_kept_are_the_ones_that_were_checked() {
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let (url, _) = hub(vec![("org/stale", "aaaaaaaa11", vec![("config.json", config.clone(), false), ("tokenizer.json", tok, false), ("model.safetensors", weights, true)])]);
+        let models = scratch("stale");
+        let dir = models.join("hfe--org--stale--aaaaaaaa");
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = String::from_utf8(config).unwrap().replace("\"initializer_range\":0.02", "\"initializer_range\":0.03").into_bytes();
+        std::fs::write(dir.join("config.json"), other).unwrap();
+        let e = download_embedding_from(&url, &models, "org/stale", false, &Progress::default()).unwrap_err().to_string();
+        assert!(e.contains("config.json"), "{e}");
+        assert!(!dir.exists(), "an unfinished folder is not left");
+        // A Whisper file kept with another header than the one checked.
+        let w = models.join("w");
+        std::fs::create_dir_all(&w).unwrap();
+        std::fs::write(w.join("ggml-x.bin"), whisper_file(&|n| n[0] = -1)).unwrap();
+        assert!(verify_whisper(&w, "ggml-x.bin").is_err());
+        std::fs::write(w.join("ggml-x.bin"), whisper_file(&|_| {})).unwrap();
+        assert!(verify_whisper(&w, "ggml-x.bin").is_ok());
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// What a download takes is said first, from the listing, and nothing is fetched to say it.
+    #[test]
+    fn the_size_is_said_before_the_download() {
+        let (config, tok, weights) = tiny_bert(40, 8);
+        let all = config.len() + tok.len() + weights.len();
+        let (url, asked) = hub(vec![("org/tiny-e5", "aaaaaaaa11", vec![("config.json", config, false), ("tokenizer.json", tok, false), ("model.safetensors", weights, true), ("README.md", vec![0; 5000], false)])]);
+        let models = scratch("notice");
+        let said = embedding_notice_from(&url, Some(&models), "org/tiny-e5").unwrap().expect("a notice");
+        assert!(said.contains("org/tiny-e5") && said.contains(&crate::settings::human(all as u64)), "{said}");
+        assert!(!asked.try_iter().any(|p| p.contains("README")), "only the files wanted are counted");
+        download_embedding_from(&url, &models, "org/tiny-e5", false, &Progress::default()).unwrap();
+        assert_eq!(embedding_notice_from(&url, Some(&models), "org/tiny-e5").unwrap(), None, "downloaded: nothing to say");
+        assert!(embedding_notice_from(&url, Some(&models), "org/tiny-e5@dddddddd").is_err());
+        assert!(embedding_notice_from(&url, Some(&models), "nonsense").is_err());
         let _ = std::fs::remove_dir_all(&models);
     }
 

@@ -425,10 +425,21 @@
     if (embedHub) return;
     setVectors(el, "meaning_builtin", value);
   }
+  // What the download takes, said first: the next click on Download goes on.
+  let embedAsked = $state("");
   async function embedDownload() {
     embedSaid = "";
     error = "";
     try {
+      const typed = embedName.trim();
+      if (embedAsked !== typed) {
+        const notice = await invoke("meaning_named_notice", { repo: typed });
+        if (notice) {
+          embedAsked = typed;
+          return void (embedSaid = notice);
+        }
+      }
+      embedAsked = "";
       const key = await invoke("meaning_named", { repo: embedName.trim() });
       embedHub = false;
       embedName = "";
@@ -1096,7 +1107,7 @@
                     <button class="primary" disabled={!embedName.trim() || !!meaning?.downloading} onclick={embedDownload}>{t("settings.ask_hub_download")}</button>
                   </div>
                   <p class="hint">{meaning?.hub_hint ?? ""}</p>
-                  {#if embedSaid}<p class="err">{embedSaid}</p>{/if}
+                  {#if embedSaid}<p class={embedAsked ? "hint" : "err"}>{embedSaid}</p>{/if}
                 {/if}
               {/snippet}
               {@render field("meaning_builtin", builtinModel)}

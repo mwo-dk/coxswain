@@ -7007,7 +7007,18 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let key = match rest.first().map(String::as_str) {
                 None => Config::load_search().meaning_builtin,
                 Some("default") => String::new(),
-                Some(name) => download(&|p| coxswain_core::hub_models::embedding_key(name, p)).unwrap_or_else(|e| fail(e)),
+                Some(name) => {
+                    // What it takes, said and asked before anything is fetched.
+                    if let Some(notice) = coxswain_core::hub_models::embedding_download_notice(name).unwrap_or_else(|e| fail(e)) {
+                        eprint!("{notice} {} ", t!("tui.meaning_change_ask"));
+                        let mut answer = String::new();
+                        let _ = std::io::stdin().read_line(&mut answer);
+                        if !matches!(answer.trim(), "y" | "Y") {
+                            std::process::exit(0);
+                        }
+                    }
+                    download(&|p| coxswain_core::hub_models::embedding_key(name, p)).unwrap_or_else(|e| fail(e))
+                }
             };
             confirm(&|c| (c.meaning_engine, c.meaning_builtin) = ("builtin".into(), key.clone()));
             save("meaning_engine", "builtin");

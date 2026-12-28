@@ -1209,7 +1209,10 @@ pub fn config_id(cfg: &crate::config::SearchConfig) -> String {
         // download changes nothing until the settings name it.
         _ => match crate::hub_models::Embedding::parse(&cfg.meaning_builtin).ok().filter(|_| !cfg.meaning_builtin.trim().is_empty()) {
             Some(n) => spec_for(cfg).map_or_else(|| format!("builtin:{}@{}", n.repo, n.revision.as_deref().unwrap_or("?")), |s| s.id),
-            None => builtin_id(),
+            None if cfg.meaning_builtin.trim().is_empty() => builtin_id(),
+            // A name that is none is no model: not the default's id, which would say that nothing
+            // changes.
+            None => format!("builtin:invalid:{}", cfg.meaning_builtin.trim()),
         },
     }
 }
@@ -3091,6 +3094,7 @@ mod tests {
         let cfg = |name: &str| crate::config::SearchConfig { meaning_builtin: name.into(), ..Default::default() };
         assert_eq!(config_id(&cfg("")), "builtin:multilingual-e5-small@614241f6", "the id of every store made so far");
         assert_eq!(config_id(&cfg("org/bge@aaaaaaaa")), "builtin:org/bge@aaaaaaaa");
+        assert!(!same_model(&config_id(&cfg("")), &config_id(&cfg("not a name"))), "a name that is none is not the default");
         assert!(!same_model(&config_id(&cfg("")), &config_id(&cfg("org/bge@aaaaaaaa"))));
         assert!(!same_model(&config_id(&cfg("org/bge@aaaaaaaa")), &config_id(&cfg("org/bge@bbbbbbbb"))), "a newer revision is chosen, then it asks");
         assert!(change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), 0, 0).is_none(), "no vectors yet: nothing to lose");

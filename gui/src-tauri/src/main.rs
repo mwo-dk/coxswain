@@ -1804,6 +1804,13 @@ async fn setup_speed(server: coxswain_core::setup::Found, ctx: tauri::State<'_, 
     .await
 }
 
+/// What downloading the model for search by meaning typed takes, and from where, to say before
+/// anything is fetched; none when it is downloaded already.
+#[tauri::command]
+async fn meaning_named_notice(repo: String) -> Res<Option<String>> {
+    blocking(move || coxswain_core::hub_models::embedding_download_notice(&repo)).await
+}
+
 /// Download a model for search by meaning from Hugging Face by the name typed, beside what is
 /// there, and give back the name the settings hold it by (`owner/repository@revision`). It
 /// changes no setting: choosing it is the change that says first what is read again
@@ -1811,12 +1818,16 @@ async fn setup_speed(server: coxswain_core::setup::Found, ctx: tauri::State<'_, 
 #[tauri::command]
 async fn meaning_named(repo: String, ctx: tauri::State<'_, Ctx>) -> Res<String> {
     use std::sync::atomic::Ordering;
-    // One download at a time: the one under way keeps its progress and its Cancel.
-    if ctx.meaning.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, err)| err.is_none()) || ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
-        return Err(coxswain_core::t!("models.hub_refused", "file" => repo.as_str(), "why" => "another download is under way"));
-    }
+    // One download at a time: the one under way keeps its progress and its Cancel. Checked and
+    // taken under one hold of the lock, so two clicks cannot both get through.
     let p = Arc::new(coxswain_core::meaning::Progress::default());
-    *ctx.meaning.lock().map_err(|e| e.to_string())? = Some((p.clone(), None));
+    {
+        let mut mine = ctx.meaning.lock().map_err(|e| e.to_string())?;
+        if mine.as_ref().is_some_and(|(_, err)| err.is_none()) || ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+            return Err(coxswain_core::t!("models.hub_refused", "file" => repo.as_str(), "why" => coxswain_core::t!("models.why_busy")));
+        }
+        *mine = Some((p.clone(), None));
+    }
     let q = p.clone();
     let done = blocking(move || coxswain_core::hub_models::embedding_key(&repo, &q)).await;
     if let Ok(mut m) = ctx.meaning.lock() {
@@ -3588,7 +3599,7 @@ fn main() {
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
             get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, hub_files, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, disk_health, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
-            find, find_read_too, ask, ask_stop, ask_check, meaning_change, meaning_named, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
+            find, find_read_too, ask, ask_stop, ask_check, meaning_change, meaning_named, meaning_named_notice, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, run_stop, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, media_from_memory, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
@@ -3878,7 +3889,7 @@ mod tests {
         "changes", "read_changes", "set_title", "quit_asking", "quit_cancelled", "index_status", "meaning_status", "chat_status", "meaning_models", "tab_list", "tab_rows",
         "tab_sort", "tab_find", "tab_quick", "tab_mark", "tab_pick", "tab_drop", "tab_reset", "dir_summary", "zfs_facts", "disk_health", "bsd_places", "clouds", "git_status",
         "git_facts", "git_last", "history_graph", "history_server", "history_allow", "history_forget", "branch_name", "git_tools", "terminals", "git_config", "places", "disks",
-        "get_state", "repos", "get_note", "bin_summary", "bin_question", "find", "ask", "ask_stop", "ask_check", "meaning_change", "meaning_named", "setup_probe", "setup_probe_url", "setup_try",
+        "get_state", "repos", "get_note", "bin_summary", "bin_question", "find", "ask", "ask_stop", "ask_check", "meaning_change", "meaning_named", "meaning_named_notice", "setup_probe", "setup_probe_url", "setup_try",
         "setup_speed", "meaning_bench", "resolve_path", "folder_to_add", "delete_plan", "bin_open_way", "dir_sizes", "dir_size_known", "rename_plan", "rename_shown",
         "rename_typed", "replace_plan", "replace_progress", "replace_stop", "attrs_plan", "attrs_progress", "attrs_stop", "sync_check", "sync_plan", "sync_progress", "sync_stop",
         "undo_next", "open_path", "compare_open", "compare_close", "compare_state", "compare_rows", "compare_hex", "compare_next", "folders_open", "folders_close", "folders_state",
