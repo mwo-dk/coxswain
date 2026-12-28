@@ -181,8 +181,8 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
 - **If Coxswain ends first,** the program's stdin closes. A program should end when it reads
   the end of its input. On FreeBSD and Linux it is stopped then too (a parent-death signal),
   and on Windows by its job. On OpenBSD one in the sandbox that goes on all the same is ended by the
-  system after an hour of processor time; until then only its private memory is limited, as nothing
-  watches it any more.
+  system after an hour of processor time, and one that only sleeps stays until you stop it; only its
+  private memory is limited then, as nothing watches it any more.
 - **A program that leaves a child of its own** holding its stdout or stdin open never holds a
   call up: each read and write waits until the call's deadline at most.
 
@@ -271,6 +271,7 @@ Unknown fields are ignored. A missing field, a wrong type or an unknown case bre
 | Shared memory (FreeBSD, in the sandbox) | None to keep: a `shm_open` or `memfd_create` object is memory no limit counts. Coxswain looks four times a second for a handle or a map of one, and for a Unix socket held at two looks in a row, as a handle may be on its way in it: so no `socketpair` in the sandbox there, which some runtimes make for signals (Tokio with its `signal` feature). A program that keeps Coxswain from looking (`procctl`, `PROC_TRACE_CTL`) is stopped too. A lock shared between processes cannot be made (one a user) | *the plugin ran out of memory* |
 | Threads, in the sandbox | 512, on FreeBSD, OpenBSD, Linux and macOS: each holds memory of the system's and one of your tasks. Coxswain looks four times a second | The same |
 | Processor time between calls, in the sandbox | 10 seconds (five calls' worth), filled again by your keys, clicks and scrolls | *the plugin took too long* |
+| Processor time in all (OpenBSD, in the sandbox) | An hour, set by the system so that one left behind ends | The system ends it: *the plugin stopped: the program ended (…)* |
 | Open handles | 64 in the sandbox, on FreeBSD, OpenBSD, Linux and macOS: each pipe or socket holds memory of the system's that no memory limit counts. A trusted program keeps your limit | Opening one more fails |
 | Core files | None | |
 | stderr | The first 64 KiB of each call are kept for `--plugin test`; the rest is read and dropped | The program goes on |
@@ -320,8 +321,8 @@ prints what it wrote to stderr. Make it work with its folder alone, or trust it.
 #### Why does a program say it cannot run in this system's sandbox?
 
 The sandbox could not be set up, so the program does not run: on Linux, a kernel without
-Landlock (or with it turned off) or older than 6.2, or a seccomp filter refused; on FreeBSD, a kernel without
-Capsicum, or `security.bsd.unprivileged_proc_debug` set to 0 (an option of the installer's hardening
+Landlock (or with it turned off) or older than 6.2, or a seccomp filter refused; on OpenBSD, a release
+before 7.8; on FreeBSD, a kernel without Capsicum, or `security.bsd.unprivileged_proc_debug` set to 0 (an option of the installer's hardening
 menu), with which Coxswain cannot see what memory a program holds; on macOS, no `/usr/bin/sandbox-exec`. The message names the cause. Coxswain never falls
 back to running it unsandboxed; trusting it in Settings → Plugins does that, if you choose.
 

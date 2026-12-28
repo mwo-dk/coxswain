@@ -306,9 +306,9 @@ pub(crate) fn used(pid: u32) -> Option<(std::time::Duration, u64)> {
     // Its times are in the clock's ticks, 125/3 nanoseconds each on Apple silicon.
     let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
     // SAFETY: a struct of our own.
-    unsafe {
-        libc::mach_timebase_info(&mut base)
-    };
+    if unsafe { libc::mach_timebase_info(&mut base) } != 0 || base.numer == 0 {
+        return None;
+    }
     let ns = u128::from(cpu) * u128::from(base.numer) / u128::from(base.denom.max(1));
     Some((std::time::Duration::from_nanos(u64::try_from(ns).unwrap_or(u64::MAX)), threads))
 }

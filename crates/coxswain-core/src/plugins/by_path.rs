@@ -1,7 +1,8 @@
 //! A program run by its path, where the system cannot run an open file (macOS, OpenBSD, NetBSD):
 //! that its path still names the very file, unchanged, that was opened and hashed (#1932).
 //!
-//! It is looked at in the child, just before the exec, and once more when the exec is done: a
+//! It is looked at in the child, just before the exec, and once more when the exec is done (in macOS's sandbox,
+//! when its helper runs, which starts it): a
 //! file put in its place and taken away again has changed the change time of the one that was
 //! hashed, as a rename and a write both do and no program can undo. What neither look sees is a
 //! folder above it swapped for that moment and back.

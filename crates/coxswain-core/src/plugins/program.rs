@@ -548,6 +548,11 @@ impl Watch {
                     }
                     let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
                 }
+                // What was set meanwhile woke no one: the end, or a call begun, whose time would
+                // count as taken between calls until the next look.
+                if w.done || w.until.is_none() != rests {
+                    continue;
+                }
             }
             #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
             if !gone {

@@ -54,8 +54,9 @@ fn check() -> Result<(), String> {
     return linux::ready();
     #[cfg(target_os = "macos")]
     return macos::ready();
-    // On OpenBSD every kernel has both calls.
-    #[cfg(any(target_os = "openbsd", windows))]
+    #[cfg(target_os = "openbsd")]
+    return openbsd::ready();
+    #[cfg(windows)]
     return Ok(());
     #[allow(unreachable_code)]
     Err("this system has no sandbox for programs".into())

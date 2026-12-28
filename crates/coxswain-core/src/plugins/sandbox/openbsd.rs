@@ -22,6 +22,25 @@ const READ: &[&CStr] = &[c"/usr/lib", c"/usr/local/lib", c"/usr/libexec/ld.so", 
 /// so one that does not end with its input ends here at last.
 const CPU: libc::rlim_t = 3600;
 
+/// The oldest OpenBSD whose kernel was read and keeps what was unveiled over an exec made with
+/// promises for it. One that dropped it there would leave the whole disk open to be read.
+const OLDEST: (u32, u32) = (7, 8);
+
+pub(super) fn ready() -> Result<(), String> {
+    let mut buf = [0u8; 32];
+    let mut len = buf.len();
+    let name = [libc::CTL_KERN, libc::KERN_OSRELEASE];
+    // SAFETY: a name and a buffer of our own, with their lengths.
+    let r = unsafe { libc::sysctl(name.as_ptr(), 2, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) };
+    let release = if r == 0 { String::from_utf8_lossy(&buf[..len.min(buf.len())]).trim_end_matches('\0').to_string() } else { String::new() };
+    if fits(&release) { Ok(()) } else { Err(format!("it needs OpenBSD {}.{} or newer, and this is {release}", OLDEST.0, OLDEST.1)) }
+}
+
+/// Whether `release` ("7.9") is `OLDEST` or newer; one that cannot be read is not.
+fn fits(release: &str) -> bool {
+    release.split_once('.').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).is_some_and(|r: (u32, u32)| r >= OLDEST)
+}
+
 /// A sandbox made, to be entered by one child.
 pub(crate) struct Prepared {
     dir: CString,
@@ -67,5 +86,13 @@ impl Prepared {
             libc::execve(self.entry.as_ptr(), argv.as_ptr(), envp.as_ptr());
         }
         io::Error::last_os_error()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_older_release_or_none_does_not_fit() {
+        assert_eq!(["7.8", "7.9", "8.0", "10.0", "7.7", "6.9", "", "x.y"].map(super::fits), [true, true, true, true, false, false, false, false]);
     }
 }

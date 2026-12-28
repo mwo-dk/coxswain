@@ -53,7 +53,8 @@ pub fn rows(v: &mut Vec<Row>, s: &Settings) {
     }
     for p in &l.plugins {
         v.push(Row::Plugin(Box::new(p.clone())));
-        if p.program {
+        // One that cannot run here has no trust to give, only to take back.
+        if p.program && (p.trusted || p.not_here.is_none()) {
             v.push(Row::PluginTrust(p.id.clone(), p.trusted));
         }
         for (part, label, on, text) in &p.parts {
