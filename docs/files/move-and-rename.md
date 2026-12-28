@@ -91,7 +91,7 @@ reported as it is; nothing is copied then.
 
 On FreeBSD, the other BSDs, illumos, Linux and macOS the copy keeps what a rename keeps, as far
 as the other disk and your rights allow: each file's and folder's date and permissions, its
-extended attributes (a SELinux label, a tag, and on Linux an ACL; not on illumos), its owner
+extended attributes (a SELinux label, a tag, and on Linux an ACL; not on illumos), on macOS its ACL, its owner
 (run as root) and its group (one you are in), and two names of one file (a hard link) stay one
 file there (up to 65,536 such files in one move; past them, or when the file or its copy changed
 meanwhile, each name is a file of its own). A
@@ -106,6 +106,9 @@ and others only what both had (`664` becomes `644`, `705` becomes `700`), and on
 not come over (on the BSDs and illumos an ACL is not carried yet, so a folder tree with
 inherited ZFS ACLs ends up so too) is its owner's alone (`600`, `700`), so it is never open to
 more people than its original, but for an ACL the folder it goes into gives what is made in it.
+On macOS the ACL comes last, once the original
+is gone, and with it the permissions for others; a file whose ACL says it may not be deleted
+(`everyone deny delete`) stays where it is, as its original could not be removed.
 On Linux an NFSv4 server's ACL is not seen, so one not carried does not cut the copy. A link gets
 its owner (run as root) and group on FreeBSD, Linux and macOS, and no extended attributes; on
 NetBSD, OpenBSD and illumos it is yours. On a disk that shows another owner for a folder just

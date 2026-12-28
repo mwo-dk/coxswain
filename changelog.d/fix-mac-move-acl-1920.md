@@ -1,0 +1,1 @@
+| **On a Mac, a move to another disk keeps a file's or folder's ACL whatever its size.** Before, a file over 8 MB and every folder lost it, so someone an entry kept out could get in; one whose ACL the other disk does not take is now its owner's alone (`600`, `700`). | [Moving across disks](files/move-and-rename.md#how-does-a-move-across-disks-work) |
