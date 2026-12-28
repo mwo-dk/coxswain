@@ -210,7 +210,9 @@ needs it, and into this list.
 - **Check before pushing:** `cargo test --workspace`, and for GUI changes
   `cd gui && npx svelte-check && npm test && npm run build`. For workflow changes
   `python3 tools/workflow-shell-check.py` (`bash -n` and shellcheck on every `run:` script and
-  every `bash -c '…'` or `bash -c "…"` inside one; the docs job runs it). For preview changes, build the
+  every `bash -c '…'` or `bash -c "…"` inside one) and `python3 -m unittest tools/test_release_scripts.py`
+  (`release.yml`'s own draft, verify, publish and discard scripts against a stand-in `gh`: second
+  attempts, two runs for one version, the signed macOS files); the docs job runs both. For preview changes, build the
   release and run `uv run tools/preview-check.py` (Linux, needs `broadwayd`): it opens a file of
   each kind in the real app, on a display of its own, and fails when one shows nothing.
 - **No clock in a test's proof.** The BSD and illumos VMs are 5-10 times slower than Linux. A
