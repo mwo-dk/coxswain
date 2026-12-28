@@ -1,7 +1,7 @@
 #!/bin/sh
 # Every package install in a CI virtual machine or container goes through here (the systems'
 # workflows and release.yml): four tries, 30, 60 and 120 s apart, each later one with a fresh
-# package index, and on NetBSD and OpenBSD from another official mirror. One failed install
+# package index, and on NetBSD and OpenBSD from the other official mirror. One failed install
 # fails a release's build job, and with it the whole draft: Release run of v2.33.0, where
 # NetBSD's mirror served libgcrypt-1.12.4 without the libgpg-error it needs mid-sync.
 # Unlike retry.sh it tries again on any failure, since a mirror half-way through a sync looks
@@ -34,20 +34,15 @@ attempt() {
   "$@"
 }
 
-# Before try $1: a fresh index, and a mirror chosen by the try.
+# Before try $1: a fresh index, and a mirror chosen by the try (even: the second mirror).
 refresh() {
   case "$(uname -s)" in
     NetBSD)
       f=${PKG_REPOS:-/usr/pkg/etc/pkgin/repositories.conf}
-      # cdn and ftp are one project's servers, and both failed on 28 December: the third
-      # try goes to a mirror run by others.
-      case $1 in
-        3) host=ftp.jaist.ac.jp ;;
-        *[02468]) host=ftp.NetBSD.org ;;
-        *) host=cdn.NetBSD.org ;;
-      esac
+      # NetBSD's own hosts only, over https: pkgin does not verify what it installs.
+      if [ $(($1 % 2)) = 0 ]; then host=ftp.NetBSD.org; else host=cdn.NetBSD.org; fi
       if [ -f "$f" ]; then
-        sed "s#://[^/]*/pub/pkgsrc/#://$host/pub/pkgsrc/#" "$f" > "$f.new" && mv "$f.new" "$f"
+        sed "s#[a-z]*://[^/]*/pub/pkgsrc/#https://$host/pub/pkgsrc/#" "$f" > "$f.new" && mv "$f.new" "$f"
         grep -v '^#' "$f"
       fi
       limit pkgin -fy update || true ;;
