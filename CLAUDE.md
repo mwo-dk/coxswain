@@ -41,8 +41,9 @@ These rules hold for every contributor and every Claude session in this reposito
   waits for it.
 - **Nightly, every system** (`nightly.yml`, 02:17 UTC): when `master` changed since the last
   nightly run that passed (and its head is not a release, which tested everything), every
-  system's workflow runs on it, so a fault no pull request caught shows up the next morning. Fix
-  a red nightly like a red master.
+  system's workflow runs on it, so a fault no pull request caught shows up the next morning, and
+  CI's Mac jobs run on Apple silicon (also when the head is a release: Release runs test macOS on
+  Intel, and Nix on Linux only: the nightly's Nix run has the Apple silicon Mac). Fix a red nightly like a red master.
 - **Our own runner takes the Linux test jobs of master, Release runs, the nightly and the rehearsal**
   when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
   `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac,
@@ -63,8 +64,12 @@ These rules hold for every contributor and every Claude session in this reposito
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
   locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours
   for one): every push to `master`, the nightly run and every Release run test macOS in full and
-  catch what a pull request cannot; a change that needs macOS before it merges (the plugin
-  sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`). The ARM machines
+  catch what a pull request cannot (Release runs on Intel, `macos-26-intel`, and build both Macs'
+  files there, since GitHub's Apple silicon runners can run out for hours; the nightly run tests
+  Apple silicon, and `release-check.yml` runs each release on both; `ci.yml`'s `macos` input
+  picks the Mac); a change that needs macOS before it merges (the plugin
+  sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`, with
+  `-f macos=macos-latest` for Apple silicon). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
