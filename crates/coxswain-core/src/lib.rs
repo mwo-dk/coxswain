@@ -104,6 +104,7 @@ pub mod neural;
 pub mod notices;
 pub(crate) mod secret_env;
 pub mod tips;
+pub mod panel_tabs;
 pub mod pick;
 pub mod pictures;
 pub mod pinned;
