@@ -447,7 +447,7 @@ fn watch(mut child: std::process::Child, most: Duration, stop: &dyn Fn() -> bool
     let o = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let e = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
     let began = Instant::now();
-    let _runs = crate::gentle::program_runs();
+    let _runs = crate::gentle::program_runs(&child);
     let status = loop {
         // A run that ended is taken first: one ending just as the limit came is not too long.
         if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
@@ -694,7 +694,7 @@ pub fn status(store: &Store) -> Option<Status> {
         current: CURRENT.lock().unwrap().clone(),
         left: estimate(cfg, left_secs, rate),
         rate,
-        idle_wait: waiting > 0 && state == State::Idle && store.held(),
+        idle_wait: waiting > 0 && state == State::Idle && store.gate.speech_waits(),
         state,
         pull: cfg.preview.images.get(TOOL).and_then(|i| crate::images::pulls::failure(i)),
     })
@@ -715,13 +715,19 @@ pub fn work(store: Arc<Store>, cfg: Config, stop: Arc<AtomicBool>) {
     let mut ready: Option<(Engine, PathBuf)> = None;
     while !stop.load(Ordering::Relaxed) {
         // First: waiting for an idle machine asks the store nothing.
-        if store.held() {
+        if store.gate.speech_waits() {
             set(State::Idle);
             *CURRENT.lock().unwrap() = None;
             idle();
             continue;
         }
+        // Between two parts the machine can be looked at without the helper's work.
+        if store.gate.holds_still() {
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
         let Ok(Some(next)) = store.transcript_next() else {
+            store.gate.speech_done();
             set(State::Idle);
             *CURRENT.lock().unwrap() = None;
             idle();
@@ -835,7 +841,8 @@ fn one_part(store: &Store, engine: &Engine, model: &Path, next: crate::store::Wa
     let pct = |done: u64| length.map_or(0, |l| ((done * 100) / l.max(1)).min(99) as u8);
     *CURRENT.lock().unwrap() = Some((path.clone(), pct(next.done)));
     let began = Instant::now();
-    let stopped = || stop.load(Ordering::Relaxed) || PAUSED.load(Ordering::Relaxed) || crate::machine::on_battery() || store.held();
+    let stopped = || stop.load(Ordering::Relaxed) || PAUSED.load(Ordering::Relaxed) || crate::machine::on_battery() || store.gate.speech_waits();
+    let _works = if let Engine::Container { path, .. } = engine { crate::gentle::container_works(path) } else { None };
     match run(engine, model, &path, next.done, secs, &stopped) {
         Ok(None) => {}
         Ok(Some((text, came))) => {

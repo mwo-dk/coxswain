@@ -7,7 +7,7 @@ checksums, the vectors of search by meaning, [transcripts of speech](transcripts
 only while other programs leave the machine alone, at a low priority, and you can pause it by hand.
 Searching is as quick as always, and a file you just saved is read within a minute or so.
 
-<!-- screenshot: search-idle-waiting.png: Settings at Finding files in Nord: the Words line with waiting files, under it Waiting until the machine is idle., and the buttons Read now and Pause… -->
+![Settings at Finding files in Nord: Words, Files read: 0 · waiting: 329 · 212 KB on disk, under it Waiting until the machine is idle., with the buttons Read now and Pause… beside it](../screenshots/search-idle-waiting.png)
 
 ## Contents
 
@@ -32,7 +32,7 @@ the terminal app, where **Space** goes to the next choice), and step 6 of the
 | **Full speed** | Read at once without rests, still at a low priority |
 
 On [battery](battery.md) it waits in all three. **Read now** beside the *Words* line reads
-everything at once, whatever is chosen.
+everything at once, whatever is chosen; recordings that wait to be transcribed go on too, except on battery.
 
 ## Pause it by hand
 
@@ -69,12 +69,13 @@ the programs it starts are taken off. The machine is idle after three minutes in
 
 So one busy core of 32 is enough to make it wait, and the short gaps between the runs of a benchmark do
 not count. When its own work cannot be told from another program's (a [model server](servers.md) on this
-machine, say) it holds still now and then for a clear look.
+machine, or a container of docker's) it holds still now and then for a clear look.
 
 It stops between two files, two batches of vectors or two parts of a checksum. A program it started
 (OCR, LibreOffice, Whisper) is ended, and that file is read again later. What was read, hashed or given its
 vectors stays. A document that Coxswain reads itself is finished first: seconds, for a PDF of thousands of
-pages longer.
+pages longer. While it transcribes in a container of docker's, or in any container on macOS or Windows,
+only the end of a part (some minutes) gives the clear look: pause it by hand there before a benchmark.
 
 The low priority is for the work that takes long, which never holds the search store meanwhile. Your
 searches are answered at the normal priority and never wait for it.
@@ -143,7 +144,8 @@ Next to nothing: a few counters asked every five seconds, and the search store i
 #### Is a new file found while it waits?
 
 By name within a second. By its words within a minute or so, unless it is paused by hand or the laptop
-is on its battery. Its vectors come when the machine is idle.
+is on its battery. When more than 500 files change at once (a source tree unpacked), the rest of them
+wait like the backlog. Its vectors come when the machine is idle.
 
 ---
 [← Previous: The search helper](helper.md) · [Next: Battery →](battery.md)

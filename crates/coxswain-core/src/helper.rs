@@ -1011,9 +1011,12 @@ fn answer(
             },
             Request::IndexNow => {
                 store.inspect(|s| {
-                    // The app took the pause by hand away first.
+                    // The app took the pause by hand away first; an older one knows none.
+                    if s.gate.by_hand() {
+                        let _ = crate::gentle::pause::set(None);
+                    }
                     s.gate.look_by_hand();
-                    s.hurry.store(true, Ordering::Relaxed);
+                    s.gate.read_now();
                 });
                 *counted.lock().unwrap() = None;
                 Reply::Done

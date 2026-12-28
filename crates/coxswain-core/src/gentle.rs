@@ -11,7 +11,7 @@
 use crate::busy::Others;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long others must have left the machine alone, in one go, before it counts as idle: longer
@@ -35,6 +35,9 @@ const BUSY_LOOKS: u32 = 2;
 /// and before it does when that work looks like another program's.
 const LOOK_AFTER: f64 = 15.0;
 const LOOK_SOONER: f64 = 5.0;
+/// Seconds that what seems another program's may pass for one the helper's own program started,
+/// which only a few systems tell.
+const PROGRAMS_OWN: f64 = 30.0;
 /// Between two looks: while the helper may work, and while it waits.
 const STEP: Duration = Duration::from_secs(2);
 const STEP_WAITING: Duration = Duration::from_secs(5);
@@ -121,13 +124,33 @@ pub struct Gate {
     full: AtomicBool,
     /// The machine is looked at, so either may change at any time.
     watched: AtomicBool,
-    /// Paused by hand (`Pause`): nothing is read, whatever else is said here.
+    /// Paused by hand (`pause`): nothing is read, whatever else is said here.
     by_hand: AtomicBool,
+    /// *Read now*: neither waits nor rests until the backlog is done.
+    pub(crate) hurry: AtomicBool,
+    /// The same for the recordings that wait, which take longer than all else.
+    hurry_speech: AtomicBool,
 }
 
 impl Gate {
+    /// The backlog waits now.
     pub fn waits(&self) -> bool {
-        self.wait.load(Ordering::Relaxed) || self.by_hand()
+        self.by_hand() || self.wait.load(Ordering::Relaxed) && !self.hurry.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn read_now(&self) {
+        self.hurry.store(true, Ordering::Relaxed);
+        self.hurry_speech.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether recordings wait to be transcribed.
+    pub(crate) fn speech_waits(&self) -> bool {
+        self.by_hand() || self.wait.load(Ordering::Relaxed) && !self.hurry_speech.load(Ordering::Relaxed)
+    }
+
+    /// No recording is left.
+    pub(crate) fn speech_done(&self) {
+        self.hurry_speech.store(false, Ordering::Relaxed);
     }
 
     pub fn by_hand(&self) -> bool {
@@ -135,7 +158,7 @@ impl Gate {
     }
 
     pub(crate) fn holds_still(&self) -> bool {
-        self.still.load(Ordering::Relaxed)
+        self.still.load(Ordering::Relaxed) && !self.hurry.load(Ordering::Relaxed)
     }
 
     /// Whether it is paused by hand, looked at again: one small file every two seconds is all a
@@ -363,7 +386,12 @@ fn watch_machine(gate: &Gate) {
         let Some(now) = source.now() else { continue };
         let (programs, away) = (PROGRAMS.since(&mut ran), ELSEWHERE.since(&mut elsewhere));
         if let Some(o) = crate::busy::between(&before, &now, at.elapsed().as_secs_f64(), programs) {
-            judge.look(&o, away || programs && now.low.is_none() || o.own_disk > OWN_DISK);
+            let unclear = away
+                || o.own_disk > OWN_DISK
+                // The system's work for the helper's own reading is nobody's, and how much was read is not told.
+                || o.busy() && now.own_disk.is_none() && !judge.hold_still
+                || o.busy() && programs && now.low.is_none() && judge.unclear < PROGRAMS_OWN;
+            judge.look(&o, unclear);
         }
         (before, at) = (now, Instant::now());
         gate.wait.store(!judge.idle, Ordering::Relaxed);
@@ -386,7 +414,7 @@ impl Runs {
     fn begin(&'static self) -> Run {
         self.began.fetch_add(1, Ordering::Relaxed);
         self.now.fetch_add(1, Ordering::Relaxed);
-        Run(self)
+        Run(self, None)
     }
 
     fn seen(&self) -> u64 {
@@ -401,20 +429,64 @@ impl Runs {
 }
 
 /// Counts as under way until it is dropped.
-pub(crate) struct Run(&'static Runs);
+pub(crate) struct Run(&'static Runs, Option<u32>);
 
 impl Drop for Run {
     fn drop(&mut self) {
         self.0.now.fetch_sub(1, Ordering::Relaxed);
+        if let Some(pid) = self.1 {
+            let mut children = CHILDREN.lock().unwrap();
+            children.0.retain(|p| *p != pid);
+            // Unix counts them itself once they ended.
+            #[cfg(windows)]
+            {
+                children.1 += crate::busy::child(pid).map_or(0.0, |c| c.0);
+            }
+        }
     }
 }
 
-pub(crate) fn program_runs() -> Run {
-    PROGRAMS.begin()
+/// The programs under way, and the seconds of processor time of those that ended, where the
+/// system does not keep them.
+static CHILDREN: Mutex<(Vec<u32>, f64)> = Mutex::new((Vec::new(), 0.0));
+
+/// (seconds of processor time, bytes to and from the disks) of the helper's programs, as far as
+/// `busy::child` and this know.
+pub(crate) fn children() -> (f64, f64) {
+    let children = CHILDREN.lock().unwrap();
+    children.0.iter().filter_map(|p| crate::busy::child(*p)).fold((children.1, 0.0), |a, c| (a.0 + c.0, a.1 + c.1))
+}
+
+/// `child` works for this process: in the helper at the lowest priority from now on.
+pub(crate) fn program_runs(child: &std::process::Child) -> Run {
+    if crate::helper::SERVING.load(Ordering::Relaxed) {
+        #[cfg(unix)]
+        // SAFETY: takes plain numbers; the child is not waited for yet, so its number is its own.
+        unsafe {
+            libc::setpriority(libc::PRIO_PROCESS as _, child.id() as _, 19);
+        }
+        #[cfg(windows)]
+        // SAFETY: the child's handle is open for as long as `child` lives.
+        unsafe {
+            use windows_sys::Win32::System::Threading::{IDLE_PRIORITY_CLASS, SetPriorityClass};
+            SetPriorityClass(std::os::windows::io::AsRawHandle::as_raw_handle(child) as _, IDLE_PRIORITY_CLASS);
+        }
+    }
+    CHILDREN.lock().unwrap().0.push(child.id());
+    let mut run = PROGRAMS.begin();
+    run.1 = Some(child.id());
+    run
 }
 
 pub(crate) fn server_works() -> Run {
     ELSEWHERE.begin()
+}
+
+/// A container of `runtime` works for the helper: docker's, and all in a virtual machine, are
+/// not among its own programs.
+pub(crate) fn container_works(runtime: &std::path::Path) -> Option<Run> {
+    let own = cfg!(target_os = "linux") && !runtime.to_string_lossy().contains("docker");
+    (!own).then(server_works)
 }
 
 thread_local! {
@@ -429,7 +501,7 @@ pub(crate) fn backlog<T>(gate: &Arc<Gate>, f: impl FnOnce() -> T) -> T {
     yielding(gate, false, f)
 }
 
-/// `backlog`, or for what was just saved and *Read now*, giving way only to a pause by hand.
+/// `backlog`, or for what was just saved, giving way only to a pause by hand.
 pub(crate) fn yielding<T>(gate: &Arc<Gate>, only_by_hand: bool, f: impl FnOnce() -> T) -> T {
     struct Reset(Option<(Arc<Gate>, bool)>);
     impl Drop for Reset {

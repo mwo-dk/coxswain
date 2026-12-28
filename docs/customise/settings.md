@@ -21,7 +21,7 @@ flowchart LR
   file -- "edited by hand, or changed<br/>in the other app: next start" --> both["Both apps"]
 ```
 
-![The Settings window at Finding files: the areas on the left under a Find a setting field; on the right the status block with Names, Words, Meaning and Ask and their Set up buttons, then How far should Find look? with Names and text chosen](../screenshots/gui-settings.png)
+![The Settings window at Finding files: the areas on the left under a Find a setting field; on the right the status block with Names, Words and its Pause… button, Meaning and Ask and their Set up buttons, then How far should Find look? with Names and text chosen](../screenshots/gui-settings.png)
 *Settings at Finding files, opened with `coxswain-gui --settings=search`.*
 
 ## Contents

@@ -292,7 +292,7 @@ fn go(
         })
     });
     let reader = child.stdout.take().zip(untar.map(Path::to_path_buf)).map(|(stdout, dir)| std::thread::spawn(move || unpack(stdout, &dir)));
-    let _runs = crate::gentle::program_runs();
+    let _runs = (crate::gentle::program_runs(&child), kill.and_then(|(rt, _)| crate::gentle::container_works(rt.as_ref())));
     let lines = crate::searchable::follow(&mut child);
     let (began, mut last) = (Instant::now(), Vec::<String>::new());
     let end = |child: &mut std::process::Child| {

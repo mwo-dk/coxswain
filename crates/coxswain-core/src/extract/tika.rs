@@ -414,6 +414,7 @@ fn ask(t: &Tika, request: &[u8]) -> Asked {
         let _ = std::io::copy(&mut stdout, &mut std::io::sink());
         v
     });
+    let _works = crate::gentle::container_works(&t.rt);
     let status = crate::tools::wait(&mut child, TIMEOUT);
     let _ = writer.join();
     let answer = reader.join().unwrap_or_default();

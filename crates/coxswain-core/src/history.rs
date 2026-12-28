@@ -137,6 +137,7 @@ pub(crate) fn records(c: Command, sep: u8, f: impl FnMut(&[u8]) -> bool) -> io::
 /// `records`, git given `budget`.
 pub(crate) fn records_within(mut c: Command, sep: u8, budget: Duration, mut f: impl FnMut(&[u8]) -> bool) -> io::Result<bool> {
     let mut child = c.stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let _runs = crate::gentle::program_runs(&child);
     let out = child
         .stdout
         .take()
