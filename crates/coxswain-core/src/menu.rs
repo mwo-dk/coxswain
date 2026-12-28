@@ -100,6 +100,8 @@ pub struct Subject {
     pub whisper: bool,
     /// Typing letters jumps to a name (`Config::type_to_jump`): the command line is on its own key.
     pub jump: bool,
+    /// How many tabs the panel has (`panel_tabs`); 0 from a caller that does not say counts as one.
+    pub tabs: usize,
 }
 
 impl Subject {
@@ -156,6 +158,7 @@ impl Subject {
             big: self.big,
             whisper: self.whisper,
             jump: self.jump,
+            tabs: self.tabs,
             ..Subject::of(list)
         }
     }
@@ -259,7 +262,9 @@ impl Action {
             CompareFolders => s.place != Place::Branches,
             // On `..` with nothing marked: the panels themselves.
             // Show keys as they arrive too, where it crowds no file's menu.
-            SwapPanels | SameDir | TogglePanels | KeyTest => n == 0,
+            SwapPanels | SameDir | TogglePanels | KeyTest | NewTab => n == 0,
+            // The panel's tabs, on `..` too, once it has more than one.
+            CloseTab | NextTab | PrevTab | MoveTabLeft | MoveTabRight | MoveTabOther => n == 0 && s.tabs > 1,
             // What Coxswain can do, and Settings, from any menu.
             Features | Settings => true,
             // Where letters jump to names, the command line is a key away.
@@ -329,6 +334,15 @@ const HINTS: &[(&str, &[(&str, Action)])] = &[
             ("off", Action::TogglePanels),
         ],
     ),
+    // After "panels": what opens a tab, and what goes to and moves them.
+    (
+        "tabs",
+        &[
+            ("new", Action::NewTab),
+            ("next", Action::NextTab),
+            ("move", Action::MoveTabRight),
+        ],
+    ),
     // Before "marked": two marked files are what Compare files takes.
     ("compare", &[("key", Action::CompareFiles)]),
     ("marked", &[("copy", Action::Copy), ("move", Action::Move)]),
@@ -386,7 +400,7 @@ fn fits(id: &str, s: &Subject) -> bool {
         "storage" => s.place == Place::Storage,
         "find" | "features" | "settings" => true,
         "quick" => disk && s.count() > 0,
-        "panels" => disk && s.count() == 0,
+        "panels" | "tabs" => disk && s.count() == 0,
         "marked" => s.marked > 1 && s.writable(),
         "compare" => disk && s.marked == 2 && s.files == 2,
         "in_archive" => s.place == Place::Archive && s.files > 0,
@@ -717,7 +731,7 @@ mod tests {
     /// a log or a page under the cursor offers what it offers when marked.
     #[test]
     fn the_cursor_is_counted_as_a_marked_entry() {
-        let page = Subject { one: true, place: Place::Disk, git: true, big: true, whisper: true, jump: true, ..Default::default() };
+        let page = Subject { one: true, place: Place::Disk, git: true, big: true, whisper: true, jump: true, tabs: 2, ..Default::default() };
         let log = crate::fs::Entry { path: "/w/app.log".into(), ..Default::default() };
         let s = page.clone().counting(&[&log]);
         assert_eq!((s.files, s.logs), (1, 1));

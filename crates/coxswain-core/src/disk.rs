@@ -284,8 +284,9 @@ fn image_items(cfg: &PreviewConfig) -> Vec<Item> {
 /// default is (only the digest moved), and no name of the user's own points at it.
 fn images_in(cfg: &PreviewConfig, name: &str, rt: &std::path::Path, older: &[(String, String)]) -> Vec<Item> {
     let mut seen = std::collections::HashSet::new();
+    let missing = crate::images::missing(rt, older);
     let former = crate::images::FORMER.iter().map(|(image, tool)| (tool.to_string(), image.to_string(), true));
-    let older = older.iter().filter(|(old, new)| crate::images::leaves(rt, old, new)).map(|(old, new)| {
+    let older = older.iter().filter(|(old, new)| !missing.contains(old) && crate::images::leaves(rt, old, new)).map(|(old, new)| {
         let tool = cfg.images.iter().find(|(_, i)| *i == new).map(|(k, _)| k.clone()).unwrap_or_default();
         (tool, old.clone(), true)
     });
@@ -1064,9 +1065,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let cfg = PreviewConfig::default();
-        let new = cfg.images["calibre"].clone();
-        let old = crate::images::EARLIER.iter().find(|(_, k)| *k == "calibre").unwrap().0.to_string();
-        let own = old.split('@').next().unwrap().to_string(); // docker.io/linuxserver/calibre:9.16.0
+        let (old, key) = crate::images::EARLIER[0];
+        let (old, new) = (old.to_string(), cfg.images[key].clone());
+        let own = old.split('@').next().unwrap().to_string(); // its name:tag
         let mine = "docker.io/linuxserver/calibre:latest";
         let rt = d.join("podman");
         // `image inspect --format F image` and `image rm name`: what each image says is in the

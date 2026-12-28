@@ -1,11 +1,16 @@
 name: Nix
 
 # The flake's packages built with Nix: the terminal app on Linux and macOS with its tests, the
-# desktop app on Linux. Nightly when master changed, and in every release; pull requests only
+# desktop app on Linux. Nightly when master changed (Linux and Apple silicon), and in every release (Linux only); pull requests only
 # when the Cargo or npm lock files or the Nix files change.
 on:
   workflow_dispatch:
   workflow_call: # from release.yml (a release or rehearsal; a master push touching the paths below) and nightly.yml
+    inputs:
+      linux_only:
+        description: Skip the Apple silicon Mac, whose runners can run out for hours (nightly.yml and pull requests run both)
+        type: boolean
+        default: false
   pull_request:
     # Pull requests run this system only when its own packaging or workflow changes; every
     # other change is tested on it nightly and in every Release run (CLAUDE.md, Shipping).
@@ -32,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest]
+        os: ${{ inputs.linux_only && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150 # 110 min on Ubuntu with SQL (DuckDB) and no cached dependencies (#1563), +30% and a margin
     steps:

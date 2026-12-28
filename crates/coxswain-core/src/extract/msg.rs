@@ -126,7 +126,7 @@ fn read(path: &Path) -> Option<Summary> {
     let date = when(&mut f).and_then(crate::clock::rfc2822).unwrap_or_default();
     let body = property(&mut f, "", 0x1000).map(|b| String::from_utf8_lossy(&b).into_owned()).filter(|t| !t.trim().is_empty());
     let text = body
-        .or_else(|| property(&mut f, "", 0x1013).map(|h| super::mail::plain(&String::from_utf8_lossy(&h))))
+        .or_else(|| property(&mut f, "", 0x1013).map(|h| super::book::page_text(&String::from_utf8_lossy(&h))))
         .or_else(|| property(&mut f, "", 0x1009).and_then(|r| unpack_rtf(&r)).and_then(|r| super::rtf::read(&r)))
         .unwrap_or_default();
     let mut attachments = vec![];
@@ -203,6 +203,19 @@ pub(crate) mod tests {
             let _ = summary(&p);
         });
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A message with nothing but an HTML body: read as a web page is.
+    #[test]
+    fn outlook_message_in_html() {
+        let d = crate::pictures::tests::folder("msg-html");
+        let p = d.join("html.msg");
+        let mut f = cfb::CompoundFile::create(std::fs::File::create(&p).unwrap()).unwrap();
+        f.create_stream("/__substg1.0_10130102").unwrap().write_all(b"<title>no</title><p>Go &eacute;t <b>f</b>ar<table><tr><td>One<td>Two</table>").unwrap();
+        drop(f);
+        let text = summary(&p).unwrap().text;
+        assert_eq!(text.split_whitespace().collect::<Vec<_>>(), ["Go", "\u{e9}t", "far", "One", "Two"]);
+        let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
