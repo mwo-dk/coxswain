@@ -13,7 +13,10 @@ description = "The shared core of Coxswain, the two-panel file manager: file ope
 [features]
 # For the apps' tests only (their dev-dependency turns it on): the home, config, data and
 # cache folders lie in the temporary folder, never the developer's own (`dirs`).
-test-home = []
+test-home = ["test-helpers"]
+# For tests only: `test_limit`, `TestProgram`, `assert_costs_at_most`. Apart from `test-home`,
+# as this crate's integration tests set a home of their own.
+test-helpers = []
 # The modules (`modules::MODULES`), a feature each, all on by default. A module left out of a
 # build is off whatever `[modules] off` says, and Settings shows it greyed (`modules::built`).
 # The apps have the same features and pass them on: `cargo build -p coxswain
@@ -191,6 +194,9 @@ resvg = { version = "0.51", optional = true, default-features = false }
 
 # statfs(2) for the ZFS dataset a folder is on, and chflags(2) for file flags.
 [dev-dependencies]
+# This crate itself, for its integration tests (`test-helpers`). Without a version: left out of the
+# published crate.
+coxswain-core = { path = ".", default-features = false, features = ["test-helpers"] }
 # Builds the cabinets the tests read (MSZIP).
 cab = "0.6.0"
 # Builds the Outlook messages and old workbooks the tests read, also without the documents module.
