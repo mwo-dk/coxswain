@@ -1988,7 +1988,8 @@ mod tests {
     /// A program someone holds open for writing: the bytes hashed are the old ones, the rest of the
     /// write is still to come. It does not start as it was hashed, and the next start, the write
     /// done, hashes the new bytes. On Windows it is not even opened.
-    #[cfg(any(windows, target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "illumos"))]
+    /// illumos starts such a file, and of macOS it is not known.
+    #[cfg(any(windows, target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
     #[test]
     fn a_program_being_written_as_it_is_hashed_does_not_start_as_it_was() {
         if !super::super::sandbox::HAS {

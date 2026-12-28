@@ -136,6 +136,12 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   since it was checked*. What that does not see is a folder above the file swapped for that moment
   and back, and on macOS in the sandbox a swap after the second look, as a helper starts the
   program there; what was put in its place then runs in the sandbox.
+- **A change in the moment between the check and the start is not seen** on FreeBSD and Linux where
+  another program may write to the file then: they do not start a file someone still holds open for
+  writing, but do start one written and closed in that moment. A `#!` script can also change after
+  its start, until its interpreter has read it, and a page in `web/` until it is shown. Any program
+  that can write to the plugins folder as you can also write its own trust into `config.toml`, so
+  keep both yours alone.
 - **A trusted program is read in full at every start,** and no answer is remembered, so a change
   made before that start is seen, whatever the file's times say. One you have not trusted is not hashed, as it stays in the sandbox. In
   Settings → Plugins the terminal app shows *Loading…* on the trust row until the program has been
