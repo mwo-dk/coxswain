@@ -3940,7 +3940,7 @@ mod tests {
             for after in src.split("\n#[tauri::command").skip(1) {
                 let name = after.split_once("fn ").and_then(|(_, r)| r.split(['(', '<']).next()).unwrap();
                 let body = after.split("\n}\n").next().unwrap();
-                if ["job(&", "job_of(&", "each_undo(&", "ctx.remember("].iter().any(|c| body.contains(c)) {
+                if ["job(", "job_of(", "each_undo(", ".remember("].iter().any(|c| body.contains(c)) {
                     found.push(name.to_string());
                 }
             }
