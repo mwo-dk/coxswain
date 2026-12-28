@@ -581,6 +581,21 @@ pub(crate) mod tests {
         }
     }
 
+    /// What follows a gzip payload and is no gzip is left alone, as `gzip -d` and a tar.gz do;
+    /// a payload whose check fails is still an error.
+    #[test]
+    fn an_rpm_with_something_after_its_gzip_payload_is_read() {
+        let mut cpio = newc(&[("./usr/bin/tool", b"#!/bin/sh\n")]);
+        // Without its trailer, so the payload is read to its very end.
+        cpio.truncate(cpio.len() - 124);
+        let mut payload = gz(&cpio);
+        let crc = payload.len() - 8;
+        payload.extend_from_slice(&[0; 32]);
+        assert_eq!(names(&read_all(rpm_of(&payload), Format::Rpm).unwrap()), ["usr/bin/tool"]);
+        payload[crc] ^= 1;
+        assert!(read_all(rpm_of(&payload), Format::Rpm).is_err());
+    }
+
     #[test]
     fn a_cpio_cut_short_keeps_what_came_and_links_have_no_bytes() {
         let mut bytes = newc(&[("a", b"one"), ("b", b"two")]);

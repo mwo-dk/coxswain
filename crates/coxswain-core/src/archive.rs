@@ -10257,6 +10257,61 @@ pub(crate) mod tests {
         }
     }
 
+    /// Copies held past `NESTED_ALL` go, once let go, with the next archive opened inside
+    /// another, one read in place (no bytes of its own) too.
+    #[test]
+    fn an_archive_read_in_place_clears_copies_past_the_most_kept() {
+        let _alone = nested_alone();
+        clean_up();
+        let d = crate::fs::Scratch::named("archive-in-place-evicts");
+        let mut x = 9u64;
+        let mut parts = vec![];
+        for i in 0..4 {
+            let noise: Vec<u8> = (0..NESTED_MAX as usize * 9 / 10).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 }).collect();
+            let f = d.join(format!("part{i}.bin"));
+            std::fs::write(&f, noise).unwrap();
+            let z = d.join(format!("part{i}.zip"));
+            create(&z, &[f]).unwrap();
+            parts.push(z);
+        }
+        let many = d.join("many.zip");
+        create(&many, &parts).unwrap();
+        let outer = d.join("outer.zip");
+        let mut z = zip::ZipWriter::new(File::create(&outer).unwrap());
+        z.start_file("inner.zip", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        z.write_all(&std::fs::read(&parts[0]).unwrap()).unwrap();
+        z.finish().unwrap();
+        let bytes = || NESTED.lock().unwrap().iter().map(|k| k.size).sum::<u64>();
+        let held: Vec<Held> = (0..4).map(|i| spilled(&many, &format!("part{i}.zip")).unwrap()).collect();
+        assert!(bytes() > NESTED_ALL, "all in use, so all kept");
+        drop(held);
+        let inner = spilled(&outer, "inner.zip").unwrap();
+        assert!(window_of(&inner.0[0]).is_some(), "read in place");
+        assert!(bytes() <= NESTED_ALL, "{} bytes kept", bytes());
+        drop(inner);
+        clean_up();
+    }
+
+    /// Two paths the disk has for one file count its `name (n)` together, so the names tried
+    /// stay few: a link here, a name in another case or Unicode form on macOS and Windows.
+    #[test]
+    #[cfg(unix)]
+    fn names_the_disk_takes_for_one_are_counted_together() {
+        let d = crate::fs::Scratch::named("archive-written-names");
+        std::fs::create_dir(d.join("real")).unwrap();
+        std::os::unix::fs::symlink(d.join("real"), d.join("link")).unwrap();
+        std::fs::write(d.join("real/a.txt"), "1").unwrap();
+        let mut written = Written::default();
+        for n in 2..20 {
+            let free = written.free(&d.join("real/a.txt"));
+            assert_eq!(free, d.join(format!("real/a ({n}).txt")));
+            std::fs::write(&free, "x").unwrap();
+        }
+        crate::fs::PROBED.with(|n| n.set(0));
+        assert_eq!(written.free(&d.join("link/a.txt")), d.join("link/a (20).txt"));
+        assert_eq!(crate::fs::PROBED.with(|n| n.get()), 1, "names tried");
+    }
+
     /// An archive read in place inside another, and another outer archive renamed over that
     /// one's path (#1715): the window into the old one is dropped, never read from the new
     /// one's bytes, and the inner archive opened again through the outer path is the new one.
