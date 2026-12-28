@@ -287,10 +287,7 @@ fn unpacked<R: Read>(
     r.read_exact(&mut magic)?;
     let r = io::Cursor::new(magic).chain(r);
     let mut payload: Box<dyn Read> = match magic {
-        [0x1f, 0x8b, ..] => Box::new(flate2::read::MultiGzDecoder::new(r)),
-        [b'B', b'Z', b'h', ..] => Box::new(bzip2::read::MultiBzDecoder::new(r)),
-        [0xfd, b'7', b'z', b'X', b'Z', 0] => crate::archive::xz(r, true),
-        [0x28, 0xb5, 0x2f, 0xfd, ..] => Box::new(crate::tar_index::Zst::new(BufReader::new(r), None)),
+        m if let Some(pack) = crate::archive::Pack::sniff(&m) => pack.unpack(BufReader::new(r), None),
         // Plain lzma ("lzma alone", RPM before 2010): properties byte 0x5d, as `lzma` writes it
         // by default. Its dictionary is capped, so a header cannot ask for gigabytes.
         [0x5d, ..] => Box::new(

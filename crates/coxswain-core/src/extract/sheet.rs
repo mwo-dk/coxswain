@@ -13,6 +13,7 @@
 //! The kind of file is told by its first bytes and not by its name: a `.xls` is often a
 //! `.xlsx`, or a web page with a table, that was given the name.
 
+use crate::bytes::{le16, le32};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
@@ -387,18 +388,6 @@ fn keep(strings: &mut Vec<String>, kept: &mut usize, text: String) -> bool {
 }
 
 // ---------------------------------------------------------------- bytes
-
-fn le16(bytes: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(
-        bytes.get(at..)?.get(..2)?.try_into().ok()?,
-    ))
-}
-
-fn le32(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(
-        bytes.get(at..)?.get(..4)?.try_into().ok()?,
-    ))
-}
 
 fn real(bytes: &[u8], at: usize) -> Option<f64> {
     Some(f64::from_le_bytes(

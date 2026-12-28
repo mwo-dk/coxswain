@@ -15,6 +15,7 @@ pub mod bom;
 pub mod branches;
 #[cfg(feature = "games")]
 pub mod bridge;
+mod bytes;
 pub mod checksum;
 #[cfg(feature = "games")]
 pub mod chess;

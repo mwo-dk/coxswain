@@ -502,21 +502,14 @@ pub(crate) struct Tree {
     pub files: BTreeMap<String, Node>,
 }
 
-/// How a layer is packed, told by its first bytes.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Pack {
-    Plain,
-    Gz,
-    Zst,
-}
+use crate::archive::Pack;
 
+/// How a layer is packed, told by its first bytes: gzip, zstd or not at all, the ways an image
+/// packs its layers; anything else is read as it is.
 fn pack_of(head: &[u8]) -> Pack {
-    if head.starts_with(&[0x1f, 0x8b]) {
-        Pack::Gz
-    } else if head.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
-        Pack::Zst
-    } else {
-        Pack::Plain
+    match Pack::sniff(head) {
+        Some(p @ (Pack::Gz | Pack::Zst)) => p,
+        _ => Pack::None,
     }
 }
 
@@ -547,22 +540,15 @@ fn layer(
 ) -> io::Result<(Box<dyn Read>, Pack)> {
     let mut r = BufReader::new(crate::stop::Halting(store.open(name)?));
     let pack = pack_of(r.fill_buf()?);
-    let un: Box<dyn Read> = match pack {
-        Pack::Gz => Box::new(crate::tar_index::Gz::new(r, note)),
-        Pack::Zst => Box::new(crate::tar_index::Zst::new(r, note)),
-        Pack::Plain => Box::new(r),
-    };
+    let un = pack.unpack(r, note);
     Ok((Box::new(Capped { inner: un, left: cap(packed), image: image.cloned() }), pack))
 }
 
 /// A layer's tar from a noted place on (`p.out` bytes into it).
 fn layer_from(store: &Store, name: &str, packed: u64, pack: Pack, p: &crate::tar_index::Point) -> io::Result<Box<dyn Read>> {
     let src = BufReader::new(crate::stop::Halting(store.open_at(name, p.file)?));
-    let un: Box<dyn Read> = match pack {
-        Pack::Gz => Box::new(crate::tar_index::Gz::from(src, p)),
-        Pack::Zst => Box::new(crate::tar_index::Zst::from(src, p)),
-        Pack::Plain => Box::new(src),
-    };
+    // Always resumed: a layer is never an xz or a bzip2 (`pack_of`).
+    let un = crate::tar_index::resume(pack, src, p).ok_or(io::ErrorKind::InvalidData)?;
     Ok(Box::new(Capped { inner: un, left: cap(packed), image: None }))
 }
 
@@ -812,7 +798,7 @@ fn merge(o: &Opened, path: &Path) -> io::Result<Tree> {
             false
         };
         // Where it can be unpacked from again, for the files read out of it later.
-        if pack != Pack::Plain
+        if pack != Pack::None
             && let Some(f) = points_file(path, &o.store, name)
         {
             crate::tar_index::save_points_to(&f, &points.borrow());
@@ -1015,7 +1001,7 @@ fn by_place<T>(
 ) -> io::Result<bool> {
     let pack = pack_of(BufReader::new(o.store.open(name)?).fill_buf()?);
     let points = match pack {
-        Pack::Plain => vec![],
+        Pack::None => vec![],
         _ => points_file(path, &o.store, name)
             .and_then(|p| crate::tar_index::load_points_from(&p))
             .unwrap_or_default(),
@@ -1024,7 +1010,7 @@ fn by_place<T>(
     let mut cur: Option<(Box<dyn Read>, u64)> = None;
     for (s, ts) in want {
         let at = s.at.expect("known places only");
-        if pack == Pack::Plain {
+        if pack == Pack::None {
             // A plain layer is read where the file is.
             cur = Some((Box::new(o.store.open_at(name, at)?), at));
         } else {
