@@ -139,11 +139,13 @@
   // `hg status` touches), or Jujutsu's operation heads (any jj command), so
   // the status and the last-commit column follow.
   const allTabs = () => ui.panes.flatMap((p) => p.tabs);
+  let watchSeq = 0;
   const gitDirs = (t) => (t.git ? [`${t.git.root}${ui.cfg.sep}.git`, [t.git.root, ".hg", "store"].join(ui.cfg.sep), [t.git.root, ".jj", "repo", "op_heads", "heads"].join(ui.cfg.sep)] : []);
   $effect(() => {
     if (!ready) return;
     // The bin's own folders too, so its row and a tab showing it follow what goes in.
-    invoke("watch_dirs", { dirs: watchList(allTabs(), gitDirs, ui.bin?.watch ?? []) }).catch((e) => (ui.status = String(e)));
+    // Numbered: the app watches the newest call's folders, whichever reaches it first.
+    invoke("watch_dirs", { dirs: watchList(allTabs(), gitDirs, ui.bin?.watch ?? []), seq: ++watchSeq }).catch((e) => (ui.status = String(e)));
   });
   // Settings saved behind the page's back (the built-in model's download turned meaning on).
   listen("config-changed", async () => {
@@ -388,10 +390,23 @@
     ui.showPreview = true;
   }
 
+  /** `ask` (a command's invoke) with the status bar saying `what` runs, and Stop (Esc). */
+  const runs = [];
+  async function running(what, ask) {
+    runs.push(what);
+    ui.running = { what };
+    try {
+      return await ask;
+    } finally {
+      runs.splice(runs.indexOf(what), 1);
+      // The newest still running is named.
+      ui.running = runs.length ? { what: runs[runs.length - 1] } : null;
+    }
+  }
+  const stopRun = () => invoke("run_stop");
+
   async function runShell(command, dir) {
-    ui.status = t("app.running", { what: command });
-    const text = await invoke("run_command", { cmd: command, dir }).catch(String);
-    ui.status = "";
+    const text = await running(command, invoke("run_command", { cmd: command, dir })).catch(String);
     showOutput(command, text);
     reloadAll();
   }
@@ -430,10 +445,8 @@
     const e = item(tb);
     const file = e && e.name !== ".." ? e.path : null;
     const selected = tb.marks.count ? (await pick(tb, "marked")).map((x) => x.path) : [];
-    ui.status = t("app.running", { what: s.label });
-    invoke("run_script", { user: s.user, path: s.path, dir: tb.dir, file, selected }).then(
+    running(s.label, invoke("run_script", { user: s.user, path: s.path, dir: tb.dir, file, selected })).then(
       (text) => {
-        ui.status = "";
         // A terminal opened, say: no empty window to close.
         if (s.wait || text.trim()) showOutput(s.label, text);
         reloadAll();
@@ -906,6 +919,12 @@
       if (dialogs.handleKey(e, k)) e.preventDefault();
       return;
     }
+    // Esc while a command from the command line or F2 runs: it is ended, unless Esc leaves a
+    // field or clears what is typed in the command line first.
+    if (k === "Esc" && ui.running && !ui.cmd && !e.target.closest?.("textarea, input:not(.cmd)")) {
+      e.preventDefault();
+      return stopRun();
+    }
     // Esc while a fetch or pull contacts the remote: its tool is ended.
     if (k === "Esc" && ui.remote) {
       e.preventDefault();
@@ -1107,6 +1126,11 @@
         <!-- Checksums under way: which file of how many, how far. -->
         <span class="status">{s.line || actionLabel(s.action)}{s.stopping ? ` · ${t("media.stopping")}` : ""}</span>
         <button class="update" title={ui.cfg.actions[s.action]?.[1] ?? ""} disabled={s.stopping} onclick={stopWork}>{t("searchable.stop")}</button>
+      {/if}
+      {#if ui.running}
+        <!-- A command from the command line or F2 runs: what, and Stop (Esc). -->
+        <span class="status">{t("app.running", { what: ui.running.what })} · {t("searchable.stop_key", { key: "Esc" })}</span>
+        <button class="update" title={t("searchable.stop_key", { key: "Esc" })} onclick={stopRun}>{t("searchable.stop")}</button>
       {/if}
       {#if ui.remote}
         {@const s = ui.remote}

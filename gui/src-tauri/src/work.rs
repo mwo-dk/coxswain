@@ -35,11 +35,15 @@ async fn run<T: Send + 'static>(f: impl FnOnce(&AtomicBool, &mut dyn FnMut(&Prog
 
 /// The algorithms, each with the name its list would get in `dir`: `["sha256", "SHA-256", "SHA256SUMS"]`.
 #[tauri::command]
-pub fn sums_algos(dir: PathBuf) -> Vec<(String, String, String)> {
-    Algo::ALL
-        .into_iter()
-        .map(|a| (a.id().into(), a.name().into(), checksum::target(&dir, a).file_name().unwrap_or_default().to_string_lossy().into_owned()))
-        .collect()
+pub async fn sums_algos(dir: PathBuf) -> Res<Vec<(String, String, String)>> {
+    // `target` looks for a free name in `dir`: the disk.
+    crate::blocking(move || {
+        Ok(Algo::ALL
+            .into_iter()
+            .map(|a| (a.id().into(), a.name().into(), checksum::target(&dir, a).file_name().unwrap_or_default().to_string_lossy().into_owned()))
+            .collect())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -98,10 +102,15 @@ pub async fn split_file(path: PathBuf, size: u64) -> Res<coxswain_core::split::S
 
 /// What joining from `first` makes: its name, how many parts, and whether a file has that name.
 #[tauri::command]
-pub fn join_plan(first: PathBuf) -> Option<(String, usize, bool)> {
-    let target = coxswain_core::split::joins_into(&first)?;
-    let name = target.file_name()?.to_string_lossy().into_owned();
-    Some((name, coxswain_core::split::parts_of(&first).len(), std::fs::symlink_metadata(&target).is_ok()))
+pub async fn join_plan(first: PathBuf) -> Res<Option<(String, usize, bool)>> {
+    crate::blocking(move || {
+        Ok((|| {
+            let target = coxswain_core::split::joins_into(&first)?;
+            let name = target.file_name()?.to_string_lossy().into_owned();
+            Some((name, coxswain_core::split::parts_of(&first).len(), std::fs::symlink_metadata(&target).is_ok()))
+        })())
+    })
+    .await
 }
 
 #[tauri::command]

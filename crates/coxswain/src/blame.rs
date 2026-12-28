@@ -66,10 +66,18 @@ impl Git {
         coxswain_core::t!("blame.reading")
     }
 
-    /// The history of the function at `line` (lines `line..=to` when more are picked).
-    pub(crate) fn trace(&mut self, path: &Path, text: String, line: usize, to: usize) -> String {
+    /// The history of the function at `line` (lines `line..=to` when more are picked), in
+    /// `text`; none: the file's, read on the job's thread (a file too big to blame, over 32 MB,
+    /// is followed by its lines alone).
+    pub(crate) fn trace(&mut self, path: &Path, text: Option<String>, line: usize, to: usize) -> String {
         let path = path.to_path_buf();
-        self.tracing = Some(Job::start(move |stop| coxswain_core::blame::line_history(&path, &text, line, to, stop)));
+        self.tracing = Some(Job::start(move |stop| {
+            let text = text.unwrap_or_else(|| {
+                let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= 32 << 20);
+                small.then(|| std::fs::read(&path).ok()).flatten().map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+            });
+            coxswain_core::blame::line_history(&path, &text, line, to, stop)
+        }));
         coxswain_core::t!("blame.tracing")
     }
 

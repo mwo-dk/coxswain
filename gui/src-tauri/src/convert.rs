@@ -148,8 +148,8 @@ pub async fn preview_with(path: PathBuf, ctx: tauri::State<'_, crate::Ctx>) -> R
 
 /// *Try*: the sample of `kind`, written into the cache, for the preview to show.
 #[tauri::command]
-pub fn preview_sample(kind: String) -> Res<PathBuf> {
-    coxswain_core::preview_tools::sample(&kind)
+pub async fn preview_sample(kind: String) -> Res<PathBuf> {
+    crate::blocking(move || coxswain_core::preview_tools::sample(&kind)).await
 }
 
 /// Pull `image`, or update it to the newest. Poll `pull_progress` meanwhile.
