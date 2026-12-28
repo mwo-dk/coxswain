@@ -330,9 +330,10 @@ impl AppState {
         }
     }
 
-    /// Moves `root` to the top of the recent repositories; false when it was there already.
+    /// Moves `root` to the top of the recent repositories; false when it was there already, or
+    /// its path is no text, which the list could not be saved or shown with.
     pub fn touch_repo(&mut self, root: &Path) -> bool {
-        if self.recent_repos.first().is_some_and(|r| r == root) {
+        if root.to_str().is_none() || self.recent_repos.first().is_some_and(|r| r == root) {
             return false;
         }
         self.recent_repos.retain(|r| r != root);
@@ -435,7 +436,8 @@ mod tests {
         let odd = Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/src/a\xffb"));
         let mut st = AppState::default();
         st.touch_repo(Path::new("/src/good"));
-        st.touch_repo(odd);
+        assert!(!st.touch_repo(odd));
+        st.recent_repos.push(odd.into());
         st.set_tag(odd, "red");
         st.set_tag(Path::new("/src/good"), "blue");
         st.save_to(&d.join("state.json")).unwrap();

@@ -46,7 +46,7 @@ fn full(dir: &Path, e: &Entry) -> Entry {
 
 /// The name of `e` as the page has it (`to_page`).
 fn page_name(e: &Entry) -> Cow<'_, str> {
-    if e.path.to_str().is_none() { format!("{}\0", e.name).into() } else { e.name.as_str().into() }
+    if names::odd(&e.path) { format!("{}\0", e.name).into() } else { e.name.as_str().into() }
 }
 
 /// The tabs' listings, by the page's tab id.

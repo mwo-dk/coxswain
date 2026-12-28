@@ -254,7 +254,7 @@ export async function mark(t, op) {
 
 /** Entries of the tab's listing (`tabs::tab_pick`): "marked", "dirs" or "all", never `..`. */
 /** Why nothing is done with the file shown as `name` (`isOdd`). */
-export const oddName = (name) => `${name.replace("\0", "")}: ${tr("err.odd_path")}`;
+export const oddName = (name) => `${name.replaceAll("\0", "")}: ${tr("err.odd_path")}`;
 export const pick = (t, which) => invoke("tab_pick", { tab: t.id, which });
 
 /** A new tab in pane `p` at its tab's folder and view, made the active one. */
@@ -1188,6 +1188,7 @@ export function gitMenu(tb = tab()) {
 
 /** Tab `tb` shows `path`: a folder opened, a file in its folder with the cursor on it. */
 export async function showInTab(tb, path, isDir = false) {
+  if (isOdd(path)) return void (ui.status = oddName(path));
   await cd(tb, isDir ? path : parent(path));
   if (isDir) return;
   const i = await invoke("tab_find", { tab: tb.id, name: path }).catch(() => null);
@@ -1197,6 +1198,7 @@ export async function showInTab(tb, path, isDir = false) {
 /** Tab `t` to `dir`, the cursor on `focus` (a name) when given. */
 export async function cd(t, dir, history = true, focus) {
   if (!dir || dir === t.dir) return;
+  if (isOdd(dir)) return void (ui.status = oddName(dir));
   const from = t.dir;
   const prevCursor = t.cursor;
   t.cursor = 0;

@@ -332,7 +332,7 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         folder_sizes: cfg.folder_sizes,
         confirm_delete: cfg.confirm_delete,
         start: ctx.start.each_ref().map(|p| names::path(p)),
-        duplicates: ctx.duplicates.clone(),
+        duplicates: ctx.duplicates.as_ref().map(|d| d.iter().map(|p| names::path(p)).collect()),
         pick: ctx.pick.clone(),
         pick_ask: ctx.pick.as_ref().map(|r| r.ask()).unwrap_or_default(),
         pick_key: coxswain_core::pick::SHOW_ALL_KEY,
@@ -816,10 +816,10 @@ fn to_page(dir: &Path, entries: Vec<Entry>, tag: impl Fn(&Path) -> Option<String
         .map(|mut e| {
             let tag = tag(&e.path);
             let icon = icons::entry(&e.name, e.is_dir, e.is_symlink, plain);
-            if e.path.to_str().is_none() {
-                e.path = names::path(&e.path);
+            if names::odd(&e.path) {
                 e.name.push('\0');
             }
+            e.path = names::path(&e.path);
             e.origin = names::path(&e.origin);
             if e.path.to_str().and_then(|p| p.strip_prefix(prefix.as_str())) == Some(e.name.as_str()) {
                 e.path = PathBuf::new();
@@ -3123,7 +3123,7 @@ async fn space_view(zoom: u32, w: f32, h: f32, ctx: tauri::State<'_, Ctx>) -> Re
             Some((z, ty, l)) if *z == zoom => (ty.clone(), l.clone()),
             _ => {
                 let ty = Arc::new(t.types(zoom));
-                let l: Arc<Largest> = Arc::new(t.largest(zoom, 100).into_iter().map(|i| (i, t.node(i).size, t.path(i), Some(t.label(i)).filter(|l| *l != t.node(i).label()).map(|l| l.into_owned()))).collect());
+                let l: Arc<Largest> = Arc::new(t.largest(zoom, 100).into_iter().map(|i| (i, t.node(i).size, names::path(&t.path(i)), Some(t.label(i)).filter(|l| *l != t.node(i).label()).map(|l| l.into_owned()))).collect());
                 *lists = Some((zoom, ty.clone(), l.clone()));
                 (ty, l)
             }
@@ -3166,7 +3166,7 @@ async fn space_view(zoom: u32, w: f32, h: f32, ctx: tauri::State<'_, Ctx>) -> Re
         crumbs.reverse();
         let n = t.node(zoom);
         Ok(SpaceView {
-            path: t.path(zoom),
+            path: names::path(&t.path(zoom)),
             size: n.size,
             files: n.files,
             crumbs,
