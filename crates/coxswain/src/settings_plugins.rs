@@ -67,11 +67,11 @@ pub fn rows(v: &mut Vec<Row>, s: &Settings) {
     }
     for p in &l.plugins {
         v.push(Row::Plugin(Box::new(p.clone())));
-        if p.checking {
+        if p.checking && l.checked.is_some() {
             // As many rows as when it is known, so the cursor stays where it was.
             v.push(Row::Info(format!("   {}", t!("common.loading")), String::new(), t!("plugins.tui_trust")));
         } else if p.program {
-            v.push(Row::PluginTrust(p.id.clone(), p.trusted));
+            v.push(Row::PluginTrust(p.id.clone(), (!p.checking).then_some(p.trusted)));
         }
         for (part, label, on, text) in &p.parts {
             v.push(Row::PluginPart(part.clone(), label.clone(), *on));
@@ -153,6 +153,7 @@ pub fn explain(row: &Row) -> Option<String> {
         Row::Plugin(p) => about(p).join(" "),
         Row::PluginPart(..) => t!("plugins.tui_part"),
         Row::PluginText(..) => t!("plugins.tui_text"),
+        Row::PluginTrust(_, None) => t!("common.try_again"),
         Row::PluginTrust(..) => format!("{} [plugins] trusted", t!("plugins.tui_trust")),
         Row::PluginInstall => format!("{} {}", t!("plugins.install_hint"), t!("plugins.tui_install")),
         Row::FileType(ft) if ft.by_bytes => format!("{} {}", t!("plugins.by_bytes_only"), t!("plugins.types_hint")),
@@ -199,11 +200,8 @@ pub fn whole(s: &Settings, row: Option<&Row>) -> Option<Vec<String>> {
 pub fn poll(s: &mut Settings) {
     match s.plugins.checked.as_ref().map(|rx| rx.try_recv()) {
         Some(Ok(l)) => s.plugins = l,
-        // No answer will come: shown as not trusted, and it can be trusted again.
-        Some(Err(mpsc::TryRecvError::Disconnected)) => {
-            s.plugins.checked = None;
-            s.plugins.plugins.iter_mut().for_each(|p| p.checking = false);
-        }
+        // No answer will come: whether it is trusted stays unknown, and its row offers another try.
+        Some(Err(mpsc::TryRecvError::Disconnected)) => s.plugins.checked = None,
         Some(Err(mpsc::TryRecvError::Empty)) | None => {}
     }
     let Mode::PluginReading(rx) = &s.mode else { return };
@@ -253,7 +251,11 @@ impl App {
                 return true;
             }
             // Trusting asks first; taking the trust back does not.
-            Row::PluginTrust(id, false) => {
+            Row::PluginTrust(_, None) => {
+                s.plugins = load(s.path.as_deref());
+                return true;
+            }
+            Row::PluginTrust(id, Some(false)) => {
                 s.mode = Mode::PluginTrust(id.clone());
                 return true;
             }
@@ -267,7 +269,7 @@ impl App {
         let saved = match saved {
             Row::PluginPart(part, _, on) => registry::set_part(&path, part, !on),
             Row::PluginText(part, on) => registry::set_text(&path, part, !on),
-            Row::PluginTrust(id, on) => registry::set_trust(&path, id, !on),
+            Row::PluginTrust(id, _) => registry::set_trust(&path, id, false),
             Row::FileType(ft) => {
                 // The next choice: none (as it would be), Coxswain, then each plugin.
                 let order: Vec<String> = ["".to_string(), COXSWAIN.to_string()].into_iter().chain(ft.parts.iter().map(|(p, _)| p.clone())).collect();
@@ -482,11 +484,11 @@ mod tests {
         tx.send(Listing { plugins: vec![one(false)], ..Listing::default() }).unwrap();
         poll(&mut s);
         let after = shown(&s);
-        assert!(after.iter().any(|r| matches!(r, Row::PluginTrust(id, true) if id == "p")));
+        assert!(after.iter().any(|r| matches!(r, Row::PluginTrust(id, Some(true)) if id == "p")));
         assert_eq!(before.len(), after.len());
-        // The thread gone without an answer: not trusted, never loading for good.
+        // The thread gone without an answer: neither trusted nor not, never loading for good.
         s.plugins = Listing { plugins: vec![one(true)], checked: Some(mpsc::channel().1), ..Listing::default() };
         poll(&mut s);
-        assert!(shown(&s).iter().any(|r| matches!(r, Row::PluginTrust(id, false) if id == "p")));
+        assert!(shown(&s).iter().any(|r| matches!(r, Row::PluginTrust(id, None) if id == "p")));
     }
 }

@@ -667,8 +667,9 @@ fn only_its_files(dir: &Path, entry: &str) -> std::io::Result<()> {
 pub(super) fn stray(dir: &Path, entry: &str) -> std::io::Result<Option<String>> {
     for e in std::fs::read_dir(dir)? {
         let e = e?;
-        let (name, kind) = (e.file_name(), e.file_type()?);
-        let ok = (name == "plugin.toml" || name == entry) && kind.is_file() || name == "web" && kind.is_dir();
+        // The entry itself, never what a link names (`DirEntry::metadata`).
+        let (name, m) = (e.file_name(), e.metadata()?);
+        let ok = !install::is_link(&m) && ((name == "plugin.toml" || name == entry) && m.is_file() || name == "web" && m.is_dir());
         if !ok {
             return Ok(Some(name.to_string_lossy().into_owned()));
         }
@@ -693,10 +694,11 @@ fn web_files(web: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
             let e = e?;
             let name = e.file_name().to_string_lossy().into_owned();
             let rel = if rel.is_empty() { name } else { format!("{rel}/{name}") };
-            match e.file_type()? {
-                t if t.is_dir() => walk(&e.path(), &rel, out)?,
-                // Not `is_file` alone: on Windows it holds for some reparse points too.
-                t if t.is_file() && !install::is_link(&std::fs::symlink_metadata(e.path())?) => out.push((rel, e.path())),
+            match e.metadata()? {
+                // First: on Windows some reparse points are a file or a folder too.
+                m if install::is_link(&m) => return Err(std::io::Error::other(format!("web/{rel} is a link"))),
+                m if m.is_dir() => walk(&e.path(), &rel, out)?,
+                m if m.is_file() => out.push((rel, e.path())),
                 _ => return Err(std::io::Error::other(format!("web/{rel} is not a plain file"))),
             }
         }
@@ -705,7 +707,7 @@ fn web_files(web: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
     let mut files = Vec::new();
     match std::fs::symlink_metadata(web) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Ok(m) if m.is_dir() => walk(web, "", &mut files)?,
+        Ok(m) if m.is_dir() && !install::is_link(&m) => walk(web, "", &mut files)?,
         _ => return Err(std::io::Error::other("web/ is not a folder")),
     }
     files.sort();
