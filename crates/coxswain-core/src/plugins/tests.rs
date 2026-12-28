@@ -1294,6 +1294,21 @@ fn the_sealed_wasi_keeps_its_limits() {
     assert!(matches!(p, Err(PE::Capped(m)) if m == Error::OutOfFuel.to_string()));
 }
 
+/// #1933: a scan asks what claims each file: the plugins folder is not looked at for each.
+#[test]
+fn claiming_many_files_looks_at_the_plugins_folder_once() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    let f = std::env::temp_dir().join("coxswain-claimed-by-none.txt");
+    let before = registry::STAMPS.get();
+    for _ in 0..10_000 {
+        assert!(registry::claim(&f).is_none());
+    }
+    // Once a second, and again when another test installs meanwhile (not at all when another test
+    // has just looked): never per file.
+    let looks = registry::STAMPS.get() - before;
+    assert!(looks < 1000, "{looks} looks for 10000 files");
+}
+
 /// #1826: a separate program installed (in the tests' own home) is handed the files its type is
 /// given to, as a WebAssembly plugin is: claimed, and its preview runs through it, in the
 /// sandbox where the system has one (untrusted, it runs nowhere else).

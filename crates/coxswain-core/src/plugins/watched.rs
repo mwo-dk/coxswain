@@ -63,6 +63,10 @@ impl Watched {
     /// One look at `child`, whose PID is `pid`: `rests` when no call runs, `input` when the user
     /// did something since the last look, `idle` the processor time it may take between calls.
     pub(super) fn look(&mut self, child: &Mutex<super::program::Child>, pid: u32, rests: bool, input: bool, idle: Duration) -> Option<Past> {
+        // It ended: its PID may be another's by now.
+        if !runs(child) {
+            return None;
+        }
         let time = self.spent(cpu(child, pid), rests, input) > idle;
         if self.looked.is_none_or(|t| t.elapsed() >= LOOK) {
             self.looked = Some(Instant::now());
@@ -202,7 +206,6 @@ fn process(pid: u32) -> Option<(libc::kinfo_proc, u64)> {
 }
 
 /// Whether it has not ended: one that cannot be asked counts as running.
-#[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
 fn runs(child: &Mutex<super::program::Child>) -> bool {
     !matches!(child.lock().unwrap_or_else(|e| e.into_inner()).try_wait(), Ok(Some(_)))
 }

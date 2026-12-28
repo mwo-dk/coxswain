@@ -22,7 +22,7 @@ use super::{Error, Limits, Usage};
 use crate::preview::Files;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::{ChildStdout, Command, Stdio};
@@ -167,8 +167,7 @@ impl Program {
                 // As a trusted one: a plain entry, with nothing unhashed beside it, which the
                 // program would load from its own folder.
                 let p = Program::new(&c.manifest, &c.dir)?;
-                let toml = super::install::read_plain(&c.dir.join("plugin.toml"), super::manifest::MAX_BYTES).map_err(|e| format!("{}: {e}", c.manifest.name))?;
-                super::registry::fingerprint_lately(&c.manifest, &c.dir, &toml, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
+                super::registry::fingerprint(&c.manifest, &c.dir, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
                 Ok(Program { sandboxed: true, ..p })
             }
             Err(why) if super::sandbox::HAS => Err(crate::t!("plugins.no_sandbox_here", "name" => c.manifest.name, "why" => why)),
@@ -189,7 +188,7 @@ impl Program {
         }
         let mut p = Program::new(&c.manifest, &c.dir).ok()?;
         p.sandboxed = false;
-        let now = super::registry::fingerprint_lately(&c.manifest, &c.dir, &toml, &p.file).ok()?;
+        let now = super::registry::fingerprint_of(&c.manifest, &c.dir, &toml, &p.file).ok()?;
         trusted.contains(&now).then_some(p)
     }
 
@@ -307,7 +306,7 @@ impl Program {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
                 // First: its fallback reads the handle limit, which `limit_self` lowers.
                 close_others();
-                limit_self(sandboxed);
+                limit_self(sandboxed)?;
                 // Stopped when Coxswain ends, however it ends: on Linux when the thread that
                 // started it ends, which is why every program is started from one that lives as
                 // long as Coxswain (`spawn`); FreeBSD's is the process's.
@@ -430,9 +429,8 @@ unsafe extern "C" {
 /// The program's footprint as the watchdog holds it to `MEMORY`: on macOS its physical
 /// footprint; on Linux its anonymous and shared memory, resident (`RssAnon`, `RssShmem`) or
 /// swapped out (`VmSwap`), and its page tables (`VmPTE`), which count what `RLIMIT_DATA` does
-/// not: a shared map's, a stack's, a million maps' tables. None once it is gone, or when `/proc`
-/// cannot be read: the watch then fails open, as `RLIMIT_DATA` is Linux's limit and this its
-/// second (macOS's watch fails open as it did, #1934).
+/// not: a shared map's, a stack's, a million maps' tables. None once it is gone, or when it
+/// cannot be read (`large`).
 #[cfg(target_os = "macos")]
 fn footprint(pid: u32) -> Option<u64> {
     super::sandbox::footprint(pid)
@@ -444,6 +442,36 @@ fn footprint(pid: u32) -> Option<u64> {
     let kib = |key: &str| s.lines().find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok());
     let more = ["RssShmem:", "VmSwap:", "VmPTE:"].iter().map(|k| kib(k).unwrap_or(0));
     Some(more.fold(kib("RssAnon:")?, u64::saturating_add).saturating_mul(1024))
+}
+
+/// What the watchdog makes of a program's footprint.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+#[derive(Debug, PartialEq)]
+enum Held {
+    Within,
+    Past,
+    Gone,
+}
+
+/// Whether a program of `footprint` is within `MEMORY`. One that cannot be read and has not
+/// `ended` counts as past where this watch is the only limit (`only`: macOS); on Linux
+/// `RLIMIT_DATA` holds without it, and the watch fails open.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+fn held(footprint: Option<u64>, only: bool, mut ended: impl FnMut() -> bool) -> Held {
+    if footprint.is_some() {
+        return if crate::process_limits::past(footprint, MEMORY) { Held::Past } else { Held::Within };
+    }
+    // One that is just ending has no footprint a moment before it can be waited for: it is given
+    // that moment, so it keeps its own status.
+    for _ in 0..if only { 100 } else { 1 } {
+        if ended() {
+            return Held::Gone;
+        }
+        if only {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    if only { Held::Past } else { Held::Within }
 }
 
 /// The calls of `preview.wit`'s session, as the program reads them: the function's name in
@@ -500,6 +528,9 @@ impl Watch {
     /// Stops the program, by its own PID, when a call's deadline passes (or, on Linux and macOS,
     /// when its footprint passes `MEMORY`, between calls too), until the process is dropped.
     fn run(&self, child: &Mutex<Child>, _pid: u32) {
+        // It ended: its PID may be another's by now, so its footprint is not read again.
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+        let mut gone = false;
         let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
         let mut watched = super::watched::Watched::default();
         while !w.done {
@@ -519,9 +550,16 @@ impl Watch {
                 }
             }
             #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
-            if footprint(_pid).is_some_and(|r| r > MEMORY) {
-                w.large = true;
-                let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+            if !gone {
+                let ended = || child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().is_ok_and(|s| s.is_some());
+                match held(footprint(_pid), cfg!(target_os = "macos"), ended) {
+                    Held::Within => {}
+                    Held::Gone => gone = true,
+                    Held::Past => {
+                        w.large = true;
+                        let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                    }
+                }
             }
             let now = Instant::now();
             let stopped = w.until.is_some() && self.stops.iter().any(|s| s.load(Ordering::Relaxed));
@@ -1013,15 +1051,16 @@ fn drain(mut e: impl Read, into: &Mutex<(Vec<u8>, u64)>) {
 }
 
 /// In the child before exec: no core file, `MEMORY`, on Linux `STACK`, and in the sandbox
-/// `HANDLES`. Each a hard limit too, so the program cannot raise it again.
+/// `HANDLES`. Each a hard limit too, so the program cannot raise it again. An error, and no
+/// program, when its memory cannot be limited.
 #[cfg(unix)]
-fn limit_self(sandboxed: bool) {
+fn limit_self(sandboxed: bool) -> std::io::Result<()> {
+    // Lowering a limit fails only where the hard one is lower still, which then holds.
     let set = |what, n: u64| {
         let r = libc::rlimit { rlim_cur: n as libc::rlim_t, rlim_max: n as libc::rlim_t };
         // SAFETY: setrlimit reads the struct it is given.
         unsafe { libc::setrlimit(what, &r) };
     };
-    set(libc::RLIMIT_CORE, 0);
     if sandboxed {
         set(libc::RLIMIT_NOFILE, HANDLES);
         // Each shared lock is a page of its own, wherever in memory it is said to be. Not 0,
@@ -1031,10 +1070,10 @@ fn limit_self(sandboxed: bool) {
     }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     set(libc::RLIMIT_STACK, STACK);
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "openbsd"))]
-    set(libc::RLIMIT_DATA, MEMORY);
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "openbsd")))]
-    set(libc::RLIMIT_AS, MEMORY);
+    if !crate::process_limits::limit_private(MEMORY, MEMORY) {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// In the child before exec: every handle from 3 up closes at exec, so the program gets the
@@ -1176,6 +1215,24 @@ mod tests {
             Err(PE::Capped(m)) => assert_eq!(m, Error::TimedOut.to_string()),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[test]
+    fn a_footprint_that_cannot_be_read_stops_a_program_only_where_nothing_else_limits_it() {
+        for only in [true, false] {
+            assert_eq!(held(Some(MEMORY + 1), only, || false), Held::Past);
+            assert_eq!(held(Some(MEMORY), only, || false), Held::Within);
+            assert_eq!(held(None, only, || true), Held::Gone, "it ended by itself: its own status is kept");
+        }
+        assert_eq!(held(None, true, || false), Held::Past, "macOS: the watch is the limit");
+        assert_eq!(held(None, false, || false), Held::Within, "Linux: RLIMIT_DATA holds");
+        let mut asked = 0;
+        let ending = || {
+            asked += 1;
+            asked > 3
+        };
+        assert_eq!(held(None, true, ending), Held::Gone, "just ending");
     }
 
     /// #1826: on Linux shared memory is not private, so `RLIMIT_DATA` lets a program touch 1.5
@@ -1852,22 +1909,6 @@ mod tests {
         assert!(matches!(p.call::<()>(false, &Call::Text { cursor: 0 }), Err(Error::TimedOut)));
     }
 
-    /// #1933: a scan runs the program once per file: its entry is hashed once, not for each.
-    #[test]
-    fn a_scan_hashes_a_trusted_program_once() {
-        if !super::super::sandbox::HAS {
-            return;
-        }
-        let (_root, c, config) = copy("once");
-        trust(&c, &config, "");
-        let before = registry::HASHED.with(|h| h.get());
-        for _ in 0..50 {
-            assert!(trusted_runs(&c, &config));
-        }
-        let hashed = registry::HASHED.with(|h| h.get()) - before;
-        assert!(hashed <= 2, "{hashed} hashes for 50 files");
-    }
-
     #[test]
     fn a_program_swapped_or_with_a_changed_manifest_is_not_trusted() {
         if !super::super::sandbox::HAS {
@@ -1892,6 +1933,49 @@ mod tests {
         std::fs::write(&toml, [&manifest_was[..], b"# changed\n"].concat()).unwrap();
         assert!(!trusted_runs(&c, &config));
         assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+        std::fs::write(&toml, &manifest_was).unwrap();
+        assert!(trusted_runs(&c, &config));
+        // Changed in place right after it ran, one byte, its length and its time put back: no
+        // answer kept a moment ago stands for it (#1933).
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(&entry).unwrap();
+        let time = f.metadata().unwrap().modified().unwrap();
+        let mut other = was.clone();
+        *other.last_mut().unwrap() ^= 1;
+        std::io::Write::write_all(&mut &f, &other).unwrap();
+        f.set_modified(time).unwrap();
+        drop(f);
+        assert!(!trusted_runs(&c, &config));
+        assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+    }
+
+    /// #1933: a program's hash is kept while its file's change time stands, which a write through a
+    /// shared mapping moves only at a page's first write since it was written back. Changed through
+    /// a mapping written to before it was hashed, it is not trusted all the same.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn a_program_changed_through_a_mapping_is_not_trusted_on_its_kept_hash() {
+        use std::os::fd::AsRawFd as _;
+        let (_root, c, config) = copy("mapped");
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(c.dir.join(&c.manifest.entry)).unwrap();
+        let len = f.metadata().unwrap().len() as usize;
+        // SAFETY: a shared mapping of a whole file of the test's own, used only within `len`.
+        let at = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, f.as_raw_fd(), 0) };
+        assert_ne!(at, libc::MAP_FAILED);
+        // SAFETY: the file's last byte.
+        let last = unsafe { at.cast::<u8>().add(len - 1) };
+        // SAFETY: as above; the page is made dirty and nothing in it changes.
+        let was = unsafe { last.read_volatile() };
+        unsafe { last.write_volatile(was) };
+        trust(&c, &config, "");
+        // Past the time in which a hash is not kept (`RACY_SECS`).
+        std::thread::sleep(Duration::from_secs(4));
+        assert!(trusted_runs(&c, &config));
+        // SAFETY: as above.
+        unsafe { last.write_volatile(was ^ 1) };
+        assert!(!trusted_runs(&c, &config));
+        // SAFETY: the mapping made above, not used after.
+        unsafe { libc::munmap(at, len) };
+        assert!(!trusted_runs(&c, &config));
     }
 
     #[test]

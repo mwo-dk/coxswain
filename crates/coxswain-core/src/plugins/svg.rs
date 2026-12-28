@@ -10,11 +10,12 @@
 //! does not enforce an address space, so the parent watches the child's footprint there and stops
 //! it past the same cap. A child that cannot set its limit draws nothing.
 
+use super::process::{self, Ended};
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The hidden argument the apps start themselves with to draw one SVG: the SVG on stdin, the
 /// size to draw it at as the two arguments after it; the PNG on stdout.
@@ -100,58 +101,18 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
     if svg.len() as u64 > MAX_SVG {
         return Err(Fail::Refused(format!("an SVG of more than {} MiB", MAX_SVG >> 20)));
     }
-    c.args([w.to_string(), h.to_string()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    // CREATE_NO_WINDOW: the desktop app's child flashes no console.
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
-    let mut child = c.spawn().map_err(|e| Fail::Refused(super::content::plain_error(&format!("the SVG cannot be drawn: {e}"))))?;
-    let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(Fail::Refused("the SVG cannot be drawn".into()));
-    };
-    let svg = svg.to_vec();
-    // A child that stops reading cannot hold the write, nor one that writes much the reads.
-    let feeder = std::thread::spawn(move || {
-        let _ = stdin.write_all(&svg);
-    });
-    let read = |mut r: Box<dyn Read + Send>, cap: u64| {
-        std::thread::spawn(move || {
-            let mut b = Vec::new();
-            let _ = (&mut r).take(cap + 1).read_to_end(&mut b);
-            let _ = std::io::copy(&mut r, &mut std::io::sink());
-            b
-        })
-    };
-    let (png, said) = (read(Box::new(stdout), MAX_PNG), read(Box::new(stderr), 4096));
-    let started = Instant::now();
-    let pid = child.id();
-    let mut too_large;
-    let status = loop {
-        too_large = over(pid);
-        match child.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) if !too_large && started.elapsed() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            _ => {
-                let _ = child.kill();
-                // Stopped for its footprint, which a child that has just ended no longer has: one
-                // that ended by itself first keeps its own status.
-                let got = child.wait().ok();
-                break if too_large { crate::process_limits::ended_by_itself(got) } else { None };
-            }
-        }
-    };
-    let _ = feeder.join();
-    let (png, said) = (png.join().unwrap_or_default(), said.join().unwrap_or_default());
+    c.args([w.to_string(), h.to_string()]);
+    let ran = process::run(c, svg, Some(MAX_PNG), MEMORY, &|_, waited| waited < deadline).map_err(|e| Fail::Refused(super::content::plain_error(&format!("the SVG cannot be drawn: {e}"))))?;
+    let (png, said) = (ran.out, ran.err);
     // The tests' child is the test binary, whose harness writes a line before the child's PNG.
     #[cfg(test)]
     let png = png.windows(8).position(|w| w == b"\x89PNG\r\n\x1a\n").map_or(png.clone(), |i| png[i..].to_vec());
-    match status {
-        None if too_large => Err(Fail::Capped(format!("drawing the SVG took more than {} MiB", MEMORY >> 20))),
-        None => Err(Fail::Capped(format!("drawing the SVG took longer than {} s", deadline.as_secs_f32()))),
-        Some(s) if s.success() && png.len() as u64 > MAX_PNG => Err(Fail::Refused(format!("the SVG's picture is larger than {} MiB", MAX_PNG >> 20))),
-        Some(s) if s.success() && png.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(png),
-        Some(s) => {
+    match ran.ended {
+        Ended::Large => Err(Fail::Capped(format!("drawing the SVG took more than {} MiB", MEMORY >> 20))),
+        Ended::Late => Err(Fail::Capped(format!("drawing the SVG took longer than {} s", deadline.as_secs_f32()))),
+        Ended::Itself(s) if s.success() && png.len() as u64 > MAX_PNG => Err(Fail::Refused(format!("the SVG's picture is larger than {} MiB", MAX_PNG >> 20))),
+        Ended::Itself(s) if s.success() && png.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(png),
+        Ended::Itself(s) => {
             let said = String::from_utf8_lossy(&said);
             // What the child says, or that it ended without a word: out of memory or its stack.
             let why = super::content::plain_error(said.lines().next().filter(|l| !l.trim().is_empty()).unwrap_or("the SVG drawing stopped (out of memory?)"));
@@ -160,14 +121,6 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
             Err(if matches!(s.code(), Some(1 | 2)) { Fail::Refused(why) } else { Fail::Capped(why) })
         }
     }
-}
-
-/// Whether the child is past `MEMORY`, where its own limit is not enforced (macOS).
-fn over(_pid: u32) -> bool {
-    #[cfg(target_os = "macos")]
-    return super::process::past(super::process::resident(_pid), MEMORY);
-    #[cfg(not(target_os = "macos"))]
-    false
 }
 
 /// The child: sets its limit, reads the SVG from stdin, writes the PNG to stdout. Exit 0 when
@@ -179,7 +132,7 @@ pub(super) fn child(w: Option<u32>, h: Option<u32>) -> i32 {
         return 2;
     }
     // Its processor time too, should the parent that stops it at `DEADLINE` be gone.
-    if !super::process::limit_process(MEMORY, Some(CPU)) {
+    if !process::limit_process(MEMORY, Some(CPU)) {
         eprintln!("the SVG is not drawn: its memory cannot be limited on this system");
         return 1;
     }

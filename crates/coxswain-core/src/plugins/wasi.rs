@@ -6,7 +6,7 @@
 //! | --- | --- |
 //! | `cli/environment` | no variables, no arguments, no working folder |
 //! | `cli/stdin` | a stream that is closed at once |
-//! | `cli/stdout`, `cli/stderr` | streams into one buffer: the first [`OUTPUT_KEPT`] bytes are kept (`--plugin test` shows them), the rest counted and dropped |
+//! | `cli/stdout`, `cli/stderr` | streams into one buffer: the first [`super::engine::OUTPUT_KEPT`] bytes are kept (`--plugin test` shows them), the rest counted and dropped |
 //! | `cli/terminal-*` | no terminal |
 //! | `cli/exit` | the call ends, as a trap |
 //! | `clocks/monotonic-clock` | a clock of the plugin's own: 0 when the session starts, one microsecond more at each reading, and a wait passes at once, moving it on by the wait. No real time, so nothing can be timed |
@@ -17,13 +17,13 @@
 //!
 //! Handles of what cannot exist (a file, a folder listing, a socket, a terminal, an I/O error)
 //! are never made, so their functions cannot be reached; each traps all the same. Every handle
-//! the host does make is counted, at most [`MAX_HANDLES`] alive. Nothing here blocks: a wait
+//! the host does make is counted, at most [`super::engine::MAX_HANDLES`] alive. Nothing here blocks: a wait
 //! passes at once, so the deadline keeps counting in the plugin's own code. Every call costs fuel
-//! ([`CALL_FUEL`], and one per 8 bytes it moves), from a budget as large as the call's fuel: the
+//! ([`super::engine::CALL_FUEL`], and one per 8 bytes it moves), from a budget as large as the call's fuel: the
 //! host functions cannot reach the store's own, so a plugin may use up to twice its fuel, never
 //! more.
 
-use super::engine::{CALL_FUEL, MAX_HANDLES, MAX_RANDOM, OUTPUT_KEPT};
+use super::engine::{MAX_RANDOM, Sealed, Stop, TICK_NS, WRITE_PERMIT, random, random_u64};
 use wasmtime::component::{Linker, Resource, ResourceTable};
 
 pub(super) mod bindings {
@@ -44,10 +44,15 @@ use bindings::wasi;
 
 type WResult<T> = wasmtime::Result<T>;
 
-/// What a monotonic clock reading moves the clock on by, in nanoseconds.
-const TICK_NS: u64 = 1000;
-/// The wall clock's start: 2000-01-01T00:00:00Z.
-const WALL_START: u64 = 946_684_800;
+impl From<Stop> for wasmtime::Error {
+    fn from(s: Stop) -> wasmtime::Error {
+        match s {
+            // The same trap as running out in WebAssembly.
+            Stop::OutOfFuel => wasmtime::Trap::OutOfFuel.into(),
+            Stop::Trap(m) => wasmtime::Error::msg(m),
+        }
+    }
+}
 
 /// A wait (a pollable): ready once the plugin's clock is at `until`.
 pub struct Wait {
@@ -60,40 +65,15 @@ pub struct Output;
 /// The network handle, with which nothing can be done.
 pub struct Network;
 
-/// The sealed WASI of one call.
+/// The sealed WASI of one session: what both engines keep alike, and its waits.
 pub struct Wasi {
-    /// Fuel left for host calls, and what they used.
-    fuel: u64,
-    pub spent: u64,
+    pub(super) sealed: Sealed,
     waits: ResourceTable,
-    handles: usize,
-    clock: u64,
-    /// stdout and stderr, as written, up to `OUTPUT_KEPT`.
-    pub output: Vec<u8>,
-    /// What was written past it.
-    pub dropped: u64,
 }
 
 impl Wasi {
     pub fn new(fuel: u64) -> Wasi {
-        Wasi {
-            fuel,
-            spent: 0,
-            waits: ResourceTable::new(),
-            handles: 0,
-            clock: 0,
-            output: Vec::new(),
-            dropped: 0,
-        }
-    }
-}
-
-impl Wasi {
-    /// A new call of a session's: its own budget, as large as the call's fuel. What the session
-    /// holds (its handles, its clock) stays.
-    pub fn renew(&mut self, fuel: u64) {
-        self.fuel = fuel;
-        self.spent = 0;
+        Wasi { sealed: Sealed::new(fuel), waits: ResourceTable::new() }
     }
 }
 
@@ -103,36 +83,20 @@ fn gone<T>() -> WResult<T> {
 }
 
 impl Wasi {
-    /// A call's fuel: out of it is the same trap as running out in WebAssembly.
     fn cost(&mut self, bytes: u64) -> WResult<()> {
-        let c = CALL_FUEL.saturating_add(bytes / 8);
-        if c > self.fuel {
-            self.spent += self.fuel;
-            self.fuel = 0;
-            return Err(wasmtime::Trap::OutOfFuel.into());
-        }
-        self.fuel -= c;
-        self.spent += c;
-        Ok(())
-    }
-    fn handle(&mut self) -> WResult<()> {
-        if self.handles >= MAX_HANDLES {
-            wasmtime::bail!("more than {MAX_HANDLES} WASI handles at once");
-        }
-        self.handles += 1;
-        Ok(())
+        Ok(self.sealed.cost(bytes)?)
     }
     fn dropped(&mut self) -> WResult<()> {
-        self.handles = self.handles.saturating_sub(1);
+        self.sealed.dropped();
         Ok(())
     }
     /// A handle with nothing behind it: stdin, stdout, stderr, the network.
     fn plain<T: 'static>(&mut self) -> WResult<Resource<T>> {
-        self.handle()?;
+        self.sealed.handle()?;
         Ok(Resource::new_own(0))
     }
     fn wait(&mut self, until: u64) -> WResult<Resource<Wait>> {
-        self.handle()?;
+        self.sealed.handle()?;
         Ok(self.waits.push(Wait { until })?)
     }
     fn until(&self, w: &Resource<Wait>) -> WResult<u64> {
@@ -140,17 +104,8 @@ impl Wasi {
     }
     /// A wait passes at once and moves the clock on to its end.
     fn waited(&mut self, w: &Resource<Wait>) -> WResult<()> {
-        self.clock = self.clock.max(self.until(w)?);
+        self.sealed.clock = self.sealed.clock.max(self.until(w)?);
         Ok(())
-    }
-    fn write(&mut self, n: u64, bytes: Option<&[u8]>) {
-        let room = OUTPUT_KEPT - self.output.len();
-        let kept = usize::try_from(n).unwrap_or(usize::MAX).min(room);
-        match bytes {
-            Some(b) => self.output.extend_from_slice(&b[..kept]),
-            None => self.output.resize(self.output.len() + kept, 0),
-        }
-        self.dropped = self.dropped.saturating_add(n - kept as u64);
     }
 }
 
@@ -161,21 +116,6 @@ pub fn link<T: 'static>(linker: &mut Linker<T>, get: fn(&mut T) -> &mut Wasi) ->
         &bindings::LinkOptions::default(),
         get,
     )
-}
-
-fn random(len: u64) -> WResult<Vec<u8>> {
-    if len > MAX_RANDOM {
-        wasmtime::bail!("{len} random bytes asked for, at most {MAX_RANDOM}");
-    }
-    let mut b = vec![0; len as usize];
-    getrandom::fill(&mut b).map_err(|e| wasmtime::format_err!("{e}"))?;
-    Ok(b)
-}
-
-fn random_u64() -> WResult<u64> {
-    Ok(u64::from_le_bytes(
-        random(8)?.try_into().unwrap_or_default(),
-    ))
 }
 
 impl wasi::cli::environment::Host for Wasi {
@@ -259,8 +199,7 @@ impl wasi::cli::terminal_stderr::Host for Wasi {
 impl wasi::clocks::monotonic_clock::Host for Wasi {
     fn now(&mut self) -> WResult<u64> {
         self.cost(0)?;
-        self.clock = self.clock.saturating_add(TICK_NS);
-        Ok(self.clock)
+        Ok(self.sealed.tick())
     }
     fn resolution(&mut self) -> WResult<u64> {
         self.cost(0)?;
@@ -272,17 +211,15 @@ impl wasi::clocks::monotonic_clock::Host for Wasi {
     }
     fn subscribe_duration(&mut self, d: u64) -> WResult<Resource<Wait>> {
         self.cost(0)?;
-        self.wait(self.clock.saturating_add(d))
+        self.wait(self.sealed.clock.saturating_add(d))
     }
 }
 
 impl wasi::clocks::wall_clock::Host for Wasi {
     fn now(&mut self) -> WResult<wasi::clocks::wall_clock::Datetime> {
         self.cost(0)?;
-        Ok(wasi::clocks::wall_clock::Datetime {
-            seconds: WALL_START + self.clock / 1_000_000_000,
-            nanoseconds: (self.clock % 1_000_000_000) as u32,
-        })
+        let (seconds, nanoseconds) = self.sealed.wall();
+        Ok(wasi::clocks::wall_clock::Datetime { seconds, nanoseconds })
     }
     fn resolution(&mut self) -> WResult<wasi::clocks::wall_clock::Datetime> {
         self.cost(0)?;
@@ -312,8 +249,8 @@ impl wasi::io::poll::HostPollable for Wasi {
     // A look is a clock reading: a plugin that spins on it sees time pass, a tick each look.
     fn ready(&mut self, w: Resource<Wait>) -> WResult<bool> {
         self.cost(0)?;
-        self.clock = self.clock.saturating_add(TICK_NS);
-        Ok(self.until(&w)? <= self.clock)
+        let now = self.sealed.tick();
+        Ok(self.until(&w)? <= now)
     }
     fn block(&mut self, w: Resource<Wait>) -> WResult<()> {
         self.cost(0)?;
@@ -338,9 +275,9 @@ impl wasi::io::poll::Host for Wasi {
         let Some(&next) = until.iter().min() else {
             wasmtime::bail!("poll of no pollables");
         };
-        self.clock = self.clock.max(next);
+        self.sealed.clock = self.sealed.clock.max(next);
         Ok((0..until.len() as u32)
-            .filter(|&i| until[i as usize] <= self.clock)
+            .filter(|&i| until[i as usize] <= self.sealed.clock)
             .collect())
     }
 }
@@ -378,9 +315,6 @@ impl wasi::io::streams::HostInputStream for Wasi {
     }
 }
 
-/// What `check-write` allows at once; the host takes more without complaint.
-const WRITE_PERMIT: u64 = 64 * 1024;
-
 impl wasi::io::streams::HostOutputStream for Wasi {
     fn check_write(&mut self, _: Resource<Output>) -> WResult<Result<u64, StreamError>> {
         self.cost(0)?;
@@ -388,7 +322,7 @@ impl wasi::io::streams::HostOutputStream for Wasi {
     }
     fn write(&mut self, _: Resource<Output>, b: Vec<u8>) -> WResult<Result<(), StreamError>> {
         self.cost(b.len() as u64)?;
-        self.write(b.len() as u64, Some(&b));
+        self.sealed.write(b.len() as u64, Some(&b));
         Ok(Ok(()))
     }
     fn blocking_write_and_flush(
@@ -397,7 +331,7 @@ impl wasi::io::streams::HostOutputStream for Wasi {
         b: Vec<u8>,
     ) -> WResult<Result<(), StreamError>> {
         self.cost(b.len() as u64)?;
-        self.write(b.len() as u64, Some(&b));
+        self.sealed.write(b.len() as u64, Some(&b));
         Ok(Ok(()))
     }
     fn flush(&mut self, _: Resource<Output>) -> WResult<Result<(), StreamError>> {
@@ -414,7 +348,7 @@ impl wasi::io::streams::HostOutputStream for Wasi {
     }
     fn write_zeroes(&mut self, _: Resource<Output>, n: u64) -> WResult<Result<(), StreamError>> {
         self.cost(0)?;
-        self.write(n, None);
+        self.sealed.write(n, None);
         Ok(Ok(()))
     }
     fn blocking_write_zeroes_and_flush(
@@ -423,7 +357,7 @@ impl wasi::io::streams::HostOutputStream for Wasi {
         n: u64,
     ) -> WResult<Result<(), StreamError>> {
         self.cost(0)?;
-        self.write(n, None);
+        self.sealed.write(n, None);
         Ok(Ok(()))
     }
     // The only input stream is stdin, which is closed.
@@ -456,22 +390,22 @@ impl wasi::io::streams::Host for Wasi {}
 impl wasi::random::random::Host for Wasi {
     fn get_random_bytes(&mut self, len: u64) -> WResult<Vec<u8>> {
         self.cost(len.min(MAX_RANDOM + 1))?;
-        random(len)
+        Ok(random(len)?)
     }
     fn get_random_u64(&mut self) -> WResult<u64> {
         self.cost(0)?;
-        random_u64()
+        Ok(random_u64()?)
     }
 }
 
 impl wasi::random::insecure::Host for Wasi {
     fn get_insecure_random_bytes(&mut self, len: u64) -> WResult<Vec<u8>> {
         self.cost(len.min(MAX_RANDOM + 1))?;
-        random(len)
+        Ok(random(len)?)
     }
     fn get_insecure_random_u64(&mut self) -> WResult<u64> {
         self.cost(0)?;
-        random_u64()
+        Ok(random_u64()?)
     }
 }
 
