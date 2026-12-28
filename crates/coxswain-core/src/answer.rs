@@ -540,7 +540,9 @@ fn blocks(s: &Scan) -> Vec<Block> {
                 // A picture is never loaded: it is a link to it, named by its text.
                 Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. } => {
                     let to = b.raw(&dest_url);
-                    b.links.push((weblink::web_link(&to).map(|w| w.href), to, b.line.len()));
+                    // A model's answer opens web pages only, never the mail program.
+                    let open = weblink::web_link(&to).map(|w| w.href).filter(|h| !h.starts_with("mailto:"));
+                    b.links.push((open, to, b.line.len()));
                 }
                 Tag::Table(_) => b.flush(),
                 Tag::TableHead | Tag::TableRow => b.rows.push(vec![]),
