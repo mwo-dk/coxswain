@@ -232,7 +232,7 @@ impl Look {
     /// Look through every size, from the smallest.
     fn begin(&mut self, db: &Connection) -> rusqlite::Result<()> {
         // Before the sizes are read: a write in between is seen as one after.
-        self.version = Some(data_version(db)?);
+        let version = data_version(db)?;
         // The triggers come with the first look, so a first scan of a big disk goes on without
         // them. Temporary: this connection's own, and nothing of them is in the store's file.
         // Not `INSERT OR IGNORE`: the write that sets a trigger off has its own say on conflicts.
@@ -246,7 +246,7 @@ impl Look {
              CREATE TEMP TRIGGER IF NOT EXISTS look_unhashed AFTER DELETE ON main.hashes
              BEGIN INSERT INTO look SELECT OLD.size WHERE OLD.size NOT IN look; END;",
         )?;
-        self.full = Some(0);
+        (self.version, self.full) = (Some(version), Some(0));
         Ok(())
     }
 
