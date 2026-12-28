@@ -167,6 +167,9 @@ every file's vectors again. That is never a side effect:
   before anything is downloaded: in the desktop app **Download and use it** turns into *Download
   owner/repository (128 MB, huggingface.co)*, and a second press downloads it; the terminal app
   asks the same with `[y/N]`. The download goes beside the model in use; nothing is read again yet.
+  Should the model your settings name be gone from the disk, turning search by meaning on says its
+  size in the same way first. One download into a model's folder runs at a time: a second Coxswain
+  says *another download is under way*.
 - Then Settings says how many files are read again and about how long that takes on this machine,
   and asks: **Change and re-read** or **Keep the current model**. Until you say yes, the model you
   have keeps working, and its vectors stay.
