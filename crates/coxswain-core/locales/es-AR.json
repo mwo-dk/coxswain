@@ -6075,6 +6075,7 @@
  "sql.no_limit": "SQL no puede correr acá: en este sistema no se puede limitar la memoria de una consulta",
  "sql.one_statement": "Una instrucción por vez: una sola consulta, sin nada después de su ;",
  "sql.only_select": "Solo puede correr una consulta que lee: SELECT, FROM, DESCRIBE, SUMMARIZE o PIVOT. COPY, SET, CREATE y similares se rechazan.",
+ "err.odd_path": "Esta ruta no se puede pasar tal como es: algunos de sus caracteres cambiarían en el camino y se leería otro archivo. Cambiale el nombre o usá una copia.",
  "sql.odd_name": "SQL no puede abrir un archivo cuya ruta no es UTF-8 válido: DuckDB buscaría otro nombre. Cambiale el nombre o consultá una copia.",
  "setting.ask_url": "Servidor de chat",
  "setting.ask_url.hint": "La dirección de un servidor que solo chatea (Basalt, Strata, llama.cpp …), cuando no genera los vectores. Vacío: Preguntar usa el servidor de arriba. La búsqueda por significado conserva sus propios vectores; no se rehace ninguno.",

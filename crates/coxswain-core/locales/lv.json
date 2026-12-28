@@ -6075,6 +6075,7 @@
  "sql.no_limit": "SQL šeit nevar darboties: šajā sistēmā vaicājuma atmiņu nevar ierobežot",
  "sql.one_statement": "Viens priekšraksts vienlaikus: viens vaicājums, pēc tā ; nekā",
  "sql.only_select": "Darboties var tikai lasošs vaicājums: SELECT, FROM, DESCRIBE, SUMMARIZE vai PIVOT. COPY, SET, CREATE un tamlīdzīgi tiek noraidīti.",
+ "err.odd_path": "Šo ceļu nevar nodot tādu, kāds tas ir: dažas tā rakstzīmes pa ceļam mainītos, un tiktu lasīts cits fails. Pārdēvējiet to vai izmantojiet kopiju.",
  "sql.odd_name": "SQL nevar atvērt failu, kura ceļš nav derīgs UTF-8: DuckDB meklētu citu nosaukumu. Pārdēvējiet to vai vaicājiet kopiju.",
  "setting.ask_url": "Tērzēšanas serveris",
  "setting.ask_url.hint": "Tikai tērzējoša servera adrese (Basalt, Strata, llama.cpp …), kad tas neveido vektorus. Tukšs: Jautāt izmanto augstāk norādīto serveri. Meklēšana pēc nozīmes saglabā savus vektorus; neviens netiek veidots no jauna.",
