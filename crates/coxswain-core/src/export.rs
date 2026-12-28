@@ -462,6 +462,7 @@ fn drawio_command(how: &How, input: &Path, out: &Path, args: &[String]) -> Resul
         How::Container { rt, path, image } => {
             let src = input.parent().ok_or_else(|| t!("err.no_folder"))?;
             let name = container_name();
+            crate::images::exact(input)?;
             let mut c = crate::images::sealed(rt, path, &name, src, Some(out))?;
             // The arguments reach draw.io as the script's own ("$@"), never as part of its text.
             let script = "Xvfb :42 -nolisten unix >/dev/null 2>&1 & export DISPLAY=:42; exec /opt/drawio/drawio --no-sandbox \"$@\"";

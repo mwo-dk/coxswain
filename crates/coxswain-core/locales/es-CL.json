@@ -92,6 +92,7 @@
  "ebook.install_site": "Instálalo (calibre-ebook.com), o córrelo en un contenedor:",
  "edit.not_found": "No se encontró {name}: instálalo, o indica tu editor en Configuración → Comportamiento → Editor",
  "editor.unencodable": "El archivo está en Windows-1252, que no tiene {char}: sácalo, o guarda el archivo en UTF-8 con tu propio editor.",
+ "err.odd_path": "Un contenedor recibiría otro archivo para esta ruta: contiene caracteres que no son texto válido. Cámbiale el nombre o usa una copia.",
  "error.job_stopped_detail": "Algo falló mientras se ejecutaba. Revisa lo que se hizo hasta ahora.",
  "export.drawio_off": "La exportación de diagramas de draw.io está desactivada. Activa Exportar diagramas de draw.io en Configuración → Vistas previas: ejecuta draw.io en su imagen de contenedor (unos 560 MB para descargar), que necesita podman o docker.",
  "export.install_adoc": "Instálalo (gem install asciidoctor-pdf) o ejecútalo en un contenedor:",

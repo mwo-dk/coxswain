@@ -758,7 +758,7 @@ fn make(
                 }
                 _ => {
                     // The same policy as for an installed one, read-only beside the file.
-                    c.arg("--mount").arg(crate::images::bind(&policy_dir()?, "/policy", true));
+                    c.arg("--mount").arg(crate::images::bind(&policy_dir()?, "/policy", true)?);
                     c.args(["-e", "MAGICK_CONFIGURE_PATH=/policy", "-w", "/out", "--entrypoint", "magick", image.as_str()]);
                     c.args(args(Program::Magick, op, &at, &format!("/out/{out_name}"), path));
                 }
@@ -836,7 +836,6 @@ pub(crate) fn in_folder<R>(
     // The folder only for the kinds made of files side by side; the others see their one file,
     // under a name of letters, digits, `.`, `_` and `-` that starts with none of the signs.
     let whole = matches!(abs.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(), Some("shp" | "scad" | "kicad_sch" | "kicad_pcb"));
-    // ponytail: a name that is no UTF-8 reaches the container changed, and is not found there.
     let file = abs.file_name().ok_or_else(|| t!("err.no_file_name"))?.to_string_lossy().into_owned();
     let alone: String = file.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
     // A plain name stays as it is (GeoJSON names its layer after it); any other gets an `f`.
@@ -866,6 +865,7 @@ pub(crate) fn in_folder<R>(
             How::Container { rt, path: rt_path, image, .. } => {
                 let name = container_name();
                 let mut c = if whole {
+                    crate::images::exact(&abs)?;
                     crate::images::sealed(rt, rt_path, &name, &dir, Some(scratch))?
                 } else {
                     crate::images::sealed_file(rt, rt_path, &name, &abs, &alone, Some(scratch))?

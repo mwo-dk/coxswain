@@ -79,7 +79,9 @@ is named by that real path. A file ClamAV could not read (*Access denied*) is no
 scanned: the dialog lists it under *Could not be read*, and so it does a file that ClamAV said
 nothing of because it went away meanwhile, and a folder that may not be opened. A name with a
 line break in it, or a path of more than 1,000 bytes, is scanned like any other (up to a hundred
-of them a scan).
+of them a scan). One that also holds bytes that are no valid text, or a Windows line ending, is
+not scanned and is listed there too: the container would get another file for it. A folder to scan
+with such a name is refused, with the same reason.
 
 ## What it needs
 

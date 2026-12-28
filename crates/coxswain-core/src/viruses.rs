@@ -418,50 +418,24 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
     }
     report.files = files.len();
     report.left_out = left;
-    if files.is_empty() {
+    let root = root(targets);
+    let Listed { list, back, odd, left, shut: unlisted } = listed(&files, &root);
+    report.left_out += left;
+    shut.extend(unlisted);
+    if back.is_empty() {
         report.not_read(&shut.iter().map(PathBuf::as_path).collect::<Vec<_>>());
         return Ok(report);
-    }
-    let root = root(targets);
-    // The list clamscan reads, one name a line, as the container sees each; and back from
-    // that name to the file here. A name that the list cannot hold gets a mount of its own.
-    let mut back: HashMap<Vec<u8>, PathBuf> = HashMap::new();
-    let (mut list, mut odd) = (Vec::<u8>::new(), vec![]);
-    for f in &files {
-        let rel = f.strip_prefix(&root).ok().map(|rel| [b"/src/".as_slice(), &bytes(rel)].concat());
-        let broken = rel.as_ref().is_none_or(|r| r.iter().any(|b| matches!(b, b'\n' | b'\r')));
-        let inside = match rel {
-            Some(rel) if !broken && rel.len() <= LISTED_MAX => rel,
-            _ if odd.len() < ODD_MAX => {
-                odd.push(f.clone());
-                format!("/odd/{}", odd.len()).into_bytes()
-            }
-            _ if !broken => {
-                shut.push(f.clone());
-                continue;
-            }
-            _ => {
-                report.left_out += 1;
-                continue;
-            }
-        };
-        list.extend_from_slice(&inside);
-        list.push(b'\n');
-        // Two names that read the same here (Windows, names that are no text): one is not told of.
-        if back.insert(inside, f.clone()).is_some() {
-            report.left_out += 1;
-        }
     }
     let all = back.len();
     let longest = back.keys().map(Vec::len).max().unwrap_or(0);
     std::fs::write(scratch.0.join("files"), &list).map_err(|e| e.to_string())?;
     let name = crate::images::name("clamscan");
     let mut c = sealed(&rt_path, &name, &who, bounds, false);
-    c.arg("--mount").arg(crate::images::bind(&root, "/src", true));
-    c.arg("--mount").arg(crate::images::bind(&db, "/db", true));
-    c.arg("--mount").arg(crate::images::bind(&scratch.0, "/list", true));
-    for (i, f) in odd.iter().enumerate() {
-        c.arg("--mount").arg(crate::images::bind(f, &format!("/odd/{}", i + 1), true));
+    c.arg("--mount").arg(crate::images::bind(&root, "/src", true)?);
+    c.arg("--mount").arg(crate::images::bind(&db, "/db", true)?);
+    c.arg("--mount").arg(crate::images::bind(&scratch.0, "/list", true)?);
+    for mount in &odd {
+        c.arg("--mount").arg(mount);
     }
     // `--alert-exceeds-max`: a file past ClamAV's limits (size, depth, files in an archive) is
     // said to be, not taken for clean.
@@ -482,6 +456,57 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
     let mut report = concluded(report, status, err, stray, &untold)?;
     report.not_read(&shut.iter().map(PathBuf::as_path).collect::<Vec<_>>());
     Ok(report)
+}
+
+/// What clamscan is given to read.
+#[derive(Default)]
+struct Listed {
+    /// Its list: one name a line, as the container sees each.
+    list: Vec<u8>,
+    /// Back from that name to the file here.
+    back: HashMap<Vec<u8>, PathBuf>,
+    /// The mounts of the files whose name the list cannot hold, at /odd/1, /odd/2, …
+    odd: Vec<String>,
+    /// How many are left out: past `ODD_MAX`, or two names that read the same there.
+    left: usize,
+    /// Those a container cannot be given as they are (`images::exact`), or too long.
+    shut: Vec<PathBuf>,
+}
+
+/// `files`, with `root` mounted at /src. Every one is in `back`, counted in `left` or in `shut`.
+fn listed(files: &[PathBuf], root: &Path) -> Listed {
+    let mut l = Listed::default();
+    for f in files {
+        let rel = f.strip_prefix(root).ok().map(|rel| [b"/src/".as_slice(), &bytes(rel)].concat());
+        let broken = rel.as_ref().is_none_or(|r| r.iter().any(|b| matches!(b, b'\n' | b'\r')));
+        let inside = match rel {
+            Some(rel) if !broken && rel.len() <= LISTED_MAX => rel,
+            _ if l.odd.len() < ODD_MAX => {
+                let at = format!("/odd/{}", l.odd.len() + 1);
+                let Ok(mount) = crate::images::bind(f, &at, true) else {
+                    l.shut.push(f.clone());
+                    continue;
+                };
+                l.odd.push(mount);
+                at.into_bytes()
+            }
+            _ if !broken => {
+                l.shut.push(f.clone());
+                continue;
+            }
+            _ => {
+                l.left += 1;
+                continue;
+            }
+        };
+        l.list.extend_from_slice(&inside);
+        l.list.push(b'\n');
+        // Two names that read the same here (Windows, names that are no text): one is not told of.
+        if l.back.insert(inside, f.clone()).is_some() {
+            l.left += 1;
+        }
+    }
+    l
 }
 
 /// The file a line of clamscan's is about and its verdict: of the files in `back` the one whose
@@ -615,8 +640,8 @@ fn update(who: &[String], rt_path: &Path, image: &str, db: &Path, scratch: &Path
     std::fs::write(conf.join("freshclam.conf"), format!("DatabaseDirectory /db\nDatabaseMirror {SERVER}\nForeground yes\nConnectTimeout 30\n")).map_err(|e| e.to_string())?;
     let name = crate::images::name("freshclam");
     let mut c = sealed(rt_path, &name, who, bounds, true);
-    c.arg("--mount").arg(crate::images::bind(db, "/db", false));
-    c.arg("--mount").arg(crate::images::bind(&conf, "/conf", true));
+    c.arg("--mount").arg(crate::images::bind(db, "/db", false)?);
+    c.arg("--mount").arg(crate::images::bind(&conf, "/conf", true)?);
     c.args(["--entrypoint", "freshclam", image, "--config-file=/conf/freshclam.conf", "--stdout", "--log=/dev/null"]);
     let started = std::time::Instant::now();
     let watch = AtomicBool::new(false);
@@ -926,6 +951,27 @@ mod tests {
         assert_eq!(seen, [&b"/src/caf\xe9 : Eicar FOUND"[..], b"/src/a\rb: OK"]);
         let back: HashMap<Vec<u8>, PathBuf> = [(b"/src/caf\xe9 ".to_vec(), "cafe".into())].into();
         assert_eq!(judged(&seen[0], &back, 10), Some((Path::new("cafe"), "Eicar FOUND")));
+    }
+
+    /// A file a container would get another file for is never listed as scanned, beside that
+    /// other file or not: it is named as not read.
+    #[test]
+    #[cfg(unix)]
+    fn viruses_never_scan_another_file_for_an_odd_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let p = |b: &[u8]| PathBuf::from(std::ffi::OsStr::from_bytes(b));
+        let bad = [p(b"/x/a\n\xe9"), p(b"/x/b\r\nc")];
+        let other = [p("/x/a\n\u{fffd}".as_bytes()), p(b"/x/b\nc")];
+        let l = listed(&[bad.clone(), other.clone()].concat(), Path::new("/x"));
+        assert_eq!(l.shut, bad);
+        assert_eq!((l.back[&b"/odd/1"[..]].clone(), l.back[&b"/odd/2"[..]].clone()), (other[0].clone(), other[1].clone()));
+        assert_eq!((l.back.len(), l.odd.len(), l.left), (2, 2, 0));
+        // In the list a name is its bytes: read as it is, without a mount of its own.
+        let l = listed(&[p(b"/x/\xe9")], Path::new("/x"));
+        assert_eq!((l.list.as_slice(), l.shut.len()), (&b"/src/\xe9\n"[..], 0));
+        // Longer than a line of the list can be: a mount of its own.
+        let l = listed(&[p(&[b"/x/".as_slice(), &[b'n'; LISTED_MAX]].concat())], Path::new("/x"));
+        assert_eq!((l.list.as_slice(), l.odd.len()), (&b"/odd/1\n"[..], 1));
     }
 
     /// A run whose verdicts do not add up is never clean.

@@ -429,6 +429,10 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
         };
         let workdir = Path::new("/src").join(dir.strip_prefix(&mount).unwrap_or(Path::new("")));
         let at = |p: &Path| Path::new("/src").join(p.strip_prefix(&mount).unwrap_or(p)).to_string_lossy().replace('\\', "/");
+        // These get the text piped in; the others are given the file's name.
+        if !matches!(tool, "plantuml" | "pandoc") && kroki(tool).is_none() {
+            crate::images::exact(path)?;
+        }
         let mut c = crate::images::sealed(rt, &rt_path, &container_name, &mount, Some(out))?;
         c.arg("-w").arg(workdir.to_string_lossy().replace('\\', "/"));
         let stdin = match tool {

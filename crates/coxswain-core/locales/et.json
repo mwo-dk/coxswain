@@ -5974,6 +5974,7 @@
  "sql.no_limit": "SQL ei saa siin töötada: päringu mälu ei saa selles süsteemis piirata",
  "sql.one_statement": "Üks lause korraga: üksainus päring, selle ; järel mitte midagi",
  "sql.only_select": "Käivitada saab ainult lugevat päringut: SELECT, FROM, DESCRIBE, SUMMARIZE või PIVOT. COPY, SET, CREATE ja muu sarnane lükatakse tagasi.",
+ "err.odd_path": "Konteiner saaks selle tee jaoks teise faili: tees on märke, mis pole kehtiv tekst. Nimeta see ümber või kasuta koopiat.",
  "sql.odd_name": "SQL ei saa avada faili, mille tee pole kehtiv UTF-8: DuckDB otsiks teist nime. Nimeta see ümber või päri koopiat.",
  "setting.ask_url": "Vestlusserver",
  "setting.ask_url.hint": "Ainult vestleva serveri aadress (Basalt, Strata, llama.cpp …), kui see vektoreid ei tee. Tühi: Küsi kasutab ülaltoodud serverit. Tähenduspõhine otsing hoiab oma vektorid; ühtegi ei tehta uuesti.",

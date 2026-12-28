@@ -322,7 +322,7 @@ fn command(engine: &Engine, model: &Path, file: &Path, start: u64, secs: Option<
             let at = format!("/src/in.{ending}");
             let mut c = crate::images::sealed_file(rt, path, name, file, &at, None)?;
             c.arg("--pull=never");
-            c.arg("--mount").arg(crate::images::bind(model.parent().ok_or("no command")?, "/models", true));
+            c.arg("--mount").arg(crate::images::bind(model.parent().ok_or("no command")?, "/models", true)?);
             c.args(["--entrypoint", "sh", image.as_str(), "-c", SCRIPT, "sh", &at]);
             c.args([start.to_string(), len, model_name.to_string(), threads().to_string()]);
             Ok(c)
