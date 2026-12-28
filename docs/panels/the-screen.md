@@ -245,7 +245,8 @@ and discs bring such names). The panel shows each of them as `�`, and another 
 very name you see. So the desktop app lists the file and does nothing with it: the preview, Copy,
 Move, Rename, Delete, the clipboard and a drag say *This path cannot be passed on as it is*, never
 taking the other file. With such a file among the marked ones, nothing is done with the rest
-either: unmark it first. Rename it in the terminal app, which works on the file itself; then the
+either: unmark it first. [Find](../search/names.md) and
+[Duplicates](../files/duplicates.md) leave such files out. Rename it in the terminal app, which works on the file itself; then the
 desktop app takes it like any other.
 
 #### What is the "archive" badge in the path bar?
