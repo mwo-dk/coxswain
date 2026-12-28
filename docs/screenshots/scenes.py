@@ -343,6 +343,10 @@ scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo
       keys=START + ["Tab", "M-e", "l", "e"])
 scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
       keys=START + ["wait:1", "Down*28", "F3", "wait:2", "BTab", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
+# SQL over a SQLite database full screen (#1900): Q, a query typed over the first one, its answer in the SQL tab.
+scene("tui-sql.png", args=["/home/demo/Documents", "/home/demo/Documents"],
+      keys=START + ["wait:1", "Down*29", "F3", "wait:2", "q", "BSpace*31",
+                    "type:SELECT outcome, count(*) AS launches, min(date) AS first FROM launch GROUP BY outcome", "Enter", "wait:3"])
 # A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
 scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
       keys=START + ["Down*23", "F3", "wait:3"])
