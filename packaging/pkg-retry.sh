@@ -39,7 +39,7 @@ refresh() {
   case "$(uname -s)" in
     NetBSD)
       f=${PKG_REPOS:-/usr/pkg/etc/pkgin/repositories.conf}
-      # cdn and ftp are one project's servers and failed together on 28 December: the third
+      # cdn and ftp are one project's servers, and both failed on 28 December: the third
       # try goes to a mirror run by others.
       case $1 in
         3) host=ftp.jaist.ac.jp ;;
