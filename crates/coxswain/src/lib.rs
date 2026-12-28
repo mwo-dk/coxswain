@@ -2214,7 +2214,7 @@ impl App {
             Action::CopyPath => {
                 if let Some(e) = self.panel().current().filter(|e| !e.is_parent()) {
                     // The line is text: what it would name is another file.
-                    if e.path.to_str().is_none() {
+                    if e.path.file_name().is_some_and(|n| n.to_str().is_none()) {
                         return self.status = Some(t!("err.odd_path"));
                     }
                     // For the shell that runs the line: fish quotes otherwise.
@@ -8094,6 +8094,14 @@ mod tests {
         assert!(d.join("ran-bad").exists() && !d.join("ran-alike").exists());
         app.act(Action::CopyPath);
         assert_eq!((app.cmdline.as_str(), app.status.as_deref()), ("", Some(&t!("err.odd_path")[..])));
+        // In a folder with such a name, only the file's own name counts: the line runs there.
+        let sub = d.join(std::ffi::OsStr::from_bytes(b"d\xff"));
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("x.txt"), "").unwrap();
+        let mut app = self::app(sub.clone(), sub);
+        app.panels[0].cursor = app.panels[0].entries.iter().position(|e| e.name == "x.txt").unwrap();
+        app.act(Action::CopyPath);
+        assert_eq!(app.cmdline, "x.txt ");
         let _ = std::fs::remove_dir_all(&d);
     }
 
