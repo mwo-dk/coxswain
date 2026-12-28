@@ -1084,7 +1084,7 @@
  "dupes.min_size": "Ignorēt failus, mazākus par",
  "dupes.none": "Dublikāti nav atrasti.",
  "dupes.phase.done": "Gatavs",
- "dupes.phase.head": "Salīdzina pirmos 16 KB",
+ "dupes.phase.head": "Salīdzina pirmos un pēdējos 16 KB",
  "dupes.phase.listing": "Apskata failus",
  "dupes.phase.whole": "Salīdzina veselus failus",
  "dupes.progress": {
@@ -4495,6 +4495,7 @@
  "sums.word_unreadable": "nav nolasīts",
  "sums.not_here": "Kontrolsummas veido no failiem diskā, nevis arhīvā, vēsturē vai momentuzņēmumā",
  "sums.nothing": "Nav no kā veidot kontrolsummas: atzīmējiet failus vai mapes",
+ "sums.list_large": "Pārāk liels, lai būtu kontrolsummu saraksts",
  "sums.no_list": "Tas nav kontrolsummu saraksts: novietojiet kursoru uz SHA256SUMS, SHA512SUMS vai B3SUMS vai uz .sha256, .sha512 vai .b3 faila",
  "sums.algo": "{algo}, ierakstīts {file}",
  "sums.busy_already": "Kontrolsummas jau tiek veidotas vai pārbaudītas",

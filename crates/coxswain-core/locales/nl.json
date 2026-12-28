@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Bestanden negeren kleiner dan",
  "dupes.none": "Geen duplicaten gevonden.",
  "dupes.phase.done": "Klaar",
- "dupes.phase.head": "Eerste 16 KB vergelijken",
+ "dupes.phase.head": "Eerste en laatste 16 KB vergelijken",
  "dupes.phase.listing": "Bestanden bekijken",
  "dupes.phase.whole": "Hele bestanden vergelijken",
  "dupes.progress": {
@@ -4414,6 +4414,7 @@
  "sums.word_unreadable": "niet gelezen",
  "sums.not_here": "Controlesommen worden gemaakt van bestanden op een schijf, niet in een archief, een geschiedenis of een snapshot",
  "sums.nothing": "Niets om controlesommen van te maken: markeer bestanden of mappen",
+ "sums.list_large": "Te groot voor een lijst met controlesommen",
  "sums.no_list": "Geen lijst met controlesommen: zet de cursor op een SHA256SUMS, SHA512SUMS of B3SUMS, of een .sha256-, .sha512- of .b3-bestand",
  "sums.algo": "{algo}, geschreven naar {file}",
  "sums.busy_already": "Er worden al controlesommen gemaakt of gecontroleerd",

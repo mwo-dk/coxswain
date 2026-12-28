@@ -1084,7 +1084,7 @@
  "dupes.min_size": "Ignorar archivos de menos de",
  "dupes.none": "No se encontraron duplicados.",
  "dupes.phase.done": "Listo",
- "dupes.phase.head": "Comparando los primeros 16 KB",
+ "dupes.phase.head": "Comparando los primeros y los últimos 16 KB",
  "dupes.phase.listing": "Revisando archivos",
  "dupes.phase.whole": "Comparando archivos completos",
  "dupes.progress": {
@@ -4495,6 +4495,7 @@
  "sums.word_unreadable": "no leído",
  "sums.not_here": "Las sumas de verificación se hacen de archivos en un disco, no dentro de un archivo comprimido, un historial o una instantánea",
  "sums.nothing": "Nada de qué hacer sumas de verificación: marcá archivos o carpetas",
+ "sums.list_large": "Demasiado grande para ser una lista de sumas de verificación",
  "sums.no_list": "No es una lista de sumas de verificación: poné el cursor sobre un SHA256SUMS, SHA512SUMS o B3SUMS, o un archivo .sha256, .sha512 o .b3",
  "sums.algo": "{algo}, escrito en {file}",
  "sums.busy_already": "Ya se están creando o verificando sumas de verificación",

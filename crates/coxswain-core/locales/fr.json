@@ -1084,7 +1084,7 @@
  "dupes.min_size": "Ignorer les fichiers de moins de",
  "dupes.none": "Aucun doublon trouvé.",
  "dupes.phase.done": "Terminé",
- "dupes.phase.head": "Comparaison des 16 premiers Ko",
+ "dupes.phase.head": "Comparaison des 16 premiers et derniers Ko",
  "dupes.phase.listing": "Examen des fichiers",
  "dupes.phase.whole": "Comparaison des fichiers entiers",
  "dupes.progress": {
@@ -4495,6 +4495,7 @@
  "sums.word_unreadable": "non lu",
  "sums.not_here": "Les sommes de contrôle se font sur des fichiers d’un disque, pas dans une archive, un historique ou un instantané",
  "sums.nothing": "Rien de quoi faire des sommes de contrôle : marquez des fichiers ou des dossiers",
+ "sums.list_large": "Trop volumineux pour être une liste de sommes de contrôle",
  "sums.no_list": "Pas une liste de sommes de contrôle : placez le curseur sur un SHA256SUMS, SHA512SUMS ou B3SUMS, ou un fichier .sha256, .sha512 ou .b3",
  "sums.algo": "{algo}, écrit dans {file}",
  "sums.busy_already": "Des sommes de contrôle sont déjà en cours de création ou de vérification",

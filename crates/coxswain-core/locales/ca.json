@@ -1084,7 +1084,7 @@
  "dupes.min_size": "Ignora els fitxers de menys de",
  "dupes.none": "No s'ha trobat cap duplicat.",
  "dupes.phase.done": "Fet",
- "dupes.phase.head": "S'estan comparant els primers 16 KB",
+ "dupes.phase.head": "S'estan comparant els primers i els últims 16 KB",
  "dupes.phase.listing": "S'estan examinant els fitxers",
  "dupes.phase.whole": "S'estan comparant els fitxers sencers",
  "dupes.progress": {
@@ -4495,6 +4495,7 @@
  "sums.word_unreadable": "no llegit",
  "sums.not_here": "Les sumes de verificació es fan de fitxers d'un disc, no dins d'un arxiu, un historial o una instantània",
  "sums.nothing": "No hi ha res de què fer sumes de verificació: marqueu fitxers o carpetes",
+ "sums.list_large": "Massa gran per ser una llista de sumes de verificació",
  "sums.no_list": "No és una llista de sumes de verificació: poseu el cursor sobre un SHA256SUMS, SHA512SUMS o B3SUMS, o un fitxer .sha256, .sha512 o .b3",
  "sums.algo": "{algo}, escrit a {file}",
  "sums.busy_already": "Ja s'estan creant o verificant sumes de verificació",

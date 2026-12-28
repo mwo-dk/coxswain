@@ -1084,7 +1084,7 @@
  "dupes.min_size": "התעלמות מקבצים קטנים מ־",
  "dupes.none": "לא נמצאו כפילויות.",
  "dupes.phase.done": "הסתיים",
- "dupes.phase.head": "השוואת 16 KB הראשונים",
+ "dupes.phase.head": "השוואת 16 KB הראשונים והאחרונים",
  "dupes.phase.listing": "סריקת קבצים",
  "dupes.phase.whole": "השוואת קבצים שלמים",
  "dupes.progress": {
@@ -4495,6 +4495,7 @@
  "sums.word_unreadable": "לא נקרא",
  "sums.not_here": "סיכומי ביקורת נעשים לקבצים בדיסק, לא בתוך ארכיון, היסטוריה או תמונת מצב",
  "sums.nothing": "אין ממה ליצור סיכומי ביקורת: סמנו קבצים או תיקיות",
+ "sums.list_large": "גדול מדי מכדי להיות רשימה של סיכומי ביקורת",
  "sums.no_list": "זו לא רשימת סיכומי ביקורת: הציבו את הסמן על SHA256SUMS, SHA512SUMS או B3SUMS, או על קובץ ‎.sha256, ‎.sha512 או ‎.b3",
  "sums.algo": "{algo}, נכתב אל {file}",
  "sums.busy_already": "כבר נוצרים או מאומתים סיכומי ביקורת",

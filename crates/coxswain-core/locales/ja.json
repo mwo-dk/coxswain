@@ -1016,7 +1016,7 @@
  "dupes.min_size": "次のサイズ未満は無視",
  "dupes.none": "重複は見つかりませんでした。",
  "dupes.phase.done": "完了",
- "dupes.phase.head": "先頭 16 KB を比較中",
+ "dupes.phase.head": "先頭と末尾の 16 KB を比較中",
  "dupes.phase.listing": "ファイルを確認中",
  "dupes.phase.whole": "ファイル全体を比較中",
  "dupes.progress": {
@@ -4333,6 +4333,7 @@
  "sums.word_unreadable": "未読",
  "sums.not_here": "チェックサムはディスク上のファイルから作ります。アーカイブ、履歴、スナップショットの中では作れません",
  "sums.nothing": "チェックサムを作る対象がありません。ファイルかフォルダーをマークしてください",
+ "sums.list_large": "チェックサムの一覧にしては大きすぎます",
  "sums.no_list": "チェックサムのリストではありません。SHA256SUMS、SHA512SUMS、B3SUMS、または .sha256、.sha512、.b3 ファイルにカーソルを置いてください",
  "sums.algo": "{algo}、{file} に書き込み",
  "sums.busy_already": "チェックサムはすでに作成中または検証中です",

@@ -1050,7 +1050,7 @@
  "dupes.min_size": "Ignorer filer under",
  "dupes.none": "Ingen dubletter fundet.",
  "dupes.phase.done": "Færdig",
- "dupes.phase.head": "Sammenligner de første 16 KB",
+ "dupes.phase.head": "Sammenligner de første og sidste 16 KB",
  "dupes.phase.listing": "Gennemgår filer",
  "dupes.phase.whole": "Sammenligner hele filer",
  "dupes.progress": {
@@ -4414,6 +4414,7 @@
  "sums.word_unreadable": "ikke læst",
  "sums.not_here": "Kontrolsummer laves af filer på en disk, ikke inde i et arkiv, en historik eller et snapshot",
  "sums.nothing": "Intet at lave kontrolsummer af: markér filer eller mapper",
+ "sums.list_large": "For stor til at være en liste over kontrolsummer",
  "sums.no_list": "Ikke en liste over kontrolsummer: sæt markøren på en SHA256SUMS, SHA512SUMS eller B3SUMS, eller en .sha256-, .sha512- eller .b3-fil",
  "sums.algo": "{algo}, skrevet til {file}",
  "sums.busy_already": "Der laves eller tjekkes allerede kontrolsummer",
