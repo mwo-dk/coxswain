@@ -1598,14 +1598,6 @@ pub fn own_group(c: &mut Command) -> &mut Command {
 /// `child` and everything it started, ended, and reaped. On Unix the group is killed only when
 /// `child` leads it, which is a group `own_group` made; on Windows `taskkill /T` ends its tree.
 pub fn kill_tree(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        // Not reaped yet, so the pid is still this child's and its group ours.
-        let pid = child.id() as libc::pid_t;
-        if unsafe { libc::getpgid(pid) } == pid {
-            unsafe { libc::kill(-pid, libc::SIGKILL) };
-        }
-    }
     #[cfg(windows)]
     let _ = command("taskkill")
         .args(["/T", "/F", "/PID", &child.id().to_string()])
@@ -1613,8 +1605,32 @@ pub fn kill_tree(child: &mut Child) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    let _ = child.kill();
-    let _ = child.wait();
+    end(child, true);
+}
+
+/// `child` ended and reaped, on Unix with its group when `group` and it leads one. Killed again
+/// till it is gone: NetBSD loses a SIGKILL that comes while a program is being started (one in a
+/// hundred sent at once), and a wait would then last as long as the program.
+fn end(child: &mut Child, group: bool) {
+    let mut nap = Duration::from_millis(1);
+    loop {
+        #[cfg(unix)]
+        if group {
+            // Not reaped yet, so the pid is still this child's and its group ours.
+            let pid = child.id() as libc::pid_t;
+            if unsafe { libc::getpgid(pid) } == pid {
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = group;
+        let _ = child.kill();
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        std::thread::sleep(nap);
+        nap = (nap * 2).min(Duration::from_millis(100));
+    }
 }
 
 thread_local! {
@@ -1843,8 +1859,7 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
         }
     }
     if ended.is_none() {
-        let _ = child.kill();
-        let _ = child.wait();
+        end(&mut child, false);
     }
     over.store(true, Ordering::SeqCst);
     // The readers take what is waiting and stop, never waiting on a pipe a program it started
@@ -1960,6 +1975,22 @@ mod tests {
         let mut c = command("sh");
         c.args(["-c", "echo done"]);
         assert_eq!(capture(c, Duration::from_secs(3600), 10).unwrap().stdout, b"done\n");
+    }
+
+    /// Programs ended as they start are gone at once, however early the kill comes.
+    #[cfg(unix)]
+    #[test]
+    fn programs_killed_as_they_start_are_ended() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..200 {
+                let mut c = command("sh");
+                c.args(["-c", "exec sleep 3600"]);
+                kill_tree(&mut own_group(&mut c).spawn().unwrap());
+            }
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(crate::test_limit(Duration::from_secs(30))).expect("ended");
     }
 
     /// A command that prints without end costs the cap's worth of bytes, not the app's memory,
