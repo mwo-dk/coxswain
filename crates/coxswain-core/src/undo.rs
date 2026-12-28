@@ -1729,8 +1729,8 @@ mod tests {
         }
     }
 
-    /// Finder's own put of a list: all go in one call, and an item that is not there is the one
-    /// failure, beside a name with quotes (#1945). In the real Trash, so only in CI.
+    /// Finder's own put of a list: all go in one call, names with quotes too, and when one of the
+    /// list has gone meanwhile the others still go (#1945). In the real Trash, so only in CI.
     #[cfg(target_os = "macos")]
     #[test]
     fn finder_puts_a_list_in_the_trash() {
@@ -1743,6 +1743,13 @@ mod tests {
         fs::create_dir(&items[3]).unwrap();
         crate::os_bin::put_list(&items.iter().map(|p| crate::os_bin::place(p).unwrap()).collect::<Vec<_>>()).unwrap();
         assert!(items.iter().all(|p| fs::symlink_metadata(p).is_err()));
+        // The folder goes as Finder is handed the list, so the call gets an item it cannot find.
+        items[..3].iter().for_each(|p| fs::write(p, "x").unwrap());
+        fs::create_dir(&items[3]).unwrap();
+        let r = crate::os_bin::put_many(&items, |l| fs::remove_dir(&items[3]).and_then(|()| crate::os_bin::put_list(l)), cfs::trash);
+        assert!(r[..3].iter().all(Result::is_ok), "{r:?}");
+        assert!(items.iter().all(|p| fs::symlink_metadata(p).is_err()));
+        // Through the operation: the one that is not there is the one failure.
         items[..3].iter().for_each(|p| fs::write(p, "x").unwrap());
         let (failed, rec) = run(Op::Trash, &items, Path::new(""), None, |_| {});
         assert_eq!(failed.iter().map(|(p, _)| p).collect::<Vec<_>>(), [&items[3]], "{failed:?}");
