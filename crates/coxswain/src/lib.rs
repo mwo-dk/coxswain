@@ -8412,6 +8412,10 @@ mod tests {
     /// says it is worked on, and what git said comes afterwards.
     #[test]
     fn a_branch_switch_runs_on_a_thread() {
+        // The BSD and illumos test machines do not all have git.
+        if coxswain_core::tools::which("git").is_none() {
+            return;
+        }
         let d = crate::test_dir("switch");
         let git = |args: &[&str]| assert!(std::process::Command::new("git").current_dir(&d).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap().status.success(), "git {args:?}");
         git(&["init", "-q", "-b", "main"]);
