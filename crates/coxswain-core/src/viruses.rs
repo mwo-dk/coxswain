@@ -590,61 +590,16 @@ fn update(who: &[String], rt_path: &Path, image: &str, db: &Path, scratch: &Path
 /// complaints kept. `stop` kills it and its container named `name`, and is an error. The exit
 /// code, and the last lines it complained.
 fn follow(c: Command, rt: &Path, name: &str, stop: &AtomicBool, mut line: impl FnMut(&[u8])) -> Result<(Option<i32>, Vec<String>), String> {
-    let mut c = crate::tools::hosted(c);
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let err = child.stderr.take();
-    let complaints = std::thread::spawn(move || {
-        let mut b = vec![];
-        if let Some(mut e) = err {
-            let _ = (&mut e).take(1 << 20).read_to_end(&mut b);
-            // What is past the first MiB is read and dropped: a closed pipe would kill the run.
-            let _ = std::io::copy(&mut e, &mut std::io::sink());
-        }
-        String::from_utf8_lossy(&b).lines().map(clean).filter(|l| !l.is_empty()).collect::<Vec<_>>().into_iter().rev().take(8).rev().collect::<Vec<_>>()
-    });
-    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let mut out = child.stdout.take().expect("piped");
-    std::thread::spawn(move || {
-        let (mut buf, mut acc) = ([0u8; 8192], Vec::new());
-        while let Ok(n) = out.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            acc.extend_from_slice(&buf[..n]);
-            while let Some(i) = acc.iter().position(|&b| b == b'\n') {
-                let l: Vec<u8> = acc.drain(..=i).take(i).collect();
-                if tx.send(l).is_err() {
-                    return;
-                }
-            }
-            if acc.len() > 64 << 10 {
-                acc.clear();
-            }
-        }
-        if !acc.is_empty() {
-            let _ = tx.send(acc);
-        }
-    });
-    let status = loop {
-        while let Ok(l) = rx.try_recv() {
-            line(&l);
-        }
-        if stop.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            crate::images::stop(rt, name);
-            let _ = child.wait();
-            return Err(t!("viruses.stopped"));
-        }
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break s;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    // What it wrote last, after it ended.
-    while let Ok(l) = rx.recv_timeout(Duration::from_millis(500)) {
-        line(&l);
-    }
-    Ok((status.code(), complaints.join().unwrap_or_default()))
+    let f = crate::tools::Run::hosted(c)
+        .out_lines()
+        .tail_err()
+        .stop(stop)
+        .container(rt, name)
+        .run_lines(|_, l| line(l.as_bytes()))
+        .map_err(|e| e.to_string())?;
+    let Some(status) = f.status() else { return Err(t!("viruses.stopped")) };
+    let complaints = f.err.lines().map(clean).filter(|l| !l.is_empty()).collect::<Vec<_>>();
+    Ok((status.code(), complaints.into_iter().rev().take(8).rev().collect()))
 }
 
 /// What to do with a file something was found in.

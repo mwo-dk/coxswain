@@ -19,7 +19,7 @@ use crate::t;
 use serde::Serialize;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -883,56 +883,42 @@ mod latex {
 
 /// Run to completion within `timeout`; on timeout kill it (and its container).
 fn wait(c: Command, timeout: Duration, container: Option<(&Path, &str)>) -> Res<()> {
-    let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let err = child.stderr.take();
-    let reader = std::thread::spawn(move || err.map(crate::tools::tail).unwrap_or_default());
-    let status = wait_child(&mut child, timeout, container)?;
-    let stderr = reader.join().unwrap_or_default();
-    if status.success() { Ok(()) } else { Err(last_lines(&stderr, 12).unwrap_or_else(|| t!("convert.failed", "status" => status))) }
+    let f = finish(crate::tools::Run::hosted(c).tail_err(), timeout, container)?;
+    let status = f.status().expect("ended by itself");
+    if status.success() { Ok(()) } else { Err(last_lines(&f.err, 12).unwrap_or_else(|| t!("convert.failed", "status" => status))) }
 }
 
 /// Run with `input` on stdin and its stdout saved as `file`.
 fn capture(c: Command, input: Option<&Path>, timeout: Duration, file: &Path, container: Option<(&Path, &str)>) -> Res<()> {
+    let mut run = crate::tools::Run::hosted(c).keep(50 << 20).tail_err();
     // The file itself is the program's input: opened before anything starts, never in memory.
-    let stdin = match input {
-        Some(p) => Stdio::from(std::fs::File::open(p).map_err(|e| e.to_string())?),
-        None => Stdio::null(),
-    };
-    let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let (so, se) = (child.stdout.take(), child.stderr.take());
-    let out_reader = std::thread::spawn(move || so.map(|o| crate::tools::capped(o, 50 << 20)).unwrap_or_default());
-    let err_reader = std::thread::spawn(move || se.map(crate::tools::tail).unwrap_or_default());
-    let status = wait_child(&mut child, timeout, container)?;
-    let stdout = out_reader.join().ok().flatten();
-    let stderr = err_reader.join().unwrap_or_default();
+    if let Some(p) = input {
+        run = run.stdin(std::fs::File::open(p).map_err(|e| e.to_string())?);
+    }
+    let f = finish(run, timeout, container)?;
+    let status = f.status().expect("ended by itself");
     if !status.success() {
-        return Err(last_lines(&stderr, 12).unwrap_or_else(|| t!("convert.failed", "status" => status)));
+        return Err(last_lines(&f.err, 12).unwrap_or_else(|| t!("convert.failed", "status" => status)));
     }
-    match stdout {
-        None => Err(t!("render.too_large")),
-        Some(v) if v.is_empty() => Err(last_lines(&stderr, 12).unwrap_or_else(|| t!("convert.failed", "status" => status))),
-        Some(v) => std::fs::write(file, v).map_err(|e| e.to_string()),
+    if f.more {
+        return Err(t!("render.too_large"));
     }
+    if f.out.is_empty() {
+        return Err(last_lines(&f.err, 12).unwrap_or_else(|| t!("convert.failed", "status" => status)));
+    }
+    std::fs::write(file, f.out).map_err(|e| e.to_string())
 }
 
-/// Wait within `timeout`; on timeout kill it (`tools::wait`) and its container.
-fn wait_child(child: &mut std::process::Child, timeout: Duration, container: Option<(&Path, &str)>) -> Res<std::process::ExitStatus> {
-    let r = crate::tools::wait(child, timeout);
-    if let Err(e) = &r {
-        // Never left running, its container neither, whatever went wrong. A timed-out child
-        // is killed and reaped by `tools::wait` already: its pid may be another's by now.
-        if e.kind() != std::io::ErrorKind::TimedOut {
-            crate::tools::kill_tree(child);
-        }
-        if let Some((rt, name)) = container {
-            crate::images::stop(rt, name);
-        }
+/// `run` within `timeout`, its container (named `container`) ended with it when it runs past.
+fn finish(mut run: crate::tools::Run, timeout: Duration, container: Option<(&Path, &str)>) -> Res<crate::tools::Finished> {
+    run = run.within(timeout);
+    if let Some((rt, name)) = container {
+        run = run.container(rt, name);
     }
-    match r {
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Err(t!("convert.timed_out", "seconds" => timeout.as_secs())),
-        r => r.map_err(|e| e.to_string()),
+    let f = run.run().map_err(|e| e.to_string())?;
+    match f.end {
+        crate::tools::End::Exited(_) => Ok(f),
+        _ => Err(t!("convert.timed_out", "seconds" => timeout.as_secs())),
     }
 }
 

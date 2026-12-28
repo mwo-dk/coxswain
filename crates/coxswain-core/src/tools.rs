@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+mod run;
+pub use run::{End, Finished, Run, Side};
+
 /// Where installers put these outside PATH.
 fn extra_paths(program: &str) -> Vec<PathBuf> {
     let v: &[&str] = match program {
@@ -1704,38 +1707,15 @@ pub fn output(
 /// 64 KB of its complaints. Both are read while it runs, so a long output never fills a pipe
 /// and holds it up; whatever is past the limit is drained.
 pub fn capture(
-    mut c: Command,
+    c: Command,
     timeout: Duration,
     max: u64,
 ) -> std::io::Result<std::process::Output> {
-    fn drain(
-        pipe: Option<impl Read + Send + 'static>,
-        max: u64,
-    ) -> std::thread::JoinHandle<Vec<u8>> {
-        std::thread::spawn(move || {
-            let mut v = vec![];
-            if let Some(mut p) = pipe {
-                let _ = (&mut p).take(max).read_to_end(&mut v);
-                let _ = std::io::copy(&mut p, &mut std::io::sink());
-            }
-            v
-        })
+    let f = Run::new(c).keep(max).tail_err().within(timeout).run()?;
+    match f.end {
+        End::Exited(status) => Ok(std::process::Output { status, stdout: f.out, stderr: f.err.into_bytes() }),
+        _ => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "took too long")),
     }
-    own_group(&mut c)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = c.spawn()?;
-    let (out, err) = (
-        drain(child.stdout.take(), max),
-        drain(child.stderr.take(), 64 << 10),
-    );
-    let status = wait(&mut child, timeout)?;
-    Ok(std::process::Output {
-        status,
-        stdout: out.join().unwrap_or_default(),
-        stderr: err.join().unwrap_or_default(),
-    })
 }
 
 /// What a command the user ran printed (`run_stoppable`).

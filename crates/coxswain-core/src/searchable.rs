@@ -207,33 +207,21 @@ fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) ->
                 (c, Some((path.clone(), container)))
             }
         };
-        let mut c = crate::tools::hosted(c);
-        let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-        let lines = follow(&mut child);
+        let mut run = crate::tools::Run::hosted(c).err_lines().stop(stop);
+        if let Some((rt, name)) = &kill {
+            run = run.container(rt, name);
+        }
         let mut last = vec![];
-        let status = loop {
-            while let Ok(l) = lines.try_recv() {
-                said(Said::Line(&l));
-                last.push(l);
+        let f = run
+            .run_lines(|_, l| {
+                said(Said::Line(l));
+                last.push(l.to_string());
                 if last.len() > 12 {
                     last.remove(0);
                 }
-            }
-            if stop.load(Ordering::Relaxed) {
-                crate::tools::kill_tree(&mut child);
-                if let Some((rt, name)) = &kill {
-                    crate::images::stop(rt, name);
-                }
-                return Err(t!("searchable.stopped"));
-            }
-            if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-                break s;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        };
-        while let Ok(l) = lines.try_recv() {
-            last.push(l);
-        }
+            })
+            .map_err(|e| e.to_string())?;
+        let Some(status) = f.status() else { return Err(t!("searchable.stopped")) };
         if !status.success() || !out.is_file() {
             let tail = last.iter().rev().take(6).rev().cloned().collect::<Vec<_>>().join("\n");
             return Err(if tail.is_empty() { t!("convert.failed", "status" => status) } else { tail });

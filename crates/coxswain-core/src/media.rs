@@ -651,55 +651,37 @@ fn watch(
     said: &mut dyn FnMut(Said),
     keep: u64,
 ) -> Result<Vec<u8>, String> {
-    let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let lines = crate::searchable::follow(&mut child);
-    let mut so = child.stdout.take().ok_or("stdout")?;
-    let reader = std::thread::spawn(move || {
-        let mut b = vec![];
-        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut so, keep), &mut b);
-        // What is past `keep` is read and dropped, so the program is never held up writing it.
-        let _ = std::io::copy(&mut so, &mut std::io::sink());
-        b
-    });
-    let (mut last, start) = (Vec::<String>::new(), Instant::now());
-    let note = |l: String, said: &mut dyn FnMut(Said), last: &mut Vec<String>| {
-        // ffmpeg's `-progress` lines are `key=value`; the rest is what it has to say.
-        if let Some(us) = l.strip_prefix("out_time_us=").and_then(|v| v.parse::<f64>().ok()) {
-            if let Some(total) = seconds.filter(|s| *s > 0.0) {
-                said(Said::Percent((us / 1e6 / total * 100.0).clamp(0.0, 99.0) as u8));
-            }
-        } else if !(l.contains('=') && !l.contains(' ')) {
-            said(Said::Line(&l));
-            last.push(l);
-            if last.len() > 12 {
-                last.remove(0);
-            }
-        }
-    };
-    let status = loop {
-        while let Ok(l) = lines.try_recv() {
-            note(l, said, &mut last);
-        }
-        let late = timeout.is_some_and(|t| start.elapsed() > t);
-        if stop.load(Ordering::Relaxed) || late {
-            crate::tools::kill_tree(&mut child);
-            if let Some((rt, name)) = &kill {
-                crate::images::stop(rt, name);
-            }
-            return Err(if late { t!("convert.timed_out", "seconds" => timeout.unwrap_or_default().as_secs()) } else { t!("media.stopped") });
-        }
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break s;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    while let Ok(l) = lines.try_recv() {
-        note(l, said, &mut last);
+    let mut run = crate::tools::Run::hosted(c).keep(keep).err_lines().stop(stop);
+    if let Some(t) = timeout {
+        run = run.within(t);
     }
-    let out = reader.join().unwrap_or_default();
+    if let Some((rt, name)) = &kill {
+        run = run.container(rt, name);
+    }
+    let mut last = Vec::<String>::new();
+    let f = run
+        .run_lines(|_, l| {
+            // ffmpeg's `-progress` lines are `key=value`; the rest is what it has to say.
+            if let Some(us) = l.strip_prefix("out_time_us=").and_then(|v| v.parse::<f64>().ok()) {
+                if let Some(total) = seconds.filter(|s| *s > 0.0) {
+                    said(Said::Percent((us / 1e6 / total * 100.0).clamp(0.0, 99.0) as u8));
+                }
+            } else if !(l.contains('=') && !l.contains(' ')) {
+                said(Said::Line(l));
+                last.push(l.to_string());
+                if last.len() > 12 {
+                    last.remove(0);
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let status = match f.end {
+        crate::tools::End::Exited(s) => s,
+        crate::tools::End::Stopped => return Err(t!("media.stopped")),
+        _ => return Err(t!("convert.timed_out", "seconds" => timeout.unwrap_or_default().as_secs())),
+    };
     if status.success() {
-        return Ok(out);
+        return Ok(f.out);
     }
     let tail = last.iter().rev().take(6).rev().cloned().collect::<Vec<_>>().join("\n");
     Err(if tail.is_empty() { t!("convert.failed", "status" => status) } else { tail })
@@ -1075,22 +1057,14 @@ pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
             (c, Some((rt_path, name)))
         }
     };
-    let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut so = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = std::io::Read::read_to_string(&mut std::io::Read::take(&mut so, 4 << 20), &mut s);
-        s
-    });
-    let status = crate::tools::wait(&mut child, Duration::from_secs(20));
-    if status.is_err()
-        && let Some((rt, name)) = kill
-    {
-        crate::images::stop(&rt, &name);
+    // What is past 4 MiB is read and dropped: a long output never holds the program up.
+    let mut run = crate::tools::Run::hosted(c).keep(4 << 20).within(Duration::from_secs(20));
+    if let Some((rt_path, name)) = &kill {
+        run = run.container(rt_path, name);
     }
-    let json = reader.join().ok()?;
-    status.ok()?.success().then(|| parse_probe(&json)).flatten()
+    let f = run.run().ok()?;
+    let json = String::from_utf8_lossy(&f.out);
+    f.status()?.success().then(|| parse_probe(&json)).flatten()
 }
 
 /// "1:02:03" or "4:05".
