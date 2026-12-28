@@ -6162,6 +6162,7 @@
  "sql.no_limit": "SQL nie może tu działać: w tym systemie nie da się ograniczyć pamięci zapytania",
  "sql.one_statement": "Jedna instrukcja naraz: jedno zapytanie, bez niczego po jego ;",
  "sql.only_select": "Można uruchomić tylko zapytanie, które czyta: SELECT, FROM, DESCRIBE, SUMMARIZE lub PIVOT. COPY, SET, CREATE i podobne są odrzucane.",
+ "err.odd_path": "Tej ścieżki nie można przekazać bez zmian: niektóre jej znaki zmieniłyby się po drodze i odczytany zostałby inny plik. Zmień nazwę albo użyj kopii.",
  "sql.odd_name": "SQL nie otworzy pliku, którego ścieżka nie jest poprawnym UTF-8: DuckDB szukałoby innej nazwy. Zmień nazwę albo odpytaj kopię.",
  "setting.ask_url": "Serwer czatu",
  "setting.ask_url.hint": "Adres serwera, który tylko prowadzi czat (Basalt, Strata, llama.cpp …), gdy nie tworzy wektorów. Puste: Zapytaj używa serwera powyżej. Wyszukiwanie według znaczenia zachowuje własne wektory; żaden nie jest tworzony ponownie.",

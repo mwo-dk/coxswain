@@ -130,7 +130,10 @@ pub(crate) fn run(c: Command) -> io::Result<Vec<u8>> {
 /// enough, the output ends, or `BUDGET` passes. `true` when it was cut short.
 pub(crate) fn records(c: Command, sep: u8, f: impl FnMut(&[u8]) -> bool) -> io::Result<bool> {
     // A test proves what git lists, not how fast: a busy machine waits longer, never lists nothing.
-    let budget = if cfg!(test) { crate::test_limit(BUDGET) } else { BUDGET };
+    #[cfg(test)]
+    let budget = crate::test_limit(BUDGET);
+    #[cfg(not(test))]
+    let budget = BUDGET;
     records_within(c, sep, budget, f)
 }
 
@@ -649,53 +652,18 @@ pub fn read(at: &At, max: usize) -> io::Result<(Vec<u8>, bool)> {
 }
 
 /// The first `max` bytes of `c`'s output, and whether there was more; ended past `git::LIMIT`.
-pub(crate) fn read_out(mut c: Command, max: usize) -> io::Result<(Vec<u8>, bool)> {
-    crate::tools::own_group(&mut c);
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let out = child.stdout.take().ok_or_else(|| io::Error::other("no output"))?;
-    let mut err = child.stderr.take().ok_or_else(|| io::Error::other("no output"))?;
-    let errs = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = (&mut err).take(64 << 10).read_to_string(&mut s);
-        let _ = io::copy(&mut err, &mut io::sink());
-        s
-    });
-    // Told to stop (all that is wanted is read) or past the limit: ended, with what it started;
-    // otherwise waited for once its output ends.
-    let (stop, told) = std::sync::mpsc::channel::<()>();
-    let watch = std::thread::spawn(move || {
-        match told.recv_timeout(crate::git::LIMIT) {
-            // Its output ended: it gets the limit once more to end too.
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => crate::tools::wait(&mut child, crate::git::LIMIT),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                crate::tools::kill_tree(&mut child);
-                Err(io::Error::new(io::ErrorKind::TimedOut, "took too long"))
-            }
-            Ok(()) => {
-                crate::tools::kill_tree(&mut child);
-                child.wait()
-            }
+pub(crate) fn read_out(c: Command, max: usize) -> io::Result<(Vec<u8>, bool)> {
+    use crate::tools::End;
+    let f = crate::tools::Run::new(c).keep_until(max as u64).keep_err(64 << 10).within(crate::git::LIMIT).run()?;
+    match f.end {
+        End::Exited(s) if !s.success() => {
+            let why = String::from_utf8_lossy(&f.err);
+            let why = why.trim();
+            Err(io::Error::other(if why.is_empty() { "git failed" } else { why }.to_string()))
         }
-    });
-    let mut buf = vec![];
-    let read = out.take(max as u64 + 1).read_to_end(&mut buf);
-    let more = buf.len() > max;
-    if more || read.is_err() {
-        let _ = stop.send(());
+        End::Exited(_) | End::Cut => Ok((f.out, f.more)),
+        End::TimedOut | End::Stopped => Err(io::Error::new(io::ErrorKind::TimedOut, "took too long")),
     }
-    drop(stop);
-    let status = watch.join().map_err(|_| io::Error::other("git"))??;
-    let why = errs.join().unwrap_or_default();
-    read?;
-    buf.truncate(max);
-    if more {
-        return Ok((buf, true));
-    }
-    if !status.success() {
-        let why = why.trim();
-        return Err(io::Error::other(if why.is_empty() { "git failed" } else { why }.to_string()));
-    }
-    Ok((buf, false))
 }
 
 /// A copy of a file as it was at a commit, to look at (the preview pane, F3), as

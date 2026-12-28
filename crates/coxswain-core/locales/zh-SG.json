@@ -5891,6 +5891,7 @@
  "sql.no_limit": "这里无法运行 SQL：在这个系统上无法限制查询的内存",
  "sql.one_statement": "一次只能一条语句：只写一个查询，它的 ; 后面不要再有内容",
  "sql.only_select": "只能运行读取的查询：SELECT、FROM、DESCRIBE、SUMMARIZE 或 PIVOT。COPY、SET、CREATE 等会被拒绝。",
+ "err.odd_path": "这个路径无法原样传递：其中一些字符会在途中改变，结果会读取另一个文件。请重命名，或使用副本。",
  "sql.odd_name": "SQL 无法打开路径不是有效 UTF-8 的文件：DuckDB 会去找另一个名称。请重命名，或查询副本。",
  "setting.ask_url": "聊天服务器",
  "setting.ask_url.hint": "只聊天、不生成向量的服务器（Basalt、Strata、llama.cpp 等）的地址。留空：提问使用上面的服务器。按含义搜索保留自己的向量，不会重新生成任何向量。",
