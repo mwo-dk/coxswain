@@ -246,7 +246,8 @@ pub struct Store {
 
 /// What to look through for files to hash. Every size is looked through once (`full`); after
 /// that only those of files added or changed since, which triggers leave in the temporary table
-/// `look` (`Look::begin`), whichever write it was, and of files whose hash `prune_hashes` took.
+/// `look` (`Look::begin`), whichever write it was. `prune_hashes` takes only hashes that did not
+/// count any more.
 /// `apply` and `clear` take hashes only of files that go or are left in the cloud: a trigger for
 /// them would make a large folder's delete three times as slow, with a copy in the temp folder.
 #[derive(Default)]
@@ -2943,7 +2944,7 @@ impl Store {
         // back its files are not read again to be hashed.
         let kept = self.hidden(false);
         // So do those of files gone back to the cloud, which are not read again.
-        let stale: Vec<(String, u64)> = rows
+        let stale: Vec<String> = rows
             .into_iter()
             .filter(|(path, size, modified, in_cloud)| {
                 #[cfg(test)]
@@ -2955,16 +2956,14 @@ impl Store {
                         || std::fs::metadata(path)
                             .map_or(true, |m| (m.len(), secs(&m) as u64) != (*size, *modified)))
             })
-            .map(|r| (r.0, r.1))
+            .map(|r| r.0)
             .collect();
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        for (path, _) in &stale {
+        for path in stale {
             tx.execute("DELETE FROM hashes WHERE path = ?1", [path])?;
         }
-        tx.commit()?;
-        self.look.lock().unwrap().sizes.extend(stale.iter().map(|s| (s.1 as i64, 0)));
-        Ok(())
+        tx.commit()
     }
 
     /// Search by meaning with this engine, or none.
@@ -4694,7 +4693,8 @@ fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlit
 
 /// Whether there are files to hash, or (with search by meaning on) to give their vectors.
 /// A file that cannot be hashed now is no work waiting: dated within the last second or in the
-/// future, or not to be opened (a scan has those tried again, also on battery).
+/// future, left in the cloud since the last scan (opening it could download it), or not to be
+/// opened. A scan has those tried again, also on battery.
 /// Also `true` when stopped before that is known.
 fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
     if store.engine().is_some() && store.to_embed()? {
@@ -4705,7 +4705,8 @@ fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
         let Some(files) = store.unhashed()? else {
             return Ok(false);
         };
-        if files.iter().any(|f| crate::dupes::settled(f.modified) && crate::fs::open_regular(&f.path).is_ok()) {
+        let can = |f: &Unhashed| crate::dupes::settled(f.modified) && !crate::cloud::keep_out(&f.path) && crate::fs::open_regular(&f.path).is_ok();
+        if files.iter().any(can) {
             return Ok(true);
         }
         store.looked(&files, &HashSet::new());
