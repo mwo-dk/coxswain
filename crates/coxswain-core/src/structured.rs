@@ -106,10 +106,15 @@ pub fn plist_xml(_: &Path) -> Res<String> {
 pub fn plist_xml(path: &Path) -> Res<String> {
     let max = crate::viewers::MAX_WHOLE;
     let data = whole(path)?;
-    if !binary_plist_fits(&data, max) || !text_plist_fits(&data) {
+    if !binary_plist_fits(&data, max) {
         return Err(t!("render.too_large"));
     }
-    let v = plist::Value::from_reader(std::io::Cursor::new(data)).map_err(|e| e.to_string())?;
+    // The crate stops at its 128th level, before it builds a tree whose drop overflows the stack;
+    // it tells that fault from the others by name only.
+    let v = plist::Value::from_reader(std::io::Cursor::new(data)).map_err(|e| match e.to_string() {
+        e if e.starts_with("DepthLimit") => t!("render.too_large"),
+        e => e,
+    })?;
     let mut out = vec![];
     v.to_writer_xml(&mut out).map_err(|e| e.to_string())?;
     // A binary list is smaller than its XML: the text shown has the same limit.
@@ -117,107 +122,6 @@ pub fn plist_xml(path: &Path) -> Res<String> {
         return Err(t!("render.too_large"));
     }
     Ok(String::from_utf8_lossy(&out).into_owned())
-}
-
-/// Whether an XML or ASCII property list nests no deeper than `binary_plist_fits` lets a
-/// binary one. The `plist` crate builds any depth without recursion, but drops the tree by
-/// recursion, also when it stops at a fault: 200,000 nested arrays, 3 MB of XML, overflow the
-/// stack and end the app. The text is read here the way the crate reads it: as XML, and as
-/// ASCII too unless the crate's XML reader would have started (it tries XML first, then ASCII).
-#[cfg(feature = "data")]
-fn text_plist_fits(d: &[u8]) -> bool {
-    const DEPTH: usize = 512;
-    if d.starts_with(b"bplist00") {
-        return true;
-    }
-    // XML: the crate's own reader, set as the crate sets it; it stops where the crate stops.
-    let mut xml = quick_xml::Reader::from_reader(d);
-    let config = xml.config_mut();
-    config.trim_text(false);
-    config.check_end_names = true;
-    config.expand_empty_elements = true;
-    let (mut depth, mut buffer) = (0usize, vec![]);
-    // Read as XML for sure once the crate's XML reader has started: a declaration, a doctype or
-    // a list comes before anything it would stop at. Otherwise the crate may read ASCII.
-    let mut xml_only = None;
-    loop {
-        let event = xml.read_event_into(&mut buffer);
-        if xml_only.is_none() {
-            use quick_xml::events::Event as X;
-            match &event {
-                Ok(X::Decl(_) | X::DocType(_)) => xml_only = Some(true),
-                Ok(X::Start(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => xml_only = Some(true),
-                Ok(X::End(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => xml_only = Some(true),
-                Ok(X::Start(e)) if e.local_name().as_ref() == "plist" => {}
-                Ok(X::Text(t)) if t.chars().all(char::is_whitespace) => {}
-                Ok(X::PI(_) | X::Comment(_) | X::CData(_) | X::End(_)) => {}
-                _ => xml_only = Some(false),
-            }
-        }
-        match event {
-            Ok(quick_xml::events::Event::Start(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => {
-                depth += 1;
-                if depth > DEPTH {
-                    return false;
-                }
-            }
-            Ok(quick_xml::events::Event::End(e)) if matches!(e.local_name().as_ref(), "array" | "dict") => depth = depth.saturating_sub(1),
-            Ok(quick_xml::events::Event::Eof) | Err(_) => break,
-            Ok(_) => {}
-        }
-        buffer.clear();
-    }
-    if xml_only == Some(true) {
-        return true;
-    }
-    // ASCII: `(` and `{` open, `)` and `}` close, outside quoted strings, comments and the
-    // strings without quotes (which end at a delimiter, and may hold `/` and quotes).
-    let (mut depth, mut i) = (0usize, 0);
-    let ends = |c: u8| matches!(c, b' ' | b'(' | b')' | b'{' | b'}' | b'\r' | b'\n' | b'\t' | b';' | b',' | b'=');
-    while let Some(&c) = d.get(i) {
-        i += 1;
-        match c {
-            b'(' | b'{' => {
-                depth += 1;
-                if depth > DEPTH {
-                    return false;
-                }
-            }
-            b')' | b'}' => depth = depth.saturating_sub(1),
-            b',' | b';' | b'=' | b' ' | b'\r' | b'\t' | b'\n' => {}
-            b'"' | b'\'' => loop {
-                match d.get(i) {
-                    None => break,
-                    Some(&b'\\') => i += 2,
-                    Some(&q) => {
-                        i += 1;
-                        if q == c {
-                            break;
-                        }
-                    }
-                }
-            },
-            b'/' if d.get(i) == Some(&b'/') => i = d[i..].iter().position(|&c| c == b'\n').map_or(d.len(), |p| i + p),
-            // As the crate reads it: a `*` and the character after it are taken together, so
-            // `**/` does not end the comment.
-            b'/' if d.get(i) == Some(&b'*') => {
-                let mut latest = b' ';
-                loop {
-                    if latest == b'*' {
-                        let Some(&c) = d.get(i) else { break };
-                        i += 1;
-                        if c == b'/' {
-                            break;
-                        }
-                    }
-                    let Some(&c) = d.get(i) else { break };
-                    (latest, i) = (c, i + 1);
-                }
-            }
-            _ => i = d[i..].iter().position(|&c| ends(c)).map_or(d.len(), |p| i + p),
-        }
-    }
-    true
 }
 
 /// Whether a binary property list stays within `max` once built as a tree. Its objects are
@@ -229,8 +133,6 @@ fn text_plist_fits(d: &[u8]) -> bool {
 #[cfg(feature = "data")]
 fn binary_plist_fits(d: &[u8], max: u64) -> bool {
     const NODE: u64 = 64;
-    // Deeper than any real list; a deep tree is also dropped by recursion.
-    const DEPTH: usize = 512;
     let per_ref = 8 + std::mem::size_of::<plist::Value>() as u64;
     if !d.starts_with(b"bplist00") || d.len() < 40 {
         return true;
@@ -284,7 +186,7 @@ fn binary_plist_fits(d: &[u8], max: u64) -> bool {
             }
             let Some((cost, start, refs, dict)) = object(k) else { return true };
             total = total.saturating_add(cost);
-            if total > max || stack.len() >= DEPTH {
+            if total > max {
                 return false;
             }
             if refs > 0 {
@@ -895,9 +797,20 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
-    /// 200,000 nested arrays, as XML and as ASCII, are refused before the crate builds them:
+    /// Text in a CDATA section of an XML property list is shown, as Apple's parser reads it.
+    #[test]
+    #[cfg(feature = "data")]
+    fn a_property_lists_cdata_text_shows() {
+        let f = std::env::temp_dir().join(format!("coxswain-plist-cdata-{}.plist", std::process::id()));
+        std::fs::write(&f, "<plist version=\"1.0\"><string>a<![CDATA[<b>]]>c</string></plist>").unwrap();
+        let xml = plist_xml(&f);
+        std::fs::remove_file(&f).unwrap();
+        assert!(xml.as_ref().is_ok_and(|x| x.contains("<string>a&lt;b&gt;c</string>")), "{xml:?}");
+    }
+
+    /// 200,000 nested arrays, as XML and as ASCII, are refused by the crate before it builds them:
     /// on a thread with a small stack, dropping such a tree overflows it, also when the crate
-    /// stops at a fault after the last close but one. 512 levels still show.
+    /// stops at a fault after the last close but one. 128 levels still show.
     #[test]
     #[cfg(feature = "data")]
     fn a_deeply_nested_property_list_is_refused() {
@@ -916,12 +829,12 @@ mod tests {
             format!("{}{}", "( \")\" /* ) */ a/b ".repeat(n), ")".repeat(n)),
             // The crate's comment goes on past `**/`.
             format!("{}{}", "( /* **/ ) */ ".repeat(n), ")".repeat(n)),
-            xml(format!("{}{}", "<dict><key>k</key>".repeat(513), "</dict>".repeat(513))),
-            format!("{}{}", "{k=".repeat(513), "}".repeat(513)),
+            xml(format!("{}{}", "<dict><key>k</key>".repeat(129), "</dict>".repeat(129))),
+            format!("{}{}", "{k=".repeat(129), "}".repeat(129)),
         ];
         // A list of 600 strings that open a bracket is XML, not 600 levels of ASCII.
         let sad = xml(format!("<array>{}</array>", "<string>:(</string>".repeat(600)));
-        let shown = [xml(format!("{}{}", "<array>".repeat(512), "</array>".repeat(512))), format!("{}{}", "(".repeat(512), ")".repeat(512)), sad];
+        let shown = [xml(format!("{}{}", "<array>".repeat(128), "</array>".repeat(128))), format!("{}{}", "(".repeat(128), ")".repeat(128)), sad];
         let files: Vec<_> = refused.iter().chain(&shown).enumerate().map(|(i, text)| {
             let f = d.join(format!("{i}.plist"));
             std::fs::write(&f, text).unwrap();
@@ -936,7 +849,7 @@ mod tests {
         for (i, g) in got[..refused.len()].iter().enumerate() {
             assert_eq!(g, &Err(t!("render.too_large")), "case {i}");
         }
-        assert_eq!(got[refused.len()..], [Ok(512), Ok(512), Ok(1)], "512 levels of XML and of ASCII still show, and the brackets in strings");
+        assert_eq!(got[refused.len()..], [Ok(128), Ok(128), Ok(1)], "128 levels of XML and of ASCII still show, and the brackets in strings");
         std::fs::remove_dir_all(d).unwrap();
     }
 
