@@ -149,7 +149,7 @@ Its libraries are left out of the program with it, and with them what else uses 
 | `office` | | pptx-to-html, JSZip | |
 | `diagrams` | | Mermaid, Viz.js, draw.io's viewer | Mermaid blocks in Markdown stay code |
 | `data` | parquet, x509-parser, plist | | |
-| `media` | lofty; in the desktop app kamadak-exif | | Transcribe does not know a recording's length beforehand |
+| `media` | lofty, kamadak-exif | | Transcribe does not know a recording's length beforehand |
 | `old_formats` | jxl-oxide, `image`'s old formats | | Compare shows no TIFF or other old picture side by side |
 | `neural_networks` | | Netron | |
 | `games` | bragd-gamefiles (the game files, with the rules-chess, rules-go, rules-shogi, rules-xiangqi and rules-draughts boards); bragd-boards (the boards in the preview, playing on); resvg (the terminal app's piece pictures) | the piece pictures | |
