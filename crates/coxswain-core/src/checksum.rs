@@ -337,6 +337,7 @@ pub fn verify(list: &Path, stop: &AtomicBool, mut at: impl FnMut(&Progress)) -> 
                 let key = (path.clone(), e.algo);
                 if sums.contains_key(&key) {
                     p.done += m.len();
+                    at(&p);
                 } else {
                     let r = hash_file(&path, e.algo, stop, |n| {
                         p.done += n;
