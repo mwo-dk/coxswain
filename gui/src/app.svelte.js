@@ -41,6 +41,8 @@ export const ui = $state({
   work: null,
   /** Fetch or Pull under way (`remote`): the action, the tool's last line, Stop asked. */
   remote: null,
+  /** Commands from the command line or F2 running: how many, and the newest's name. */
+  running: null,
   /** The file operation under way (copy, move, delete, extract, pack), for its progress bar:
    *  the item it is on of how many, its name, how many wait behind it, and whether Stop was
    *  pressed. */
@@ -235,9 +237,14 @@ const tabOf = (id) => ui.panes.flatMap((p) => p.tabs).find((t) => t.id === id);
 
 /** Change the marks of tab `t` (`tabs::MarkOp`: `{ toggle: i }`, `{ range: [a, b] }`, "all",
  *  "none", "invert", `{ glob: { patterns, on } }`); its rows show them. */
+let marking = 0;
 export async function mark(t, op) {
+  // Only the newest change's answer counts: two quick ones may answer out of order.
+  const n = ++marking;
   try {
-    t.marks = await invoke("tab_mark", { tab: t.id, generation: t.items.shown, op });
+    const marks = await invoke("tab_mark", { tab: t.id, generation: t.items.shown, op });
+    if (n !== marking) return void t.items.refresh();
+    t.marks = marks;
   } catch (e) {
     // The listing changed meanwhile: rows by number would be other entries now.
     return void (String(e) !== STALE && (ui.status = String(e)));

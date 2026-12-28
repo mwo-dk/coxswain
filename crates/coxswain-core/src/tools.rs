@@ -1738,6 +1738,173 @@ pub fn capture(
     })
 }
 
+/// What a command the user ran printed (`run_stoppable`).
+#[derive(Debug, Default)]
+pub struct Ran {
+    /// Its output.
+    pub out: Vec<u8>,
+    /// Its complaints; with `out`, `cap` bytes at most.
+    pub err: Vec<u8>,
+    /// How it ended; none when it was stopped or cut and had not ended by itself.
+    pub status: Option<ExitStatus>,
+    /// It printed more than `cap` bytes: it was ended there.
+    pub cut: bool,
+    /// `stop` was set: it was ended.
+    pub stopped: bool,
+}
+
+/// Run `c` in `dir` with no input, keeping what it prints up to `cap` bytes in all. Past `cap`
+/// it is ended (`cut`), and so it is when `stop` is set (`stopped`): only its own process, by
+/// its PID; what it started ends when it next writes to the pipes, which are closed then. What
+/// was printed until then is kept, also what still sat in a pipe unread when it was ended, and
+/// also of a side whose pipe a program it started still holds. A command that prints for ever
+/// (`yes`) costs `cap` bytes; one that never ends (`tail -f`) lasts until it is stopped.
+pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::atomic::AtomicBool) -> std::io::Result<Ran> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, mpsc};
+    let mut child = c.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    // Both sides' bytes, appended as they come: taken as they are when it ends or is ended.
+    let kept: Arc<Mutex<[Vec<u8>; 2]>> = Arc::default();
+    let full = Arc::new(AtomicBool::new(false));
+    // Set once it has ended or been ended: a reader takes what is still waiting in its pipe,
+    // without waiting for more, and closes it.
+    let over = Arc::new(AtomicBool::new(false));
+    let (done, finished) = mpsc::channel::<()>();
+    let pipes = [child.stdout.take().map(Pipe::new), child.stderr.take().map(Pipe::new)];
+    // Whether every reader takes what is left and stops: then they are waited for.
+    let drains = pipes.iter().flatten().all(|p| p.drains);
+    let read = |side: usize, pipe: Option<Pipe>| {
+        let (kept, full, over, done) = (kept.clone(), full.clone(), over.clone(), done.clone());
+        std::thread::spawn(move || {
+            if let Some(mut p) = pipe {
+                let mut buf = vec![0u8; 64 << 10];
+                loop {
+                    let draining = over.load(Ordering::SeqCst);
+                    if draining && !p.drains {
+                        break;
+                    }
+                    if !draining && !p.wait() {
+                        continue;
+                    }
+                    let n = match p.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => n,
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        // Nothing waiting: after the end that is all there was.
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && !draining => continue,
+                        Err(_) => break,
+                    };
+                    let mut k = kept.lock().unwrap_or_else(|e| e.into_inner());
+                    let room = cap - k[0].len() - k[1].len();
+                    k[side].extend_from_slice(&buf[..n.min(room)]);
+                    if n > room {
+                        full.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                }
+            }
+            let _ = done.send(());
+        });
+    };
+    let [out, err] = pipes;
+    read(0, out);
+    read(1, err);
+    drop(done);
+    let mut ran = Ran::default();
+    let (mut open, mut ended) = (2, None);
+    loop {
+        if stop.load(Ordering::Relaxed) || full.load(Ordering::SeqCst) {
+            ran.stopped = stop.load(Ordering::Relaxed);
+            ran.cut = full.load(Ordering::SeqCst);
+            break;
+        }
+        if ended.is_none() {
+            match child.try_wait() {
+                Ok(s) => ended = s,
+                Err(_) => break,
+            }
+        }
+        // Ended, and both pipes closed: what a program it started in the background still
+        // writes is waited for too, as a shell would, until it is stopped.
+        if open == 0 && ended.is_some() {
+            break;
+        }
+        match finished.recv_timeout(Duration::from_millis(20)) {
+            Ok(()) => open -= 1,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => open = 0,
+        }
+    }
+    if ended.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    over.store(true, Ordering::SeqCst);
+    // The readers take what is waiting and stop, never waiting on a pipe a program it started
+    // still holds; the cap bounds what one that still prints adds. Where a read cannot be made
+    // not to wait (Windows), what a reader has not taken yet is left.
+    if drains {
+        while open > 0 && finished.recv().is_ok() {
+            open -= 1;
+        }
+    }
+    // What was taken last can have reached the cap.
+    ran.cut |= full.load(Ordering::SeqCst);
+    let [out, err] = std::mem::take(&mut *kept.lock().unwrap_or_else(|e| e.into_inner()));
+    (ran.out, ran.err, ran.status) = (out, err, ended);
+    Ok(ran)
+}
+
+/// One side of a command's output, for `run_stoppable`: on Unix its read end does not wait, so
+/// what is in it can be taken once the command is ended.
+struct Pipe {
+    read: Box<dyn Read + Send>,
+    #[cfg(unix)]
+    fd: std::os::fd::RawFd,
+    /// Its reads do not wait: what is left in it can be taken after the end.
+    drains: bool,
+}
+
+impl Pipe {
+    #[cfg(unix)]
+    fn new<P: Read + Send + std::os::fd::AsRawFd + 'static>(p: P) -> Pipe {
+        let fd = p.as_raw_fd();
+        // SAFETY: `fd` is the pipe's open read end, owned by `p`, which lives as long as this.
+        let drains = unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            flags >= 0 && libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) == 0
+        };
+        Pipe { read: Box::new(p), fd, drains }
+    }
+
+    #[cfg(not(unix))]
+    fn new<P: Read + Send + 'static>(p: P) -> Pipe {
+        Pipe { read: Box::new(p), drains: false }
+    }
+
+    /// Waits a little for bytes or the pipe's end: true when a read may find either.
+    #[cfg(unix)]
+    fn wait(&self) -> bool {
+        let mut fds = libc::pollfd { fd: self.fd, events: libc::POLLIN, revents: 0 };
+        // SAFETY: one valid `pollfd`, the pipe's open read end.
+        let n = unsafe { libc::poll(&mut fds, 1, 50) };
+        if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            // poll itself failed: read at the pace it would have waited, not in a busy loop.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        n != 0
+    }
+
+    #[cfg(not(unix))]
+    fn wait(&self) -> bool {
+        true
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.read.read(buf)
+    }
+}
+
 /// `program` at the lowest priority the platform offers.
 pub fn low(program: &std::path::Path) -> Command {
     // A host program gets the host's nice, which can start it.
@@ -1770,6 +1937,74 @@ pub fn low(program: &std::path::Path) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A command that prints without end costs the cap's worth of bytes, not the app's memory,
+    /// and is ended there (#1796).
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_prints_for_ever_is_cut_at_the_cap() {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let mut c = command("sh");
+        c.args(["-c", "yes"]);
+        let ran = run_stoppable(c, &std::env::temp_dir(), 100_000, &stop).unwrap();
+        assert!(ran.cut && !ran.stopped);
+        assert_eq!(ran.out.len() + ran.err.len(), 100_000, "the cap's worth, counted");
+        assert!(ran.out.starts_with(b"y\ny\n"));
+        // One that ends by itself is kept whole, its output then its complaints.
+        let mut c = command("sh");
+        c.args(["-c", "echo out; echo err >&2; exit 3"]);
+        let ran = run_stoppable(c, &std::env::temp_dir(), 100_000, &stop).unwrap();
+        assert_eq!((ran.out.as_slice(), ran.err.as_slice(), ran.cut, ran.stopped), (&b"out\n"[..], &b"err\n"[..], false, false));
+        assert_eq!(ran.status.and_then(|s| s.code()), Some(3));
+    }
+
+    /// A command that never ends by itself (`tail -f`) ends when it is stopped.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_never_ends_is_stopped() {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let s = stop.clone();
+        std::thread::spawn(move || {
+            let mut c = command("sh");
+            c.args(["-c", "echo started; exec sleep 100000"]);
+            let _ = tx.send(run_stoppable(c, &std::env::temp_dir(), 1 << 20, &s).unwrap());
+        });
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let ran = rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("stopped");
+        assert!(ran.stopped && !ran.cut && ran.status.is_none());
+    }
+
+    /// Stopped while a program it started still holds its pipe, printing nothing more: what it
+    /// printed so far is kept, and the stop does not wait for that program.
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_command_keeps_what_it_printed() {
+        let dir = std::env::temp_dir().join(format!("coxswain-run-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (s, d) = (stop.clone(), dir.clone());
+        std::thread::spawn(move || {
+            // `sleep` in the background holds the pipe; its PID is written down to end it after.
+            let mut c = command("sh");
+            c.args(["-c", "echo hi; sleep 100000 & echo $! > pid; touch started; wait"]);
+            let _ = tx.send(run_stoppable(c, &d, 1 << 20, &s).unwrap());
+        });
+        // Stopped once it is running: the state of the code, the limit only against a hang.
+        let limit = std::time::Instant::now() + crate::test_limit(Duration::from_secs(10));
+        while !dir.join("started").exists() {
+            assert!(std::time::Instant::now() < limit, "never started");
+            std::thread::yield_now();
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let ran = rx.recv_timeout(crate::test_limit(Duration::from_secs(10))).expect("stopped without waiting for the program it started");
+        let pid: i32 = std::fs::read_to_string(dir.join("pid")).unwrap().trim().parse().unwrap();
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        assert!(ran.stopped);
+        assert_eq!(ran.out, b"hi\n", "what it printed before the stop");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// A runtime that never answers (stuck on a stale lock) does not hold the asking thread for
     /// ever: its image size is unknown once the limit has passed (#1816).

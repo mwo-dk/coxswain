@@ -396,6 +396,12 @@ impl Waiting {
     }
 }
 
+/// Each test helper's queue of connections that have not said hello, by its folder: a test
+/// waits until the helper has taken a connection in, which the connect returning does not prove
+/// (the accept comes later), so the test sees the queue's state instead of assuming it (#1944).
+#[cfg(test)]
+static TAKEN_IN: Mutex<Vec<(PathBuf, Waiting)>> = Mutex::new(Vec::new());
+
 /// One connection that has not said hello yet, out of the queue when it says hello or ends.
 struct Ungreeted(u64, Waiting);
 
@@ -653,6 +659,8 @@ fn serve_in(
             text_roots.clone(),
         );
         let ungreeted = Waiting::default();
+        #[cfg(test)]
+        TAKEN_IN.lock().unwrap().push((dir.to_path_buf(), ungreeted.clone()));
         std::thread::spawn(move || {
             loop {
                 let stream = match listener.accept() {
@@ -860,10 +868,11 @@ fn answer(
 ) -> io::Result<()> {
     #[cfg(not(test))]
     let hello_wait = HELLO_WAIT;
-    // Scaled as a test's waits are, so a test of a connection that never says hello sees it
-    // still open whatever the machine.
+    // Twice a test's waits, so a test of a connection that never says hello sees it still open
+    // whatever the machine, and a test waiting for one to be closed by the helper times out
+    // before the deadline could close it instead (#1944).
     #[cfg(test)]
-    let hello_wait = crate::test_limit(HELLO_WAIT);
+    let hello_wait = crate::test_limit(HELLO_WAIT) * 2;
     let mut out = stream.try_clone()?;
     let mut from = BufReader::new(Until {
         stream,
@@ -2797,6 +2806,16 @@ mod tests {
         }
     }
 
+    /// How many connections the helper serving `dir` holds that have not said hello.
+    fn ungreeted_in(dir: &Path) -> usize {
+        TAKEN_IN
+            .lock()
+            .unwrap()
+            .iter()
+            .rfind(|(d, _)| d == dir)
+            .map_or(0, |(_, w)| w.0.lock().unwrap().1.len())
+    }
+
     /// Places for connections that have not said hello are full of strangers: an app still comes
     /// in, says hello and is answered, and the stranger waiting longest is closed for it while
     /// the others wait on; an app that said hello holds no place (#1804).
@@ -2817,8 +2836,22 @@ mod tests {
             )
         };
         // Programs of this user that say nothing: no other user's can connect at all.
+        // Each taken in before the next connects, so the helper's queue holds them in this
+        // order and is full when the app comes: a connect returning promises neither (#1944).
         let strangers: Vec<Stream> = (0..UNGREETED_MOST)
-            .map(|_| socket::connect(&dir, &at, Duration::from_secs(1)).unwrap())
+            .map(|i| {
+                let s = socket::connect(&dir, &at, crate::test_limit(Duration::from_secs(5))).unwrap();
+                let wait = Instant::now();
+                while ungreeted_in(&dir) <= i {
+                    assert!(
+                        wait.elapsed() < crate::test_limit(Duration::from_secs(5)),
+                        "stranger {i} not taken in: {} waiting",
+                        ungreeted_in(&dir)
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                s
+            })
             .collect();
         // Taken in turn after them: let in, the first stranger closed for it.
         let (mut app, token, _) = dial_line(&dir).unwrap();
@@ -2826,7 +2859,8 @@ mod tests {
         assert!(matches!(exchange(&mut app, &Request::Status), Ok(Reply::Status(_))));
         strangers[0].set_read_timeout(Some(crate::test_limit(Duration::from_secs(5)))).unwrap();
         let mut buf = [0u8; 1];
-        // Closed, not timed out: a time running out would prove nothing.
+        // Closed, not timed out: a time running out would prove nothing. The helper's own deadline
+        // for a hello is longer than this wait, so only the app's coming closes it.
         let read = (&strangers[0]).read(&mut buf);
         assert!(
             matches!(&read, Ok(0))
@@ -2849,7 +2883,8 @@ mod tests {
         let d = tree("stranger-stays");
         let dir = d.join("cache");
         lingering(OURS, &d, Duration::from_secs(1))();
-        let stranger = socket::connect(&dir, &endpoint_of(&dir), Duration::from_secs(1)).unwrap();
+        let stranger =
+            socket::connect(&dir, &endpoint_of(&dir), crate::test_limit(Duration::from_secs(5))).unwrap();
         let wait = Instant::now();
         while runs_in(&dir) {
             assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(10)), "the helper stays");

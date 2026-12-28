@@ -1055,8 +1055,10 @@ mod imp {
         if n < 0 {
             return last().raw_os_error() != Some(libc::ENOTSUP);
         }
-        // Labels the system puts on files by itself and a new file gets again: SELinux's, and on
-        // macOS where a file came from and when it was last used.
+        // Labels the system puts on files by itself, which say nothing of who may read it:
+        // SELinux's (a new file gets it again), and on macOS which app wrote the file and when it
+        // was last opened (a file written anew has none until it is opened again). A downloaded
+        // file's quarantine mark and where it came from do count.
         const OWN: [&[u8]; 3] = [b"security.selinux", b"com.apple.provenance", b"com.apple.lastuseddate#PS"];
         names[..n as usize].split(|&b| b == 0).any(|name| !name.is_empty() && !OWN.contains(&name))
     }
