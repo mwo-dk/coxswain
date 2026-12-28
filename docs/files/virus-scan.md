@@ -81,7 +81,7 @@ nothing of because it went away meanwhile, and a folder that may not be opened. 
 line break in it, or a path of more than 1,000 bytes, is scanned like any other (up to a hundred
 of them a scan). One that also holds bytes that are no valid text, or a Windows line ending, is
 not scanned and is listed there too: the container would get another file for it. A folder to scan
-with such a name is refused, with the same reason.
+with such a name, or inside one, is refused, with the same reason.
 
 ## What it needs
 

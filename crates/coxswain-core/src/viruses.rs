@@ -130,8 +130,8 @@ fn chosen(targets: &[PathBuf]) -> Vec<PathBuf> {
 /// The regular files under `targets` (as `chosen` gives them), each once, links and special
 /// files left out (a pipe would hold the scan up), and those only in the cloud too (they are
 /// not downloaded to be read). The second number: files left out for that. The last: what could
-/// not be looked at, a folder that may not be opened as itself.
-fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<PathBuf>) {
+/// not be looked at, a folder that may not be opened as itself, and why (`shut_out`).
+fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<String>) {
     let (mut files, mut left, mut shut) = (vec![], 0, vec![]);
     let mut todo: Vec<PathBuf> = targets.to_vec();
     while let Some(p) = todo.pop() {
@@ -142,15 +142,15 @@ fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<Pat
             Ok(m) => m,
             // Gone since its folder was listed.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => {
-                shut.push(p);
+            Err(e) => {
+                shut.push(shut_out(&p, &e.to_string()));
                 continue;
             }
         };
         if m.is_dir() {
             match std::fs::read_dir(&p).and_then(|rd| rd.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>()) {
                 Ok(inside) => todo.extend(inside),
-                Err(_) => shut.push(p),
+                Err(e) => shut.push(shut_out(&p, &e.to_string())),
             }
         } else if m.is_file() {
             if crate::cloud::unasked(&p) {
@@ -165,6 +165,11 @@ fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<Pat
     shut.sort();
     shut.dedup();
     (files, left, shut)
+}
+
+/// The line of a report for `path`, which was not read, and why. The path alone is cut short.
+fn shut_out(path: &Path, why: &str) -> String {
+    format!("{}: {why}", clean(&path.display().to_string()))
 }
 
 /// What a scan says while it goes.
@@ -302,7 +307,7 @@ impl Report {
     /// read at all (an error), which is never counted as scanned. `again`: not its first line.
     fn tally(&mut self, file: &Path, verdict: &str, again: bool) {
         // After an alert on a file (a limit passed), a second line on it: already counted.
-        if again && verdict.starts_with("Virus(es) detected") {
+        if again && (verdict.starts_with("Virus(es) detected") || matches!(verdict, "OK" | "Empty file")) {
             return;
         }
         match verdict.strip_suffix(" FOUND") {
@@ -331,11 +336,13 @@ impl Report {
         }
     }
 
-    /// `files` were not read: counted, and the first of them named.
-    fn not_read(&mut self, files: &[&Path]) {
-        self.unread += files.len();
-        let room = 20usize.saturating_sub(self.problems.len());
-        self.problems.extend(files.iter().take(room).map(|f| clean(&f.display().to_string())));
+    /// What was `shut` out (`shut_out`): counted, and named before the files ClamAV could not
+    /// read, as one of them may be a whole folder.
+    fn not_read(&mut self, mut shut: Vec<String>) {
+        self.unread += shut.len();
+        shut.append(&mut self.problems);
+        shut.truncate(20);
+        self.problems = shut;
     }
 }
 
@@ -423,7 +430,7 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
     report.left_out += left;
     shut.extend(unlisted);
     if back.is_empty() {
-        report.not_read(&shut.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+        report.not_read(shut);
         return Ok(report);
     }
     let all = back.len();
@@ -454,7 +461,7 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
     let mut untold: Vec<&Path> = back.values().map(PathBuf::as_path).filter(|f| !told.contains(f)).collect();
     untold.sort_unstable();
     let mut report = concluded(report, status, err, stray, &untold)?;
-    report.not_read(&shut.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+    report.not_read(shut);
     Ok(report)
 }
 
@@ -467,31 +474,31 @@ struct Listed {
     back: HashMap<Vec<u8>, PathBuf>,
     /// The mounts of the files whose name the list cannot hold, at /odd/1, /odd/2, …
     odd: Vec<String>,
-    /// How many are left out: past `ODD_MAX`, or two names that read the same there.
+    /// How many are left out: past `ODD_MAX`.
     left: usize,
-    /// Those a container cannot be given as they are (`images::exact`), or too long.
-    shut: Vec<PathBuf>,
+    /// Those a container cannot be given as they are (`images::exact`), or too long, and why.
+    shut: Vec<String>,
 }
 
 /// `files`, with `root` mounted at /src. Every one is in `back`, counted in `left` or in `shut`.
 fn listed(files: &[PathBuf], root: &Path) -> Listed {
     let mut l = Listed::default();
     for f in files {
-        let rel = f.strip_prefix(root).ok().map(|rel| [b"/src/".as_slice(), &bytes(rel)].concat());
+        let rel = f.strip_prefix(root).ok().and_then(bytes).map(|rel| [b"/src/".as_slice(), &rel].concat());
         let broken = rel.as_ref().is_none_or(|r| r.iter().any(|b| matches!(b, b'\n' | b'\r')));
         let inside = match rel {
             Some(rel) if !broken && rel.len() <= LISTED_MAX => rel,
             _ if l.odd.len() < ODD_MAX => {
                 let at = format!("/odd/{}", l.odd.len() + 1);
                 let Ok(mount) = crate::images::bind(f, &at, true) else {
-                    l.shut.push(f.clone());
+                    l.shut.push(shut_out(f, &t!("err.odd_path")));
                     continue;
                 };
                 l.odd.push(mount);
                 at.into_bytes()
             }
             _ if !broken => {
-                l.shut.push(f.clone());
+                l.shut.push(shut_out(f, &std::io::Error::from(std::io::ErrorKind::InvalidFilename).to_string()));
                 continue;
             }
             _ => {
@@ -501,10 +508,7 @@ fn listed(files: &[PathBuf], root: &Path) -> Listed {
         };
         l.list.extend_from_slice(&inside);
         l.list.push(b'\n');
-        // Two names that read the same here (Windows, names that are no text): one is not told of.
-        if l.back.insert(inside, f.clone()).is_some() {
-            l.left += 1;
-        }
+        l.back.insert(inside, f.clone());
     }
     l
 }
@@ -549,7 +553,9 @@ fn concluded(mut report: Report, status: Option<i32>, err: Vec<String>, stray: O
         }
         _ => return Err(if err.is_empty() { failed() } else { err.join("\n") }),
     }
-    report.not_read(untold);
+    report.unread += untold.len();
+    let room = 20usize.saturating_sub(report.problems.len());
+    report.problems.extend(untold.iter().take(room).map(|f| clean(&f.display().to_string())));
     Ok(report)
 }
 
@@ -576,15 +582,16 @@ fn clean(s: &str) -> String {
     s.chars().take(200).map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 
+/// `p` as the container sees it below /src; none where that would be another name.
 #[cfg(unix)]
-fn bytes(p: &Path) -> Vec<u8> {
+fn bytes(p: &Path) -> Option<Vec<u8>> {
     use std::os::unix::ffi::OsStrExt;
-    p.as_os_str().as_bytes().to_vec()
+    Some(p.as_os_str().as_bytes().to_vec())
 }
 
 #[cfg(not(unix))]
-fn bytes(p: &Path) -> Vec<u8> {
-    p.to_string_lossy().replace('\\', "/").into_bytes()
+fn bytes(p: &Path) -> Option<Vec<u8>> {
+    p.to_str().map(|p| p.replace('\\', "/").into_bytes())
 }
 
 /// `<rt> run` as both runs start: removed when it ends, a read-only root with a small `/tmp`
@@ -963,7 +970,7 @@ mod tests {
         let bad = [p(b"/x/a\n\xe9"), p(b"/x/b\r\nc")];
         let other = [p("/x/a\n\u{fffd}".as_bytes()), p(b"/x/b\nc")];
         let l = listed(&[bad.clone(), other.clone()].concat(), Path::new("/x"));
-        assert_eq!(l.shut, bad);
+        assert_eq!(l.shut, bad.map(|p| shut_out(&p, &t!("err.odd_path"))));
         assert_eq!((l.back[&b"/odd/1"[..]].clone(), l.back[&b"/odd/2"[..]].clone()), (other[0].clone(), other[1].clone()));
         assert_eq!((l.back.len(), l.odd.len(), l.left), (2, 2, 0));
         // In the list a name is its bytes: read as it is, without a mount of its own.
@@ -1035,7 +1042,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             let mode = |m| std::fs::set_permissions(d.join("sub"), std::fs::Permissions::from_mode(m)).unwrap();
             mode(0);
-            let told = std::fs::read_dir(d.join("sub")).is_ok() || walk(std::slice::from_ref(&d), &AtomicBool::new(false)) == (vec![d.join("a")], 0, vec![d.join("sub")]);
+            let told = std::fs::read_dir(d.join("sub")).is_ok() || walk(std::slice::from_ref(&d), &AtomicBool::new(false)) .2.iter().any(|l| l.starts_with(&d.join("sub").display().to_string()));
             mode(0o755);
             assert!(told, "the shut folder is named");
         }
@@ -1057,9 +1064,17 @@ mod tests {
         lone.tally(Path::new("x"), "Virus(es) detected ERROR", false);
         assert_eq!((lone.scanned, lone.unread), (0, 1), "nothing said of it before: not read");
         let mut shut = Report::default();
-        shut.not_read(&[Path::new("/x/locked")]);
+        shut.not_read(vec![shut_out(Path::new("/x/locked"), "denied")]);
         assert_eq!(summary(&shut), t!("viruses.nothing_scanned"), "never that the folder is empty");
-        assert!(notes(&shut).join("\n").contains("/x/locked"));
+        assert!(notes(&shut).join("\n").contains("/x/locked: denied"));
+        // It is named also when ClamAV could not read many files.
+        let mut many = Report::default();
+        (0..30).for_each(|i| many.tally(Path::new(&format!("/x/{i}")), "Access denied. ERROR", false));
+        many.not_read(vec![shut_out(Path::new("/x/locked"), "denied")]);
+        assert_eq!((many.unread, many.problems.len(), many.problems[0].as_str()), (31, 20, "/x/locked: denied"));
+        let mut twice = Report::default();
+        [false, true].into_iter().for_each(|again| twice.tally(Path::new("x"), "OK", again));
+        assert_eq!(twice.scanned, 1, "one file is counted once");
         assert_eq!((r.scanned, r.unread, r.partly, r.found.len()), (4, 1, 1, 1));
         assert_eq!((r.partly_files.as_slice(), r.found[0].name.as_str()), (["big.iso".to_string()].as_slice(), "Win.Test.EICAR_HDB-1"));
         let said = notes(&r).join("\n");
