@@ -419,8 +419,10 @@ fn set_preview_tool(kind: String, choice: String, ctx: tauri::State<Ctx>) -> Res
 /// Settings → Previews → Chess engines: the known engines, each found or not (only looked
 /// for, never run), with the line that installs it.
 #[tauri::command]
-fn chess_engines(ctx: tauri::State<Ctx>) -> Vec<coxswain_core::chess::play::Listed> {
-    coxswain_core::chess::play::listed(&ctx.cfg())
+async fn chess_engines(ctx: tauri::State<'_, Ctx>) -> Res<Vec<coxswain_core::chess::play::Listed>> {
+    // Each engine is looked for along PATH: the disk.
+    let cfg = ctx.cfg().clone();
+    blocking(move || Ok(coxswain_core::chess::play::listed(&cfg))).await
 }
 
 /// What *Test engine* read last: the options the next changes are checked against.
@@ -468,8 +470,10 @@ async fn search_status(ctx: tauri::State<'_, Ctx>) -> Res<Vec<coxswain_core::set
 
 /// What choosing a search level changes; none when the setup guide has to choose a model first.
 #[tauri::command]
-fn search_level(level: coxswain_core::settings::Level, ctx: tauri::State<Ctx>) -> Option<serde_json::Map<String, serde_json::Value>> {
-    coxswain_core::settings::level_changes(level, &ctx.cfg().search, coxswain_core::meaning::installed_for(&ctx.cfg().search))
+async fn search_level(level: coxswain_core::settings::Level, ctx: tauri::State<'_, Ctx>) -> Res<Option<serde_json::Map<String, serde_json::Value>>> {
+    // Whether the model is installed is looked up in its folder: the disk.
+    let search = ctx.cfg().search.clone();
+    blocking(move || Ok(coxswain_core::settings::level_changes(level, &search, coxswain_core::meaning::installed_for(&search)))).await
 }
 
 // ---------------------------------------------------------------- action menu and hints
@@ -711,9 +715,7 @@ struct HistoryInfo {
 /// A folder's entries, sorted, and what the listing says of it.
 async fn read_listing(dir: PathBuf, show_hidden: bool, sort: SortKey, reverse: bool, ctx: &Ctx) -> Res<(Vec<Entry>, Meta)> {
     // Reading the folder (an archive's, a history's: git) blocks: not on the runtime's workers.
-    let d = dir.clone();
-    let (entries, inside, in_history, snapshot, package) = tauri::async_runtime::spawn_blocking(move || {
-        let dir = d;
+    let (entries, meta) = tauri::async_runtime::spawn_blocking(move || {
         let (mut entries, inside) = bfs::list_lean(&dir, show_hidden).map_err(|e| format!("{}: {e}", dir.display()))?;
         // Gone into an archive: the user asked for it, so its files may be previewed.
         if let Some((archive, _)) = &inside {
@@ -731,16 +733,20 @@ async fn read_listing(dir: PathBuf, show_hidden: bool, sort: SortKey, reverse: b
         let in_history = history::split(&dir).filter(|_| !dir.is_dir()).map(|at| HistoryInfo { commit: at.commit.as_deref().and_then(|c| history::show(&at.base, c).ok()), upstream: (at.scope == history::Scope::Upstream && at.commit.is_none()).then(|| history::upstream_line(&at.base)).flatten(), scoped: history::scoped(&at.base), target: at.target, base: at.base, view: at.view, scope: at.scope });
         let snapshot = coxswain_core::zfs::at(&dir);
         let package = coxswain_core::bsd::split(&dir).and_then(|f| coxswain_core::bsd::package_of(&f));
-        Ok::<_, String>((entries, inside, in_history, snapshot, package))
+        // What the listing says of the folder reads the disk too (an archive's head, a
+        // container image's title, the packages and models here).
+        let (archive, locked) = inside.map_or((None, false), |(a, locked)| (Some(a), locked));
+        let disk_image = archive.as_deref().is_some_and(coxswain_core::archive::read_only);
+        let nested = archive.is_some() && coxswain_core::archive::nested_dir(&dir);
+        let image = archive.as_deref().filter(|a| coxswain_core::archive::is_image(a)).and_then(coxswain_core::container_image::title);
+        let meta = Meta { nested, image, has_notes: false, packages: coxswain_core::bsd::packages_here(&dir), models: coxswain_core::local_models::names(&dir).map(|n| (*n).clone()), bin: coxswain_core::bin::is_bin(&dir), storage: coxswain_core::storage::inside(&dir), storage_cut: coxswain_core::storage::cut(&dir), dir, archive, locked, disk_image, history: in_history, snapshot, package };
+        Ok::<_, String>((entries, meta))
     })
     .await
     .map_err(|e| e.to_string())??;
-    let has_notes = ctx.state.lock().map_err(|e| e.to_string())?.notes.contains_key(&dir);
-    let (archive, locked) = inside.map_or((None, false), |(a, locked)| (Some(a), locked));
-    let disk_image = archive.as_deref().is_some_and(coxswain_core::archive::read_only);
-    let nested = archive.is_some() && coxswain_core::archive::nested_dir(&dir);
-    let image = archive.as_deref().filter(|a| coxswain_core::archive::is_image(a)).and_then(coxswain_core::container_image::title);
-    Ok((entries, Meta { nested, image, has_notes, packages: coxswain_core::bsd::packages_here(&dir), models: coxswain_core::local_models::names(&dir).map(|n| (*n).clone()), bin: coxswain_core::bin::is_bin(&dir), storage: coxswain_core::storage::inside(&dir), storage_cut: coxswain_core::storage::cut(&dir), dir, archive, locked, disk_image, history: in_history, snapshot, package }))
+    let mut meta = meta;
+    meta.has_notes = ctx.state.lock().map_err(|e| e.to_string())?.notes.contains_key(&meta.dir);
+    Ok((entries, meta))
 }
 
 /// The stop of the blame or function history being read: a new one stops the one before.
@@ -788,8 +794,8 @@ fn git_lines_cancel() {
 
 /// Whether the folder is in a repository blame can ask.
 #[tauri::command]
-fn git_lines_here(dir: PathBuf) -> bool {
-    coxswain_core::blame::in_repository(&dir)
+async fn git_lines_here(dir: PathBuf) -> Res<bool> {
+    blocking(move || Ok(coxswain_core::blame::in_repository(&dir))).await
 }
 
 /// What a folder holds, for its preview: only the counts, not the panel's listing.
@@ -937,8 +943,11 @@ async fn git_config(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<(Option<Str
 /// where a name is not enough (a `.h5` holding a Keras model, a `.dot` that is a Word template).
 #[tauri::command]
 async fn viewer_detect(path: PathBuf) -> Res<&'static str> {
-    here(&path)?;
-    blocking(move || Ok(coxswain_core::viewers::detect(&path))).await
+    blocking(move || {
+        here(&path)?;
+        Ok(coxswain_core::viewers::detect(&path))
+    })
+    .await
 }
 
 /// A file of the module `module`, which is off, is shown as text: the first time for that
@@ -2324,9 +2333,9 @@ fn rename_typed(name: String, typed: String) -> Option<String> {
     rename::typed(&name, &typed)
 }
 
-#[tauri::command(async)]
-fn rename_apply(dir: PathBuf, plan: Vec<Planned>, ctx: tauri::State<Ctx>) -> Res<()> {
-    rename::apply(&dir, &plan)?;
+#[tauri::command]
+async fn rename_apply(dir: PathBuf, plan: Vec<Planned>, ctx: tauri::State<'_, Ctx>) -> Res<()> {
+    let (dir, plan) = blocking(move || rename::apply(&dir, &plan).map(|()| (dir, plan))).await?;
     let mut rec = Record::new(UndoKind::Rename);
     plan.iter().filter(|p| p.from != p.to).for_each(|p| rec.done(&dir.join(&p.from), &dir.join(&p.to)));
     ctx.remember(rec);
@@ -2402,8 +2411,11 @@ async fn edit_path(path: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<()> {
 /// The built-in editor (Shift+F4): `path` read for editing (`edit::open`).
 #[tauri::command]
 async fn edit_open(path: PathBuf) -> Res<coxswain_core::edit::Doc> {
-    crate::here(&path)?;
-    blocking(move || coxswain_core::edit::open(&path)).await
+    blocking(move || {
+        here(&path)?;
+        coxswain_core::edit::open(&path)
+    })
+    .await
 }
 
 /// The built-in editor's text saved as the file was read; `"changed"` when the file changed on
@@ -2427,8 +2439,11 @@ const HEX_LINES: usize = 4096;
 /// blocking thread: a slow share must not hold one of the runtime's workers.
 #[tauri::command]
 async fn read_text(path: PathBuf, max: usize) -> Res<(String, bool, bool)> {
-    crate::here(&path)?;
-    blocking(move || read_text_of(&path, max)).await
+    blocking(move || {
+        here(&path)?;
+        read_text_of(&path, max)
+    })
+    .await
 }
 
 fn read_text_of(path: &Path, max: usize) -> Res<(String, bool, bool)> {
@@ -2579,18 +2594,22 @@ fn archive_password(path: PathBuf, password: String) {
 
 /// Whether a password was given for the archive `path` is in: one that still fails was wrong.
 #[tauri::command]
-fn archive_has_password(path: PathBuf) -> bool {
-    coxswain_core::archive::split(&path).is_some_and(|(a, _)| coxswain_core::archive::has_password(&a))
+async fn archive_has_password(path: PathBuf) -> Res<bool> {
+    // Which archive `path` is in is found on the disk.
+    blocking(move || Ok(coxswain_core::archive::split(&path).is_some_and(|(a, _)| coxswain_core::archive::has_password(&a)))).await
 }
 
 /// A copy of a file inside an archive, to preview: see `archive::peek`.
 #[tauri::command]
 async fn archive_peek(path: PathBuf) -> Res<PathBuf> {
-    crate::here(&path)?;
-    // A file in a history: as it was at that commit.
-    // An object in cloud storage: fetched, up to `[storage] preview_mb`.
-    let peek = if coxswain_core::storage::inside(&path) { coxswain_core::storage::peek } else if history::is_history(&path) { history::peek } else { coxswain_core::archive::peek };
-    tauri::async_runtime::spawn_blocking(move || peek(&path)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+    blocking(move || {
+        here(&path)?;
+        // A file in a history: as it was at that commit.
+        // An object in cloud storage: fetched, up to `[storage] preview_mb`.
+        let peek = if coxswain_core::storage::inside(&path) { coxswain_core::storage::peek } else if history::is_history(&path) { history::peek } else { coxswain_core::archive::peek };
+        peek(&path).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// A game database too large to look at inside its archive: where it would be unpacked beside
@@ -2613,9 +2632,14 @@ async fn archive_unpack_beside(beside: coxswain_core::archive::Beside, ctx: taur
     if beside.files.is_empty() || beside.files.len() != beside.sizes.len() {
         return Err("nothing to unpack".into());
     }
-    std::fs::create_dir_all(&beside.folder).map_err(|e| e.to_string())?;
-    let paths = beside.missing();
-    job(&ctx, Op::Copy, paths, beside.folder.clone(), None).await
+    let folder = beside.folder.clone();
+    // The folder made, and which files are not there whole yet: the disk.
+    let paths = blocking(move || {
+        std::fs::create_dir_all(&beside.folder).map_err(|e| e.to_string())?;
+        Ok(beside.missing())
+    })
+    .await?;
+    job(&ctx, Op::Copy, paths, folder, None).await
 }
 
 /// A new archive at `dest` (.zip, .7z, .tar, .tar.gz, ..., by its name) with `paths` in it,
@@ -2862,13 +2886,26 @@ fn held_keys(_: &tauri::Window) -> (bool, bool) {
 
 /// Watch exactly these folders (not their subfolders).
 #[tauri::command]
-fn watch_dirs(dirs: Vec<PathBuf>, ctx: tauri::State<Ctx>) -> Res<()> {
-    let mut watched = ctx.watched.lock().map_err(|e| e.to_string())?;
-    let mut w = ctx.watcher.lock().map_err(|e| e.to_string())?;
-    let Some(w) = w.as_mut() else { return Ok(()) };
-    *ctx.asked.lock().map_err(|e| e.to_string())? = dirs.clone();
-    *watched = coxswain_core::fs::watch_dirs(w, &watched, &dirs, &[]);
-    Ok(())
+async fn watch_dirs(dirs: Vec<PathBuf>, seq: u64, app: tauri::AppHandle) -> Res<()> {
+    // `is_dir` and a watch for each folder: the disk. Only the newest call's folders are
+    // watched, by the page's number (calls may start in any order here): an older one that
+    // comes to the lock after it changes nothing.
+    static NEWEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = seq;
+    NEWEST.fetch_max(n, std::sync::atomic::Ordering::SeqCst);
+    blocking(move || {
+        let ctx = app.state::<Ctx>();
+        let mut watched = ctx.watched.lock().map_err(|e| e.to_string())?;
+        if NEWEST.load(std::sync::atomic::Ordering::SeqCst) != n {
+            return Ok(());
+        }
+        let mut w = ctx.watcher.lock().map_err(|e| e.to_string())?;
+        let Some(w) = w.as_mut() else { return Ok(()) };
+        *ctx.asked.lock().map_err(|e| e.to_string())? = dirs.clone();
+        *watched = coxswain_core::fs::watch_dirs(w, &watched, &dirs, &[]);
+        Ok(())
+    })
+    .await
 }
 
 /// Emit `dir-changed` with the watched folders that changed, once 250 ms pass without a change,
@@ -3870,6 +3907,54 @@ mod tests {
         for no in ["/tmp/https://x", "file:///etc/passwd", "ftp://x", "relative.txt", " https://x"] {
             assert!(!is_link(Path::new(no)), "{no}");
         }
+    }
+
+    /// The commands that run on the main thread, the webview's (`#[tauri::command]` without
+    /// `async`): each only reads or changes memory, or needs that thread. Everything else is
+    /// `async`, its disk work on a blocking thread, so a hung mount never freezes the window. A
+    /// new plain command must be named here, which asks whether it touches the disk.
+    const ON_THE_MAIN_THREAD: &[&str] = &[
+        // Progress and stop of a run: an atomic or a lock its thread holds only briefly.
+        "attrs_progress", "attrs_stop", "pull_stop", "searchable_progress", "searchable_stop", "media_progress", "media_stop", "export_progress", "export_stop",
+        "ebook_progress", "ebook_stop", "sync_progress", "sync_stop", "manual_translate_stop", "git_lines_cancel", "ask_stop", "job_progress", "job_stop", "dupes_progress",
+        "dupes_cancel", "space_progress", "space_cancel", "remote_progress", "remote_stop", "replace_progress", "replace_stop", "viruses_progress", "viruses_stop",
+        "work_progress", "work_stop", "page_scripts_running", "run_stop",
+        // The open compare and folder compare, held in memory.
+        "compare_close", "compare_state", "compare_undo", "folders_close", "folders_diff_only", "folders_state",
+        // Words, settings and texts built in or already loaded.
+        "inside_forget", "chess_looks", "chess_memory", "action_menu", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
+        "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",
+        "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull",
+        // The window and its views: they need the main thread.
+        "quit_asking", "quit_cancelled", "set_title", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop",
+        // The sealed-view check (`COXSWAIN_SEALED_CHECK`), never in a user's run.
+        "sealed_check_titles", "sealed_check_page_windows", "sealed_check_plugin_pages", "sealed_check_keys", "sealed_check", "sealed_check_ipc", "sealed_check_done",
+    ];
+
+    #[test]
+    fn only_named_commands_run_on_the_main_thread() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut plain = std::collections::BTreeSet::new();
+        for f in std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "rs")) {
+            let src = std::fs::read_to_string(&f).unwrap();
+            let lines: Vec<&str> = src.lines().collect();
+            for (i, l) in lines.iter().enumerate() {
+                if l.trim() != "#[tauri::command]" {
+                    continue;
+                }
+                let sig = lines[i + 1..].iter().map(|l| l.trim()).find(|l| !l.starts_with("#[") && !l.starts_with("//")).unwrap();
+                let words: Vec<&str> = sig.split(|c: char| !(c.is_alphanumeric() || c == '_')).collect();
+                let at = words.iter().position(|w| *w == "fn").unwrap_or_else(|| panic!("{}: {sig}", f.display()));
+                if !words[..at].contains(&"async") {
+                    plain.insert(words[at + 1].to_string());
+                }
+            }
+        }
+        let named: std::collections::BTreeSet<String> = ON_THE_MAIN_THREAD.iter().map(|n| n.to_string()).collect();
+        let unnamed: Vec<_> = plain.difference(&named).collect();
+        assert!(unnamed.is_empty(), "{unnamed:?} run on the main thread: make each `async` with its disk work in `blocking`, or name it in ON_THE_MAIN_THREAD if it only reads memory");
+        let stale: Vec<_> = named.difference(&plain).collect();
+        assert!(stale.is_empty(), "{stale:?} named in ON_THE_MAIN_THREAD but not plain commands");
     }
 
     /// Every command the page can call is either refused in pick mode or named here as one that

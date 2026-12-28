@@ -237,9 +237,14 @@ const tabOf = (id) => ui.panes.flatMap((p) => p.tabs).find((t) => t.id === id);
 
 /** Change the marks of tab `t` (`tabs::MarkOp`: `{ toggle: i }`, `{ range: [a, b] }`, "all",
  *  "none", "invert", `{ glob: { patterns, on } }`); its rows show them. */
+let marking = 0;
 export async function mark(t, op) {
+  // Only the newest change's answer counts: two quick ones may answer out of order.
+  const n = ++marking;
   try {
-    t.marks = await invoke("tab_mark", { tab: t.id, generation: t.items.shown, op });
+    const marks = await invoke("tab_mark", { tab: t.id, generation: t.items.shown, op });
+    if (n !== marking) return void t.items.refresh();
+    t.marks = marks;
   } catch (e) {
     // The listing changed meanwhile: rows by number would be other entries now.
     return void (String(e) !== STALE && (ui.status = String(e)));
