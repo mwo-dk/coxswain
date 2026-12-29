@@ -2635,6 +2635,11 @@ fn bin_takes(path: &Path, deep: bool) -> bool {
     if silent_disk(path).is_some() {
         return true;
     }
+    // Nor with the home bin on such a disk, which every put asks.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    if crate::xdg_trash::dir().is_some_and(|home| in_home_bin(&home).iter().any(|p| silent_disk(p).is_some())) {
+        return true;
+    }
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     return {
         let _ = deep;
@@ -5411,6 +5416,12 @@ mod tests {
         let link_home = super::trash_named(&items[0]);
         // Known before the home bin is asked for its device: else the answer were that bin.
         let link_bin = super::put_bin(&items[0]);
+        // A pipe, which only a rename puts in a bin, is not offered to be deleted for good either.
+        let pipe = d.join("pipe");
+        let c = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: a NUL-ended path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let (pipe_plan, pipe_put) = (super::delete_plan(std::slice::from_ref(&pipe), false, false), super::trash_named(&pipe));
         crate::dirs::DATA.set(Some(home.clone()));
         crate::machine::TABLE.set(Some(vec![share.clone(), gone.clone()]));
         crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&share, &gone])));
@@ -5427,6 +5438,8 @@ mod tests {
         assert_eq!(no_home.unwrap_err().to_string(), said(&home));
         assert_eq!(link_home.unwrap_err().to_string(), said(&gone));
         assert_eq!(link_bin, None);
+        assert!(!pipe_plan.forever);
+        assert_eq!(pipe_put.unwrap_err().to_string(), said(&gone));
         assert_eq!(failed(&stopped), [(items[1].clone(), said(&share))]);
         assert!(stopped.stopped.is_some());
         assert_eq!(failed(&ran), [(items[1].clone(), said(&share)), (items[2].clone(), said(&gone))]);
