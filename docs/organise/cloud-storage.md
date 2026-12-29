@@ -100,7 +100,10 @@ are refused too.
 An empty object named like a folder (as Azure makes them with a hierarchical namespace) is taken
 as that folder. Each file is its owner's only while it is written, then gets the permissions a
 new file gets. An object stored compressed (`Content-Encoding: gzip`) is copied as the bytes
-stored.
+stored. An object whose answer does not say how long it is gets no more bytes than the store said it
+holds when it was listed or asked: a store that sends more, or keeps sending, has the copy refused
+with *The store sent a different number of bytes than it said the object holds; nothing was
+kept*, so it cannot fill the disk.
 
 ## The two apps
 

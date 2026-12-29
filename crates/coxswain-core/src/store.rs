@@ -8266,16 +8266,16 @@ mod tests {
         std::fs::write(src.join("notes/deep.log"), "a stratospheric balloon rose over the lake").unwrap();
         std::fs::write(src.join("doc.txt"), "the subterranean river ran cold").unwrap();
         std::fs::write(src.join("bottom.txt"), "an abyssal note no one reads").unwrap();
-        let tgz = d.join("inner.tar.gz");
+        let tgz = d.join("nest-notes.tar.gz");
         crate::archive::create(&tgz, &[src.join("notes")]).unwrap();
-        // Four deep: outer.zip / inner.zip / l2.zip / l3.zip / l4.zip / bottom.txt.
-        let l4 = d.join("l4.zip");
+        // Four deep: outer.zip / nest-inner.zip / nest-l2.zip / nest-l3.zip / nest-l4.zip / bottom.txt.
+        let l4 = d.join("nest-l4.zip");
         crate::archive::create(&l4, &[src.join("bottom.txt")]).unwrap();
-        let l3 = d.join("l3.zip");
+        let l3 = d.join("nest-l3.zip");
         crate::archive::create(&l3, std::slice::from_ref(&l4)).unwrap();
-        let l2 = d.join("l2.zip");
+        let l2 = d.join("nest-l2.zip");
         crate::archive::create(&l2, std::slice::from_ref(&l3)).unwrap();
-        let inner = d.join("inner.zip");
+        let inner = d.join("nest-inner.zip");
         crate::archive::create(&inner, &[src.join("doc.txt"), l2.clone()]).unwrap();
         let outer = home.join("outer.zip");
         crate::archive::create(&outer, &[tgz.clone(), inner.clone()]).unwrap();
@@ -8283,18 +8283,18 @@ mod tests {
         let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         scan(&store, &cfg, &go).unwrap();
         let paths = |q: &str| store.search(q, None, 10).hits.into_iter().map(|h| h.path).collect::<Vec<_>>();
-        assert_eq!(paths("stratospheric"), [outer.join("inner.tar.gz").join("notes").join("deep.log")]);
-        assert_eq!(paths("subterranean"), [outer.join("inner.zip").join("doc.txt")]);
+        assert_eq!(paths("stratospheric"), [outer.join("nest-notes.tar.gz").join("notes").join("deep.log")]);
+        assert_eq!(paths("subterranean"), [outer.join("nest-inner.zip").join("doc.txt")]);
         assert_eq!(paths("abyssal"), Vec::<PathBuf>::new(), "four deep: not looked into");
         let known = |p: &Path| {
             store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE path = ?1", [p.to_string_lossy()], |r| r.get::<_, i64>(0)).unwrap()
         };
-        let deep = outer.join("inner.zip").join("l2.zip").join("l3.zip");
-        assert_eq!(known(&deep.join("l4.zip")), 1, "in the third: found by name");
-        assert_eq!(known(&deep.join("l4.zip").join("bottom.txt")), 0, "the fourth is not looked into");
-        // No copy is left behind.
-        let left = crate::helper::folder().map(|f| f.join("search-nested")).and_then(|f| std::fs::read_dir(f).ok());
-        assert!(left.into_iter().flatten().flatten().all(|run| std::fs::read_dir(run.path()).is_ok_and(|mut d| d.next().is_none())));
+        let deep = outer.join("nest-inner.zip").join("nest-l2.zip").join("nest-l3.zip");
+        assert_eq!(known(&deep.join("nest-l4.zip")), 1, "in the third: found by name");
+        assert_eq!(known(&deep.join("nest-l4.zip").join("bottom.txt")), 0, "the fourth is not looked into");
+        // No copy of these archives is left behind (other tests' copies come and go there).
+        let ours = ["nest-notes.tar.gz", "nest-inner.zip", "nest-l2.zip", "nest-l3.zip", "nest-l4.zip"];
+        assert_eq!(crate::archive::tests::copies_named(&["search-nested"], &ours), (0, 0), "a copy left in the cache");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }

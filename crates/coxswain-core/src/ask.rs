@@ -684,7 +684,8 @@ fn skip(dir: &Path, exclude: &[String]) -> Vec<String> {
     // ponytail: plain names from the top .gitignore only; patterns and nested ones are not read.
     // A plain file of a megabyte at most: a FIFO or a link to a device there would hang the
     // app, a huge file fill its memory (#1817).
-    if let Ok(ignore) = crate::fs::read_small(&dir.join(".gitignore"), 1 << 20) {
+    // In another encoding than UTF-8 (a Latin-1 name), its other names still count.
+    if let Ok(ignore) = crate::fs::read_small_lossy(&dir.join(".gitignore"), 1 << 20) {
         skip.extend(
             ignore
                 .lines()
@@ -783,6 +784,14 @@ fn cut(text: &str, bytes: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A `.gitignore` with a Latin-1 line among plain ones: the plain names still count (#1892).
+    #[test]
+    fn ask_gitignore_in_another_encoding_keeps_its_names() {
+        let d = crate::fs::Scratch::named("ask-latin1");
+        std::fs::write(d.join(".gitignore"), b"target\ncaf\xe9\n# note\nnode_modules\n").unwrap();
+        assert_eq!(super::skip(&d, &["x".into()]), ["x", "target", "caf\u{fffd}", "node_modules"]);
+    }
+
     /// A FIFO at a README's, a `.gitignore`'s and a source file's name is never waited on, a
     /// `.gitignore` that is a link to a device or a huge file never read to its end (#1817):
     /// the overview and its code map return.
