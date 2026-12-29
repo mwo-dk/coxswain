@@ -1060,16 +1060,17 @@ mod tests {
         assert_eq!(names.len(), 3, "the folder aside is gone too: {names:?}");
     }
 
-    /// With the real bin, in CI only: the folder aside goes there as one item, and undo brings
-    /// it back out.
+    /// With the bin in the tests' own home: the folder aside goes there as one item, and undo
+    /// brings it back out.
     #[cfg(not(windows))]
     #[test]
     fn the_bin_takes_the_folder_aside_and_undo_brings_it_back() {
-        if std::env::var_os("CI").is_none() || !crate::undo::trash_restores() {
+        if !crate::undo::trash_restores() {
             return;
         }
-        // In the folder of the tests, which is on the disk the user's trash is on.
-        let d = std::env::current_dir().unwrap().join(format!("target-sync-bin-{}", std::process::id()));
+        // In the tests' home, so on the disk of their bin (the temporary folder is a disk of its
+        // own on NetBSD).
+        let d = crate::dirs::home_dir().unwrap().join(format!("target-sync-bin-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         let (l, r) = (d.join("l"), d.join("r"));
         fs::create_dir_all(&l).unwrap();
