@@ -1085,7 +1085,7 @@ mod tests {
                 use std::os::unix::fs::PermissionsExt;
                 let sub = g[1].join("closed");
                 fs::create_dir(&sub).unwrap();
-                fs::set_permissions(&sub, fs::Permissions::from_mode(0)).unwrap();
+                fs::set_permissions(&sub, fs::Permissions::from_mode(0o0)).unwrap();
                 refused("a folder that cannot be read");
                 fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
             }
