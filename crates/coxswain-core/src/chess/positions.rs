@@ -540,7 +540,7 @@ fn build_in(lib: &Library, depth: u32, dir: &Path, old: Option<(&Index, u32)>, j
     let mut f = File::create(&part)?;
     f.write_all(&serde_json::to_vec(&done).map_err(io::Error::other)?)?;
     f.sync_all()?;
-    std::fs::rename(&part, dir.join("done"))?;
+    crate::archive::put_in_place(&part, &dir.join("done"))?;
     Ok(done)
 }
 

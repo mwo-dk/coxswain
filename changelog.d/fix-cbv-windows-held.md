@@ -1,0 +1,1 @@
+| **ChessBase archives open on Windows while a virus scanner still reads them.** A `.cbv` could show *Access is denied* and no games when the scanner held a file that had just been unpacked; Coxswain now waits up to two seconds for it. | [Chess games](previews/chess.md) |

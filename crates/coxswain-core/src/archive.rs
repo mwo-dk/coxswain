@@ -6068,9 +6068,9 @@ static WAITED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::
 
 /// `tmp`, the archive written anew, in `archive`'s place. On Windows a file that another program
 /// holds open without letting it be deleted (an app reading the archive, a virus scanner) cannot
-/// be replaced while it does: tried again for up to two seconds (#1007). A refusal of its own (a
-/// read-only folder) says so after that while.
-fn put_in_place(tmp: &Path, archive: &Path) -> io::Result<()> {
+/// be replaced while it does, nor a folder moved with such a file in it: tried again for up to
+/// two seconds (#1007). A refusal of its own (a read-only folder) says so after that while.
+pub(crate) fn put_in_place(tmp: &Path, archive: &Path) -> io::Result<()> {
     let mut tries = 0;
     loop {
         match std::fs::rename(tmp, archive) {
@@ -10456,6 +10456,25 @@ pub(crate) mod tests {
         });
         let (names, _) = list(&zip, 10).unwrap();
         assert_eq!(names.len(), 2);
+        // A folder with such a file in it (a `.cbv` just unpacked) waits the same way to be moved.
+        let part = d.join("part");
+        std::fs::create_dir(&part).unwrap();
+        std::fs::write(part.join("db0.cbh"), "x").unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(part.join("db0.cbh")).unwrap();
+        let (before, done) = (WAITED.load(Ordering::Relaxed), AtomicBool::new(false));
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while WAITED.load(Ordering::Relaxed) == before && !done.load(Ordering::Relaxed) {
+                    std::thread::yield_now();
+                }
+                drop(held);
+            });
+            let r = put_in_place(&part, &d.join("whole"));
+            done.store(true, Ordering::Relaxed);
+            r.unwrap();
+        });
+        assert!(WAITED.load(Ordering::Relaxed) > before, "it waited for the folder");
+        assert!(d.join("whole").join("db0.cbh").is_file());
     }
 
     #[test]

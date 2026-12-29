@@ -105,7 +105,8 @@ pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn 
         return Ok(out);
     }
     let _ = std::fs::remove_dir_all(&dir);
-    if let Err(e) = std::fs::rename(&part, &dir) {
+    // A virus scanner may still read what was just written.
+    if let Err(e) = crate::archive::put_in_place(&part, &dir) {
         let _ = std::fs::remove_dir_all(&part);
         return Err(e);
     }
