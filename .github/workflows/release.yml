@@ -26,7 +26,7 @@ name: Release
 #            │                                     (the systems' own workflows and the previews' speed gate, in parallel)
 #            ├─ stage (a rehearsal: the release pull request's changes, checked)
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
-#            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd, unix-* (── macos-sign) ── verify ── publish
+#            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd (── freebsd-start), unix-* (── macos-sign) ── verify ── publish
 #                      └─ crates-pack (the crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
 #                                                (rehearsal) rehearse, freebsd-port ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
@@ -335,6 +335,8 @@ jobs:
     needs: version
     if: needs.version.outputs.nix == 'true'
     uses: ./.github/workflows/nix.yml
+    with:
+      linux_only: true # Apple silicon's Nix runs nightly (nixpkgs has no Intel Mac any more)
   test-preview-speed:
     name: Preview speed
     needs: version
@@ -669,8 +671,11 @@ jobs:
     strategy:
       matrix:
         include:
+          # Built on Intel for Apple silicon: GitHub's Apple silicon runners ran out on 27 Dec 2026
+          # ("not acquired ... even after multiple attempts", six Release runs in a day), and
+          # nothing here runs the program, so the build machine's own chip does not matter.
           - id: macos-arm64
-            os: macos-latest
+            os: macos-26-intel
             args: --target aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     outputs:
@@ -684,7 +689,7 @@ jobs:
       matrix:
         include:
           - id: macos-x64
-            os: macos-latest
+            os: macos-26-intel
             args: --target x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     outputs:
@@ -730,7 +735,7 @@ jobs:
   macos-sign:
     needs: [draft, desktop-macos-arm64, desktop-macos-x64]
     if: needs.draft.outputs.id != ''
-    runs-on: macos-latest
+    runs-on: macos-26-intel # Intel, as the desktop jobs: codesign, hdiutil and notarytool work for either chip
     outputs:
       signed: ${{ steps.have.outputs.sign }}
       sums: ${{ steps.sign.outputs.sums }} # verify checks the signed artifacts against these
@@ -950,7 +955,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-26-intel, target: aarch64-apple-darwin } # on Intel, as desktop-macos-arm64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -965,7 +970,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: macos-26-intel, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -1019,7 +1024,7 @@ jobs:
         include:
           - { sys: netbsd, target: x86_64-unknown-netbsd, service: packaging/netbsd/coxswain_index }
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180 # the NetBSD mirror outage of 28 Dec: prepare alone took 109 of 120 min; a job stopped here costs the whole release
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps: &unix-steps
@@ -1044,7 +1049,8 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y rust pkgconf webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
           run: |
             set -e
-            cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
+            # The header keeps DuckDB's C++ from calling a libc++ function that 14.5 has and 15.1 lacks (#2016); 14.5's libc++.a is not position-independent, so it cannot be linked in instead.
+            CXXFLAGS="-include $PWD/packaging/freebsd/libcxx-19.h" cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
             for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
             rm -rf target
@@ -1054,9 +1060,10 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
+          sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
           mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
           prepare: |
-            /usr/sbin/pkg_add pkgin || true
+            sh packaging/netbsd/get-pkgin.sh || exit 1
             # The image has no X: the base system's X libraries, headers and .pc files (packaging/netbsd/x-sets.sh).
             sh packaging/pkg-retry.sh sh packaging/netbsd/x-sets.sh xbase xcomp || exit 1
             sh packaging/pkg-retry.sh pkgin -y install rust pkgconf webkit-gtk41 || { cat /var/db/pkgin/pkg_install-err.log; exit 1; }
@@ -1164,6 +1171,73 @@ jobs:
       sums: ${{ steps.sums.outputs.sums }}
     steps: *unix-steps
 
+  # The files freebsd made, unpacked and started on every FreeBSD they are for, before anything is
+  # published: built on 14.5, those of 3.1.0 and 3.2.0 did not start on 15.1 (#2016). It makes no
+  # file of its own. The same releases as release-check.yml.
+  freebsd-start:
+    name: freebsd-start (${{ matrix.release }})
+    needs: [draft, freebsd]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["14.5", "15.1"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
+          recommends: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-freebsd
+          path: built
+      - name: The files the freebsd job made
+        env:
+          SUMS: ${{ needs.freebsd.outputs.sums }}
+        run: cd built && sha256sum --strict -c - <<<"$SUMS"
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        env:
+          TAG: ${{ needs.draft.outputs.tag }}
+        with:
+          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
+          release: ${{ matrix.release }}
+          usesh: true
+          envs: TAG
+          # Only what install-freebsd.sh installs for the desktop app.
+          prepare: sh packaging/pkg-retry.sh pkg install -y webkit2-gtk_41 gtk3 libsoup3
+          run: |
+            set -e
+            freebsd-version
+            export LD_BIND_NOW=1 # every function looked up at the start, so none missing goes unseen
+            t="$TAG-x86_64-unknown-freebsd"
+            for a in terminal desktop; do tar xzf "built/coxswain-$a-$t.tar.gz"; done
+            term="coxswain-terminal-$t/coxswain" desk="coxswain-desktop-$t/coxswain-gui"
+            test "$("$term" --version)" = "coxswain ${TAG#v}" || { echo "::error::coxswain does not start on FreeBSD ${{ matrix.release }}"; exit 1; }
+            "$term" --help >/dev/null
+            test "$("$desk" --version)" = "coxswain-gui ${TAG#v}" || { echo "::error::coxswain-gui does not start on FreeBSD ${{ matrix.release }}"; exit 1; }
+            # DuckDB answers, and its errors (C++ exceptions) are caught, asked as the previews ask it
+            # (crates/coxswain-core/src/sql.rs): the query's length and text, the input then left open.
+            printf 'a,b\n40,2\n' > t.csv
+            mkfifo ask
+            exec 3<>ask
+            sql() { # <app> <query> <a line its answer holds>
+              printf '%s\n%s' "${#2}" "$2" >&3
+              "$1" --sql-query csv "$PWD/t.csv" <&3 > said.txt 2>&1 || true
+              cat said.txt
+              grep -q "$3" said.txt || { echo "::error::SQL does not work in $1"; exit 1; }
+            }
+            for b in "$term" "$desk"; do
+              sql "$b" "select a+b as s from data" '^42$'
+              sql "$b" "select nosuch from data" 'Binder Error.*nosuch'
+            done
+
   # Every file the build jobs above make (packaging/release-assets.sh), each archive's .sha256 and
   # one SHA256SUMS over all of them, or no release: on any gap this fails, says what is missing,
   # and `discard` deletes the draft. The build jobs hand their files on as artifacts; this job,
@@ -1176,7 +1250,7 @@ jobs:
       desktop-linux-x64, desktop-linux-arm64, desktop-macos-arm64, desktop-macos-x64, desktop-windows-x64, desktop-windows-arm64,
       terminal-x86_64-unknown-linux-musl, terminal-aarch64-unknown-linux-musl, terminal-aarch64-apple-darwin,
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
-      freebsd, unix-netbsd, unix-openbsd, unix-illumos,
+      freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign,
     ]
     runs-on: ubuntu-24.04
@@ -1410,7 +1484,7 @@ jobs:
       desktop-linux-x64, desktop-linux-arm64, desktop-macos-arm64, desktop-macos-x64, desktop-windows-x64, desktop-windows-arm64,
       terminal-x86_64-unknown-linux-musl, terminal-aarch64-unknown-linux-musl, terminal-aarch64-apple-darwin,
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
-      freebsd, unix-netbsd, unix-openbsd, unix-illumos,
+      freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign, verify, crates-pack, rehearse, publish,
       freebsd-port, # a rehearsal's: it builds from the branch deleted here (a release's draft goes only when publish failed, and then it is skipped)
     ]

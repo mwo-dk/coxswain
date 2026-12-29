@@ -60,7 +60,7 @@ then looking, files, archives, search, git and the panels; in each heading the m
 | A folder | Open, Path to command line, Folder notes, Copy, Move, Rename, Delete, New folder, Copy to clipboard, Properties, Colour tag, Pack into an archive, Make checksums, Find duplicates (**Ctrl+D**, desktop app), Space view (**Alt+U**) |
 | An archive (zip, tar, 7z …) | What a file has, and Extract archive (**Ctrl+E**); Open goes into it like a folder |
 | Several marked | Copy, Move, Delete, New folder, Copy to clipboard, Batch rename (**Ctrl+M**, desktop app), Colour tag, Pack into an archive, Make checksums, Scan for viruses; Extract archive when an archive is among them; Make PDF searchable when a PDF is among them; Convert video or audio and Convert or edit pictures when a video, a song or a picture is; Convert geodata when geodata is; Export 3D model when a model is; Export from KiCad when a schematic or board is; Convert e-book when an e-book is; Build PDF of AsciiDoc and Export draw.io diagram when such files are among them; Find duplicates when a folder is among them |
-| `..`, nothing marked | New folder, Folder notes, Find duplicates (in this folder), Space view (**Alt+U**, this folder), the git and ZFS entries for this folder, and under *Panels*: Other panel here (**Alt+O**), Swap panels (**Ctrl+U**), Panels on/off (**Ctrl+O**); under *App* also [Show keys as they arrive](../customise/keys.md#which-keys-reach-coxswain) |
+| `..`, nothing marked | New folder, Folder notes, Find duplicates (in this folder), Space view (**Alt+U**, this folder), the git and ZFS entries for this folder, and under *Panels*: Other panel here (**Alt+O**), Swap panels (**Ctrl+U**), Panels on/off (**Ctrl+O**), New tab (**Ctrl+T**), and once the panel has two tabs or more Close tab, Next tab, Previous tab, Move tab left, Move tab right and Move tab to the other panel ([Tabs](tabs-and-panes.md)); under *App* also [Show keys as they arrive](../customise/keys.md#which-keys-reach-coxswain) |
 | In a git repository | Also Git history (**Ctrl+G**) History of all branches (**Alt+A**) and Against upstream (**Alt+Y**) for the one entry or the folder, Git branches (**Alt+B**), Git worktrees (**Alt+W**), Git config (**Alt+C**) and Open in your git tool (**Alt+G**) |
 | In a git history | History of all branches (**Alt+A**): every branch's commits, or this branch's again; Against upstream (**Alt+Y**): the commits not pushed and not merged, or this branch's again |
 | In the list of branches | Open, Switch to branch (**Alt+S**), New branch here |
@@ -98,6 +98,7 @@ program, the line says what it does, for as long as the cursor is there: *Enter:
 | Anywhere | *Ctrl+, / F12 opens Settings: theme, keys, language and every other option* ([Settings](../customise/settings.md)) |
 | A file or folder | *Alt+letter jumps to a name: type how it starts* ([Quick search](quick-search.md)) |
 | `..`, nothing marked | *Ctrl+U swaps the panels · Alt+O shows this folder in the other one · Ctrl+O panels on or off* |
+| `..`, nothing marked, once that one is used up | *Ctrl+T opens a tab here · Ctrl+Tab / Alt+PageDown the next tab · Alt+Shift+PageDown moves the tab along* ([Tabs](tabs-and-panes.md)) |
 | Several marked | *F5 copies them to the other panel · F6 moves them* |
 | Files inside an archive | *Inside an archive: F5 copies files out to the other panel* |
 | Files inside a disk image, CHM, CBR, mailbox or container image | *Read-only here: F5 copies files out to the other panel* |
@@ -232,7 +233,8 @@ Put the cursor on `..` with nothing marked and press **Shift+F10**: under *Panel
 panel here* (**Alt+O**), which opens this folder in the other panel, and *Swap panels*
 (**Ctrl+U**), which swaps the two panels' folders. *Panels on/off* (**Ctrl+O**) switches the
 desktop app between one pane and two, and in the terminal app hides the panels to show the
-command output. See [Tabs, back and forward, one pane or two](tabs-and-panes.md).
+command output. With two tabs or more, *Move tab to the other panel* is there too. See
+[Tabs, back and forward, one pane or two](tabs-and-panes.md).
 
 #### Why did a hint disappear for good?
 

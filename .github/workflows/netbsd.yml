@@ -33,7 +33,7 @@ jobs:
     # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
     if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04 # the VM's memory: GitHub's runner, never ours (above)
-    timeout-minutes: 150 # 113 min with SQL (DuckDB) built (#1563), +30%
+    timeout-minutes: 200 # a green run of 28 Dec took 118 min, and one of 26 Dec was stopped at 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +81,7 @@ jobs:
           mem: 12288
           custom-shell-name: vmsh
           prepare: |
-            /usr/sbin/pkg_add pkgin || true
+            sh packaging/netbsd/get-pkgin.sh || exit 1
             # The image has no X: the base system's X sets, Xvfb and its fonts too (packaging/netbsd/x-sets.sh).
             sh packaging/pkg-retry.sh sh packaging/netbsd/x-sets.sh xbase xcomp xfont xserver || exit 1
             sh packaging/pkg-retry.sh pkgin -y install rust pkgconf webkit-gtk41 nerd-fonts-Symbols || { cat /var/db/pkgin/pkg_install-err.log; exit 1; }

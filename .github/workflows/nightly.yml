@@ -3,7 +3,8 @@ name: Nightly
 # Every system's workflow on master, at night, when master changed since the last nightly run
 # that passed: a push to master runs only what its pull request ran (release.yml), so a fault on
 # a system no pull request started shows up the next morning. Not when master's head is a
-# release, whose Release run tested every system already. By hand: always. And every night, a red
+# release, whose Release run tested every system already (except Apple silicon: CI on it runs
+# here then too, as Release runs test macOS on Intel). By hand: always. And every night, a red
 # `unreleased` job when the version in Cargo.toml has no published release (.github/unreleased.sh).
 on:
   schedule:
@@ -23,6 +24,7 @@ jobs:
     runs-on: ubuntu-24.04 # its output chooses what runs: GitHub's runner
     outputs:
       run: ${{ steps.c.outputs.run }}
+      apple: ${{ steps.c.outputs.apple }}
     steps:
       - id: c
         env:
@@ -35,9 +37,10 @@ jobs:
           if [ "$EVENT" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then
             echo "::notice title=Nothing new::master is still ${GITHUB_SHA:0:8}, tested by the last nightly run."; echo run=false >> "$GITHUB_OUTPUT"
           elif [ "$EVENT" = schedule ] && [ -n "$released" ]; then
-            echo "::notice title=Nothing new::master is $released, whose Release run tested every system."; echo run=false >> "$GITHUB_OUTPUT"
+            echo "::notice title=Nothing new::master is $released, whose Release run tested every system but Apple silicon (ci.yml's \`macos\`, nix.yml's \`linux_only\`): those run."
+            printf 'run=false\napple=true\n' >> "$GITHUB_OUTPUT"
           else
-            echo run=true >> "$GITHUB_OUTPUT"
+            printf 'run=true\napple=true\n' >> "$GITHUB_OUTPUT"
           fi
 
   # Every night: the version in Cargo.toml has a published release, or a Release run under way.
@@ -51,6 +54,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: .github/unreleased.sh
+
+  # CI's Mac jobs on Apple silicon: Release runs test macOS on Intel (ci.yml's `macos`), since
+  # GitHub's Apple silicon runners can run out for hours and a release cannot wait for them; here
+  # a run that waits or is not acquired only delays the morning's news. Also when master's head
+  # is a release, which its Release run tested on Intel only.
+  ci-apple-silicon:
+    name: CI, Apple silicon
+    needs: changed
+    if: needs.changed.outputs.apple == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      macos: macos-latest
+      mac_only: true
 
   freebsd:
     name: FreeBSD
@@ -85,7 +101,7 @@ jobs:
   nix:
     name: Nix
     needs: changed
-    if: needs.changed.outputs.run == 'true'
+    if: needs.changed.outputs.apple == 'true' # also when master's head is a release: its run skips the Mac
     uses: ./.github/workflows/nix.yml
   preview-speed:
     name: Preview speed
@@ -112,3 +128,53 @@ jobs:
         env:
           COXSWAIN_REAL_FILES: "1"
         run: cargo test --locked -p coxswain-core --test real_files -- --nocapture
+  # Both apps in the release profile, without and with the `plugins` feature (off by default until
+  # #1206), on the Macs, Windows and ARM machines, where no other job builds a release with it: the
+  # run's summary shows what it adds to each program. The sizes are not the release files' own:
+  # SQL (DuckDB) is left out of both builds (half an hour more), and the terminal app for ARM Linux
+  # links glibc here, not musl. Goes when #1206 is decided.
+  plugin-sizes:
+    name: Plugins' size, ${{ matrix.os }}
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # a Release run beside it needs the runners more
+      matrix:
+        os: [macos-latest, macos-26-intel, windows-latest, windows-11-arm, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: Linux libraries for the desktop app
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Both apps, without plugins and with them
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd gui && npm ci --no-audit --no-fund && npm run build)
+          exe=; if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          build() { cargo build --release --locked -p coxswain -p coxswain-gui "$@"; }
+          size() { wc -c < "target/release/$1$exe" | tr -d ' '; }
+          build
+          t=$(size coxswain) g=$(size coxswain-gui)
+          build -F coxswain/plugins -F coxswain-gui/plugins
+          row() { echo "| $1 | $2 | $3 | +$((($3 - $2) * 100 / $2)) % |"; }
+          {
+            echo '| Program, in bytes, without SQL | Without plugins | With plugins | |'
+            echo '| --- | --: | --: | --: |'
+            row 'Terminal app' "$t" "$(size coxswain)"
+            row 'Desktop app' "$g" "$(size coxswain-gui)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

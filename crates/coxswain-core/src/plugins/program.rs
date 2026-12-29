@@ -33,8 +33,19 @@ use std::time::{Duration, Instant};
 
 /// A program's memory: private memory on Linux and OpenBSD (`RLIMIT_DATA`, so a runtime's
 /// reservations do not count), its address space on the other BSDs and illumos (`RLIMIT_AS`), a
-/// job's limit on Windows, and its footprint, watched, on macOS, which enforces neither.
+/// job's limit on Windows, and its footprint, watched, on macOS, which enforces neither. On
+/// Linux its anonymous and shared memory is watched too (`footprint`), as shared memory is not
+/// private and the sandbox's refusals of it are not the only way to get some (#1826).
 pub const MEMORY: u64 = 1 << 30;
+/// The most handles a sandboxed program may hold open on Unix: each pipe or socket of its own
+/// holds kernel memory no memory limit counts (#1826). A trusted one keeps the user's limit.
+#[cfg(unix)]
+const HANDLES: u64 = 64;
+/// A program's main stack on Linux, its soft and hard limit, as most systems set its soft one:
+/// stack memory is not data, so `RLIMIT_DATA` does not count it (#1826). A trusted program is
+/// held to it too, and cannot raise it.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const STACK: u64 = 8 << 20;
 /// One answer at most, as JSON: a 32 MiB tile written as numbers fits.
 pub const MAX_ANSWER: u64 = 160 * 1024 * 1024;
 /// What the program writes to stderr is kept up to this, its last part, for `coxswain --plugin
@@ -44,8 +55,8 @@ const KEEP_ERR: usize = 64 * 1024;
 const ERR_WAIT: Duration = Duration::from_millis(500);
 /// The session's store of call time: this many calls' deadlines, filled again by the user's input.
 const TANK_CALLS: u32 = 100;
-/// How often the watchdog looks at a program's footprint (macOS).
-#[cfg(target_os = "macos")]
+/// How often the watchdog looks at a program's footprint (Linux, macOS).
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
 const LOOK: Duration = Duration::from_millis(250);
 /// How often a running call looks at its Stops (a sealed plugin looks at each tick).
 const STOP_TICK: Duration = Duration::from_millis(50);
@@ -256,13 +267,15 @@ impl Program {
         let mut sandbox = if self.sandboxed { Some(super::sandbox::Prepared::new(&self.dir, fd)?) } else { None };
         #[cfg(target_os = "linux")]
         let parent = std::process::id();
+        let sandboxed = self.sandboxed;
         // SAFETY: the closure runs in the child between fork and exec and calls only
         // async-signal-safe functions (setrlimit, fcntl, lseek, getrlimit, prctl, getppid, procctl, the
         // sandbox's system calls, execveat, fexecve), allocating nothing.
         unsafe {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
-                limit_self();
+                // First: its fallback reads the handle limit, which `limit_self` lowers.
                 close_others();
+                limit_self(sandboxed);
                 // Stopped when Coxswain ends, however it ends: on Linux when the thread that
                 // started it ends, which is why every program is started from one that lives as
                 // long as Coxswain (`spawn`); FreeBSD's is the process's.
@@ -367,6 +380,25 @@ unsafe extern "C" {
     fn fexecve(fd: libc::c_int, argv: *const *const libc::c_char, envp: *const *const libc::c_char) -> libc::c_int;
 }
 
+/// The program's footprint as the watchdog holds it to `MEMORY`: on macOS its physical
+/// footprint; on Linux its anonymous and shared memory, resident (`RssAnon`, `RssShmem`) or
+/// swapped out (`VmSwap`), and its page tables (`VmPTE`), which count what `RLIMIT_DATA` does
+/// not: a shared map's, a stack's, a million maps' tables. None once it is gone, or when `/proc`
+/// cannot be read: the watch then fails open, as `RLIMIT_DATA` is Linux's limit and this its
+/// second (macOS's watch fails open as it did, #1934).
+#[cfg(target_os = "macos")]
+fn footprint(pid: u32) -> Option<u64> {
+    super::sandbox::footprint(pid)
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn footprint(pid: u32) -> Option<u64> {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let kib = |key: &str| s.lines().find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok());
+    let more = ["RssShmem:", "VmSwap:", "VmPTE:"].iter().map(|k| kib(k).unwrap_or(0));
+    Some(more.fold(kib("RssAnon:")?, u64::saturating_add).saturating_mul(1024))
+}
+
 /// The calls of `preview.wit`'s session, as the program reads them: the function's name in
 /// `call`, its arguments by their names.
 #[derive(Serialize)]
@@ -406,19 +438,19 @@ struct Watched {
     until: Option<Instant>,
     /// The deadline passed and the program was stopped.
     late: bool,
-    /// Its footprint passed `MEMORY` and it was stopped (macOS).
+    /// Its footprint passed `MEMORY` and it was stopped (Linux, macOS).
     large: bool,
     done: bool,
 }
 
 impl Watch {
-    /// Stops the program, by its own PID, when a call's deadline passes (or, on macOS, when its
-    /// footprint passes `MEMORY`), until the process is dropped.
+    /// Stops the program, by its own PID, when a call's deadline passes (or, on Linux and macOS,
+    /// when its footprint passes `MEMORY`, between calls too), until the process is dropped.
     fn run(&self, child: &Mutex<Child>, _pid: u32) {
         let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
         while !w.done {
-            #[cfg(target_os = "macos")]
-            if super::sandbox::footprint(_pid).is_some_and(|r| r > MEMORY) {
+            #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+            if footprint(_pid).is_some_and(|r| r > MEMORY) {
                 w.large = true;
                 let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
             }
@@ -434,7 +466,7 @@ impl Watch {
                 Some(t) => Some(t - now),
                 None => None,
             };
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
             let wait = Some(wait.map_or(LOOK, |d| d.min(LOOK)));
             // A Stop is looked at each tick while a call runs.
             let wait = if self.stops.is_empty() { wait } else { wait.map(|d| d.min(STOP_TICK)) };
@@ -706,8 +738,10 @@ fn read_said<T: DeserializeOwned>(r: &mut BufReader<Out>) -> Result<Said<T>, Str
 
 /// What a line of JSON decodes to, counted as it streams by, as a WebAssembly plugin's result is
 /// counted while it is lifted: each string its bytes and a string's own size (keys of objects
-/// are field names, and not counted), each array and object a list's own size, each number one
-/// byte (as a `list<u8>` holds them). Past `MAX_RESULT` bytes or `MAX_STRINGS` strings, `over`.
+/// are field names, and not counted), each array and object a list's own size, each number
+/// eight bytes (a `u64`'s, the largest the contract has), but one in the array of a `list<u8>`
+/// field (`BYTE_LISTS`): a short number decodes into a `Vec<u64>` too (#1826). Past
+/// `MAX_RESULT` bytes or `MAX_STRINGS` strings, `over`.
 #[derive(Default)]
 struct Decoded {
     bytes: usize,
@@ -723,8 +757,20 @@ struct Decoded {
     /// One bit for each depth up to 127: whether the container there is an object. Deeper than
     /// that serde_json gives up anyway (its limit is 128).
     objects: u128,
+    /// One bit for each depth up to 127: whether the array there is a `list<u8>` field's.
+    byte_lists: u128,
+    /// The key being read, as far as `BYTE_LISTS` needs it, and how long it is.
+    key_bytes: [u8; 8],
+    key_len: usize,
+    /// The value about to begin is a `list<u8>` field's: just after its key.
+    byte_value: bool,
     over: bool,
 }
+
+/// The keys whose value is a `list<u8>` in the contract's answers, as serde names them: a
+/// picture's tile (`got`'s case), a view's state, and a web block's shares. Matched on the
+/// JSON's own bytes, so a key written with escapes counts its numbers as eight bytes each.
+const BYTE_LISTS: [&[u8]; 3] = [b"Tile", b"state", b"shares"];
 
 /// What a string, a list or a record costs at least once decoded (a `Vec` or `String` header).
 const HEADER: usize = 24;
@@ -735,12 +781,22 @@ impl Decoded {
     fn feed(&mut self, bytes: &[u8]) {
         for &b in bytes {
             if self.in_string {
+                if self.key && !(b == b'"' && !self.escaped) {
+                    if let Some(k) = self.key_bytes.get_mut(self.key_len) {
+                        *k = b;
+                    }
+                    self.key_len = self.key_len.saturating_add(1);
+                }
                 if self.escaped {
                     self.escaped = false;
                 } else if b == b'\\' {
                     self.escaped = true;
                 } else if b == b'"' {
                     self.in_string = false;
+                    if self.key {
+                        let key = self.key_bytes.get(..self.key_len);
+                        self.byte_value = key.is_some_and(|k| BYTE_LISTS.contains(&k));
+                    }
                     continue;
                 }
                 if !self.key {
@@ -751,9 +807,15 @@ impl Decoded {
             if self.in_number && !matches!(b, b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-') {
                 self.in_number = false;
             }
+            // Only an array right after a byte list's key is one.
+            let byte_value = std::mem::take(&mut self.byte_value);
+            if matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b':') {
+                self.byte_value = byte_value;
+            }
             match b {
                 b'"' => {
                     (self.in_string, self.key, self.next_key) = (true, self.next_key, false);
+                    self.key_len = 0;
                     if !self.key {
                         self.strings += 1;
                         self.bytes += HEADER;
@@ -765,6 +827,7 @@ impl Decoded {
                     if self.depth < 128 {
                         let bit = 1u128 << self.depth;
                         self.objects = if b == b'{' { self.objects | bit } else { self.objects & !bit };
+                        self.byte_lists = if b == b'[' && byte_value { self.byte_lists | bit } else { self.byte_lists & !bit };
                     }
                     self.next_key = b == b'{';
                 }
@@ -775,7 +838,8 @@ impl Decoded {
                 b',' => self.next_key = self.depth < 128 && self.objects & (1u128 << self.depth) != 0,
                 b'-' | b'0'..=b'9' if !self.in_number => {
                     self.in_number = true;
-                    self.bytes += 1;
+                    let in_bytes = self.depth < 128 && self.byte_lists & (1u128 << self.depth) != 0;
+                    self.bytes += if in_bytes { 1 } else { 8 };
                 }
                 _ => {}
             }
@@ -903,15 +967,21 @@ fn drain(mut e: impl Read, into: &Mutex<(Vec<u8>, u64)>) {
     }
 }
 
-/// In the child before exec: no core file, and `MEMORY`.
+/// In the child before exec: no core file, `MEMORY`, on Linux `STACK`, and in the sandbox
+/// `HANDLES`. Each a hard limit too, so the program cannot raise it again.
 #[cfg(unix)]
-fn limit_self() {
+fn limit_self(sandboxed: bool) {
     let set = |what, n: u64| {
         let r = libc::rlimit { rlim_cur: n as libc::rlim_t, rlim_max: n as libc::rlim_t };
         // SAFETY: setrlimit reads the struct it is given.
         unsafe { libc::setrlimit(what, &r) };
     };
     set(libc::RLIMIT_CORE, 0);
+    if sandboxed {
+        set(libc::RLIMIT_NOFILE, HANDLES);
+    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    set(libc::RLIMIT_STACK, STACK);
     #[cfg(any(target_os = "linux", target_os = "android", target_os = "openbsd"))]
     set(libc::RLIMIT_DATA, MEMORY);
     #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "openbsd")))]
@@ -1055,6 +1125,33 @@ mod tests {
         let (_f, l) = open("hang", "x\n", &limits);
         match l {
             Err(PE::Capped(m)) => assert_eq!(m, Error::TimedOut.to_string()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// #1826: on Linux shared memory is not private, so `RLIMIT_DATA` lets a program touch 1.5
+    /// GiB of it; the watchdog stops it past `MEMORY`, as out of memory, long before its
+    /// deadline (a minute: the deadline only guards against a hang). In the sandbox the map is
+    /// refused outright (`a_sandboxed_program_cannot_open_a_file_connect_or_start_a_program`).
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn a_program_past_its_memory_in_shared_maps_is_stopped() {
+        // It needs 1.5 GiB for real, charged to this process's memory group: on a machine or
+        // in a container with less to spare, or one that refuses to overcommit, nothing to prove.
+        let room = |path: &str, key: &str| std::fs::read_to_string(path).ok()?.lines().find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()).map(|k| k << 10);
+        let group = std::fs::read_to_string("/proc/self/cgroup").ok().and_then(|c| c.lines().find_map(|l| l.strip_prefix("0::").map(str::to_string)));
+        let read = |g: &str, f: &str| std::fs::read_to_string(format!("/sys/fs/cgroup{g}/{f}")).ok().and_then(|m| m.trim().parse::<u64>().ok());
+        let cap = group.and_then(|g| Some(read(&g, "memory.max")?.saturating_sub(read(&g, "memory.current").unwrap_or(0))));
+        let strict = std::fs::read_to_string("/proc/sys/vm/overcommit_memory").is_ok_and(|v| v.trim() == "2");
+        let free = room("/proc/meminfo", "MemAvailable:").unwrap_or(0).min(cap.unwrap_or(u64::MAX));
+        if strict || free < 3 << 30 {
+            eprintln!("skipped: {} MiB to spare, overcommit strict: {strict}", free >> 20);
+            return;
+        }
+        let limits = Limits { deadline: crate::test_limit(Duration::from_secs(60)), ..Limits::default() };
+        let (_f, l) = open("shared", "x\n", &limits);
+        match l {
+            Err(PE::Capped(m)) => assert_eq!(m, Error::OutOfMemory.to_string()),
             other => panic!("{other:?}"),
         }
     }
@@ -1268,7 +1365,7 @@ mod tests {
             want.push("vfork");
         }
         if cfg!(target_os = "linux") {
-            want.push("fsflags");
+            want.extend(["fsflags", "shmanon", "growsdown", "devzero"]);
         }
         if cfg!(target_os = "macos") {
             want.extend(["firmlink", "belowroot", "volumes", "library", "procargs", "proc", "parentenv", "env", "marker", "secret", "nametomib", "uname", "bootargs"]);
@@ -1454,8 +1551,30 @@ mod tests {
             (d.bytes, d.strings)
         };
         // Keys are not strings; a string costs its bytes and its header, a list its header, a
-        // number a byte.
-        assert_eq!(count(r#"{"ok":["ab",[1,-2.5e3,300],{"x":"c\"d"}]}"#), (HEADER * 6 + 2 + 4 + 3, 2));
+        // number eight bytes.
+        assert_eq!(count(r#"{"ok":["ab",[1,-2.5e3,300],{"x":"c\"d"}]}"#), (HEADER * 6 + 2 + 4 + 3 * 8, 2));
+        // #1826: one byte only in a `list<u8>` field's array, named by its key's own bytes.
+        assert_eq!(count(r#"{"Tile":[1,2,3],"state" : [4],"shares":[5,6]}"#).0, HEADER * 4 + 6);
+        assert_eq!(count(r#"{"Hits":[1,2,3],"numbers":[4],"Til\u0065":[5],"state":[[6]],"x":"state","y":[7]}"#).0, HEADER * 8 + 5 + 7 * 8);
+        assert_eq!(count(r#"{"state":7,"a":[8]}"#).0, HEADER * 2 + 16, "the key's value was no array");
+        // Short numbers that decode into a `Vec<u64>`: counted as what they decode to, so a
+        // line the wire allows cannot hold half a GiB of them.
+        let mut d = Decoded::default();
+        d.feed(br#"{"ok":{"got":{"Hits":["#);
+        let ones = b"1,".repeat(1 << 20);
+        for _ in 0..(super::super::limits::MAX_RESULT / 8) >> 20 {
+            d.feed(&ones);
+        }
+        assert!(d.over, "{} bytes", d.bytes);
+        // A tile of 32 MiB written as numbers still fits.
+        let mut d = Decoded::default();
+        d.feed(br#"{"ok":{"got":{"Tile":["#);
+        let bytes = b"255,".repeat(1 << 20);
+        for _ in 0..super::super::limits::MAX_TILE >> 20 {
+            d.feed(&bytes);
+        }
+        d.feed(b"0]},\"marks\":[],\"numbers\":[]}}");
+        assert!(!d.over, "{} bytes", d.bytes);
         // Empty strings by the million: each costs a header, and the count of strings is capped.
         let mut d = Decoded::default();
         d.feed(b"[");

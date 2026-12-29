@@ -46,19 +46,44 @@ impl Work {
 
     /// `inner`, with every byte read through it counted here.
     pub fn counted<R>(&self, inner: R) -> Counted<R> {
-        Counted { inner, work: self.clone() }
+        Counted { inner, tally: self.clone() }
     }
 }
 
-/// A reader whose bytes read are counted in a `Work` (`Work::counted`): what its caller took. Over
-/// a buffered reader that is less than the system read ahead (`process_bytes_read`), so a
-/// baseline is only ever compared with the same kind of count.
-pub struct Counted<R> {
-    inner: R,
-    work: Work,
+/// Where a `Counted` reader adds what it reads: a `Work` shared with other threads, or a
+/// plain count of the reader's own.
+pub trait Tally {
+    fn add(&mut self, n: u64);
 }
 
-impl<R> Counted<R> {
+impl Tally for Work {
+    fn add(&mut self, n: u64) {
+        self.read(n);
+    }
+}
+
+impl Tally for u64 {
+    fn add(&mut self, n: u64) {
+        *self += n;
+    }
+}
+
+/// A reader whose bytes read are counted in its tally: in a `Work` (`Work::counted`), what its
+/// caller took. Over a buffered reader that is less than the system read ahead
+/// (`process_bytes_read`), so a baseline is only ever compared with the same kind of count.
+pub struct Counted<R, T = Work> {
+    inner: R,
+    pub(crate) tally: T,
+}
+
+impl<R> Counted<R, u64> {
+    /// `inner`, with what is read through it counted from 0 in `tally`.
+    pub(crate) fn new(inner: R) -> Self {
+        Counted { inner, tally: 0 }
+    }
+}
+
+impl<R, T> Counted<R, T> {
     pub fn into_inner(self) -> R {
         self.inner
     }
@@ -66,29 +91,33 @@ impl<R> Counted<R> {
     pub fn get_ref(&self) -> &R {
         &self.inner
     }
+    /// What it reads from, to look ahead in without counting (`BufRead::fill_buf`).
+    pub(crate) fn get_mut(&mut self) -> &mut R {
+        &mut self.inner
+    }
 }
 
-impl<R: Read> Read for Counted<R> {
+impl<R: Read, T: Tally> Read for Counted<R, T> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
-        self.work.read(n as u64);
+        self.tally.add(n as u64);
         Ok(n)
     }
 }
 
-impl<R: BufRead> BufRead for Counted<R> {
+impl<R: BufRead, T: Tally> BufRead for Counted<R, T> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         self.inner.fill_buf()
     }
 
     // Counted as taken, not as buffered: what the caller read.
     fn consume(&mut self, n: usize) {
-        self.work.read(n as u64);
+        self.tally.add(n as u64);
         self.inner.consume(n);
     }
 }
 
-impl<R: Seek> Seek for Counted<R> {
+impl<R: Seek, T> Seek for Counted<R, T> {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         self.inner.seek(to)
     }

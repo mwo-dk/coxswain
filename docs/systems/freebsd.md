@@ -306,7 +306,7 @@ port you built and installed is a package like any other.
 | Cloud folders | No cloud clients are detected on FreeBSD; files under a FUSE mount are read like any other |
 | ZFS | The dataset of a folder from statfs(2) (Linux reads `/proc/self/mountinfo`); snapshots, the footer and Properties work the same with OpenZFS on Linux and macOS |
 | File flags | chflags(2), shown and set for your own files; Linux shows `lsattr`'s immutable, append-only and no-dump attributes, read-only |
-| [SQL over Parquet and CSV](../previews/sql.md) | In the release archives and `pkg`, and in the port with its `SQL` option on (the default). Each query runs in a process held to 6 GB of address space (`RLIMIT_AS`): FreeBSD's data size counts only the heap, and what DuckDB and the memory allocator only reserve counts in the address space too. A query past it ends with *Out of Memory Error* or *The query ended without an answer*, and the app goes on |
+| [SQL over Parquet, CSV, Excel and SQLite](../previews/sql.md) | In the release archives and `pkg`, and in the port with its `SQL` option on (the default). Each query runs in a process held to 6 GB of address space (`RLIMIT_AS`): FreeBSD's data size counts only the heap, and what DuckDB and the memory allocator only reserve counts in the address space too. A query past it ends with *Out of Memory Error* or *The query ended without an answer*, and the app goes on |
 | Packages, boot environments, jails | FreeBSD only: `pkg`, `bectl`, `jls` |
 
 ## Updating
@@ -351,7 +351,7 @@ cargo build --release --locked -p coxswain-gui
 ```
 
 The binaries are in `target/release/`. Add `--features sql` (for both apps:
-`-F coxswain/sql -F coxswain-gui/sql`) for [SQL over Parquet and CSV](../previews/sql.md), as the
+`-F coxswain/sql -F coxswain-gui/sql`) for [SQL over Parquet, CSV, Excel and SQLite](../previews/sql.md), as the
 release archives have it; DuckDB then adds half an hour to the first build. The port and `pkg`
 have it too, as the port's `SQL` option, on by default.
 
@@ -359,7 +359,7 @@ Building with SQL needs about 8 GB of memory at 6 build jobs, 2 GB more than wit
 with more jobs. On a smaller machine, build the port with fewer jobs (`MAKE_JOBS_NUMBER=2`), or
 without SQL: `make config` in `/usr/ports/sysutils/coxswain` and turn `SQL` off, or add
 `sysutils_coxswain_UNSET+=SQL` to `/etc/make.conf`. Without it the preview shows a file's rows as
-before, with no SQL button.
+before, with no SQL button (a SQLite database keeps it: SQLite is built in either way).
 
 The terminal app is also on crates.io: `cargo install --locked coxswain`. (`install/install.sh` is the Linux and macOS script; it needs
 bash and does not know `pkg`.)
@@ -392,7 +392,7 @@ Tested on FreeBSD 14.5 (amd64), on every change in CI and by hand under X11:
 | Opening a file in its program | Through `xdg-open` (package `xdg-utils`), the same code as on Linux; not tried on FreeBSD yet |
 | Video and sound in the preview | With `gstreamer1-plugins-good` |
 | Wayland sessions | Not tested yet; `GDK_BACKEND=x11` starts it under XWayland |
-| FreeBSD 15 | Built on 14.5; tests and the port run on 15.1 in CI too, and tried by hand (below) |
+| FreeBSD 15 | Built on 14.5; tests and the port run on 15.1 in CI too, every release's files are started on 14.5 and 15.1 before it is published, and tried by hand (below) |
 
 FreeBSD 15.1 (amd64) was tried by hand on 2026-10-16, both apps of 2.24.1 under Xfce with
 X11 (`scfb`), installed with the one-line install script:
