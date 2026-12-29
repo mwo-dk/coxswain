@@ -1132,10 +1132,11 @@ jobs:
           run: |
             set -e
             freebsd-version
-            for a in terminal desktop; do tar xzf "built/coxswain-$a-$TAG-x86_64-unknown-freebsd.tar.gz"; done
-            test "$(coxswain-terminal-*/coxswain --version)" = "coxswain ${TAG#v}"
-            coxswain-terminal-*/coxswain --help >/dev/null
-            test "$(coxswain-desktop-*/coxswain-gui --version)" = "coxswain-gui ${TAG#v}"
+            t="$TAG-x86_64-unknown-freebsd"
+            for a in terminal desktop; do tar xzf "built/coxswain-$a-$t.tar.gz"; done
+            test "$("coxswain-terminal-$t/coxswain" --version)" = "coxswain ${TAG#v}"
+            "coxswain-terminal-$t/coxswain" --help >/dev/null
+            test "$("coxswain-desktop-$t/coxswain-gui" --version)" = "coxswain-gui ${TAG#v}"
 
   # NetBSD, OpenBSD and illumos: the terminal app (and on NetBSD and OpenBSD the desktop app, experimental),
   # each built in a virtual machine of that system and packed here (packaging/pack-unix.sh).
