@@ -3890,7 +3890,7 @@ pub fn open_default(path: &Path) -> io::Result<()> {
     }
     #[cfg(not(windows))]
     {
-        let opener = crate::termux::opener().unwrap_or_else(|| {
+        let opener = crate::termux::url_opener(path).or_else(crate::termux::opener).unwrap_or_else(|| {
             (if cfg!(target_os = "macos") {
                 "open"
             } else {

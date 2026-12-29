@@ -78,8 +78,7 @@ impl Run {
 
 /// The line while the image of `tool` is pulled.
 pub(crate) fn pulling(cfg: &coxswain_core::config::PreviewConfig, tool: &str, line: &str) -> String {
-    let image = cfg.images.get(tool).map_or("", String::as_str);
-    format!("{} {line}", t!("convert.pulling", "image" => coxswain_core::images::short(image)))
+    coxswain_core::images::pulling_line(cfg.images.get(tool).map_or("", String::as_str), line)
 }
 
 /// The image was used: what *Remove images not used for 90 days* goes by.
