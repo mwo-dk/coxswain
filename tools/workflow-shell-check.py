@@ -12,7 +12,8 @@ A step with `shell: vmsh {0}` (a BSD VM's /bin/sh) is checked as sh, one with `s
     python3 tools/workflow-shell-check.py [workflow.yml …]   (default: .github/workflows/*.yml)
 
 Needs shellcheck (preinstalled on GitHub's Ubuntu runners). Plain text parsing, no YAML library:
-only block scalars (`run: |`) and one-line values are read, which is all the workflows use.
+only block scalars (`run: |`) and one-line values are read, which is all the workflows use. An
+unquoted value with a `: ` in it is a fault too: GitHub cannot read such a file at all.
 """
 import re
 import shlex
@@ -144,6 +145,24 @@ def inner(script: str):
         yield script.count("\n", 0, m.start()), text, None
 
 
+def unquoted_colons(text: str) -> list[int]:
+    """Lines whose unquoted one-line value holds a `: ` (YAML takes it for a second key)."""
+    found, block = [], None  # block: the indent of the key whose block scalar is being skipped
+    for n, line in enumerate(text.split("\n"), 1):
+        ind = len(line) - len(line.lstrip())
+        if not line.strip() or (block is not None and ind > block):
+            continue
+        block = None
+        if not (m := re.match(r"\s*(?:- )*[\w.-]+:\s+(.*)$", line)):
+            continue
+        value = re.sub(r"(^|\s)#.*$", "", m.group(1)).strip()
+        if value[:1] in ("|", ">"):
+            block = ind
+        elif value[:1] not in ("'", '"', "{", "[") and re.search(r":(\s|$)", value):
+            found.append(n)
+    return found
+
+
 def check(where: str, script: str, dialect: str) -> list[str]:
     """`bash -n` and shellcheck faults, as `where+line: text`."""
     file, first = where.rsplit(":", 1)
@@ -165,9 +184,12 @@ def check(where: str, script: str, dialect: str) -> list[str]:
 def main() -> int:
     # The double-quoted case, on what the termux step does.
     assert outer_expanded('[ \\"\\$i\\" = 4 ] && v=$VER $(a "b") `c` ${D}\\\nx" tail') == '[ "$i" = 4 ] && v=OUTER OUTER OUTER OUTERx'
+    assert unquoted_colons("a: b (c.yml: d)\nrun: |\n  x: y: z\nb: 'c: d'\n- e: f # g: h\n- i: j: k") == [1, 6]
     files = [Path(a) for a in sys.argv[1:]] or sorted(Path(".github/workflows").glob("*.yml"))
     faults, count = [], 0
     for f in files:
+        faults += [f"{f}:{n}: a value with ': ' in it needs quotes, or GitHub cannot read the file"
+                   for n in unquoted_colons(f.read_text(encoding="utf-8"))]
         for line, script, dialect in blocks(f):
             count += 1
             faults += check(f"{f}:{line}", script, dialect)

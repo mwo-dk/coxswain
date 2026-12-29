@@ -103,8 +103,9 @@ pub(crate) fn thumbnail(run: &mut Run, path: &Path) -> Result<String, String> {
         std::fs::create_dir_all(run.scratch.join("sheets")).map_err(|e| e.to_string())?;
         run.go("kicad-cli", &["sch", "export", "svg", "-o", &dir, &input])?;
         // The root sheet is named after the schematic; the others after it and their sheet.
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-        let root = run.scratch.join("sheets").join(format!("{stem}.svg"));
+        let mut name = path.file_stem().unwrap_or_default().to_os_string();
+        name.push(".svg");
+        let root = run.scratch.join("sheets").join(name);
         let first = if root.is_file() { Some(root) } else { files(&run.scratch.join("sheets")).into_iter().next() };
         let first = first.ok_or_else(|| t!("convert.no_result"))?;
         return crate::images::read_result(&first, MAX_MADE, || t!("render.too_large")).map(|b| String::from_utf8_lossy(&b).into_owned());
