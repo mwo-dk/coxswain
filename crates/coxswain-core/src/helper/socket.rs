@@ -287,6 +287,22 @@ mod imp {
         pub fn shutdown(&self) {
             let _ = self.0.shutdown(std::net::Shutdown::Both);
         }
+        /// Whether the other end has closed, asked without waiting and without taking a byte.
+        pub fn closed(&self) -> bool {
+            let mut byte = 0u8;
+            // SAFETY: one byte into a buffer of one, peeked, never blocking.
+            let n = unsafe {
+                libc::recv(self.0.as_raw_fd(), (&raw mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT)
+            };
+            match n {
+                0 => true,
+                n if n > 0 => false,
+                _ => !matches!(
+                    io::Error::last_os_error().kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ),
+            }
+        }
     }
 
     impl Read for &Stream {
@@ -390,7 +406,7 @@ mod imp {
     };
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PeekNamedPipe,
         PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
         WaitNamedPipeW,
     };
@@ -655,6 +671,16 @@ mod imp {
                 }
                 CancelIoEx(h, std::ptr::null());
             }
+        }
+        /// Whether the other end has closed, asked without waiting and without taking a byte.
+        pub fn closed(&self) -> bool {
+            let mut avail = 0u32;
+            // SAFETY: a handle of ours; nothing is read, only the bytes waiting counted.
+            let ok = unsafe {
+                PeekNamedPipe(self.0.pipe.as_raw_handle(), std::ptr::null_mut(), 0, std::ptr::null_mut(), &mut avail, std::ptr::null_mut())
+            };
+            // SAFETY: no call in between.
+            ok == 0 && [ERROR_BROKEN_PIPE, ERROR_PIPE_NOT_CONNECTED, ERROR_NO_DATA].contains(&unsafe { GetLastError() })
         }
     }
 

@@ -1,1 +1,0 @@
-| **Desktop app: nothing in a preview is covered any more.** A map, picture or player higher than the pane, or a small window, scrolls to the facts and buttons instead of drawing over them. | [Geodata](previews/geodata.md) |

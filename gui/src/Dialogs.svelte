@@ -2,7 +2,7 @@
   // Every modal: prompts, confirmations, find file, menus, batch rename, tags, help.
   // App forwards keys through `handleKey`; returning true means "handled".
   import { tick, untrack } from "svelte";
-  import { ui, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
+  import { ui, withChanges, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { Channel } from "@tauri-apps/api/core";
   import { invoke, webLink, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
@@ -240,8 +240,9 @@
       await invoke("index_action", { what: "restart" }).catch(() => {});
       return runSearch();
     }
+    if (off.off === "busy") return runSearch();
     if (off.off === "not_read") {
-      ui.cfg = await invoke("find_read_too", { dir: off.detail }).catch((e) => (ui.status = String(e), ui.cfg));
+      ui.cfg = withChanges(await invoke("find_read_too", { dir: off.detail }).catch((e) => ((ui.status = String(e)), {})));
       return runSearch();
     }
     ui.modal = { kind: "setup" };
@@ -250,7 +251,7 @@
    *  its line, which says what to do. */
   async function takeBetter(poor) {
     if (!poor.button) return void (ui.modal = { kind: "settings", section: poor.ask ? "ask_model" : "meaning_engine" });
-    ui.cfg = await invoke("save_settings", { changes: poor.changes }).catch((e) => ((ui.status = String(e)), ui.cfg));
+    ui.cfg = withChanges(await invoke("save_settings", { changes: poor.changes }).catch((e) => ((ui.status = String(e)), {})));
     askChecked = null;
     runSearch();
   }

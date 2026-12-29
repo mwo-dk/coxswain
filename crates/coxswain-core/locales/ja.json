@@ -985,6 +985,7 @@
  "dupes.choose_folder": "フォルダーを選択…",
  "dupes.clear_marks": "マークを解除",
  "dupes.close": "閉じる (Esc)",
+ "dupes.confirm_check": "移動の前に、それぞれの全体を読み、残すコピーと比べます。違うものには手を付けません。",
  "dupes.confirm_ok": "ごみ箱に移動",
  "dupes.confirm_text": {
   "other": "{n} 個のコピー ({size}) をごみ箱に移動しますか？ それぞれ少なくとも 1 つは残ります。"
@@ -993,6 +994,7 @@
  "dupes.copies": {
   "other": "{n} 個のコピー"
  },
+ "dupes.differs": "残すコピーと同じではありません（または同じではなくなりました）。",
  "dupes.each": "各 {size}",
  "dupes.each_files": {
   "other": "各 {size}、{n} 個のファイル"
@@ -1007,10 +1009,13 @@
  "dupes.identical_folders": {
   "other": "{n} 個の同一フォルダー"
  },
+ "dupes.in_bin": "ごみ箱に移動しましたが、その後、残すコピーが元のまま見つかりませんでした。これをごみ箱から元に戻してください。{why}",
  "dupes.keep_newest": "最新以外をすべてマーク",
  "dupes.keep_oldest": "最古以外をすべてマーク",
  "dupes.keep_one": "どの組も少なくとも 1 つは残ります。",
  "dupes.keep_under": "次の場所にあるもの以外をすべてマーク",
+ "dupes.kept_unsure": "残すコピー {path}: {why}",
+ "dupes.left": "そのままにしたもの: {n}",
  "dupes.look_in": "検索場所",
  "dupes.mark_tip": "マークしてごみ箱へ",
  "dupes.marked": {
@@ -1028,6 +1033,7 @@
  "dupes.progress_counted": {
   "other": "{phase} · {done} / {total} · {n} 個のファイルを検出 · {size} 読み取り"
  },
+ "dupes.same_file": "残すコピーと同じファイルを別のパスで見たものです。2 つ目のコピーではありません。",
  "dupes.scan": "スキャン",
  "dupes.scan_again": "再スキャン",
  "dupes.scanned": {
@@ -2731,6 +2737,7 @@
  "find.off_ask_meaning": "ファイルに質問する · まず意味で検索が必要です",
  "find.off_ask_model": "ファイルに質問する · チャットモデルを選んでください",
  "find.off_meaning": "入力した言葉に関するファイルも、どの言語でも、その言葉がなくても見つけます。",
+ "find.off_busy": "ファイル内の言葉が時間内に届きませんでした: バックグラウンドの読み込みがまだ処理中です。少ししてからもう一度お試しください。",
  "find.off_no_helper": "ファイル内の言葉は今は検索できません: バックグラウンドの読み込みが動いていません。",
  "find.off_not_read": "{folder} は読み込むフォルダーに含まれていないため、その中の言葉は検索されません。",
  "find.off_text": "ファイルの中の言葉も検索できます。",
@@ -5131,6 +5138,7 @@
  "sidebar.bin_tip": "ゴミ箱をパネルで開きます。右クリックで空にします",
  "bin.empty": "空",
  "bin.ask_restore": "{what}（{size}）を元の場所に戻しますか？元に戻す（取り消し）ではやり直せません。",
+ "bin.asked_gone": "{path}: このごみ箱はもう存在しないか、使えなくなっています。中身には一切触れていません。",
  "bin.ask_delete": "{what}（{size}）を完全に削除しますか？元に戻せません。",
  "bin.ask_empty": "ゴミ箱を空にする：{what}（{size}）を完全に削除しますか？元に戻せません。",
  "bin.taken": "{what} の場所には今は別のファイルがあります。「名前 (2)」のような空いた名前でその隣に戻しますか？",
@@ -5165,6 +5173,7 @@
  "notice.bin_mac": "macOS：Coxswain がゴミ箱を一覧にできるのはフルディスクアクセスがあるときだけです（システム設定 → プライバシーとセキュリティ → フルディスクアクセス）。ないときはゴミ箱が Finder で開きます。Coxswain からファイルを戻すことはできず、完全に削除のみできます。",
  "notice.bin_flatpak": "Flatpak では Coxswain は自分のゴミ箱しか見えず、システムのものは見えません。他のアプリや Coxswain の削除がゴミ箱に入れたものはそこに表示されません。",
  "notice.bin_shadowed": "ホームフォルダーにある @bin という名前の実際のフォルダー（{path}）がゴミ箱を隠しています。ゴミ箱を開くとそのフォルダーが開きます。名前を変えるか移動すると、ゴミ箱がまた見えます。",
+ "notice.bin_silent": "ディスク {path} が時間内に応答しませんでした（サーバーがなくなったネットワーク共有？）。応答が戻るまで、そのごみ箱は表示されず、そこからの復元も空にすることも行いません。",
  "notice.bin_untrusted": "ゴミ箱 {path} はあなただけのものではありません。別のユーザーが作ったか、変更できる状態です。その項目は表示も復元も空にもしません。ゴミ箱とその files・info フォルダーの所有者を確認してください。",
  "notice.plugin_cache": "コンパイル済みプラグインを {path} に保存できません: {why}。直るまで、Coxswain を起動するたびに各プラグインを再コンパイルし、大きなものは読み込まれません。",
  "hint.bin": "{key}：カーソルの項目を元に戻す、完全に削除する、またはゴミ箱を空にする",

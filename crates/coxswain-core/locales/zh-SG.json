@@ -956,6 +956,7 @@
  "dupes.choose_folder": "选择文件夹…",
  "dupes.clear_marks": "清除标记",
  "dupes.close": "关闭（Esc）",
+ "dupes.confirm_check": "每个副本都会先完整读取，并与保留的副本比较。不同的不会动。",
  "dupes.confirm_ok": "移到回收站",
  "dupes.confirm_text": {
   "other": "将 {n} 个副本（{size}）移到回收站？每组至少保留一个。"
@@ -964,6 +965,7 @@
  "dupes.copies": {
   "other": "{n} 个副本"
  },
+ "dupes.differs": "与保留的副本不同（或已不再相同）。",
  "dupes.each": "每个 {size}",
  "dupes.each_files": {
   "other": "每个 {size}，{n} 个文件"
@@ -978,10 +980,13 @@
  "dupes.identical_folders": {
   "other": "{n} 个相同的文件夹"
  },
+ "dupes.in_bin": "已移到回收站，但之后未找到保持不变的保留副本：请从回收站还原这一个。{why}",
  "dupes.keep_newest": "标记最新以外的全部",
  "dupes.keep_oldest": "标记最旧以外的全部",
  "dupes.keep_one": "每组至少保留一个副本。",
  "dupes.keep_under": "标记以下位置以外的全部",
+ "dupes.kept_unsure": "保留的副本 {path}：{why}",
+ "dupes.left": "未动：{n}",
  "dupes.look_in": "查找位置",
  "dupes.mark_tip": "标记以移到回收站",
  "dupes.marked": {
@@ -999,6 +1004,7 @@
  "dupes.progress_counted": {
   "other": "{phase} · {done}/{total} · 找到 {n} 个文件 · 已读取 {size}"
  },
+ "dupes.same_file": "与保留的副本是同一个文件，只是路径不同：不是第二个副本。",
  "dupes.scan": "扫描",
  "dupes.scan_again": "重新扫描",
  "dupes.scanned": {
@@ -2702,6 +2708,7 @@
  "find.off_ask_meaning": "向文件提问 · 需先启用语义搜索",
  "find.off_ask_model": "向文件提问 · 请选择聊天模型",
  "find.off_meaning": "也能找出与你的词语相关的文件，不限语言，即使不含那些词。",
+ "find.off_busy": "文件内的文字未能及时返回：后台读取仍在忙碌。请稍后再试。",
  "find.off_no_helper": "目前无法搜索文件内的文字：后台读取未在运行。",
  "find.off_not_read": "{folder} 不在读取的文件夹中，因此不会搜索其中的文字。",
  "find.off_text": "搜索也能查找文件内的文字。",
@@ -5142,6 +5149,7 @@
  "sidebar.bin_tip": "把回收站作为面板打开；右键单击可清空它",
  "bin.empty": "空",
  "bin.ask_restore": "要把 {what}（{size}）放回原处吗？撤销不会把它收回。",
+ "bin.asked_gone": "{path}：此回收站已不存在或无法再使用；其中的内容未被更改。",
  "bin.ask_delete": "要永久删除 {what}（{size}）吗？此操作无法撤销。",
  "bin.ask_empty": "清空回收站：要永久删除 {what}（{size}）吗？此操作无法撤销。",
  "bin.taken": "{what} 的位置现在有另一个文件。要把它还原到那个文件旁边，用一个空闲的名称，例如“name (2)”吗？",
@@ -5176,6 +5184,7 @@
  "notice.bin_mac": "macOS：只有获得“完全磁盘访问权限”（系统设置 → 隐私与安全性 → 完全磁盘访问权限），Coxswain 才能列出回收站；没有它，回收站会在访达中打开。文件不能从 Coxswain 放回，只能永久删除。",
  "notice.bin_flatpak": "在 Flatpak 中，Coxswain 只能看到它自己的回收站，而不是系统的：其他应用以及 Coxswain 的删除放进回收站的内容不会列在那里。",
  "notice.bin_shadowed": "主文件夹里有一个名为 @bin 的真实文件夹（{path}），它挡住了回收站：打开回收站时会打开这个文件夹。把它改名或移走，就能再次看到回收站。",
+ "notice.bin_silent": "磁盘 {path} 未及时响应（服务器已不在的网络共享？）：在它再次响应之前，它的回收站不会列出，也不会从中还原或清空。",
  "notice.bin_untrusted": "回收站 {path} 不只属于你：可能是其他用户创建的，或其他用户可以更改它。其中的项目不会列出、还原或清空。请检查回收站及其 files 和 info 文件夹的所有者。",
  "notice.plugin_cache": "编译后的插件无法保存在 {path}：{why}。在修正之前，每次启动 Coxswain 都会重新编译每个插件，较大的插件无法加载。",
  "hint.bin": "{key}：还原光标所在的内容、永久删除它，或清空回收站",

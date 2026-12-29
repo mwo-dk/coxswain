@@ -985,6 +985,7 @@
  "dupes.choose_folder": "폴더 선택…",
  "dupes.clear_marks": "선택 지우기",
  "dupes.close": "닫기 (Esc)",
+ "dupes.confirm_check": "먼저 각 사본을 끝까지 읽어 남는 사본과 비교합니다. 다른 것은 그대로 둡니다.",
  "dupes.confirm_ok": "휴지통으로 이동",
  "dupes.confirm_text": {
   "other": "사본 {n}개({size})를 휴지통으로 이동하시겠습니까? 각 파일의 사본이 적어도 하나는 남습니다."
@@ -993,6 +994,7 @@
  "dupes.copies": {
   "other": "사본 {n}개"
  },
+ "dupes.differs": "남는 사본과 같지 않습니다(또는 더 이상 같지 않습니다).",
  "dupes.each": "각 {size}",
  "dupes.each_files": {
   "other": "각 {size}, 파일 {n}개"
@@ -1007,10 +1009,13 @@
  "dupes.identical_folders": {
   "other": "동일한 폴더 {n}개"
  },
+ "dupes.in_bin": "휴지통으로 이동했지만 그 뒤 남는 사본을 바뀌지 않은 상태로 찾지 못했습니다. 이 항목을 휴지통에서 복원하세요. {why}",
  "dupes.keep_newest": "가장 새 것만 빼고 모두 선택",
  "dupes.keep_oldest": "가장 오래된 것만 빼고 모두 선택",
  "dupes.keep_one": "각 그룹에 사본이 적어도 하나는 남습니다.",
  "dupes.keep_under": "다음 위치의 것만 빼고 모두 선택",
+ "dupes.kept_unsure": "남는 사본 {path}: {why}",
+ "dupes.left": "그대로 둔 항목: {n}",
  "dupes.look_in": "찾을 위치",
  "dupes.mark_tip": "선택하면 휴지통으로 이동",
  "dupes.marked": {
@@ -1028,6 +1033,7 @@
  "dupes.progress_counted": {
   "other": "{phase} · {total}개 중 {done}개 · 파일 {n}개 찾음 · {size} 읽음"
  },
+ "dupes.same_file": "남는 사본과 같은 파일을 다른 경로로 본 것입니다. 두 번째 사본이 아닙니다.",
  "dupes.scan": "검사",
  "dupes.scan_again": "다시 검사",
  "dupes.scanned": {
@@ -2731,6 +2737,7 @@
  "find.off_ask_meaning": "파일에 질문하기 · 먼저 의미 검색이 필요합니다",
  "find.off_ask_model": "파일에 질문하기 · 채팅 모델을 고르세요",
  "find.off_meaning": "입력한 단어에 관한 파일도 언어에 상관없이, 그 단어가 없어도 찾습니다.",
+ "find.off_busy": "파일 속 단어가 제때 오지 않았습니다: 백그라운드 읽기가 아직 바쁩니다. 잠시 후 다시 시도하세요.",
  "find.off_no_helper": "지금은 파일 속 단어를 검색할 수 없습니다: 백그라운드 읽기가 실행되고 있지 않습니다.",
  "find.off_not_read": "{folder}은(는) 읽는 폴더에 포함되지 않아 그 안의 단어는 검색되지 않습니다.",
  "find.off_text": "파일 안의 단어도 검색할 수 있습니다.",
@@ -5131,6 +5138,7 @@
  "sidebar.bin_tip": "휴지통을 패널로 엽니다. 오른쪽 클릭으로 비웁니다",
  "bin.empty": "비어 있음",
  "bin.ask_restore": "{what}({size})을(를) 원래 자리로 되돌릴까요? 실행 취소로는 되돌릴 수 없습니다.",
+ "bin.asked_gone": "{path}: 이 휴지통은 더 이상 없거나 더 이상 사용할 수 없습니다. 안의 항목은 건드리지 않았습니다.",
  "bin.ask_delete": "{what}({size})을(를) 영구 삭제할까요? 되돌릴 수 없습니다.",
  "bin.ask_empty": "휴지통 비우기: {what}({size})을(를) 영구 삭제할까요? 되돌릴 수 없습니다.",
  "bin.taken": "{what}의 자리에 지금 다른 파일이 있습니다. ‘이름 (2)’처럼 비어 있는 이름으로 그 옆에 복원할까요?",
@@ -5165,6 +5173,7 @@
  "notice.bin_mac": "macOS: Coxswain은 전체 디스크 접근 권한이 있을 때만 휴지통 목록을 보여 줍니다(시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한). 없으면 휴지통이 Finder에서 열립니다. Coxswain에서 파일을 되돌릴 수는 없고 영구 삭제만 할 수 있습니다.",
  "notice.bin_flatpak": "Flatpak에서는 Coxswain이 시스템 휴지통이 아닌 자기 휴지통만 봅니다. 다른 앱과 Coxswain의 삭제가 휴지통에 넣은 것은 거기에 나오지 않습니다.",
  "notice.bin_shadowed": "홈 폴더에 있는 @bin이라는 실제 폴더({path})가 휴지통을 가립니다. 휴지통을 열면 그 폴더가 열립니다. 이름을 바꾸거나 옮기면 휴지통이 다시 보입니다.",
+ "notice.bin_silent": "디스크 {path}이(가) 제때 응답하지 않았습니다(서버가 사라진 네트워크 공유?). 다시 응답할 때까지 그 휴지통은 표시되지 않고, 복원하거나 비우지 않습니다.",
  "notice.bin_untrusted": "휴지통 {path}은(는) 사용자만의 것이 아닙니다. 다른 사용자가 만들었거나 바꿀 수 있습니다. 그 항목은 표시하지도, 복원하지도, 비우지도 않습니다. 휴지통과 그 files, info 폴더의 소유자를 확인하세요.",
  "notice.plugin_cache": "컴파일된 플러그인을 {path}에 보관할 수 없습니다: {why}. 바로잡을 때까지 Coxswain을 시작할 때마다 각 플러그인을 다시 컴파일하며, 큰 플러그인은 불러오지 못합니다.",
  "hint.bin": "{key}: 커서 아래 항목을 복원하거나, 영구 삭제하거나, 휴지통을 비웁니다",
