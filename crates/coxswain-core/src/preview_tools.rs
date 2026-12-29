@@ -407,7 +407,7 @@ fn version(name: &str, path: &Path) -> Option<String> {
     };
     let mut c = crate::tools::low(path);
     c.arg(flag);
-    let said = crate::tools::capture(c, Duration::from_secs(5), 64 << 10).ok().and_then(|o| {
+    let said = crate::tools::capture_aside(c, Duration::from_secs(5), 64 << 10).ok().and_then(|o| {
         let text = String::from_utf8_lossy(if o.stdout.is_empty() { &o.stderr } else { &o.stdout }).into_owned();
         version_in(&text)
     });

@@ -327,6 +327,8 @@ actions! {
     // What search keeps of a folder's long files, Sample or Everything (`long_files`): from
     // the action menu on a folder and F9, no key of its own.
     LongFiles = "long_files", "Long files: sample or everything…", Search, [];
+    // The search helper reads nothing until told, or for a time (`gentle::pause`).
+    PauseReading = "pause_reading", "Pause background reading…", Search, [];
     // Git, the most used first.
     History = "history", "Git history", Git, ["Ctrl+G"];
     // In a history: every branch's commits in the graph, or this branch's again. A for all.
@@ -1747,6 +1749,11 @@ pub struct SearchConfig {
     pub max_results: usize,
     /// Follow changes live (inotify / FSEvents / ReadDirectoryChanges). Off = hourly rebuild only.
     pub watch: bool,
+    /// When the search helper works through what is still to be read, hashed, given vectors or
+    /// transcribed: "idle" (only while other programs leave the machine alone), "gentle" (all
+    /// the time, resting as long as it works) or "full" (all the time, without rests). A file
+    /// just saved is read within a minute whichever it is (`gentle::Background`).
+    pub background: String,
     /// Keep the text of files, to search in it (Find file, Tab).
     pub text: bool,
     /// The folders whose text is kept. Empty = the home folder.
@@ -1869,6 +1876,7 @@ impl Default for SearchConfig {
             exclude: kernel_trees().iter().copied().chain(["/tmp/.X11-unix"]).map(String::from).collect(),
             max_results: 10_000,
             watch: true,
+            background: "idle".into(),
             text: true,
             text_roots: vec![],
             text_exclude: ["node_modules", "target", "build", "dist", "out", "obj", "vendor", "__pycache__", "Trash"].map(String::from).to_vec(),

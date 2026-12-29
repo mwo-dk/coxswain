@@ -232,7 +232,8 @@ fn read(t: &Tika, bytes: &[u8], path: &Path) -> Option<String> {
                 }
                 return None;
             }
-            Asked::TooLong => {
+            // Cut short, the server is still at it.
+            Asked::TooLong | Asked::CutShort => {
                 kill(t);
                 return None;
             }
@@ -332,11 +333,19 @@ fn start_server(t: &Tika) -> Result<(), String> {
     }
     let began = Instant::now();
     while began.elapsed() < START {
-        if let Asked::Text(_) = ask(t, b"GET /tika HTTP/1.0\r\n\r\n") {
-            *LAST.lock().unwrap() = Some(Instant::now());
-            *FAILED.lock().unwrap() = None;
-            *FAILED_AT.lock().unwrap() = None;
-            return Ok(());
+        match ask(t, b"GET /tika HTTP/1.0\r\n\r\n") {
+            Asked::Text(_) => {
+                *LAST.lock().unwrap() = Some(Instant::now());
+                *FAILED.lock().unwrap() = None;
+                *FAILED_AT.lock().unwrap() = None;
+                return Ok(());
+            }
+            // No failed start: the next file tries again at once.
+            Asked::CutShort => {
+                kill(t);
+                return Err("cut short".into());
+            }
+            _ => {}
         }
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -394,6 +403,8 @@ enum Asked {
     /// No server to answer.
     Unreached,
     TooLong,
+    /// Ended for the machine's other programs (`gentle::cut_short`): the file waits.
+    CutShort,
 }
 
 /// Send `request` to the server in the container, and read its answer, no more than
@@ -403,7 +414,13 @@ fn ask(t: &Tika, request: &[u8]) -> Asked {
     c.args(["exec", "-i", &t.name, "bash", "-c", ASK]);
     // Written while the answer is read: neither pipe fills and holds the other up.
     let run = crate::tools::Run::new(c).input(request.to_vec()).keep(super::MAX_TEXT as u64 + 64 * 1024).within(TIMEOUT);
-    let Ok(f) = run.run() else { return Asked::Unreached };
+    // The server's container is not the program's: it is not ended with it, only seen to work.
+    let _works = crate::gentle::container_works(&t.rt);
+    let f = match run.run() {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Asked::CutShort,
+        Err(_) => return Asked::Unreached,
+    };
     if f.status().is_none() {
         crate::tools::note_too_long();
         return Asked::TooLong;
@@ -508,7 +525,6 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn tika_that_will_not_start_fails_once_and_backs_off() {
-        use std::os::unix::fs::PermissionsExt;
         let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let rt = |p: &str| crate::tools::which(p).unwrap();
         // A runtime that "runs" every command, noting it, and answers nothing: a server that
@@ -516,8 +532,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("coxswain-tika-silent-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (fake, log) = (dir.join("runtime"), dir.join("log"));
-        std::fs::write(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\n", log.display())).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\n", log.display()));
         let runs = || std::fs::read_to_string(&log).unwrap_or_default().lines().filter(|l| *l == "run").count();
         let silent = Tika { rt: fake.clone(), image: "img".into(), name: "n".into() };
         let began = Instant::now();
@@ -547,14 +562,12 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn tika_with_a_hung_runtime_is_not_held_up() {
-        use std::os::unix::fs::PermissionsExt;
         let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("coxswain-tika-hung-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (fake, log) = (dir.join("runtime"), dir.join("log"));
         // Notes each call and never answers; only the memory bounds probe ends (`bounds_work`).
-        std::fs::write(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\ncase \"$*\" in *--memory=64m*) exit 0 ;; esac\nexec sleep 3600\n", log.display())).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\ncase \"$*\" in *--memory=64m*) exit 0 ;; esac\nexec sleep 3600\n", log.display()));
         let hung = std::sync::Arc::new(Tika { rt: fake.clone(), image: "img".into(), name: "n".into() });
         let (done, ended) = std::sync::mpsc::channel();
         for job in 0..4 {
