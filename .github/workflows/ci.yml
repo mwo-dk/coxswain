@@ -15,7 +15,7 @@ on:
   pull_request:
   # By hand on a branch (`gh workflow run ci.yml --ref <branch>`): the full run, macOS and the ARM
   # machines included, for a change a pull request cannot test (pull requests run no macOS).
-  # `-f macos=macos-latest` runs it on Apple silicon.
+  # `-f macos=macos-latest` runs it on Apple silicon, `-f mac_only=true` only the Mac's jobs.
   workflow_dispatch:
     inputs:
       macos:
@@ -23,6 +23,10 @@ on:
         type: choice
         options: [macos-26-intel, macos-latest]
         default: macos-26-intel
+      mac_only:
+        description: Only the Mac test and plugins jobs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
