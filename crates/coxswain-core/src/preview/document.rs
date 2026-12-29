@@ -427,7 +427,7 @@ impl Preview for Document {
                         _ => !matches(&self.lines[i].iter().map(|r| r.text.as_str()).collect::<String>(), &self.query).is_empty(),
                     }
                 };
-                let most = r.end.saturating_sub(r.start).min(u64::from(super::MAX_HITS));
+                let most = r.end.saturating_sub(r.start).min(super::MAX_HITS);
                 let found = (0..n).filter(|i| !self.query.is_empty() && has(i)).skip(r.start as usize).take(most as usize);
                 Ready::Hits(found.collect())
             }

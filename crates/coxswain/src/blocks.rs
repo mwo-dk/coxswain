@@ -996,7 +996,7 @@ impl Viewer {
                 self.next_hit(id, rev, forward, 0);
             }
         }
-        self.to_first_hit();
+        self.go_to_first_hit();
         if self.staging
             && let Some(r) = self.driver.stage_late()
         {
@@ -1302,8 +1302,8 @@ impl Viewer {
                         }
                         // A text goes to what was searched for; a table's query filters.
                         let text = self.placed(block).is_some_and(|(_, p)| matches!(p.block, B::Text { .. }));
-                        self.search_wanted = Some(block).filter(|_| text && !value.is_empty());
-                        self.to_first_hit();
+                        self.search_wanted = (text && !value.is_empty()).then_some(block);
+                        self.go_to_first_hit();
                     }
                     Some(Typing::Line { block, value }) => {
                         let rev = self.placed(block).map(|(_, p)| p.revision);
@@ -1731,7 +1731,7 @@ impl Viewer {
     }
 
     /// The first hit of a text just searched, its own line among them.
-    fn to_first_hit(&mut self) {
+    fn go_to_first_hit(&mut self) {
         if self.driver.waiting() {
             return;
         }
