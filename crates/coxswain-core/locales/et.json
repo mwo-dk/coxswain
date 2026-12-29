@@ -2922,7 +2922,7 @@
  "guide.step2": "Failide otsimine",
  "guide.step3": "Välimus",
  "guide.step4": "Privaatsus",
- "guide.title": "{name} · {n} of {of}",
+ "guide.title": "{name} · {n}/{of}",
  "help.also1": "Veel: Alt+täht kiirotsing · tippimine läheb käsureale (Sätted: Tähtede tippimine) ·",
  "help.also2": "Enter käivitab selle paneeli kaustas · `cd` töötab · {toggle_panels} näitab väljundit ·",
  "help.also3": "hiir: klõps, topeltklõps, paremklõps märgib, ratas kerib.",

@@ -3151,6 +3151,15 @@ impl Store {
         self.gate.bell.ring();
     }
 
+    /// The server answered a query. When it did not say its weights (it started after the helper),
+    /// `watch_weights` asks again now, not in ten minutes.
+    fn server_is_back(&self) {
+        let failed = self.weights.lock().unwrap().take_if(|(_, said)| said.is_err());
+        if failed.is_some() {
+            self.gate.bell.ring();
+        }
+    }
+
     /// Which model makes the vectors, when search by meaning is on.
     pub fn engine_id(&self) -> Option<String> {
         self.engine().map(|e| e.id())
@@ -3631,6 +3640,7 @@ impl Store {
         let q = match engine.query(query) {
             Ok(q) => {
                 *self.meaning_error.lock().unwrap() = None;
+                self.server_is_back();
                 q
             }
             Err(e) => {
@@ -10947,6 +10957,14 @@ mod tests {
             over.store(true, Ordering::Relaxed);
             store.gate.bell.ring();
         });
+        // A server that came after the first question is asked again with the next query it answers.
+        let (heard, said) = (store.gate.bell.heard(), || store.weights.lock().unwrap().is_some());
+        *store.weights.lock().unwrap() = Some((Instant::now(), Ok(None)));
+        store.server_is_back();
+        assert!(said() && store.gate.bell.heard() == heard, "it has said");
+        *store.weights.lock().unwrap() = Some((Instant::now(), Err(())));
+        store.server_is_back();
+        assert!(!said() && store.gate.bell.heard() > heard, "asked again");
         // What the store's loop waits for rings too.
         let rings = |f: &dyn Fn()| {
             let before = store.gate.bell.heard();

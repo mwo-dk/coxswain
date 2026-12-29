@@ -2922,7 +2922,7 @@
  "guide.step2": "Hitta filer",
  "guide.step3": "Utseende",
  "guide.step4": "Integritet",
- "guide.title": "{name} · {n} of {of}",
+ "guide.title": "{name} · {n} av {of}",
  "help.also1": "Dessutom: Alt+bokstav snabbsökning · det du skriver hamnar på kommandoraden (Inställningar: Skriva bokstäver) ·",
  "help.also2": "Enter kör det i panelens mapp · `cd` fungerar · {toggle_panels} visar utdata ·",
  "help.also3": "mus: klick, dubbelklick, högerklick markerar, hjulet rullar.",

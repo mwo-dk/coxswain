@@ -2971,7 +2971,7 @@
  "guide.step2": "Failu meklēšana",
  "guide.step3": "Izskats",
  "guide.step4": "Privātums",
- "guide.title": "{name} · {n} of {of}",
+ "guide.title": "{name} · {n} no {of}",
  "help.also1": "Arī: Alt+burts ātrā meklēšana · rakstītais nonāk komandrindā (Iestatījumi: Burtu rakstīšana) ·",
  "help.also2": "Enter to palaiž paneļa mapē · `cd` darbojas · {toggle_panels} rāda izvadi ·",
  "help.also3": "pele: klikšķis, dubultklikšķis, labā poga atzīmē, ritenītis ritina.",

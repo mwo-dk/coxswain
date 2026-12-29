@@ -2922,7 +2922,7 @@
  "guide.step2": "Find filer",
  "guide.step3": "Udseende",
  "guide.step4": "Privatliv",
- "guide.title": "{name} · {n} of {of}",
+ "guide.title": "{name} · {n} af {of}",
  "help.also1": "Også: Alt+bogstav hurtigsøgning · det du skriver, går til kommandolinjen (Indstillinger: Tastede bogstaver) (Indstillinger: Tastede bogstaver) ·",
  "help.also2": "Enter kører det i panelets mappe · `cd` virker · {toggle_panels} viser output ·",
  "help.also3": "mus: klik, dobbeltklik, højreklik markerer, hjulet ruller.",
