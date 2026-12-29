@@ -4264,6 +4264,20 @@ fn windows_open(path: &Path) -> io::Result<()> {
     }
 }
 
+/// `bytes` with each byte `safe` finds as it is and every other as `%XX` (capitals).
+pub fn percent_encode(bytes: &[u8], safe: impl Fn(u8) -> bool) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(bytes.len());
+    for &b in bytes {
+        if safe(b) {
+            out.push(b as char);
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
+}
+
 /// `%XX` undone, as in a `file://` link: a `%` without two digits of sixteen after it stays.
 pub fn percent_decode(bytes: &[u8]) -> Vec<u8> {
     let digit = |at: usize| bytes.get(at).and_then(|b| (*b as char).to_digit(16));
@@ -5961,9 +5975,15 @@ mod tests {
     }
 
     #[test]
+    fn percent_encode_keeps_the_safe_bytes() {
+        assert_eq!(super::percent_encode("a b/é".as_bytes(), |b| b.is_ascii_alphanumeric()), "a%20b%2F%C3%A9");
+    }
+
+    #[test]
     fn percent_decode_undoes_two_digits_and_leaves_the_rest() {
         assert_eq!(super::percent_decode(b"a%C3%A6%2f"), "aæ/".as_bytes());
         assert_eq!(super::percent_decode(b"%zz%+1%4"), b"%zz%+1%4");
+        assert_eq!(super::percent_decode(b"%+A"), b"%+A");
     }
 
     use super::*;

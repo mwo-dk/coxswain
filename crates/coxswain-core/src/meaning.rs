@@ -335,16 +335,7 @@ fn without_login(text: &str, login: Option<&str>) -> String {
 }
 
 fn percent_decoded(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut v = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        match b.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()) {
-            Some(x) if b[i] == b'%' => (v.push(x), i += 3),
-            _ => (v.push(b[i]), i += 1),
-        };
-    }
-    String::from_utf8_lossy(&v).into_owned()
+    String::from_utf8_lossy(&crate::fs::percent_decode(s.as_bytes())).into_owned()
 }
 
 /// Why a download failed, naming the host and, when it may be blocked, that a mirror can be set.
