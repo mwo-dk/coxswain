@@ -31,6 +31,8 @@ test("keys follow the focused block, as in the terminal app", () => {
   assert.deepEqual(keyAct(board, "Left", view), { move: [-1, 0] });
   assert.equal(keyAct(board, "PageDown", view), null, "left to the button that has it");
   assert.deepEqual(keyAct(board, "PageUp", view), { edge: [0, -1] }, "no button has it");
+  const last = { blocks: [{ type: "buttons", buttons: [{ id: "c", key: "PageDown", enabled: false }] }] };
+  assert.equal(keyAct(board, "PageDown", last), null, "greyed out at the last game, still the button's");
   assert.equal(keyAct(board, "s", view), null);
   assert.equal(keyAct({ type: "fields" }, "Down", view), null);
   assert.deepEqual([around(2, 1, 3), around(0, -1, 3), around(0, 1, 3)], [0, 2, 1]);
