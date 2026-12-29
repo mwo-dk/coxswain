@@ -1294,7 +1294,7 @@ fn run_items(
     // gives nothing back (`trash_restores`). Only a copy has items done before these (`base`).
     #[cfg(target_os = "macos")]
     if op == Op::Trash {
-        let (failed, stopped) = put_lists(items, at, |l| cfs::trash_many(l, password));
+        let (failed, stopped) = put_lists(items, at, cfs::trash_many);
         return Ran { failed, rec, stopped };
     }
     one_by_one(op, items, base, rec, |i| at(place[i]), |rec, p| match op {
@@ -4044,13 +4044,14 @@ mod tests {
         for kind in ["zip", "7z", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
             let a = d.join(format!("a.{kind}"));
             crate::archive::create(&a, &items).unwrap();
-            // Deleted, by F8 (on a Mac not handed to Finder's lists) and for good: one rewrite each.
-            for (op, some) in [(Op::Trash, &names[..2]), (Op::Forever, &names[2..5])] {
-                let gone: Vec<PathBuf> = some.iter().map(|n| a.join(n)).collect();
-                let (r, n) = rewrites(|| super::run(op, &gone, Path::new(""), None, &Arc::default(), |_| {}));
-                assert!(r.failed.is_empty() && r.stopped.is_none(), "{kind}: {:?}", r.failed);
-                assert_eq!(n, 1, "{kind}: delete");
-            }
+            // The bin takes none of them (on a Mac none is handed to Finder); for good, one rewrite.
+            let gone: Vec<PathBuf> = names[..5].iter().map(|n| a.join(n)).collect();
+            let (r, n) = rewrites(|| super::run(Op::Trash, &gone, Path::new(""), None, &Arc::default(), |_| {}));
+            assert_eq!((r.failed.len(), n), (5, 0), "{kind}: {:?}", r.failed);
+            assert!(r.failed.iter().all(|(_, e)| e.kind() == io::ErrorKind::Unsupported), "{kind}: {:?}", r.failed);
+            let (r, n) = rewrites(|| super::run(Op::Forever, &gone, Path::new(""), None, &Arc::default(), |_| {}));
+            assert!(r.failed.is_empty() && r.stopped.is_none(), "{kind}: {:?}", r.failed);
+            assert_eq!(n, 1, "{kind}: delete");
             assert_eq!(inside(&a), ["f5.txt"], "{kind}");
             // Copied in, one of them refused alone (its name is there): one rewrite for the rest.
             let (r, n) = rewrites(|| super::run(Op::Copy, &items, &a, None, &Arc::default(), |_| {}));

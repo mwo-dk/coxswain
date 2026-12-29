@@ -2620,10 +2620,10 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
 }
 
-/// `trash_locked` of many, each with its own result: on a Mac one call to Finder for them all.
+/// `trash` of many, each with its own result: on a Mac one call to Finder for them all.
 #[cfg(target_os = "macos")]
-pub(crate) fn trash_many(paths: &[PathBuf], password: Option<&str>) -> Vec<io::Result<()>> {
-    crate::os_bin::put_many(paths, crate::os_bin::put_list, |p| trash_locked(p, password))
+pub(crate) fn trash_many(paths: &[PathBuf]) -> Vec<io::Result<()>> {
+    crate::os_bin::put_many(paths, crate::os_bin::put_list, trash)
 }
 
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
