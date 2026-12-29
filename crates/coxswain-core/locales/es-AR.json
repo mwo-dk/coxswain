@@ -4372,7 +4372,7 @@
  "usermenu.run": "Ejecutar",
  "usermenu.enlarge": "Enter todavía no ejecuta nada: agrandá la ventana para ver el comando completo.",
  "usermenu.unfollowed": "{placeholder} está donde Coxswain no puede saber cómo lo lee el shell (dentro de '…', después de \\, en un here-document o entre comillas que no se cierran), así que esta entrada no se ejecuta. Pasale el nombre a un programa como argumento (vim %f).",
- "usermenu.bad_name": "No se ejecutó: un nombre acá no es texto válido (UTF-8), así que Coxswain no puede pasarlo tal como es.",
+ "usermenu.bad_name": "No se ejecutó: un nombre acá no es texto válido, así que Coxswain no puede pasarlo tal como es.",
  "usermenu.scripts_folder": "Abrir la carpeta de scripts",
  "usermenu.sha256": "SHA-256 del archivo",
  "usermenu.terminal": "Abrir una terminal acá",

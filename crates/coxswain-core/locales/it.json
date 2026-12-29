@@ -4372,7 +4372,7 @@
  "usermenu.run": "Esegui",
  "usermenu.enlarge": "Invio non esegue ancora nulla: ingrandisci la finestra per vedere il comando intero.",
  "usermenu.unfollowed": "{placeholder} si trova dove Coxswain non può sapere come lo legge la shell (dentro '…', dopo \\, in un here-document o tra virgolette non chiuse), quindi questa voce non viene eseguita. Passa il nome a un programma come argomento (vim %f).",
- "usermenu.bad_name": "Non eseguito: un nome qui non è testo valido (UTF-8), quindi Coxswain non può passarlo così com’è.",
+ "usermenu.bad_name": "Non eseguito: un nome qui non è testo valido, quindi Coxswain non può passarlo così com’è.",
  "usermenu.scripts_folder": "Apri la cartella degli script",
  "usermenu.sha256": "SHA-256 del file",
  "usermenu.terminal": "Apri un terminale qui",

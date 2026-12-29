@@ -4294,7 +4294,7 @@
  "usermenu.run": "Suorita",
  "usermenu.enlarge": "Enter ei suorita vielä mitään: suurenna ikkunaa nähdäksesi koko komennon.",
  "usermenu.unfollowed": "{placeholder} on kohdassa, jossa Coxswain ei voi tietää, miten kuori sen lukee ('…'-merkkien sisällä, \\-merkin jälkeen, here-dokumentissa tai sulkemattomissa lainausmerkeissä), joten tätä kohtaa ei suoriteta. Anna nimi ohjelmalle argumenttina (vim %f).",
- "usermenu.bad_name": "Ei suoritettu: jokin nimi tässä ei ole kelvollista tekstiä (UTF-8), joten Coxswain ei voi välittää sitä sellaisenaan.",
+ "usermenu.bad_name": "Ei suoritettu: jokin nimi tässä ei ole kelvollista tekstiä, joten Coxswain ei voi välittää sitä sellaisenaan.",
  "usermenu.scripts_folder": "Avaa skriptikansio",
  "usermenu.sha256": "Tiedoston SHA-256",
  "usermenu.terminal": "Avaa pääte tähän",

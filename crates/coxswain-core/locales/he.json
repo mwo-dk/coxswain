@@ -4372,7 +4372,7 @@
  "usermenu.run": "הרצה",
  "usermenu.enlarge": "Enter עדיין לא מריץ דבר: הגדילו את החלון כדי לראות את הפקודה כולה.",
  "usermenu.unfollowed": "{placeholder} נמצא במקום שבו Coxswain אינו יכול לדעת איך המעטפת קוראת אותו (בתוך '…', אחרי \\, ב-here-document או במירכאות שלא נסגרו), ולכן הרשומה הזו לא רצה. תנו את השם לתוכנית כארגומנט (vim %f).",
- "usermenu.bad_name": "לא הורץ: שם כאן אינו טקסט תקין (UTF-8), ולכן Coxswain אינו יכול להעביר אותו כמו שהוא.",
+ "usermenu.bad_name": "לא הורץ: שם כאן אינו טקסט תקין, ולכן Coxswain אינו יכול להעביר אותו כמו שהוא.",
  "usermenu.scripts_folder": "פתיחת תיקיית הסקריפטים",
  "usermenu.sha256": "SHA-256 של הקובץ",
  "usermenu.terminal": "פתיחת מסוף כאן",
