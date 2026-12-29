@@ -656,6 +656,9 @@ pub struct Viewer {
     /// N or Shift+N whose hits are still on their way (block, revision, forward): gone to when
     /// they come (#1466).
     hit_wanted: Option<(u32, u32, bool)>,
+    /// A text's block just searched: its first hit is gone to once the session has taken the
+    /// query.
+    search_wanted: Option<u32>,
     /// Enter on a tree's node whose answer is still on its way: the node opens or closes when
     /// the session answers that it does nothing with it.
     toggle_wanted: Option<Toggle>,
@@ -741,6 +744,7 @@ impl Viewer {
             saving: None,
             asking_where: None,
             hit_wanted: None,
+            search_wanted: None,
             toggle_wanted: None,
             save_key: None,
         };
@@ -992,6 +996,7 @@ impl Viewer {
                 self.next_hit(id, rev, forward, 0);
             }
         }
+        self.to_first_hit();
         if self.staging
             && let Some(r) = self.driver.stage_late()
         {
@@ -1021,7 +1026,7 @@ impl Viewer {
     /// or a change for its staging: the app polls it often. What they wait for can come in at the
     /// drain that ends a poll, after it looked; the next poll takes it (#1719).
     pub fn busy(&self) -> bool {
-        self.view.busy || self.driver.waiting() || self.hit_wanted.is_some() || self.staging || self.states.values().any(|s| s.decoding.is_some())
+        self.view.busy || self.driver.waiting() || self.hit_wanted.is_some() || self.search_wanted.is_some() || self.staging || self.states.values().any(|s| s.decoding.is_some())
     }
 
     /// The pages shown by the view's pagers, each the one its pager is on.
@@ -1295,6 +1300,10 @@ impl Viewer {
                             s.cursor = 0;
                             s.top = 0;
                         }
+                        // A text goes to what was searched for; a table's query filters.
+                        let text = self.view.blocks.iter().any(|p| p.id == block && matches!(p.block, B::Text { .. }));
+                        self.search_wanted = Some(block).filter(|_| text && !value.is_empty());
+                        self.to_first_hit();
                     }
                     Some(Typing::Line { block, value }) => {
                         let rev = self.placed(block).map(|(_, p)| p.revision);
@@ -1719,6 +1728,25 @@ impl Viewer {
         }
         let n = tree_rows(s, t.roots);
         keep_in_sight(s, n);
+    }
+
+    /// The first hit of a text just searched, its own line among them.
+    fn to_first_hit(&mut self) {
+        if self.driver.waiting() {
+            return;
+        }
+        let Some(id) = self.search_wanted.take() else { return };
+        let Some(rev) = self.view.blocks.iter().find(|p| p.id == id).map(|p| p.revision) else { return };
+        // A session that does not search says nothing.
+        let Ok(c) = self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) else { return };
+        let s = self.state(id, rev);
+        if let Some(&h) = c.hits.first() {
+            s.cursor = h;
+            s.top = h.saturating_sub(s.page / 2);
+            s.hits = Some(c.hits);
+        } else {
+            self.said = Some(t!("preview.no_more_hits"));
+        }
     }
 
     /// N and Shift+N: the next or the last row or line that matches the block's query.
@@ -2339,8 +2367,10 @@ impl Viewer {
         // shown, in view (#1458): the cursor goes to its line, and a line taller than the block
         // starts at the row that holds it.
         let mut skip = 0;
-        if wrap && !focused && w > 0 {
-            let hit = (s.lines.asked.start..s.lines.asked.end).find_map(|r| {
+        // Focused, the same for the cursor's line: a search's hit far down a long paragraph.
+        if wrap && w > 0 {
+            let lines = if focused { s.cursor..s.cursor.saturating_add(1) } else { s.lines.asked.clone() };
+            let hit = lines.into_iter().find_map(|r| {
                 let l = s.lines.get(r)?;
                 let k = l.iter().position(|x| x.role == Role::Match)?;
                 Some((r, l[..k].iter().map(|x| printable(&x.text).chars().count()).sum::<usize>()))

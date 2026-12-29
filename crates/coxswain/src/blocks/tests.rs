@@ -741,7 +741,7 @@ fn text_is_numbered_highlighted_filtered_and_its_hits_gone_to() {
     }
     v.key(key(KeyCode::Enter), None);
     assert!(heard().contains(&"Query(Some(1), \"burn\")".to_string()));
-    v.key(ch('n'), None);
+    // Enter goes to the first hit, as in the built-in viewer.
     assert_eq!(v.states[&1].cursor, 5);
     v.key(ch('n'), None);
     assert_eq!(v.states[&1].cursor, 40);
@@ -2395,4 +2395,43 @@ fn a_cell_cut_at_its_column_ends_in_an_ellipsis_at_a_word() {
     assert_eq!(cut("漢字", 3), "漢 …");
     assert_eq!(cut("🙂🙂🙂", 5), "🙂 🙂 …");
     assert_eq!(cut("🙂🙂🙂", 6), "🙂 🙂 🙂 ");
+}
+
+/// `/` on a rendered document marks what matches and goes to it, down a paragraph longer than
+/// the screen too; N and the Source tab the same (#2017).
+#[test]
+fn a_markdown_file_is_searched_as_drawn_and_as_typed() {
+    use coxswain_core::preview::Session;
+    let d = scratch("md-search");
+    let p = d.join("notes.md");
+    let para: String = (0..150).map(|i| format!("line {i} of the notes\n")).collect();
+    std::fs::write(&p, format!("# Rowing\n\n{para}selftest**zebra** marks this line: OARLOCK\n{para}\nthe SelftestZebra again\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "notes.md".into(), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("Rowing") && !s.contains("OARLOCK"), "{s}");
+    let search = |v: &mut Viewer| {
+        v.key(ch('/'), None);
+        for c in "selftestzebra".chars() {
+            v.key(ch(c), None);
+        }
+        v.key(key(KeyCode::Enter), None);
+        screen(v, 80, 24)
+    };
+    let s = search(&mut v);
+    assert!(s.contains("OARLOCK"), "{s}");
+    v.key(ch('n'), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("SelftestZebra again"), "{s}");
+    // To the tabs, to Source, to its text.
+    v.key(key(KeyCode::Tab), None);
+    v.key(key(KeyCode::Right), None);
+    screen(&mut v, 80, 24);
+    v.key(key(KeyCode::Tab), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("# Rowing") && !s.contains("OARLOCK"), "{s}");
+    // As typed, the stars part the word: only the later one matches.
+    let s = search(&mut v);
+    assert!(s.contains("SelftestZebra again"), "{s}");
+    std::fs::remove_dir_all(d).unwrap();
 }
