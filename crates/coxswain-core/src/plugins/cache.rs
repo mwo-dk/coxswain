@@ -355,7 +355,7 @@ impl Dir {
         #[cfg(unix)]
         return sys::rename(&self.fd, from, to);
         #[cfg(not(unix))]
-        std::fs::rename(self.path.join(from), self.path.join(to))
+        crate::fs::while_held(crate::fs::SHORT, || std::fs::rename(self.path.join(from), self.path.join(to)))
     }
 
     fn remove(&self, name: &str) {

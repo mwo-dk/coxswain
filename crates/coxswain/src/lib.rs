@@ -977,6 +977,10 @@ pub struct App {
     /// each type now.
     #[cfg(feature = "plugins")]
     pub(crate) plugins_changed: bool,
+    /// A plugin being installed or removed on a thread. Here, not in Settings: another job's
+    /// message may take Settings' place meanwhile.
+    #[cfg(feature = "plugins")]
+    pub(crate) plugin_rx: Option<mpsc::Receiver<settings_plugins::Worked>>,
     /// F3 on a file a plugin shows: its session opened on a thread (`open_plugin`), the UI
     /// drawing on meanwhile; the file and the plugin's name come back with it.
     #[cfg(feature = "plugins")]
@@ -1360,6 +1364,8 @@ impl App {
             ebook_plan: None,
             #[cfg(feature = "plugins")]
             plugins_changed: false,
+            #[cfg(feature = "plugins")]
+            plugin_rx: None,
             #[cfg(feature = "plugins")]
             plugin_opening: None,
             work: None,
@@ -5346,9 +5352,9 @@ impl App {
         let action = self.keymap.get(&key).copied();
         let ch = typed(&key);
         let esc = key.code == KeyCode::Esc || action == Some(Action::Quit);
-        // A plugin on its way in: every key waits, F1 and Quit too, so it is never cut short.
+        // A plugin on its way in or out: every key waits, F1 and Quit too, so it is never cut short.
         #[cfg(feature = "plugins")]
-        if matches!(&self.dialog, Some(Dialog::Settings(s)) if matches!(s.mode, settings::Mode::PluginInstalling(_))) {
+        if self.plugin_rx.is_some() {
             return;
         }
         let Some(dialog) = self.dialog.take() else { return };
