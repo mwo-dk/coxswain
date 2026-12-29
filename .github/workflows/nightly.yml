@@ -108,6 +108,11 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     uses: ./.github/workflows/preview-speed.yml
+  fuzz:
+    name: Fuzz targets
+    needs: changed
+    if: needs.changed.outputs.apple == 'true' # also when master's head is a release: its run has no such check
+    uses: ./.github/workflows/fuzz.yml
   # Files made by Excel and ChessBase, downloaded from where they are published (pinned by
   # SHA-256, kept in target/): crates/coxswain-core/tests/README.md. Not on pull requests.
   real-files:
