@@ -207,6 +207,11 @@ pub struct Store {
     pub idle_wait: AtomicBool,
     /// What the watcher saw is being read (`follow`), by one thread at a time.
     following: AtomicBool,
+    /// When the server was last asked for the weights behind the model's name, and what it said
+    /// (`Err`: nothing); `None` until then, and with another engine.
+    weights: Mutex<Option<(Instant, Result<Option<String>, ()>)>>,
+    /// One at a time says whose the vectors are (`settle_as`, `read_again`).
+    settling: Mutex<()>,
     /// The watcher's changes, while `keep_current` runs.
     changes: Mutex<Option<Arc<Changes>>>,
     /// Files wait to be read that `follow` left to the backlog.
@@ -620,6 +625,8 @@ impl Store {
             left_unread: AtomicBool::new(false),
             rescan: AtomicBool::new(false),
             interrupted: AtomicBool::new(false),
+            weights: Mutex::default(),
+            settling: Mutex::default(),
             waits_since: AtomicU64::new(u64::MAX),
             configured: Mutex::default(),
             meaning: AtomicBool::new(false),
@@ -3130,6 +3137,7 @@ impl Store {
     pub fn set_engine(&self, engine: Option<crate::meaning::Engine>) {
         self.meaning.store(engine.is_some(), Ordering::Relaxed);
         *self.engine.lock().unwrap() = engine.map(Arc::new);
+        *self.weights.lock().unwrap() = None;
     }
 
     /// Which model makes the vectors, when search by meaning is on.
@@ -3182,6 +3190,7 @@ impl Store {
     /// The user has every file read again with the model in use, whatever its server says of its
     /// weights. Nothing when the vectors are not `vectors_held`.
     pub fn read_again(&self) -> rusqlite::Result<()> {
+        let _one = self.settling.lock().unwrap();
         let Some(id) = self.engine_id().filter(|_| self.vectors_held().is_some()) else { return Ok(()) };
         self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN ('meaning_model', 'meaning_digest', 'meaning_server')", [])?;
         self.model_is(&id, None)?;
@@ -4967,13 +4976,14 @@ fn hash_by_turns(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> ru
     done
 }
 
-/// Whether there are files to hash, or (with search by meaning on) to give their vectors.
+/// Whether there are files to hash, or (with search by meaning on) to give their vectors, which
+/// wait for the user and not for the machine while those there are `Store::vectors_held`.
 /// A file that cannot be hashed now is no work waiting: dated within the last second or in the
 /// future, left in the cloud since the last scan (opening it could download it), or not to be
 /// opened. A scan has those tried again, also on battery.
 /// Also `true` when stopped before that is known.
 fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
-    if store.engine().is_some() && store.to_embed()? {
+    if store.engine().is_some() && store.to_embed()? && store.vectors_held().is_none() {
         return Ok(true);
     }
     while !stop.load(Ordering::Relaxed) {
@@ -5399,7 +5409,51 @@ const DOCUMENT_MARGIN: usize = crate::extract::MAX_TEXT / 4;
 /// The vectors in the store made this engine's, or gone (`Store::model_is`); false while they are
 /// `Store::vectors_held`: its server does not say whether they are its, or says the weights are others.
 fn settle_model(store: &Store, engine: &crate::meaning::Engine) -> rusqlite::Result<bool> {
-    let (digest, unsaid) = match engine.digest() {
+    let said = ask_weights(store, engine);
+    settle_as(store, engine, said)
+}
+
+/// The digest of the model's weights, asked of its server and noted (`Store::weights`).
+fn ask_weights(store: &Store, engine: &crate::meaning::Engine) -> Result<Option<String>, String> {
+    let said = engine.digest();
+    *store.weights.lock().unwrap() = Some((Instant::now(), said.clone().map_err(drop)));
+    said
+}
+
+/// How often the server is asked for the weights while no scan does.
+const WEIGHTS_AGAIN: Duration = Duration::from_secs(600);
+
+/// Until `over`, the weights behind the model's name are asked for every ten minutes in which
+/// nothing else did. It reads no file, so neither a pause by hand nor a busy machine holds it:
+/// other weights would be searched with the wrong vectors until the next scan, a day later at
+/// worst. The store is left alone while the server says what it said before.
+fn watch_weights(store: &Store, over: &dyn Fn() -> bool) {
+    while !over() {
+        // First, so the scan that begins at once asks for both.
+        std::thread::sleep(Duration::from_millis(200));
+        let before = store.weights.lock().unwrap().clone();
+        if before.as_ref().is_some_and(|(at, _)| at.elapsed() < WEIGHTS_AGAIN) {
+            continue;
+        }
+        let Some(engine) = store.engine() else { continue };
+        let said = ask_weights(store, &engine);
+        if before.is_some_and(|(_, b)| b == said.clone().map_err(drop)) {
+            continue;
+        }
+        let held = store.vectors_held().is_some();
+        report(store, settle_as(store, &engine, said).map(drop));
+        if held != store.vectors_held().is_some() {
+            // Files without vectors are backlog again, or no longer: looked at anew.
+            store.mains_wait.store(false, Ordering::Relaxed);
+            store.left_unread.fetch_or(held, Ordering::Relaxed);
+        }
+    }
+}
+
+/// `settle_model` with what the server `said`.
+fn settle_as(store: &Store, engine: &crate::meaning::Engine, said: Result<Option<String>, String>) -> rusqlite::Result<bool> {
+    let _one = store.settling.lock().unwrap();
+    let (digest, unsaid) = match said {
         Ok(d) => (d, None),
         Err(e) => (None, Some(e)),
     };
@@ -6676,6 +6730,7 @@ pub fn keep_current(
                 kept.stop.store(stop.load(Ordering::Relaxed), Ordering::Relaxed);
             });
         }
+        s.spawn(|| watch_weights(store, &|| stop.load(Ordering::Relaxed) || ended.load(Ordering::Relaxed)));
         // A panic in the loop shows at once, in the helper's log and as the store's error,
         // instead of when the helper stops (#1039). The store is no longer kept current; the
         // helper goes on answering, unless the panic came while it held the store.
@@ -6725,7 +6780,7 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
             let mut seen = kept.seen.lock().unwrap();
             (std::mem::take(&mut seen.now), std::mem::take(&mut seen.later))
         };
-        let asked = store.gate.hurry.load(Ordering::Relaxed);
+        let (demand, asked) = (store.gate.demand(), store.gate.hurry.load(Ordering::Relaxed));
         let scanned = scan_for(store, cfg, stop, Some(SLICE));
         if store.interrupted.load(Ordering::Relaxed) {
             // It did not get that far.
@@ -6738,7 +6793,7 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
         // Index now is done with once the backlog is, whether the scan worked or not: a
         // failing one is not run again at once, over and over. Asked for while it ran, it is.
         if asked && !more && !store.interrupted.load(Ordering::Relaxed) {
-            store.gate.hurry.store(false, Ordering::Relaxed);
+            store.gate.served(demand);
         }
         if scanned.is_ok() {
             *store.error.lock().unwrap() = None;
@@ -10722,6 +10777,75 @@ mod tests {
         // weights are the same.
         store.set_engine(crate::meaning::Engine::from_config(&cfg("fake")));
         assert_eq!(go(&store, "fake", true), ((0, 2), 2, None));
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Other weights are noticed while reading is paused by hand and while it waits for an idle
+    /// machine, with nothing read for it; and the files without vectors, which then wait for the
+    /// user, are not said to wait for the machine.
+    #[test]
+    fn other_weights_are_noticed_while_reading_waits() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-weights-wait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        // Of two sizes, so there is nothing to hash.
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        std::fs::write(d.join("home/b.txt"), "quartz zebra ".repeat(30)).unwrap();
+        let says = |digest: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"{digest}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("1")));
+        let cfg = SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: fake_ollama_server(tags.clone()),
+            meaning_model: "fake".into(),
+            ..SearchConfig::default()
+        };
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.quiet.store(0, Ordering::Relaxed);
+        store.set_engine(crate::meaning::Engine::from_config(&cfg));
+        scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(store.meaning_counts(), (0, 2));
+        store.db.lock().unwrap().execute_batch("UPDATE files SET embedded = NULL WHERE path LIKE '%b.txt'").unwrap();
+        let limit = crate::test_limit(Duration::from_secs(30));
+        let until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now() + limit;
+            while !f() {
+                assert!(Instant::now() < t, "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let go = AtomicBool::new(false);
+        // The server is asked again now, as after ten minutes.
+        let again = || *store.weights.lock().unwrap() = None;
+        store.gate.pause(true);
+        *tags.lock().unwrap() = says("2");
+        again();
+        std::thread::scope(|s| {
+            s.spawn(|| keep_current(&store, &cfg, &go, None));
+            struct End<'a>(&'a AtomicBool);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Relaxed);
+                }
+            }
+            let _end = End(&go);
+            until("noticed while paused by hand", &|| store.vectors_held() == Some(Held::Changed("2".into())));
+            // The old weights are back: the file without vectors waits for the machine again.
+            *tags.lock().unwrap() = says("1");
+            again();
+            until("the old weights", &|| store.vectors_held().is_none());
+            store.gate.set(true);
+            store.gate.pause(false);
+            until("it waits for an idle machine", &|| store.idle_wait.load(Ordering::Relaxed));
+            // Other weights: it waits for the user, which *Read now* would not end.
+            *tags.lock().unwrap() = says("2");
+            again();
+            until("noticed on a busy machine", &|| store.vectors_held() == Some(Held::Changed("2".into())));
+            until("nothing waits for the machine", &|| !store.idle_wait.load(Ordering::Relaxed));
+            assert_eq!(store.meaning_counts(), (1, 1), "nothing was made meanwhile");
+        });
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }

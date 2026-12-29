@@ -179,8 +179,9 @@ Picking `bge-m3:latest` from the list for `bge-m3` is not a switch: Ollama's mis
 
 `ollama pull` can bring other weights under the name you have, and another server's `bge-m3` need
 not be yours. Vectors of the two cannot be compared, so a search with the new weights would find the
-wrong files among the old vectors. Coxswain asks Ollama for the digest of the weights at each pass,
-and when it is another than the one your files were read with:
+wrong files among the old vectors. Coxswain asks Ollama for the digest of the weights at each pass
+and every ten minutes, also while reading is paused or waits for an idle machine. When it is another
+than the one your files were read with:
 
 - the vectors are kept as they are, but not searched, and no new ones are made. Search by words goes
   on, and nothing is read again by itself;
@@ -190,7 +191,9 @@ and when it is another than the one your files were read with:
   how many files were read;
 - **Read every file again** on the *Meaning* line (in the terminal app **Enter** on it), or
   `coxswain --meaning again`, makes the vectors with the new weights, at once and at full
-  speed, on battery too. Do it now or later;
+  speed, on battery too. It ends a [pause by hand](idle-reading.md#pause-it-by-hand). Do it now or
+  later. When no search helper answers, it says that background reading is not running, and a pause
+  stays;
 - when the server has the old weights again, or you go back to the server that has them, the
   vectors are searched again and nothing is made anew.
 

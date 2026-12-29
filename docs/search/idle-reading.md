@@ -46,7 +46,8 @@ A pause holds everything: what has piled up, and files you save as well.
 
 The menu offers *For an hour*, *Until 06:00 tomorrow* and *Until I say go on*, and while it is paused
 **Go on** first. A pause for a time ends by itself. It outlives the helper and the apps: a helper that
-starts finds it. **Read now** ends it too. Between midnight and four, *tomorrow* is the same morning.
+starts finds it. **Read now** ends it too, and so does **Read every file again** on the *Meaning* line
+([when a model changed under its name](servers.md#the-model-changed-under-its-name-what-now)). Between midnight and four, *tomorrow* is the same morning.
 
 ## What you see
 
@@ -139,7 +140,9 @@ The default: it was what *Gently, all the time* is now. Nothing already read is 
 
 #### Does waiting cost anything?
 
-Next to nothing: a few counters asked every five seconds, and the search store is left alone.
+Next to nothing: a few counters asked every five seconds, and the search store is left alone. With a
+model on Ollama, that server is asked every ten minutes which weights it has, paused or not: no file is
+read for it.
 
 #### Is a new file found while it waits?
 
