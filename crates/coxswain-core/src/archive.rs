@@ -50,6 +50,33 @@ pub(crate) enum Pack {
     Zst,
 }
 
+impl Pack {
+    /// How a stream is packed, told by its first bytes (six tell them all); `None` for none of
+    /// these.
+    pub(crate) fn sniff(head: &[u8]) -> Option<Pack> {
+        match head {
+            [0x1f, 0x8b, ..] => Some(Pack::Gz),
+            [b'B', b'Z', b'h', ..] => Some(Pack::Bz2),
+            [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => Some(Pack::Xz),
+            [0x28, 0xb5, 0x2f, 0xfd, ..] => Some(Pack::Zst),
+            _ => None,
+        }
+    }
+
+    /// `r` unpacked as it is read, the places a gzip, bzip2 or zstd can later be unpacked from
+    /// noted in `note`: the one pick of a decoder for a tar, an image's layer and an RPM's payload.
+    pub(crate) fn unpack<'a, R: io::BufRead + 'a>(self, r: R, note: Option<crate::tar_index::Points>) -> Box<dyn Read + 'a> {
+        match self {
+            Pack::None => Box::new(r),
+            Pack::Gz => Box::new(crate::tar_index::Gz::new(r, note)),
+            Pack::Bz2 if note.is_some() => Box::new(crate::tar_index::Bz::new(r, note)),
+            Pack::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(r)),
+            Pack::Xz => xz(r, true),
+            Pack::Zst => Box::new(crate::tar_index::Zst::new(r, note)),
+        }
+    }
+}
+
 /// The endings each kind is known by, longest first where one ends another.
 const ENDINGS: &[(&str, Kind)] = &[
     (".tar.gz", Kind::Tar(Pack::Gz)),
@@ -631,14 +658,7 @@ fn tar_reader_noting(
 pub(crate) fn unpacked(path: &Path, pack: Pack, note: Option<crate::tar_index::Points>, work: &Work) -> io::Result<Box<dyn Read>> {
     // Stop is looked at on every read, so unpacking a large file stops inside it.
     let f = BufReader::new(crate::stop::Reader(work.counted(File::open(path)?)));
-    Ok(match pack {
-        Pack::None => Box::new(f),
-        Pack::Gz => Box::new(crate::tar_index::Gz::new(f, note)),
-        Pack::Bz2 if note.is_some() => Box::new(crate::tar_index::Bz::new(f, note)),
-        Pack::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(f)),
-        Pack::Xz => xz(f, true),
-        Pack::Zst => Box::new(crate::tar_index::Zst::new(f, note)),
-    })
+    Ok(pack.unpack(f, note))
 }
 
 /// The most memory (KiB) an xz or plain lzma stream may ask for to be unpacked: `xz -9` needs
@@ -1354,6 +1374,14 @@ impl<'a> Stored<'a> {
         Ok(out)
     }
 
+    /// The sparse file `s` written into `f` (new, empty, named `name` in `dir`), its holes kept
+    /// as holes if the disk has room for it (`sparse_room`), its data read from `at` in the
+    /// tar as stored: Extract and a copy out write one the same way.
+    fn sparse_into(&mut self, f: &mut File, dir: &Path, name: &str, s: &Sparse, at: u64) -> io::Result<()> {
+        let holes = sparse_room(f, dir, name, s)?;
+        self.read(at, s.stored(), |r| write_sparse(f, r, s, holes))
+    }
+
     /// The tar from `at` or a place before it: a plain one sought, a packed one unpacked from a
     /// kept place before it, or from its start. Stop is looked at on every read.
     fn open(&self, at: u64) -> io::Result<(Box<dyn Read>, u64)> {
@@ -1673,34 +1701,100 @@ fn create_fresh(path: &Path, private: bool) -> io::Result<File> {
     new.open(path)
 }
 
-/// A tar written plain at `tar`, compressed into `to` as `pack` says.
-fn compress(tar: &Path, to: &Path, pack: Pack, private: bool) -> io::Result<()> {
-    let (mut from, mut out) = (
-        BufReader::new(crate::stop::Reader(File::open(tar)?)),
-        create_fresh(to, private)?,
-    );
-    match pack {
-        Pack::None => io::copy(&mut from, &mut out).map(drop),
-        Pack::Gz => {
-            let mut w = flate2::write::GzEncoder::new(out, flate2::Compression::default());
-            io::copy(&mut from, &mut w)?;
-            w.finish().map(drop)
+/// Where a tar written anew goes: compressed as `pack` says on its way into the file, never
+/// written plain on the disk first (a 1 GB `.tar.zst` that unpacks to 20 GB took a 20 GB
+/// passing file beside it, #1821). zstd has no compressor that is written to: it reads the tar
+/// through a pipe, on a thread of its own, joined before the file is used or removed.
+enum Packer {
+    Plain(io::BufWriter<File>),
+    Gz(flate2::write::GzEncoder<io::BufWriter<File>>),
+    Bz2(bzip2::write::BzEncoder<io::BufWriter<File>>),
+    Xz(lzma_rust2::XzWriter<io::BufWriter<File>>),
+    Zst(ZstPipe),
+}
+
+/// The tar's way into the zstd compressor, and the thread that compresses it into the file.
+struct ZstPipe {
+    w: Option<io::BufWriter<io::PipeWriter>>,
+    job: Option<std::thread::JoinHandle<io::Result<()>>>,
+}
+
+impl ZstPipe {
+    /// The end of the tar: the compressor reads to it and stops; its error, if any, before
+    /// one of the pipe's.
+    fn end(&mut self) -> io::Result<()> {
+        let flushed = self.w.take().map_or(Ok(()), |mut w| w.flush());
+        let done = self.job.take().map_or(Ok(()), |j| j.join().unwrap_or_else(|_| Err(io::Error::other("zstd compression failed"))));
+        done.and(flushed)
+    }
+
+    /// `buf` into the pipe. A compressor that ended (failed) closes it: its own error is said,
+    /// not the broken pipe.
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let w = self.w.as_mut().ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        w.write(buf).map_err(|e| self.end().err().unwrap_or(e))
+    }
+}
+
+impl Drop for ZstPipe {
+    /// Failed half way: the compressor is let finish before its file is removed (Windows
+    /// removes no file that is open).
+    fn drop(&mut self) {
+        let _ = self.end();
+    }
+}
+
+impl Packer {
+    fn new(to: File, pack: Pack) -> io::Result<Packer> {
+        let out = io::BufWriter::new(to);
+        Ok(match pack {
+            Pack::None => Packer::Plain(out),
+            Pack::Gz => Packer::Gz(flate2::write::GzEncoder::new(out, flate2::Compression::default())),
+            Pack::Bz2 => Packer::Bz2(bzip2::write::BzEncoder::new(out, bzip2::Compression::default())),
+            Pack::Xz => Packer::Xz(lzma_rust2::XzWriter::new(out, lzma_rust2::XzOptions::with_preset(6)).map_err(io::Error::other)?),
+            Pack::Zst => {
+                let (r, w) = io::pipe()?;
+                let job = std::thread::Builder::new().name("tar-zstd".into()).spawn(move || {
+                    let (mut r, mut w) = (Keep::new(BufReader::new(r)), Keep::new(out));
+                    zstd_into(&mut r, &mut w)?;
+                    w.inner.flush()
+                })?;
+                Packer::Zst(ZstPipe { w: Some(io::BufWriter::with_capacity(256 << 10, w)), job: Some(job) })
+            }
+        })
+    }
+
+    /// The rest written and the file flushed; the first error of all, the compressor's too.
+    fn finish(self) -> io::Result<()> {
+        match self {
+            Packer::Plain(mut w) => w.flush(),
+            Packer::Gz(w) => w.finish()?.flush(),
+            Packer::Bz2(w) => w.finish()?.flush(),
+            Packer::Xz(w) => w.finish().map_err(io::Error::other)?.flush(),
+            Packer::Zst(mut p) => p.end(),
         }
-        Pack::Bz2 => {
-            let mut w = bzip2::write::BzEncoder::new(out, bzip2::Compression::default());
-            io::copy(&mut from, &mut w)?;
-            w.finish().map(drop)
+    }
+}
+
+impl Write for Packer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        // Stop is looked at as the tar is written, as it was when the plain one was compressed.
+        crate::stop::check()?;
+        match self {
+            Packer::Plain(w) => w.write(buf),
+            Packer::Gz(w) => w.write(buf),
+            Packer::Bz2(w) => w.write(buf),
+            Packer::Xz(w) => w.write(buf),
+            Packer::Zst(p) => p.write(buf),
         }
-        Pack::Xz => {
-            let mut w = lzma_rust2::XzWriter::new(out, lzma_rust2::XzOptions::with_preset(6))
-                .map_err(io::Error::other)?;
-            io::copy(&mut from, &mut w)?;
-            w.finish().map(drop).map_err(io::Error::other)
-        }
-        Pack::Zst => {
-            let (mut r, mut w) = (Keep::new(from), Keep::new(io::BufWriter::new(out)));
-            zstd_into(&mut r, &mut w)?;
-            w.inner.flush()
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Packer::Plain(w) => w.flush(),
+            Packer::Gz(w) => w.flush(),
+            Packer::Bz2(w) => w.flush(),
+            Packer::Xz(w) => w.flush(),
+            Packer::Zst(p) => p.w.as_mut().map_or(Ok(()), |w| w.flush()),
         }
     }
 }
@@ -2353,6 +2447,53 @@ pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Opti
 /// does for a user who is not root.
 const NOT_SHARED: u32 = 0o022;
 
+/// The files one pass writes out of an archive, by the path asked for and the one taken, and
+/// for a copy out those paths folded as a file system that ignores case (and Unicode form) sees
+/// them. Extract (`unpack_tar`, into a folder made empty) and a copy out (`copy_entries`, beside
+/// what is there, which it never takes the name of) both keep the later of two names the disk
+/// takes for one as `name (2).ext`.
+#[derive(Default)]
+struct Written {
+    taken: std::collections::HashMap<PathBuf, PathBuf>,
+    /// Filled by `note` only: Extract does not look here.
+    folded: std::collections::HashSet<String>,
+    /// The next `name (n)` to try, by the name folded (`free_name_from`).
+    next: std::collections::HashMap<String, usize>,
+}
+
+impl Written {
+    /// Where the file asked for at `asked` was written this pass.
+    fn took(&self, asked: &Path) -> Option<&PathBuf> {
+        self.taken.get(asked)
+    }
+
+    /// Whether `p` is one a file system that ignores case takes for a file written this pass.
+    fn like_one_written(&self, p: &Path) -> bool {
+        self.folded.contains(&fold(p))
+    }
+
+    /// A free name beside `asked`, which the disk already has: `name (2).ext`, then `(3)` …
+    fn free(&mut self, asked: &Path) -> PathBuf {
+        // By the name the disk has for it (macOS and Windows give their own spelling), so names
+        // it takes for one that `fold` does not are counted together.
+        let at = self.next.entry(fold(&std::fs::canonicalize(asked).unwrap_or_else(|_| asked.to_path_buf()))).or_insert(2);
+        crate::fs::free_name_from(asked.parent().unwrap_or(Path::new("")), &asked.file_name().unwrap_or_default().to_string_lossy(), at)
+    }
+
+    /// The file asked for at `asked` is written whole, at `took`.
+    fn note(&mut self, asked: &Path, took: &Path) {
+        self.folded.insert(fold(asked));
+        self.folded.insert(fold(took));
+        self.taken.insert(asked.to_path_buf(), took.to_path_buf());
+    }
+}
+
+/// A program out of an archive stays one: of its permission bits, all but `NOT_SHARED`.
+#[cfg(unix)]
+fn keep_mode(path: &Path, mode: u32) -> io::Result<()> {
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode & 0o777 & !NOT_SHARED))
+}
+
 /// A tar's files, hard links and folders into `to`, as `tar::Archive::unpack` does, its
 /// folders last so a read-only one does not keep out what is in it. Symbolic links (which may
 /// point anywhere, and need a right of their own on Windows) and devices are left out. A name
@@ -2363,10 +2504,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
     // Long paths on Windows: `\\?\` in front, as the crate does.
     let to = &to.canonicalize().unwrap_or_else(|_| to.to_path_buf());
     let mut dirs = vec![];
-    // The files written, by the path asked for and the one taken.
-    let mut written = std::collections::HashMap::<PathBuf, PathBuf>::new();
-    // The next `name (n)` to try, by the name folded (`free_name_from`).
-    let mut next = std::collections::HashMap::<String, usize>::new();
+    let mut written = Written::default();
     let mut stored = Stored::new(archive, pack);
     for e in tar.entries_with_seek()? {
         let mut e = e?;
@@ -2387,17 +2525,12 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                 .ok()
                 .filter(|p| !p.components().any(|c| c == ParentDir) && p.components().any(|c| matches!(c, Normal(_))))
                 .map(|p| p.components().filter(|c| matches!(c, Normal(_))).fold(to.clone(), |at, c| at.join(c)));
-            let took = asked.as_ref().map(|asked| match written.get(asked) {
+            let took = asked.as_ref().map(|asked| match written.took(asked) {
                 Some(took) => took.clone(),
                 // `to` was made empty, so what is there and not written here under this name is
                 // one the disk takes for it, by its own rule of case and Unicode form (NTFS's is
                 // not `fold`), or a folder made for a file inside it.
-                None if !t.is_hard_link() && std::fs::symlink_metadata(asked).is_ok() => {
-                    // By the name the disk has for it (macOS and Windows give their own spelling),
-                    // so names it takes for one that `fold` does not are counted together.
-                    let at = next.entry(fold(&std::fs::canonicalize(asked).unwrap_or_else(|_| asked.clone()))).or_insert(2);
-                    crate::fs::free_name_from(asked.parent().unwrap_or(to), &asked.file_name().unwrap_or_default().to_string_lossy(), at)
-                }
+                None if !t.is_hard_link() && std::fs::symlink_metadata(asked).is_ok() => written.free(asked),
                 None => asked.clone(),
             });
             // A sparse file: written here, its holes kept as holes, if the disk has room for it.
@@ -2412,10 +2545,9 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                     // Never written through a link made by an entry before it.
                     let _ = std::fs::remove_file(took);
                     let mut f = File::create_new(took)?;
-                    let holes = sparse_room(&f, dir, &name, &s)?;
-                    stored.read(s.data, s.stored(), |r| write_sparse(&mut f, r, &s, holes))?;
+                    stored.sparse_into(&mut f, dir, &name, &s, s.data)?;
                     #[cfg(unix)]
-                    std::fs::set_permissions(took, std::os::unix::fs::PermissionsExt::from_mode(mode & 0o777 & !NOT_SHARED))?;
+                    keep_mode(took, mode)?;
                     #[cfg(not(unix))]
                     let _ = mode;
                     f.set_modified(crate::fs::epoch(secs))
@@ -2425,7 +2557,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                     return Err(err);
                 }
                 if let Some(asked) = asked {
-                    written.insert(asked, took.clone());
+                    written.taken.insert(asked, took.clone());
                 }
                 continue;
             }
@@ -2445,7 +2577,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                 return Err(err);
             }
             if let (Some(asked), Some(took)) = (asked, took) {
-                written.insert(asked, took);
+                written.taken.insert(asked, took);
             }
         }
     }
@@ -2755,16 +2887,8 @@ fn spill(archive: &Path, name: &str, id: Stamp) -> io::Result<Held> {
             File::create_new(&m)?;
             WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).push(Window { marker: m, file, start, len, which });
         }
-        let mut kept = NESTED.lock().unwrap_or_else(|e| e.into_inner());
-        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-        // The oldest not in use go; while all are, there are more for a while.
-        while kept.len() >= NESTED_KEPT {
-            let Some(i) = kept.iter().position(|k| !held.contains(&k.copy)) else { break };
-            evict(&mut kept, i);
-        }
-        kept.push(Spilled { outer: archive.to_path_buf(), id, name: name.to_string(), copy: marker.clone(), size: 0 });
-        held.push(marker.clone());
-        return Ok(Held(vec![marker]));
+        // No bytes on the disk: read where they are.
+        return Ok(keep_spilled(archive, id, name, marker, 0));
     }
     // An OCI layout's `index.json`: its whole folder is copied, and the copy's `index.json`
     // opens as the image.
@@ -3451,9 +3575,9 @@ fn read_raw_items(archive: &Path, password: Option<&str>, max: usize, work: &Wor
         )?;
     } else if let Some(kept) = crate::tar_index::load(archive, work) {
         // Unpacked once before, in this run or an earlier one: its list is kept.
-        for l in kept.into_iter().take(max) {
+        for l in kept.iter().take(max) {
             out.push(Item {
-                name: l.name,
+                name: l.name.clone(),
                 size: l.size,
                 dir: l.dir,
                 modified: l.modified,
@@ -4645,6 +4769,8 @@ fn copy_entries(
     let work = how.work.unwrap_or(&none);
     // A pass through the archive.
     work.made(1);
+    #[cfg(test)]
+    PASSES.with(|n| n.set(n.get() + 1));
     let prefix = format!("{inner}/");
     let below = |name: &str| inner.is_empty() || name == inner || name.starts_with(&prefix);
     // Where an entry lands, never outside `to`: `..` and absolute parts are refused (on Windows
@@ -4683,12 +4809,7 @@ fn copy_entries(
     // Files written whole, and whether all those `only` names are: nothing after them is read.
     let out = std::cell::Cell::new(0usize);
     let all_out = || how.only.is_some_and(|only| out.get() >= only.len());
-    // What this pass wrote, by the path asked for and the one it took, and the same paths folded
-    // as a file system that ignores case (and Unicode form) sees them.
-    let written = std::cell::RefCell::new(std::collections::HashMap::<PathBuf, PathBuf>::new());
-    let folded = std::cell::RefCell::new(std::collections::HashSet::<String>::new());
-    // The next `name (n)` to try, by the name folded (`free_name_from`).
-    let next = std::cell::RefCell::new(std::collections::HashMap::<String, usize>::new());
+    let written = std::cell::RefCell::new(Written::default());
     // `secs`: the entry's modified time, which the file out of the archive keeps (0: none).
     // Written under a passing name (noted, so a kill leaves nothing that looks whole) and given
     // its own only when whole.
@@ -4698,7 +4819,7 @@ fn copy_entries(
             std::fs::create_dir_all(parent)?;
         }
         // A name given twice: the later entry takes the earlier one's place, as tar does.
-        let again = written.borrow().get(path).cloned();
+        let again = written.borrow().took(path).cloned();
         let asked = path;
         let free;
         let path = match &again {
@@ -4709,9 +4830,8 @@ fn copy_entries(
             None if std::fs::symlink_metadata(path).is_err() => path,
             // Only its case (or Unicode form) differs from one written here, on a file system
             // that ignores those: both kept, the later as `name (2).ext`, as a copy keeps both.
-            None if folded.borrow().contains(&fold(path)) => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                free = crate::fs::free_name_from(path.parent().unwrap_or(Path::new("")), &name, next.borrow_mut().entry(fold(path)).or_insert(2));
+            None if written.borrow().like_one_written(path) => {
+                free = written.borrow_mut().free(path);
                 &free
             }
             None => return Err(crate::fs::exists(path)),
@@ -4743,9 +4863,7 @@ fn copy_entries(
         }
         .inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
         if again.is_none() {
-            written.borrow_mut().insert(asked.to_path_buf(), path.to_path_buf());
-            folded.borrow_mut().insert(fold(asked));
-            folded.borrow_mut().insert(fold(path));
+            written.borrow_mut().note(asked, path);
             out.set(out.get() + 1);
             if let Some(wrote) = how.wrote {
                 wrote(asked, path);
@@ -4762,7 +4880,7 @@ fn copy_entries(
     };
     // The path a file asked for at `path` was written to: `name (2)` where only its case differs.
     #[cfg(unix)]
-    let took = |path: &Path| written.borrow().get(path).cloned().unwrap_or_else(|| path.to_path_buf());
+    let took = |path: &Path| written.borrow().took(path).cloned().unwrap_or_else(|| path.to_path_buf());
     let k = kind(archive).ok_or_else(|| not_archive(archive))?;
     if k == Kind::Image {
         // Folders made here, files read out of their layers, each layer once at most.
@@ -4784,7 +4902,7 @@ fn copy_entries(
         // A script stays one; nothing but the permission bits is taken.
         #[cfg(unix)]
         for (_, path, mode, _) in files.iter().filter(|(_, _, m, _)| how.head.is_none() && m & 0o111 != 0) {
-            std::fs::set_permissions(took(path), std::os::unix::fs::PermissionsExt::from_mode(mode & 0o755))?;
+            keep_mode(&took(path), *mode)?;
         }
         return Ok(());
     }
@@ -4850,7 +4968,7 @@ fn copy_entries(
     }
     if let Kind::Ro(format) = k {
         // Each entry below `inner` in order; a file read only when it comes out.
-        let pick = |e: &crate::archive_ro::Entry| e.file && below(&e.name);
+        let pick = |e: &crate::archive_ro::Entry| e.file && below(&e.name) && how.only.is_none_or(|only| only.contains(&e.name));
         let mut done = false;
         crate::archive_ro::each(open_raw(archive)?, archive, format, &pick, &mut |e, from| {
             if !below(&e.name) {
@@ -4872,10 +4990,10 @@ fn copy_entries(
                 // A program stays one; nothing but the permission bits is taken.
                 #[cfg(unix)]
                 if how.head.is_none() && e.mode & 0o111 != 0 {
-                    std::fs::set_permissions(took(&path), std::os::unix::fs::PermissionsExt::from_mode(e.mode & 0o755))?;
+                    keep_mode(&took(&path), e.mode)?;
                 }
-                // The one file asked for is out: nothing after it is read.
-                done = e.name == inner;
+                // The one file asked for is out (or all those `only` names): nothing after it is read.
+                done = e.name == inner || all_out();
             } else {
                 // A link or a device: not made here.
                 skip(&e.name)?;
@@ -4888,7 +5006,8 @@ fn copy_entries(
         // One file, not locked: found in the directory as it is gone through, and unpacked from
         // its place, without building the whole directory (`zip_dir`).
         let mut file = BufReader::new(Joined::open(archive)?);
-        let one = match (!inner.is_empty()).then(|| crate::zip_dir::find(&mut file, inner, listed_twice(archive, &|n| n == inner)?)) {
+        // Not for a list of files (`only`): `inner` is then their folder, never one file.
+        let one = match (!inner.is_empty() && how.only.is_none()).then(|| crate::zip_dir::find(&mut file, inner, listed_twice(archive, &|n| n == inner)?)) {
             Some(Ok(c)) => c.filter(|c| !c.encrypted()),
             Some(Err(e)) if !crate::zip_dir::is_unsure(&e) => return Err(e),
             _ => None,
@@ -4909,10 +5028,7 @@ fn copy_entries(
             }
             #[cfg(unix)]
             if let Some(m) = c.unix_mode().filter(|m| how.head.is_none() && m & 0o111 != 0) {
-                std::fs::set_permissions(
-                    took(&path),
-                    std::os::unix::fs::PermissionsExt::from_mode(m & 0o777 & !NOT_SHARED),
-                )?;
+                keep_mode(&took(&path), m)?;
             }
             return Ok(());
         }
@@ -4924,7 +5040,8 @@ fn copy_entries(
             .filter(|&i| z.by_index_raw(i).is_ok_and(|e| !e.is_dir()));
         // Files that share their packed bytes unpack to many times the zip (a few kilobytes to
         // gigabytes): one file of such a zip may come out, not a folder of them.
-        if one.is_none() && z.has_overlapping_files().map_err(io::Error::other)? {
+        // Files named one by one (`only`) come out as each alone would.
+        if one.is_none() && how.only.is_none() && z.has_overlapping_files().map_err(io::Error::other)? {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 crate::t!("archive.overlapping"),
@@ -4987,15 +5104,12 @@ fn copy_entries(
             // A script stays one; nothing but the permission bits is taken.
             #[cfg(unix)]
             if let Some(m) = mode.filter(|m| how.head.is_none() && m & 0o111 != 0) {
-                std::fs::set_permissions(
-                    took(&path),
-                    std::os::unix::fs::PermissionsExt::from_mode(m & 0o777 & !NOT_SHARED),
-                )?;
+                keep_mode(&took(&path), m)?;
             }
             #[cfg(not(unix))]
             let _ = mode;
             *used |= encrypted;
-            if name == inner {
+            if name == inner || all_out() {
                 break;
             }
         }
@@ -5154,9 +5268,9 @@ fn copy_entries(
         // From a place before the one file (its last), or before the first of a list's files, when
         // all their places are known.
         let start = kept.and_then(|all| match how.only {
-            None => all.into_iter().rfind(|l| l.name == inner && l.file).map(|l| (l.at, true)),
+            None => all.iter().rfind(|l| l.name == inner && l.file).map(|l| (l.at, true)),
             Some(only) => {
-                let wanted: Vec<_> = all.into_iter().filter(|l| l.file && only.contains(&l.name)).collect();
+                let wanted: Vec<_> = all.iter().filter(|l| l.file && only.contains(&l.name)).collect();
                 let all_known = only.iter().all(|n| left.contains_key(n));
                 if all_known { wanted.into_iter().map(|l| (l.at, false)).min() } else { None }
             }
@@ -5211,20 +5325,27 @@ fn copy_entries(
                         return Ok(true);
                     }
                 }
-                let secs = e.header().mtime().unwrap_or(0);
+                let (secs, mode) = (e.header().mtime().unwrap_or(0), e.header().mode().ok());
                 match spot.sparse().filter(|_| how.head.is_none()) {
                     // Its holes kept as holes, if the disk has room for it; its data read where
                     // it is stored, and the entry passed over.
                     Some(s) => write_as(&path, secs, &mut |f| {
                         if s.real <= how.limit {
                             let name = path.file_name().unwrap_or_default().to_string_lossy();
-                            let holes = sparse_room(f, path.parent().unwrap_or(Path::new(".")), &name, &s)?;
-                            stored.borrow_mut().read(base + s.data, s.stored(), |r| write_sparse(f, r, &s, holes))?;
+                            stored.borrow_mut().sparse_into(f, path.parent().unwrap_or(Path::new(".")), &name, &s, base + s.data)?;
                         }
                         Ok(s.real)
                     })?,
                     None => write(&path, e, secs)?,
                 }
+                // A program stays one, as Extract keeps it; nothing but the permission bits is
+                // taken.
+                #[cfg(unix)]
+                if let Some(m) = mode.filter(|m| how.head.is_none() && m & 0o111 != 0) {
+                    keep_mode(&took(&path), m)?;
+                }
+                #[cfg(not(unix))]
+                let _ = mode;
                 // The one file asked for is out (or all those `only` names): nothing after it is unpacked.
                 if name == inner || all_out() {
                     return Ok(false);
@@ -5307,6 +5428,7 @@ fn tar_files_named(archive: &Path, k: Kind, wanted: &dyn Fn(&str) -> bool, work:
 
 /// What goes into an archive being written: a file from disk, or a folder with its own time
 /// (none: a folder made in the archive, dated now).
+#[derive(Clone)]
 enum New {
     File(PathBuf),
     Dir(Option<std::time::SystemTime>),
@@ -5434,7 +5556,8 @@ fn rewrite(
     names: Option<&dyn Fn(&Items) -> io::Result<()>>,
 ) -> io::Result<()> {
     let k = kind(archive).ok_or_else(|| not_archive(archive))?;
-    if matches!(k, Kind::Disk | Kind::Mbox | Kind::Ro(_)) || in_parts(archive) || split_zip(archive) {
+    // As `read_only` says: a container image is a tar written by its own rules, never anew.
+    if matches!(k, Kind::Disk | Kind::Mbox | Kind::Image | Kind::Ro(_)) || in_parts(archive) || split_zip(archive) {
         return Err(crate::disk_image::read_only());
     }
     #[cfg(test)]
@@ -5443,6 +5566,8 @@ fn rewrite(
     }
     let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let _all = writing_lock()?;
+    #[cfg(test)]
+    REWRITES.with(|n| n.set(n.get() + 1));
     // Checked again here, as the archive is now: two adds of one name could both pass their
     // check before the lock, and the second then wrote the name twice (#1714).
     let exists = archive.exists();
@@ -5468,7 +5593,6 @@ fn rewrite(
     let me = crate::spill::run();
     crate::spill::staging_in(real.parent().unwrap_or(Path::new(".")));
     let tmp = real.with_file_name(format!(".{name}.{me}.coxswain-tmp"));
-    let plain = real.with_file_name(format!(".{name}-tar.{me}.coxswain-tmp"));
     let mut used = false;
     let written = (|| -> io::Result<()> {
         if k == Kind::Zip {
@@ -5657,8 +5781,8 @@ fn rewrite(
             w.finish().map(drop).map_err(io::Error::other)?;
         } else {
             let Kind::Tar(pack) = k else { unreachable!() };
-            // Written plain first, then compressed: every compression the same way.
-            let mut b = tar::Builder::new(io::BufWriter::new(create_fresh(&plain, true)?));
+            // Compressed as it is written: no plain tar on the disk.
+            let mut b = tar::Builder::new(Packer::new(create_fresh(&tmp, exists)?, pack)?);
             if exists {
                 // Names and link targets written whole: past 100 bytes they take a GNU long
                 // name of their own, which `append` with the old header would drop. An entry
@@ -5733,10 +5857,7 @@ fn rewrite(
                     }
                 }
             }
-            b.into_inner()?.flush()?;
-            let done = compress(&plain, &tmp, pack, exists);
-            let _ = std::fs::remove_file(&plain);
-            done?;
+            b.into_inner()?.finish()?;
         }
         Ok(())
     })();
@@ -5766,7 +5887,6 @@ fn rewrite(
         }
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
-            let _ = std::fs::remove_file(&plain);
             Err(e)
         }
     };
@@ -5930,8 +6050,16 @@ thread_local! {
 
 #[cfg(test)]
 thread_local! {
+    /// Archives written anew on this thread (`rewrite`): one for all a job's items in one archive.
+    pub(crate) static REWRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Passes through an archive to copy out of it on this thread (`copy_entries`).
+    pub(crate) static PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+thread_local! {
     /// A test's other change, made after the archive is written anew and before it is put in place.
-    static BEFORE_PUTTING: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
+    pub(crate) static BEFORE_PUTTING: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
@@ -5966,11 +6094,9 @@ pub fn remove(archive: &Path, inner: &[String], password: Option<&str>) -> io::R
     if inner.iter().any(|i| nested(archive, i, false)) {
         return Err(nested_read_only());
     }
-    let gone = |name: &str| {
-        inner
-            .iter()
-            .any(|i| name == i || name.starts_with(&format!("{i}/")))
-    };
+    // The name, or a folder it is in, among those taken out: looked up, not compared with each.
+    let out: std::collections::HashSet<&str> = inner.iter().map(String::as_str).collect();
+    let gone = |name: &str| out.contains(name) || name.match_indices('/').any(|(i, _)| out.contains(&name[..i]));
     rewrite(
         archive,
         &|name| (!gone(name)).then(|| name.to_string()),
@@ -6041,6 +6167,87 @@ pub fn add(archive: &Path, into: &[(String, PathBuf)], password: Option<&str>) -
     };
     check(&*items(archive)?)?;
     rewrite(archive, &|name| Some(name.to_string()), &new, password, false, Some(&check))
+}
+
+/// `add`, each source on its own, all in one writing of the archive (#1821): one whose name
+/// the archive has, or an earlier source's, is refused alone and the rest go in. Each source's
+/// answer, in order; `Err` when the archive could not be written, which none went into. When
+/// that one writing fails for one source's sake (a file that cannot be read), each is added
+/// alone, so the others still go in and that one says why.
+pub fn add_each(archive: &Path, into: &[(String, PathBuf)], password: Option<&str>) -> io::Result<Vec<io::Result<()>>> {
+    if into.iter().any(|(name, _)| nested(archive, name, false)) {
+        return Err(nested_read_only());
+    }
+    let mut taken: std::collections::HashSet<String> = items(archive)?.iter().map(|it| it.name.to_string()).collect();
+    let mut each = vec![];
+    // The sources taken, by their place in `each`, with the entries each adds.
+    let mut taken_in: Vec<(usize, Vec<(String, New)>)> = vec![];
+    for src in into {
+        let entries = match entries_of(std::slice::from_ref(src)) {
+            Ok(entries) => entries,
+            Err(e) => {
+                each.push(Err(e));
+                continue;
+            }
+        };
+        if let Some((name, _)) = entries.iter().find(|(name, n)| !matches!(n, New::Dir(_)) && taken.contains(name)) {
+            each.push(Err(already_in(name, archive)));
+            continue;
+        }
+        // A folder there already, or made by an earlier source, is not written twice.
+        taken_in.push((each.len(), entries.into_iter().filter(|(name, _)| taken.insert(name.clone())).collect()));
+        each.push(Ok(()));
+    }
+    let write = |new: &[(String, New)]| -> io::Result<()> {
+        if new.is_empty() {
+            return Ok(());
+        }
+        // Again once no other program writes it, as `add` checks.
+        let check = |have: &Items| {
+            let have: std::collections::HashSet<&str> = have.iter().map(|it| it.name).collect();
+            match new.iter().find(|(name, n)| !matches!(n, New::Dir(_)) && have.contains(name.as_str())) {
+                Some((name, _)) => Err(already_in(name, archive)),
+                None => Ok(()),
+            }
+        };
+        rewrite(archive, &|name| Some(name.to_string()), new, password, false, Some(&check))
+    };
+    let all: Vec<(String, New)> = taken_in.iter().flat_map(|(_, e)| e.iter().cloned()).collect();
+    let e = match write(&all) {
+        Ok(()) => return Ok(each),
+        Err(e) => e,
+    };
+    if taken_in.len() < 2 || crate::stop::is(&e) {
+        return Err(e);
+    }
+    // Failed for one source's sake (a file that cannot be read)? Those fail alone, found by
+    // opening their files, and the rest are written in one more try. Failed for the archive's
+    // or the disk's (full, read-only): said once for all, never tried once per source.
+    let (mut rest, tried) = (vec![], taken_in.len());
+    for (i, entries) in taken_in {
+        match entries.iter().find_map(|(_, n)| match n {
+            // Named by the file, which may be deep in a folder that was the source.
+            New::File(p) => File::open(p).err().map(|e| io::Error::new(e.kind(), format!("{}: {e}", p.display()))),
+            New::Dir(_) => None,
+        }) {
+            Some(bad) => each[i] = Err(bad),
+            None => rest.push((i, entries)),
+        }
+    }
+    if rest.len() == tried {
+        return Err(e);
+    }
+    let all: Vec<(String, New)> = rest.iter().flat_map(|(_, e)| e.iter().cloned()).collect();
+    match write(&all) {
+        Ok(()) => Ok(each),
+        Err(e) if crate::stop::is(&e) => Err(e),
+        Err(e) => {
+            for (i, _) in &rest {
+                each[*i] = Err(io::Error::new(e.kind(), e.to_string()));
+            }
+            Ok(each)
+        }
+    }
 }
 
 /// A new, empty folder inside the archive.
@@ -6377,9 +6584,17 @@ fn beside_past(path: &Path, most: u64) -> Option<Beside> {
     Some(Beside { archive, files, folder, open, bytes, sizes })
 }
 
-/// Several files of one folder of a 7z or a compressed tar on the disk (`paths`), copied into
+/// Whether `archive`'s entries are read apart from each other (a zip, a plain tar, a container
+/// image), so one that cannot be read leaves the others readable; in a solid 7z or a compressed
+/// stream a break ends everything after it.
+pub fn entries_apart(archive: &Path) -> bool {
+    matches!(kind(archive), Some(Kind::Zip | Kind::Tar(Pack::None) | Kind::Image))
+}
+
+/// Several files of one folder of an archive (`paths`, any kind but a disk image or a mailbox), copied into
 /// the folder `dest`, none there yet: the archive and their names in it, for `copy_out_files`
-/// to unpack them in one pass. `None` for any other copy, which goes a file at a time.
+/// to unpack them in one pass, not each from the archive's start or by a walk of a zip's
+/// directory (#1821). `None` for any other copy, which goes a file at a time.
 pub fn one_pass(paths: &[PathBuf], dest: &Path) -> Option<(PathBuf, Vec<String>)> {
     if paths.len() < 2 || !dest.is_dir() {
         return None;
@@ -6393,7 +6608,10 @@ pub fn one_pass(paths: &[PathBuf], dest: &Path) -> Option<(PathBuf, Vec<String>)
         }
         match &mut out {
             None => {
-                if !archive.is_file() || !matches!(kind(&archive), Some(Kind::SevenZ | Kind::Tar(_))) || nested(&archive, &inner, false) {
+                // Every kind that copies out a list of its files in one pass; a disk image goes
+                // through 7-Zip a file at a time, and a mailbox's messages each on their own (its
+                // pass skips a message it cannot write, which a copy must not).
+                if !archive.is_file() || matches!(kind(&archive), None | Some(Kind::Disk | Kind::Mbox)) || nested(&archive, &inner, false) {
                     return None;
                 }
                 out = Some((archive, vec![inner]));
@@ -6446,7 +6664,8 @@ fn copy_out_files_in(archive: &Path, names: &[String], dest: &Path, password: Op
         if let (true, Some(pw)) = (used, &password) {
             remember(archive, pw);
         }
-        match names.iter().find(|n| !wrote.borrow().iter().any(|(asked, _)| *asked == dest.join(n.rsplit('/').next().unwrap_or(n)))) {
+        let asked: std::collections::HashSet<PathBuf> = wrote.borrow().iter().map(|(asked, _)| asked.clone()).collect();
+        match names.iter().find(|n| !asked.contains(&dest.join(n.rsplit('/').next().unwrap_or(n)))) {
             Some(n) => Err(io::Error::new(io::ErrorKind::NotFound, format!("{n} is not in {}", archive.display()))),
             None => Ok(()),
         }
@@ -7785,6 +8004,74 @@ pub(crate) mod tests {
         assert_eq!((mode(t.join("d")), mode(t.join("d/run.sh"))), (0o755, 0o755));
         let z = extract(&zip, &d).unwrap();
         assert_eq!(mode(z.join("run.sh")), 0o755);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// F5 out of a tar keeps a program a program, as Extract does (#1821), never writable by
+    /// others.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_copied_out_of_a_tar_stays_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = crate::pictures::tests::folder("f5-modes");
+        let mut b = tar::Builder::new(vec![]);
+        for (name, mode) in [("run.sh", 0o777), ("notes.txt", 0o644)] {
+            let mut h = tar::Header::new_gnu();
+            h.set_mode(mode);
+            h.set_size(1);
+            b.append_data(&mut h, name, &b"x"[..]).unwrap();
+        }
+        let tar = d.join("a.tar");
+        std::fs::write(&tar, b.into_inner().unwrap()).unwrap();
+        let mode = |p: PathBuf| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        copy_out(&tar, "run.sh", &out.join("run.sh"), None, false).unwrap();
+        copy_out(&tar, "notes.txt", &out.join("notes.txt"), None, false).unwrap();
+        assert_eq!(mode(out.join("run.sh")), 0o755);
+        assert_eq!(mode(out.join("notes.txt")) & 0o111, 0);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A compressed tar written anew is compressed as it is written: the only file beside it
+    /// is the new archive, never the tar unpacked whole (#1821), and every kind reads back.
+    #[test]
+    fn a_compressed_tar_is_written_anew_without_a_plain_copy() {
+        let d = crate::pictures::tests::folder("tar-no-plain");
+        let src = d.join("src");
+        std::fs::create_dir(&src).unwrap();
+        // Text that packs small: the plain tar would be many times the archive.
+        let big = src.join("big.txt");
+        std::fs::write(&big, "the same line again\n".repeat(200_000)).unwrap();
+        std::fs::write(src.join("small.txt"), "small").unwrap();
+        for kind in ["tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
+            let a = d.join(format!("a.{kind}"));
+            create(&a, &[big.clone(), src.join("small.txt")]).unwrap();
+            let size = std::fs::metadata(&a).unwrap().len();
+            // The most bytes of passing files beside it at any look at Stop while it is written.
+            let most = std::rc::Rc::new(std::cell::Cell::new(0u64));
+            let (seen, dir) = (most.clone(), d.clone());
+            crate::stop::LOOK.set(Some(Box::new(move || {
+                let now: u64 = std::fs::read_dir(&dir)
+                    .unwrap()
+                    .flatten()
+                    .filter(|e| e.file_name().to_string_lossy().contains("coxswain-tmp"))
+                    .filter_map(|e| e.metadata().ok())
+                    .map(|m| m.len())
+                    .sum();
+                seen.set(seen.get().max(now));
+            })));
+            remove(&a, &["small.txt".into()], None).unwrap();
+            crate::stop::LOOK.set(None);
+            // A plain tar's new copy is the size of the old; a compressed one's never near the
+            // 4 MB its tar unpacks to.
+            assert!(most.get() <= size, "{kind}: {} bytes beside a {size}-byte archive", most.get());
+            let names: Vec<String> = items(&a).unwrap().iter().map(|it| it.name.to_string()).collect();
+            assert_eq!(names, ["big.txt"], "{kind}");
+            let mut got = vec![];
+            stream(&a.join("big.txt"), |r| r.read_to_end(&mut got)).unwrap();
+            assert_eq!(got.len(), "the same line again\n".len() * 200_000, "{kind}");
+        }
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -9987,6 +10274,61 @@ pub(crate) mod tests {
             assert_eq!(all.len(), 1 + ROUNDS, "{ending}: {:?}", all.iter().map(|e| e.name).collect::<Vec<_>>());
             assert!(all.twice().is_empty(), "{ending}: no name twice: {:?}", all.twice());
         }
+    }
+
+    /// Copies held past `NESTED_ALL` go, once let go, with the next archive opened inside
+    /// another, one read in place (no bytes of its own) too.
+    #[test]
+    fn an_archive_read_in_place_clears_copies_past_the_most_kept() {
+        let _alone = nested_alone();
+        clean_up();
+        let d = crate::fs::Scratch::named("archive-in-place-evicts");
+        let mut x = 9u64;
+        let mut parts = vec![];
+        for i in 0..4 {
+            let noise: Vec<u8> = (0..NESTED_MAX as usize * 9 / 10).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 }).collect();
+            let f = d.join(format!("part{i}.bin"));
+            std::fs::write(&f, noise).unwrap();
+            let z = d.join(format!("part{i}.zip"));
+            create(&z, &[f]).unwrap();
+            parts.push(z);
+        }
+        let many = d.join("many.zip");
+        create(&many, &parts).unwrap();
+        let outer = d.join("outer.zip");
+        let mut z = zip::ZipWriter::new(File::create(&outer).unwrap());
+        z.start_file("inner.zip", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        z.write_all(&std::fs::read(&parts[0]).unwrap()).unwrap();
+        z.finish().unwrap();
+        let bytes = || NESTED.lock().unwrap().iter().map(|k| k.size).sum::<u64>();
+        let held: Vec<Held> = (0..4).map(|i| spilled(&many, &format!("part{i}.zip")).unwrap()).collect();
+        assert!(bytes() > NESTED_ALL, "all in use, so all kept");
+        drop(held);
+        let inner = spilled(&outer, "inner.zip").unwrap();
+        assert!(window_of(&inner.0[0]).is_some(), "read in place");
+        assert!(bytes() <= NESTED_ALL, "{} bytes kept", bytes());
+        drop(inner);
+        clean_up();
+    }
+
+    /// Two paths the disk has for one file count its `name (n)` together, so the names tried
+    /// stay few: a link here, a name in another case or Unicode form on macOS and Windows.
+    #[test]
+    #[cfg(unix)]
+    fn names_the_disk_takes_for_one_are_counted_together() {
+        let d = crate::fs::Scratch::named("archive-written-names");
+        std::fs::create_dir(d.join("real")).unwrap();
+        std::os::unix::fs::symlink(d.join("real"), d.join("link")).unwrap();
+        std::fs::write(d.join("real/a.txt"), "1").unwrap();
+        let mut written = Written::default();
+        for n in 2..20 {
+            let free = written.free(&d.join("real/a.txt"));
+            assert_eq!(free, d.join(format!("real/a ({n}).txt")));
+            std::fs::write(&free, "x").unwrap();
+        }
+        crate::fs::PROBED.with(|n| n.set(0));
+        assert_eq!(written.free(&d.join("link/a.txt")), d.join("link/a (20).txt"));
+        assert_eq!(crate::fs::PROBED.with(|n| n.get()), 1, "names tried");
     }
 
     /// An archive read in place inside another, and another outer archive renamed over that

@@ -144,6 +144,8 @@ pub(super) fn engine_with(parallel: bool) -> Result<Engine, Error> {
     // Threads and shared memory are left out of the build (wasmtime's `threads` feature).
     c.consume_fuel(true)
         .wasm_component_model(true)
+        // wasmi's side (`interp`) takes no maps: a plugin loads on every system or on none.
+        .wasm_component_model_map(false)
         .wasm_multi_memory(false)
         .epoch_interruption(true)
         .max_wasm_stack(WASM_STACK);
