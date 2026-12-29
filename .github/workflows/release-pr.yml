@@ -28,10 +28,13 @@ jobs:
   open:
     runs-on: ubuntu-24.04
     env:
-      GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
       REPO: ${{ github.repository }}
     steps:
+      # The token goes to the two steps that use it, never to the job: the toolchain action and
+      # rustup do not see it, and release-pr.py runs cargo without it.
       - name: The token
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error title=RELEASE_PR_TOKEN is not set::Create a fine-grained personal access token for the repository mwo-dk/coxswain with Contents, Pull requests and Workflows: read and write, and save it as the repository secret RELEASE_PR_TOKEN (Settings → Secrets and variables → Actions)."
@@ -44,6 +47,8 @@ jobs:
         with:
           toolchain: stable
       - name: Open the release pull request
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
         run: |
           open=$(gh pr list -R "$REPO" --state open --search "head:release/" --json number,headRefName -q '[.[] | select(.headRefName | startswith("release/"))][0].number // empty')
           if [ -n "$open" ]; then
