@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "Ordner auswählen …",
  "dupes.clear_marks": "Markierungen aufheben",
  "dupes.close": "Schließen (Esc)",
+ "dupes.confirm_check": "Jede wird zuerst ganz gelesen und mit einer Kopie verglichen, die bleibt. Eine abweichende wird nicht angerührt.",
  "dupes.confirm_ok": "In den Papierkorb",
  "dupes.confirm_text": {
   "one": "{n} Kopie ({size}) in den Papierkorb verschieben? Von jeder Datei bleibt mindestens eine Kopie erhalten.",
@@ -1023,6 +1024,7 @@
   "one": "{n} Kopie",
   "other": "{n} Kopien"
  },
+ "dupes.differs": "Nicht (mehr) gleich der Kopie, die bleibt.",
  "dupes.each": "je {size}",
  "dupes.each_files": {
   "one": "je {size}, {n} Datei",
@@ -1040,10 +1042,13 @@
   "one": "{n} identischer Ordner",
   "other": "{n} identische Ordner"
  },
+ "dupes.in_bin": "In den Papierkorb verschoben, aber die Kopie, die bleibt, war danach nicht unverändert zu finden: Diese hier aus dem Papierkorb wiederherstellen. {why}",
  "dupes.keep_newest": "Alle außer der neuesten markieren",
  "dupes.keep_oldest": "Alle außer der ältesten markieren",
  "dupes.keep_one": "Jede Gruppe behält mindestens eine Kopie.",
  "dupes.keep_under": "Alle außer der unter diesem Ordner markieren",
+ "dupes.kept_unsure": "Die Kopie, die bleibt, {path}: {why}",
+ "dupes.left": "Nicht angerührt: {n}",
  "dupes.look_in": "Suchen in",
  "dupes.mark_tip": "Markieren, um in den Papierkorb zu verschieben",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done} von {total} · {n} Datei gefunden · {size} gelesen",
   "other": "{phase} · {done} von {total} · {n} Dateien gefunden · {size} gelesen"
  },
+ "dupes.same_file": "Dieselbe Datei wie die Kopie, die bleibt, nur über einen anderen Pfad: keine zweite Kopie.",
  "dupes.scan": "Durchsuchen",
  "dupes.scan_again": "Erneut durchsuchen",
  "dupes.scanned": {
@@ -5222,6 +5228,7 @@
  "sidebar.bin_tip": "Öffnet den Papierkorb als Bereich; Rechtsklick leert ihn",
  "bin.empty": "Leer",
  "bin.ask_restore": "{what} ({size}) an den alten Ort zurücklegen? Rückgängig macht das nicht ungeschehen.",
+ "bin.asked_gone": "{path}: Dieser Papierkorb ist nicht mehr da oder nicht mehr nutzbar; nichts darin wurde angetastet.",
  "bin.ask_delete": "{what} ({size}) endgültig löschen? Das lässt sich nicht rückgängig machen.",
  "bin.ask_empty": "Papierkorb leeren: {what} ({size}) endgültig löschen? Das lässt sich nicht rückgängig machen.",
  "bin.taken": "Am Ort von {what} liegt jetzt eine andere Datei. Daneben unter einem freien Namen wie „Name (2)“ wiederherstellen?",
@@ -5256,6 +5263,7 @@
  "notice.bin_mac": "macOS: Coxswain listet den Papierkorb nur mit Festplattenvollzugriff (Systemeinstellungen → Datenschutz & Sicherheit → Festplattenvollzugriff); ohne ihn öffnet sich der Papierkorb im Finder. Zurücklegen geht aus Coxswain nicht, nur endgültig löschen.",
  "notice.bin_flatpak": "Im Flatpak sieht Coxswain nur seinen eigenen Papierkorb, nicht den des Systems: Was andere Apps und Coxswains Löschen dorthin legen, steht dort nicht.",
  "notice.bin_shadowed": "Ein echter Ordner namens @bin in Ihrem Benutzerordner ({path}) verdeckt den Papierkorb: Papierkorb öffnet stattdessen diesen Ordner. Benennen Sie ihn um oder verschieben Sie ihn, um den Papierkorb wieder zu sehen.",
+ "notice.bin_silent": "Das Laufwerk {path} hat nicht rechtzeitig geantwortet (eine Netzwerkfreigabe, deren Server weg ist?): Sein Papierkorb wird nicht angezeigt, nicht wiederhergestellt und nicht geleert, bis es wieder antwortet.",
  "notice.bin_untrusted": "Der Papierkorb {path} gehört nicht Ihnen allein: Ein anderer Benutzer kann ihn angelegt haben oder ändern. Seine Einträge werden nicht angezeigt, nicht wiederhergestellt und nicht geleert. Prüfen Sie, wem er und seine Ordner files und info gehören.",
  "notice.plugin_cache": "Kompilierte Plugins können nicht in {path} aufbewahrt werden: {why}. Bis das behoben ist, wird jedes Plugin bei jedem Start von Coxswain neu kompiliert, und ein großes wird nicht geladen.",
  "hint.bin": "{key}: wiederherstellen, endgültig löschen oder den Papierkorb leeren",

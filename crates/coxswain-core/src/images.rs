@@ -713,6 +713,12 @@ pub fn short(image: &str) -> &str {
     image.split('@').next().unwrap_or(image)
 }
 
+/// The line the apps show while `image` is pulled: *Pulling the image* and the runtime's last
+/// progress `line`.
+pub fn pulling_line(image: &str, line: &str) -> String {
+    format!("{} {line}", t!("convert.pulling", "image" => short(image)))
+}
+
 /// Megabytes as "2.8 GB" or "141 MB".
 fn shown(mb: u32) -> String {
     crate::i18n::digits(if mb >= 1000 {

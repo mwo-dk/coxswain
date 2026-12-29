@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "pasirinkite aplanką…",
  "dupes.clear_marks": "Valyti žymes",
  "dupes.close": "Uždaryti (Esc)",
+ "dupes.confirm_check": "Kiekviena kopija pirmiausia perskaitoma visa ir palyginama su kopija, kuri lieka. Besiskirianti neliečiama.",
  "dupes.confirm_ok": "Perkelti į šiukšlinę",
  "dupes.confirm_text": {
   "few": "Perkelti {n} kopijas ({size}) į šiukšlinę? Iš kiekvieno liks bent viena kopija.",
@@ -1053,6 +1054,7 @@
   "one": "{n} kopija",
   "other": "{n} kopijų"
  },
+ "dupes.differs": "Nesutampa (arba nebesutampa) su kopija, kuri lieka.",
  "dupes.each": "po {size}",
  "dupes.each_files": {
   "few": "po {size}, {n} failai",
@@ -1073,10 +1075,13 @@
   "one": "{n} identiškas aplankas",
   "other": "{n} identiškų aplankų"
  },
+ "dupes.in_bin": "Perkelta į šiukšlinę, bet liekanti kopija po to nerasta nepakitusi: atkurkite šią iš šiukšlinės. {why}",
  "dupes.keep_newest": "Žymėti visus, išskyrus naujausią",
  "dupes.keep_oldest": "Žymėti visus, išskyrus seniausią",
  "dupes.keep_one": "Kiekvienoje grupėje lieka bent viena kopija.",
  "dupes.keep_under": "Žymėti visus, išskyrus esantį po",
+ "dupes.kept_unsure": "Kopija, kuri lieka, {path}: {why}",
+ "dupes.left": "Nepaliesta: {n}",
  "dupes.look_in": "Ieškoti",
  "dupes.mark_tip": "Pažymėti perkėlimui į šiukšlinę",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} iš {total} · rastas {n} failas · perskaityta {size}",
   "other": "{phase} · {done} iš {total} · rasta {n} failų · perskaityta {size}"
  },
+ "dupes.same_file": "Tas pats failas kaip kopija, kuri lieka, tik kitu keliu: tai ne antra kopija.",
  "dupes.scan": "Skenuoti",
  "dupes.scan_again": "Skenuoti dar kartą",
  "dupes.scanned": {
@@ -5313,6 +5319,7 @@
  "sidebar.bin_tip": "Atveria šiukšlinę skydelyje; dešiniuoju spustelėjimu ją išvalysite",
  "bin.empty": "Tuščia",
  "bin.ask_restore": "Grąžinti {what} ({size}) ten, kur buvo? Anuliuoti to neatšauks.",
+ "bin.asked_gone": "{path}: šios šiukšlinės nebėra arba jos nebegalima naudoti; nieko joje neliesta.",
  "bin.ask_delete": "Galutinai ištrinti {what} ({size})? To negalima atšaukti.",
  "bin.ask_empty": "Išvalyti šiukšlinę: galutinai ištrinti {what} ({size})? To negalima atšaukti.",
  "bin.taken": "{what} vietą dabar užima kitas failas. Atkurti šalia laisvu pavadinimu, pvz., „pavadinimas (2)“?",
@@ -5347,6 +5354,7 @@
  "notice.bin_mac": "macOS: Coxswain išvardija šiukšlinę tik turėdama visą disko prieigą (Sistemos nustatymai → Privatumas ir sauga → Visa disko prieiga); be jos šiukšlinė atsiveria „Finder“. Iš Coxswain failų grąžinti negalima, tik galutinai ištrinti.",
  "notice.bin_flatpak": "„Flatpak“ aplinkoje Coxswain mato tik savo šiukšlinę, ne sistemos: tai, ką ten deda kitos programos ir Coxswain „Ištrinti“, ten nerodoma.",
  "notice.bin_shadowed": "Tikras aplankas @bin namų aplanke ({path}) užstoja šiukšlinę: Šiukšlinė vietoj jos atveria tą aplanką. Pervardykite arba perkelkite jį, kad vėl matytumėte šiukšlinę.",
+ "notice.bin_silent": "Diskas {path} laiku neatsakė (tinklo bendrinys, kurio serverio nebėra?): jo šiukšlinė nerodoma, iš jos neatkuriama ir ji neišvaloma, kol jis vėl atsakys.",
  "notice.bin_untrusted": "Šiukšlinė {path} nėra tik jūsų: kitas naudotojas galėjo ją sukurti arba gali ją pakeisti. Jos elementai nerodomi, negrąžinami ir neištuštinami. Patikrinkite, kam priklauso ji ir jos aplankai files ir info.",
  "notice.plugin_cache": "Sukompiliuotų papildinių negalima laikyti {path}: {why}. Kol tai nepataisyta, kiekvienas papildinys kompiliuojamas iš naujo kaskart paleidus „Coxswain“, o didelis neįkeliamas.",
  "hint.bin": "{key}: atkurkite tai, kas po žymekliu, galutinai ištrinkite arba išvalykite šiukšlinę",

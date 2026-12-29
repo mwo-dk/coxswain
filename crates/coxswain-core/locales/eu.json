@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "aukeratu karpeta bat…",
  "dupes.clear_marks": "Garbitu markak",
  "dupes.close": "Itxi (Esc)",
+ "dupes.confirm_check": "Bakoitza osorik irakurtzen da lehenik, eta geratzen den kopia batekin alderatzen da. Desberdina dena ez da ukitzen.",
  "dupes.confirm_ok": "Bota zakarrontzira",
  "dupes.confirm_text": {
   "one": "Kopia {n} ({size}) zakarrontzira bota? Bakoitzaren kopia bat gutxienez geratuko da.",
@@ -1023,6 +1024,7 @@
   "one": "kopia {n}",
   "other": "{n} kopia"
  },
+ "dupes.differs": "Ez da (jada) geratzen den kopiaren berdina.",
  "dupes.each": "{size} bakoitza",
  "dupes.each_files": {
   "one": "{size} bakoitza, fitxategi {n}",
@@ -1040,10 +1042,13 @@
   "one": "karpeta berdin {n}",
   "other": "{n} karpeta berdin"
  },
+ "dupes.in_bin": "Zakarrontzira bota da, baina geratzen den kopia ez da gero aldatu gabe aurkitu: leheneratu hau zakarrontzitik. {why}",
  "dupes.keep_newest": "Markatu guztiak, berriena izan ezik",
  "dupes.keep_oldest": "Markatu guztiak, zaharrena izan ezik",
  "dupes.keep_one": "Talde bakoitzak kopia bat gordetzen du gutxienez.",
  "dupes.keep_under": "Markatu guztiak, hemen dagoena izan ezik:",
+ "dupes.kept_unsure": "Geratzen den kopia, {path}: {why}",
+ "dupes.left": "Ukitu gabe utzita: {n}",
  "dupes.look_in": "Bilatu hemen",
  "dupes.mark_tip": "Markatu zakarrontzira botatzeko",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done}/{total} · fitxategi {n} aurkitua · irakurrita: {size}",
   "other": "{phase} · {done}/{total} · {n} fitxategi aurkitu · irakurrita: {size}"
  },
+ "dupes.same_file": "Geratzen den kopiaren fitxategi bera, beste bide batetik: ez da bigarren kopia bat.",
  "dupes.scan": "Eskaneatu",
  "dupes.scan_again": "Eskaneatu berriro",
  "dupes.scanned": {
@@ -5222,6 +5228,7 @@
  "sidebar.bin_tip": "Zakarrontzia panel batean irekitzen du; eskuineko klikak husten du",
  "bin.empty": "Hutsik",
  "bin.ask_restore": "{what} ({size}) zegoen lekura itzuli? Desegin-ek ez du hau atzera botatzen.",
+ "bin.asked_gone": "{path}: zakarrontzi hau ez dago jada edo ezin da jada erabili; ez da bertan ezer ukitu.",
  "bin.ask_delete": "{what} ({size}) betiko ezabatu? Ezin da desegin.",
  "bin.ask_empty": "Hustu zakarrontzia: {what} ({size}) betiko ezabatu? Ezin da desegin.",
  "bin.taken": "Beste fitxategi batek du orain {what}(r)en lekua. Ondoan leheneratu izen libre batekin, «izena (2)» bezala?",
@@ -5256,6 +5263,7 @@
  "notice.bin_mac": "macOS: Coxswainek diskorako sarbide osoarekin bakarrik zerrendatzen du zakarrontzia (Sistemaren ezarpenak → Pribatutasuna eta segurtasuna → Diskorako sarbide osoa); hori gabe, zakarrontzia Finderren irekitzen da. Coxswainetik ezin dira fitxategiak itzuli, betiko ezabatu bakarrik.",
  "notice.bin_flatpak": "Flatpak-ean, Coxswainek bere zakarrontzia bakarrik ikusten du, ez sistemarena: beste aplikazioek eta Coxswainen Ezabatu-k bertan jartzen dutena ez da agertzen.",
  "notice.bin_shadowed": "Etxeko karpetan @bin izeneko benetako karpeta bat dago ({path}) eta zakarrontzia ezkutatzen du: Zakarrontzia-k karpeta hori irekitzen du. Aldatu izena edo mugitu zakarrontzia berriro ikusteko.",
+ "notice.bin_silent": "{path} diskoak ez du garaiz erantzun (zerbitzaria desagertu zaion sareko partekatze bat?): bere zakarrontzia ez da erakusten, ez da hartatik leheneratzen eta ez da husten berriro erantzun arte.",
  "notice.bin_untrusted": "{path} zakarrontzia ez da zurea bakarrik: beste erabiltzaile batek sortu ahal izan du edo alda dezake. Bertako elementuak ez dira erakusten, ez leheneratzen eta ez husten. Egiaztatu norena den zakarrontzia eta bere files eta info karpetak.",
  "notice.plugin_cache": "Konpilatutako pluginak ezin dira {path} karpetan gorde: {why}. Konpondu arte, plugin bakoitza berriro konpilatzen da Coxswain abiarazten den bakoitzean, eta handi bat ez da kargatzen.",
  "hint.bin": "{key}: leheneratu kurtsorearen azpian dagoena, ezabatu betiko, edo hustu zakarrontzia",

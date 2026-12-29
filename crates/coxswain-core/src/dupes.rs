@@ -10,16 +10,23 @@
 //! Full hashes are kept in the search store by path, size and modification time, so a second
 //! scan of an old disk only reads what changed; the helper hashes the home folder's files ahead. Folders whose whole contents match (names and bytes) are
 //! reported as one folder group instead of one group per file inside.
+//!
+//! The copies marked in the result go to the bin through `bin`, which trusts nothing of the
+//! scan: each is read in full and compared with a copy that stays, right before it goes.
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use crate::pinned::{self, Kind, Said, Stat, Walk};
 use crate::store::Store;
+use crate::t;
+use crate::undo::{self, Bytes, Op, Ran};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
@@ -271,7 +278,7 @@ fn scan_with(store: Option<Store>, opts: &Options, p: &Progress) -> Report {
     let scanned_bytes = all.iter().map(|f| f.size).sum();
 
     // Hardlinks: keep one path per (device, inode).
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     all.retain(|f| f.id.is_none_or(|id| seen.insert(id)));
 
     let mut by_size: HashMap<u64, Vec<Found>> = HashMap::new();
@@ -283,8 +290,8 @@ fn scan_with(store: Option<Store>, opts: &Options, p: &Progress) -> Report {
     // The store's key is path, size and date in whole seconds: a file rewritten at its size with
     // its date kept still matches. So a stored hash never stands alone: a file that fits in
     // `HEAD` is always read in full, a larger one has both its ends read and compared first.
-    // shortcut: a change in the middle only, size and date kept, is not seen; read every
-    // candidate in full if that is ever met.
+    // A change in the middle only, size and date kept, is not seen here: `bin` reads both copies
+    // in full before one goes.
     let stored = |f: &Found| {
         (f.size > HEAD as u64)
             .then(|| store.as_ref()?.hash(&f.path, f.size, f.modified))
@@ -380,7 +387,7 @@ fn scan_with(store: Option<Store>, opts: &Options, p: &Progress) -> Report {
         vec![]
     };
     // Files inside duplicate folders are already covered by the folder group.
-    let covered: std::collections::HashSet<&Path> = folders.iter().flat_map(|g| g.paths.iter().map(PathBuf::as_path)).collect();
+    let covered: HashSet<&Path> = folders.iter().flat_map(|g| g.paths.iter().map(PathBuf::as_path)).collect();
     groups.retain(|g| !g.files.iter().all(|f| f.path.ancestors().any(|a| covered.contains(a))));
     groups.sort_by(|a, b| {
         b.wasted
@@ -477,7 +484,7 @@ fn folder_groups(opts: &Options, hash_of: &HashMap<PathBuf, (String, u64)>) -> V
         .map(|mut v| {
             // A folder holding nothing but one subfolder has that subfolder's contents: keep
             // the outer one.
-            let all: std::collections::HashSet<PathBuf> = v.iter().map(|x| x.0.clone()).collect();
+            let all: HashSet<PathBuf> = v.iter().map(|x| x.0.clone()).collect();
             v.retain(|x| !x.0.ancestors().skip(1).any(|q| all.contains(q)));
             v
         })
@@ -494,10 +501,213 @@ fn folder_groups(opts: &Options, hash_of: &HashMap<PathBuf, (String, u64)>) -> V
         })
         .collect();
     // Keep only the topmost: drop a group whose folders all sit inside another group's folders.
-    let all_paths: std::collections::HashSet<PathBuf> = groups.iter().flat_map(|g| g.paths.clone()).collect();
+    let all_paths: HashSet<PathBuf> = groups.iter().flat_map(|g| g.paths.clone()).collect();
     groups.retain(|g| !g.paths.iter().all(|p| p.ancestors().skip(1).any(|q| all_paths.contains(q))));
     groups.sort_by_key(|g| std::cmp::Reverse(g.wasted));
     groups
+}
+
+// ------------------------------------------------------------ marked copies, to the bin
+
+/// Move the `marked` copies of `groups` (each the paths of one group, folders or files) to the
+/// bin, each only once its whole contents were read and match a copy of its group that stays:
+/// one neither marked nor inside a marked folder. No stored hash counts. A folder is walked
+/// again, and one with a file more, less or changed, a link, or anything that cannot be read is
+/// no match. Item by item, and right before each move both copies are looked at once more. What
+/// does not match is left alone and is in `Ran::failed` with why. Given group by group, a copy
+/// that stays is read once for all of its group. Returns also what is gone from its place.
+///
+/// Each move is made only while another file or folder with the same contents is there, so
+/// whatever the groups and marks say, one copy always stays.
+pub fn bin(
+    groups: &[Vec<PathBuf>],
+    marked: &[PathBuf],
+    stop: &Arc<AtomicBool>,
+    bytes: &Arc<Bytes>,
+    at: impl FnMut(usize),
+) -> (Ran, Vec<PathBuf>) {
+    let marks: HashSet<&Path> = marked.iter().map(PathBuf::as_path).collect();
+    let group_of: HashMap<&Path, usize> = groups.iter().enumerate().flat_map(|(i, g)| g.iter().map(move |p| (p.as_path(), i))).collect();
+    let mut gone: HashSet<PathBuf> = HashSet::new();
+    // The copies that stay of the group at hand, read as they are needed.
+    let mut stays: (Option<usize>, Vec<(&Path, Option<Contents>)>) = (None, vec![]);
+    let ran = undo::run_each(Op::Trash, marked, stop, bytes, at, |rec, p| {
+        // It went with its folder.
+        if p.ancestors().skip(1).any(|a| gone.contains(a)) {
+            return Ok(());
+        }
+        let g = group_of.get(p).copied();
+        if g.is_none() || stays.0 != g {
+            let left = g.map_or(&[][..], |g| &groups[g]).iter().filter(|c| !c.ancestors().any(|a| marks.contains(a)));
+            stays = (g, left.map(|c| (c.as_path(), None)).collect());
+        }
+        let mut why = io::Error::other(t!("dupes.keep_one"));
+        if stays.1.is_empty() {
+            return Err(why);
+        }
+        let mut copy = Contents::of(p)?;
+        for (kept, was) in &mut stays.1 {
+            match matches(&mut copy, kept, was) {
+                Ok(()) => {
+                    let seen = was.as_ref().map_or(&[][..], |w| &w.seen);
+                    let kept_same = || (look(kept)? == seen).then_some(()).ok_or_else(pinned::changed);
+                    rec.trash(p, None, &|| {
+                        #[cfg(test)]
+                        pinned::meanwhile("ready");
+                        kept_same().map_err(|e| not_sure(kept, e))?;
+                        if look(p)? == copy.seen { Ok(()) } else { Err(pinned::changed()) }
+                    })?;
+                    #[cfg(test)]
+                    pinned::meanwhile("moved");
+                    gone.insert(p.to_path_buf());
+                    // The same file by another path (two mounts of one disk) went along with it,
+                    // whatever number it had there: back again. Not left half done for a Stop.
+                    let Err(e) = crate::stop::during(&Arc::default(), kept_same) else { return Ok(()) };
+                    let e = not_sure(kept, e);
+                    if rec.take_back() {
+                        gone.remove(p);
+                        return Err(e);
+                    }
+                    return Err(io::Error::other(t!("dupes.in_bin", "why" => e)));
+                }
+                Err(e) if crate::stop::is(&e) => return Err(e),
+                Err(e) => why = e,
+            }
+        }
+        Err(why)
+    });
+    (ran, gone.into_iter().collect())
+}
+
+/// `e` met at `kept`, the copy that stays.
+fn not_sure(kept: &Path, e: io::Error) -> io::Error {
+    if crate::stop::is(&e) { e } else { io::Error::other(t!("dupes.kept_unsure", "path" => kept.display(), "why" => e)) }
+}
+
+/// Whether `copy` has the contents of `kept`, whose own are in `was` when they were read before.
+fn matches(copy: &mut Contents, kept: &Path, was: &mut Option<Contents>) -> io::Result<()> {
+    let unsure = |e| not_sure(kept, e);
+    let now = look(kept).map_err(unsure)?;
+    if was.as_ref().is_none_or(|w| w.seen != now) {
+        *was = Some(Contents::new(now).map_err(unsure)?);
+    }
+    let kept = was.as_mut().expect("just set");
+    let differs = || io::Error::other(t!("dupes.differs"));
+    let shape = |c: &Contents| {
+        let mut sizes: Vec<u64> = c.files().map(|(_, s)| s.size).collect();
+        sizes.sort_unstable();
+        (c.seen[0].1.kind == Kind::Dir, sizes)
+    };
+    let (a, b) = (shape(copy), shape(kept));
+    if a.1.is_empty() || a != b {
+        return Err(differs());
+    }
+    // Hard links, or one file reached by two paths, are one copy.
+    let ids: HashSet<(u64, u128)> = kept.files().map(|(_, s)| (s.id.dev, s.id.ino)).collect();
+    if copy.files().any(|(_, s)| ids.contains(&(s.id.dev, s.id.ino))) {
+        return Err(io::Error::other(t!("dupes.same_file")));
+    }
+    crate::stop::expect([&*copy, &*kept].iter().filter(|c| c.sums.is_none()).flat_map(|c| c.files()).map(|(_, s)| s.size).sum());
+    let same = kept.sums().map_err(unsure)? == copy.sums()?;
+    crate::stop::expect(0);
+    if same { Ok(()) } else { Err(differs()) }
+}
+
+// For tests: the bytes `sum` read.
+#[cfg(test)]
+thread_local! {
+    static READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// An entry and what it was when looked at (when it was last read left out).
+type Seen = (PathBuf, Stat);
+
+/// A copy as it was looked at: the file itself, or the folder and all in it, and once read the
+/// hashes of its files, sorted: names and places do not count, as in the scan.
+struct Contents {
+    seen: Vec<Seen>,
+    sums: Option<Vec<[u8; 32]>>,
+}
+
+impl Contents {
+    fn of(path: &Path) -> io::Result<Contents> {
+        Contents::new(look(path)?)
+    }
+
+    fn new(seen: Vec<Seen>) -> io::Result<Contents> {
+        let c = Contents { seen, sums: None };
+        // Before a byte is read: reading it would download it.
+        if let Some((p, _)) = c.files().find(|(p, _)| crate::cloud::keep_out(p)) {
+            return Err(crate::cloud::not_here(p));
+        }
+        Ok(c)
+    }
+
+    fn files(&self) -> impl Iterator<Item = &Seen> {
+        self.seen.iter().filter(|(_, s)| s.kind != Kind::Dir)
+    }
+
+    fn sums(&mut self) -> io::Result<&[[u8; 32]]> {
+        if self.sums.is_none() {
+            let root = &self.seen[0].0;
+            let mut sums = self.files().map(|(p, s)| sum(p, s).map_err(|e| named(root, p, e))).collect::<io::Result<Vec<_>>>()?;
+            sums.sort_unstable();
+            self.sums = Some(sums);
+        }
+        Ok(self.sums.as_deref().unwrap_or_default())
+    }
+}
+
+/// `e`, naming `p` when it is not the copy `root` itself.
+fn named(root: &Path, p: &Path, e: io::Error) -> io::Error {
+    if p == root || crate::stop::is(&e) { e } else { io::Error::other(format!("{}: {e}", p.display())) }
+}
+
+/// The file `path`, read whole through a handle checked to be the one `s` saw.
+fn sum(path: &Path, s: &Stat) -> io::Result<[u8; 32]> {
+    let f = if s.kind == Kind::File {
+        pinned::place(path)?.open(s.id)?.0
+    } else {
+        // A cloud app's file that is on this disk (`look`).
+        let f = fs::File::open(path)?;
+        if pinned::stat_of(&f)?.id != s.id {
+            return Err(pinned::changed());
+        }
+        f
+    };
+    let mut h = blake3::Hasher::new();
+    h.update_reader(crate::stop::Reader(f))?;
+    #[cfg(test)]
+    READ.set(READ.get() + h.count());
+    Ok(*h.finalize().as_bytes())
+}
+
+/// `path` and, for a folder, all in it, as it is now. An error when anything in it is not a plain
+/// file or folder or cannot be looked at: it is not known what would go with it.
+fn look(path: &Path) -> io::Result<Vec<Seen>> {
+    let (mut seen, mut said, mut odd) = (vec![], Said::default(), None);
+    pinned::walk(&[path.to_path_buf()], &Walk { recursive: true, ..Walk::default() }, &crate::stop::flag(), &mut said, |n| {
+        let why = match n.stat.kind {
+            // Other apps' data on a Mac, and `.zfs`: the scan does not go in either.
+            Kind::Dir if crate::fs::protected(&n.path) => t!("pinned.no_open"),
+            Kind::File | Kind::Dir => String::new(),
+            // On Windows a cloud app's file is a reparse point too, though no link.
+            Kind::Link if cfg!(windows) && fs::symlink_metadata(&n.path).is_ok_and(|m| m.is_file()) => String::new(),
+            Kind::Link => t!("pinned.link"),
+            Kind::Other => t!("pinned.special"),
+        };
+        if !why.is_empty() {
+            odd = Some((n.path.clone(), why));
+            return false;
+        }
+        seen.push((n.path.clone(), Stat { accessed: (0, 0), ..n.stat }));
+        true
+    });
+    crate::stop::check()?;
+    match odd.or_else(|| said.lines.into_iter().next()) {
+        Some((p, why)) => Err(named(path, &p, io::Error::other(why))),
+        None => Ok(seen),
+    }
 }
 
 #[cfg(test)]
@@ -686,5 +896,249 @@ mod tests {
         assert!(!settled(now));
         assert!(!settled(now + 5), "a date in the future");
         assert!(settled(now - 2));
+    }
+
+    /// A run of `bin` on copies in a folder of its own.
+    struct Run {
+        d: crate::fs::Scratch,
+        stop: Arc<AtomicBool>,
+    }
+
+    impl Run {
+        fn new(name: &str) -> Run {
+            Run { d: crate::fs::Scratch::named(name), stop: Arc::default() }
+        }
+
+        fn write(&self, rel: &str, bytes: &[u8]) -> PathBuf {
+            let p = self.d.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, bytes).unwrap();
+            p
+        }
+
+        fn bin(&self, groups: &[Vec<PathBuf>], marked: &[PathBuf], at: impl FnMut(usize)) -> (Ran, Vec<PathBuf>, u64) {
+            READ.set(0);
+            let (ran, mut gone) = bin(groups, marked, &self.stop, &Arc::default(), at);
+            gone.sort();
+            (ran, gone, READ.get())
+        }
+    }
+
+    fn why(ran: &Ran) -> Vec<String> {
+        ran.failed.iter().map(|(_, e)| e.to_string()).collect()
+    }
+
+    /// Whether this machine's bin may be used by a test: the test home's own on the
+    /// freedesktop.org systems, the machine's Recycle Bin only in CI, Finder never.
+    fn may_bin(p: &Path) -> bool {
+        !cfg!(any(target_os = "macos", target_os = "ios"))
+            && (!cfg!(windows) || std::env::var_os("CI").is_some())
+            && crate::fs::trash_takes(&[p.to_path_buf()])
+    }
+
+    /// `bytes` with the one in its middle changed, size and date kept.
+    fn change_middle(p: &Path) {
+        let date = fs::metadata(p).unwrap().modified().unwrap();
+        let mut b = fs::read(p).unwrap();
+        let mid = b.len() / 2;
+        b[mid] ^= 1;
+        fs::write(p, b).unwrap();
+        fs::File::options().write(true).open(p).unwrap().set_modified(date).unwrap();
+    }
+
+    #[test]
+    fn bin_reads_the_kept_copy_once_and_undo_brings_all_back() {
+        let r = Run::new("dupes-bin-once");
+        let big = vec![7u8; 5 * HEAD];
+        let g: Vec<PathBuf> = ["keep", "b", "c", "d"].iter().map(|n| r.write(n, &big)).collect();
+        if !may_bin(&g[0]) {
+            return;
+        }
+        let (ran, gone, read) = r.bin(&[g.clone()], &g[1..], |_| {});
+        assert!(ran.failed.is_empty() && ran.stopped.is_none(), "{:?}", ran.failed);
+        assert_eq!(gone, g[1..]);
+        assert!(g[0].exists() && g[1..].iter().all(|p| !p.exists()));
+        assert_eq!(read, 4 * big.len() as u64, "each copy read once");
+        assert_eq!(ran.rec.undo(|_| {}).done, 3);
+        assert!(g.iter().all(|p| fs::read(p).unwrap() == big));
+    }
+
+    #[test]
+    fn bin_leaves_a_copy_changed_in_the_middle_with_size_and_date_kept() {
+        let r = Run::new("dupes-bin-middle");
+        let big = vec![7u8; 5 * HEAD];
+        let g: Vec<PathBuf> = ["keep", "b"].iter().map(|n| r.write(n, &big)).collect();
+        change_middle(&g[1]);
+        let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
+        assert_eq!(why(&ran), [t!("dupes.differs")]);
+        assert!(gone.is_empty() && g[1].exists() && ran.rec.is_empty());
+        // The kept one changed instead: the same.
+        fs::write(&g[1], &big).unwrap();
+        change_middle(&g[0]);
+        let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
+        assert_eq!(why(&ran), [t!("dupes.differs")]);
+        assert!(gone.is_empty() && g[1].exists());
+    }
+
+    #[test]
+    fn bin_needs_a_kept_copy_that_is_there_and_another_file() {
+        let r = Run::new("dupes-bin-kept");
+        let g: Vec<PathBuf> = ["keep", "b", "c"].iter().map(|n| r.write(n, b"the same")).collect();
+        // Every copy marked, by itself or with its folder; a path of no group.
+        let inside = vec![r.write("dir/x", b"the same"), g[1].clone()];
+        for (groups, marked) in [
+            (vec![g.clone()], g.clone()),
+            (vec![inside.clone()], vec![r.d.join("dir"), inside[1].clone()]),
+            (vec![], vec![g[0].clone()]),
+        ] {
+            let (ran, gone, _) = r.bin(&groups, &marked, |_| {});
+            assert!(why(&ran).iter().all(|w| *w == t!("dupes.keep_one")), "{:?}", ran.failed);
+            assert!(gone.is_empty() && marked.iter().all(|p| p.exists()) && ran.failed.len() == marked.len());
+        }
+        // Vanished.
+        fs::remove_file(&g[0]).unwrap();
+        let (ran, gone, _) = r.bin(&[g[..2].to_vec()], &g[1..2], |_| {});
+        assert!(gone.is_empty() && g[1].exists() && why(&ran)[0].contains(&g[0].display().to_string()), "{:?}", ran.failed);
+        // A hard link, and the same file through a link to its folder.
+        #[cfg(unix)]
+        {
+            fs::hard_link(&g[1], &g[0]).unwrap();
+            fs::create_dir(r.d.join("real")).unwrap();
+            let one = r.write("real/one", b"the same");
+            std::os::unix::fs::symlink(r.d.join("real"), r.d.join("alias")).unwrap();
+            for pair in [vec![g[0].clone(), g[1].clone()], vec![r.d.join("alias/one"), one]] {
+                let (ran, gone, _) = r.bin(&[pair.clone()], &pair[1..], |_| {});
+                assert_eq!(why(&ran), [t!("dupes.same_file")]);
+                assert!(gone.is_empty() && pair[1].exists());
+            }
+        }
+    }
+
+    /// The next kept copy is asked when the first does not match any more.
+    #[test]
+    fn bin_takes_another_kept_copy_when_the_first_changed() {
+        let r = Run::new("dupes-bin-next");
+        let g: Vec<PathBuf> = ["a", "b", "c"].iter().map(|n| r.write(n, b"the same")).collect();
+        if !may_bin(&g[0]) {
+            return;
+        }
+        fs::write(&g[0], b"another!").unwrap();
+        let (ran, gone, _) = r.bin(&[g.clone()], &g[2..], |_| {});
+        assert!(ran.failed.is_empty() && gone == g[2..], "{:?}", ran.failed);
+    }
+
+    /// What another program does after the comparison and before the move (`ready`), and between
+    /// that last look and the end of the move (`moved`).
+    #[test]
+    fn bin_leaves_what_was_swapped_after_the_check() {
+        let r = Run::new("dupes-bin-swap");
+        let g: Vec<PathBuf> = ["keep", "b"].iter().map(|n| r.write(n, b"the same")).collect();
+        if !may_bin(&g[0]) {
+            return;
+        }
+        // Another file under the marked name.
+        let (new, b) = (r.write("new", b"precious"), g[1].clone());
+        pinned::MEANWHILE.set(Some(("ready", Box::new(move || fs::rename(&new, &b).unwrap()))));
+        let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
+        assert_eq!(why(&ran), [pinned::changed().to_string()]);
+        assert!(gone.is_empty());
+        assert_eq!(fs::read(&g[1]).unwrap(), b"precious");
+        // The kept one gone.
+        for step in ["ready", "moved"] {
+            r.write("keep", b"the same");
+            r.write("b", b"the same");
+            let keep = g[0].clone();
+            pinned::MEANWHILE.set(Some((step, Box::new(move || fs::remove_file(&keep).unwrap()))));
+            let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
+            assert!(ran.failed.len() == 1 && gone.is_empty() && ran.rec.is_empty(), "{step}: {:?}", ran.failed);
+            assert_eq!(fs::read(&g[1]).unwrap(), b"the same", "{step}: there, or back");
+        }
+    }
+
+    #[test]
+    fn bin_walks_marked_and_kept_folders_again() {
+        let r = Run::new("dupes-bin-folder");
+        for d in ["keep", "copy"] {
+            r.write(&format!("{d}/one"), &vec![1; 3 * HEAD]);
+        }
+        r.write("keep/sub/two", b"two");
+        r.write("copy/renamed", b"two");
+        let g = vec![r.d.join("keep"), r.d.join("copy")];
+        let refused = |what: &str| {
+            let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
+            assert!(ran.failed.len() == 1 && gone.is_empty() && g[1].join("one").exists(), "{what}: {:?}", ran.failed);
+        };
+        for (d, rel) in [("copy", "new"), ("copy", ".hidden"), ("copy", "sub/empty"), ("keep", "new")] {
+            let p = r.write(&format!("{d}/{rel}"), if rel.contains("empty") { b"" } else { b"since the scan" });
+            refused(rel);
+            fs::remove_file(p).unwrap();
+        }
+        change_middle(&g[1].join("one"));
+        refused("changed in the middle");
+        change_middle(&g[1].join("one"));
+        fs::rename(g[0].join("sub/two"), r.d.join("aside")).unwrap();
+        refused("missing in the kept one");
+        fs::rename(r.d.join("aside"), g[0].join("sub/two")).unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("one", g[1].join("link")).unwrap();
+            refused("a link");
+            fs::remove_file(g[1].join("link")).unwrap();
+            // SAFETY: getuid cannot fail. Root reads everything.
+            if unsafe { libc::getuid() } != 0 {
+                use std::os::unix::fs::PermissionsExt;
+                let sub = g[1].join("closed");
+                fs::create_dir(&sub).unwrap();
+                fs::set_permissions(&sub, fs::Permissions::from_mode(0o0)).unwrap();
+                refused("a folder that cannot be read");
+                fs::set_permissions(&sub, fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            // A file in both by a hard link is one copy.
+            fs::remove_file(g[1].join("one")).unwrap();
+            fs::hard_link(g[0].join("one"), g[1].join("one")).unwrap();
+            refused("a hard link");
+            fs::remove_file(g[1].join("one")).unwrap();
+            fs::copy(g[0].join("one"), g[1].join("one")).unwrap();
+        }
+        if !may_bin(&g[0]) {
+            return;
+        }
+        // As it was: it goes, and what is marked inside it with it.
+        let marked = [g[1].clone(), g[1].join("one")];
+        let files = vec![g[0].join("one"), g[1].join("one")];
+        let (ran, gone, _) = r.bin(&[g.clone(), files], &marked, |_| {});
+        assert!(ran.failed.is_empty() && gone == g[1..] && !g[1].exists(), "{:?}", ran.failed);
+        assert_eq!(ran.rec.undo(|_| {}).done, 1);
+        assert_eq!(fs::read(g[1].join("renamed")).unwrap(), b"two");
+    }
+
+    #[test]
+    fn bin_stopped_half_way_keeps_the_rest() {
+        let r = Run::new("dupes-bin-stop");
+        let g: Vec<PathBuf> = ["keep", "b", "c", "d"].iter().map(|n| r.write(n, b"the same")).collect();
+        if !may_bin(&g[0]) {
+            return;
+        }
+        // Pressed as the second is taken up: it is not read, let alone moved.
+        let stop = r.stop.clone();
+        let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |i| {
+            if i == 1 {
+                stop.store(true, Ordering::Relaxed);
+            }
+        });
+        assert_eq!(ran.stopped, Some(undo::stopped_line(Op::Trash, 1, 3)));
+        assert!(ran.failed.is_empty() && gone == g[1..2] && g[2].exists() && g[3].exists(), "{:?}", ran.failed);
+        assert_eq!(ran.rec.undo(|_| {}).done, 1);
+    }
+
+    /// A copy only in the cloud is never read to compare it.
+    #[test]
+    fn bin_leaves_a_copy_only_in_the_cloud() {
+        let r = Run::new("dupes-bin-cloud");
+        let g: Vec<PathBuf> = ["keep", "b"].iter().map(|n| r.write(n, b"the same")).collect();
+        crate::cloud::pretend(&g[0], true);
+        let (ran, gone, read) = r.bin(&[g.clone()], &g[1..], |_| {});
+        crate::cloud::pretend(&g[0], false);
+        assert!(ran.failed.len() == 1 && gone.is_empty() && read == 0, "{:?}", ran.failed);
     }
 }

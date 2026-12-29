@@ -1553,7 +1553,7 @@ impl UserCommand {
     /// starts with `-` comes as `./-name`, so a program does not take it for an option. On
     /// Windows `%d` is `.`, the folder the command runs in: cmd.exe would expand a `%` in it.
     /// On Unix every name goes in as a variable the line sets (`Line::var`), never as text of
-    /// the command; an entry that may still give a name to a program that reads it as code
+    /// the command. An entry that may still give a name to a program that reads it as code
     /// (`menu_rule::at_once`) comes back with `ask` set, to be confirmed first (#1871).
     /// A command that uses `%f` or `%s` with no file to put there (the cursor on `..`, an
     /// empty panel, nothing marked) is refused with the message to show: `rm -rf %d/%f` would
@@ -1580,12 +1580,17 @@ impl UserCommand {
             if let Some(i) = at {
                 return Err(crate::t!("usermenu.unfollowed", "placeholder" => self.command[i..i + 2].to_string()));
             }
-            // A name that is not UTF-8 would be passed on and shown with `�` in it: another name.
-            if file.into_iter().chain(selected.iter().map(PathBuf::as_path)).chain([dir]).any(|p| p.to_str().is_none()) {
-                return Err(crate::t!("usermenu.bad_name"));
-            }
         }
-        let mut line = crate::tools::Line { ask: !cfg!(windows) && !crate::menu_rule::at_once(&self.command), ..Default::default() };
+        // A name that is not UTF-8 (on Windows, not UTF-16) would be passed on and shown with
+        // `�` in it: another name. (There `%d` is `.`, whatever the folder's name.)
+        if file.into_iter().chain(selected.iter().map(PathBuf::as_path)).chain((!cfg!(windows)).then_some(dir)).any(|p| p.to_str().is_none()) {
+            return Err(crate::t!("usermenu.bad_name"));
+        }
+        let mut line = crate::tools::Line { ask: !crate::menu_rule::at_once(&self.command), ..Default::default() };
+        #[cfg(windows)]
+        {
+            line.ask |= file.into_iter().chain(selected.iter().map(PathBuf::as_path)).any(|p| crate::menu_rule::narrows(&p.to_string_lossy()));
+        }
         // Asked first: a name could be run as a program, so none is taken from PATH.
         let runs = line.ask;
         // The name as a word of its own (`vim %f`), and inside one (`small_%f`).
@@ -1617,7 +1622,7 @@ impl UserCommand {
         // be read on its own, so it keeps `./` there.
         let inside = |i: usize| {
             let head = &self.command[..i];
-            let word: String = head[head.rfind(|c: char| c.is_whitespace() || ";|&<>()".contains(c)).map_or(0, |k| k + 1)..].chars().filter(|c| !matches!(c, '"' | '\'')).collect();
+            let word: String = head.rsplit(|c: char| c.is_whitespace() || ";|&<>()".contains(c)).next().unwrap_or(head).chars().filter(|c| !matches!(c, '"' | '\'')).collect();
             !word.is_empty() && !word.starts_with(['-', '+']) && !word.contains(['=', ':'])
         };
         let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(&dir.to_string_lossy()) };
@@ -3108,6 +3113,8 @@ mod tests {
         // `.` and `source` look on PATH for a name without a `/` (#1871).
         assert_eq!(made(". %f", "x").unwrap().shown(), format!(". .{sep}x"));
         assert_eq!(made("source %f", "x").unwrap().shown(), format!("source .{sep}x"));
+        // A no-break space before the placeholder, as pasted from a page.
+        assert!(made("vim\u{a0}%f", "x").is_ok());
         // A plain name is a variable too: a `2` next to `>` is no file descriptor.
         assert!(made("sort %f>out", "2").unwrap().cmd.contains("\"${COXSWAIN_0}\">out"));
         assert_eq!(made("vim %f", "(x").unwrap().shown(), format!("vim './(x'"));
@@ -3399,6 +3406,32 @@ mod tests {
             assert_eq!(String::from_utf8_lossy(&out.stdout), format!("{name}\n"), "{name}");
         }
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// On Windows an entry that gives a name to PowerShell's `-Command` asks, with the names as
+    /// they run; one with a name that is not UTF-16 does not run (#1938).
+    #[cfg(windows)]
+    #[test]
+    fn config_user_command_asks_on_windows() {
+        use std::os::windows::ffi::OsStringExt;
+        let dir = std::env::temp_dir();
+        let made = |command: &str, name: &std::path::Path| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None }.expand(&dir, Some(&dir.join(name)), &[]);
+        let line = made("powershell -Command Get-Item %f", "a;calc".as_ref()).unwrap();
+        assert!(line.ask);
+        assert_eq!(crate::menu_rule::shown(&line), "powershell -Command Get-Item \".\\a;calc\"");
+        assert!(!made("certutil -hashfile %f SHA256", "a b".as_ref()).unwrap().ask);
+        // cmd.exe would read `a,b` as two names, and `2` before a `>` as a descriptor.
+        assert_eq!(made("type %f", "a,b".as_ref()).unwrap().cmd, "type \"%COXSWAIN_0%\"");
+        assert_eq!(made("type %f>x", "2".as_ref()).unwrap().cmd, "type \"%COXSWAIN_0%\">x");
+        assert_eq!(made("type %f", "ab.txt".as_ref()).unwrap().cmd, "type ab.txt");
+        // `＂` may reach a program without Unicode arguments as `"` (on the Western code page it does).
+        // SAFETY: takes nothing, returns a number.
+        if unsafe { windows_sys::Win32::Globalization::GetACP() } == 1252 {
+            assert!(made("tar czf x.tgz %s", "a＂ ＂--use-compress-program=calc".as_ref()).unwrap().ask);
+            assert!(!made("tar czf x.tgz %s", "æ b".as_ref()).unwrap().ask);
+        }
+        let bad = std::ffi::OsString::from_wide(&[0x61, 0xd800]);
+        assert_eq!(made("vim %f", bad.as_ref()).unwrap_err(), crate::t!("usermenu.bad_name"));
     }
 
     /// cmd.exe gets the line as it is (Rust would write `"` as `\"`), and a `%PATH%` in a

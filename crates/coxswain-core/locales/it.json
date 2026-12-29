@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "scegli una cartella…",
  "dupes.clear_marks": "Rimuovi contrassegni",
  "dupes.close": "Chiudi (Esc)",
+ "dupes.confirm_check": "Ogni copia viene prima letta per intero e confrontata con una che resta. Quella che è diversa non viene toccata.",
  "dupes.confirm_ok": "Sposta nel cestino",
  "dupes.confirm_text": {
   "many": "Spostare {n} copie ({size}) nel cestino? Resta almeno una copia di ciascun file.",
@@ -1053,6 +1054,7 @@
   "one": "{n} copia",
   "other": "{n} copie"
  },
+ "dupes.differs": "Non è (o non è più) uguale alla copia che resta.",
  "dupes.each": "{size} ciascuno",
  "dupes.each_files": {
   "many": "{size} ciascuno, {n} file",
@@ -1073,10 +1075,13 @@
   "one": "{n} cartella identica",
   "other": "{n} cartelle identiche"
  },
+ "dupes.in_bin": "Spostata nel cestino, ma poi la copia che resta non è stata trovata invariata: ripristina questa dal cestino. {why}",
  "dupes.keep_newest": "Contrassegna tutti tranne il più recente",
  "dupes.keep_oldest": "Contrassegna tutti tranne il più vecchio",
  "dupes.keep_one": "Ogni gruppo conserva almeno una copia.",
  "dupes.keep_under": "Contrassegna tutti tranne quello in",
+ "dupes.kept_unsure": "La copia che resta, {path}: {why}",
+ "dupes.left": "Non toccate: {n}",
  "dupes.look_in": "Cerca in",
  "dupes.mark_tip": "Contrassegna per spostare nel cestino",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} di {total} · {n} file trovato · {size} letti",
   "other": "{phase} · {done} di {total} · {n} file trovati · {size} letti"
  },
+ "dupes.same_file": "Lo stesso file della copia che resta, per un altro percorso: non è una seconda copia.",
  "dupes.scan": "Analizza",
  "dupes.scan_again": "Analizza di nuovo",
  "dupes.scanned": {
@@ -5313,6 +5319,7 @@
  "sidebar.bin_tip": "Apre il cestino in un pannello; clic destro per svuotarlo",
  "bin.empty": "Vuoto",
  "bin.ask_restore": "Rimettere {what} ({size}) dov’era? Annulla non lo riporta indietro.",
+ "bin.asked_gone": "{path}: questo cestino non c'è più o non è più utilizzabile; nulla al suo interno è stato toccato.",
  "bin.ask_delete": "Eliminare {what} ({size}) definitivamente? Non si può annullare.",
  "bin.ask_empty": "Svuota il cestino: eliminare {what} ({size}) definitivamente? Non si può annullare.",
  "bin.taken": "Al posto di {what} ora c’è un altro file. Ripristinarlo accanto con un nome libero come «nome (2)»?",
@@ -5347,6 +5354,7 @@
  "notice.bin_mac": "macOS: Coxswain elenca il cestino solo con l’accesso completo al disco (Impostazioni di Sistema → Privacy e sicurezza → Accesso completo al disco); senza, il cestino si apre nel Finder. Da Coxswain i file non si possono rimettere, solo eliminare definitivamente.",
  "notice.bin_flatpak": "Nel Flatpak Coxswain vede solo il proprio cestino, non quello del sistema: ciò che altre app ed Elimina di Coxswain vi mettono non è elencato.",
  "notice.bin_shadowed": "Una vera cartella chiamata @bin nella cartella home ({path}) nasconde il cestino: Cestino apre invece quella cartella. Rinominala o spostala per rivedere il cestino.",
+ "notice.bin_silent": "Il disco {path} non ha risposto in tempo (una condivisione di rete il cui server non c'è più?): il suo cestino non viene mostrato, ripristinato né svuotato finché non risponde di nuovo.",
  "notice.bin_untrusted": "Il cestino {path} non è solo tuo: un altro utente può averlo creato o può modificarlo. I suoi elementi non vengono mostrati, ripristinati né svuotati. Controlla chi possiede il cestino e le sue cartelle files e info.",
  "notice.plugin_cache": "I plugin compilati non possono essere conservati in {path}: {why}. Finché non viene corretto, ogni plugin viene ricompilato a ogni avvio di Coxswain, e uno grande non si carica.",
  "hint.bin": "{key}: ripristina ciò che è sotto il cursore, eliminalo definitivamente o svuota il cestino",

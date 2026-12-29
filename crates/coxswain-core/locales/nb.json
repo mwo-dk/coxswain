@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "velg en mappe…",
  "dupes.clear_marks": "Fjern merking",
  "dupes.close": "Lukk (Esc)",
+ "dupes.confirm_check": "Hver kopi leses først helt gjennom og sammenlignes med en kopi som blir. En som er annerledes, røres ikke.",
  "dupes.confirm_ok": "Flytt til papirkurven",
  "dupes.confirm_text": {
   "one": "Flytte {n} kopi ({size}) til papirkurven? Minst én kopi av hver blir igjen.",
@@ -1023,6 +1024,7 @@
   "one": "{n} kopi",
   "other": "{n} kopier"
  },
+ "dupes.differs": "Ikke (lenger) lik kopien som blir.",
  "dupes.each": "{size} hver",
  "dupes.each_files": {
   "one": "{size} hver, {n} fil",
@@ -1040,10 +1042,13 @@
   "one": "{n} identisk mappe",
   "other": "{n} identiske mapper"
  },
+ "dupes.in_bin": "Flyttet til papirkurven, men kopien som blir, ble etterpå ikke funnet uendret: legg denne tilbake fra papirkurven. {why}",
  "dupes.keep_newest": "Merk alle unntatt den nyeste",
  "dupes.keep_oldest": "Merk alle unntatt den eldste",
  "dupes.keep_one": "Hver gruppe beholder minst én kopi.",
  "dupes.keep_under": "Merk alle unntatt den under",
+ "dupes.kept_unsure": "Kopien som blir, {path}: {why}",
+ "dupes.left": "Ikke rørt: {n}",
  "dupes.look_in": "Søk i",
  "dupes.mark_tip": "Merk for å flytte til papirkurven",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done} av {total} · {n} fil funnet · {size} lest",
   "other": "{phase} · {done} av {total} · {n} filer funnet · {size} lest"
  },
+ "dupes.same_file": "Den samme fila som kopien som blir, nådd via en annen bane: ikke en ekstra kopi.",
  "dupes.scan": "Skann",
  "dupes.scan_again": "Skann på nytt",
  "dupes.scanned": {
@@ -5222,6 +5228,7 @@
  "sidebar.bin_tip": "Åpner papirkurven som panel; høyreklikk for å tømme den",
  "bin.empty": "Tom",
  "bin.ask_restore": "Legge {what} ({size}) tilbake der det var? Angre tar ikke dette tilbake.",
+ "bin.asked_gone": "{path}: denne papirkurven er ikke lenger der eller kan ikke lenger brukes; ingenting i den ble rørt.",
  "bin.ask_delete": "Slette {what} ({size}) for godt? Dette kan ikke angres.",
  "bin.ask_empty": "Tøm papirkurven: slette {what} ({size}) for godt? Dette kan ikke angres.",
  "bin.taken": "En annen fil har nå plassen til {what}. Gjenopprette den ved siden av under et ledig navn som «navn (2)»?",
@@ -5256,6 +5263,7 @@
  "notice.bin_mac": "macOS: Coxswain viser papirkurven bare med full disktilgang (Systeminnstillinger → Personvern og sikkerhet → Full disktilgang); uten den åpnes papirkurven i Finder. Filer kan ikke legges tilbake fra Coxswain, bare slettes for godt.",
  "notice.bin_flatpak": "I Flatpak ser Coxswain bare sin egen papirkurv, ikke systemets: det andre apper og Coxswains Slett legger i papirkurven, vises ikke der.",
  "notice.bin_shadowed": "En ekte mappe som heter @bin i hjemmemappen din ({path}) skjuler papirkurven: Papirkurv åpner den mappen i stedet. Gi den nytt navn eller flytt den for å se papirkurven igjen.",
+ "notice.bin_silent": "Disken {path} svarte ikke i tide (en nettverksressurs der serveren er borte?): papirkurven der vises ikke, gjenopprettes ikke fra og tømmes ikke før den svarer igjen.",
  "notice.bin_untrusted": "Papirkurven {path} er ikke bare din: en annen bruker kan ha laget den eller kan endre den. Elementene i den vises ikke, legges ikke tilbake og tømmes ikke. Sjekk hvem som eier den og mappene files og info.",
  "notice.plugin_cache": "Kompilerte tillegg kan ikke lagres i {path}: {why}. Til det er rettet, kompileres hvert tillegg på nytt hver gang Coxswain starter, og et stort lastes ikke.",
  "hint.bin": "{key}: gjenopprett det under markøren, slett det for godt, eller tøm papirkurven",

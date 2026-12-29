@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "valitse kansio…",
  "dupes.clear_marks": "Poista merkinnät",
  "dupes.close": "Sulje (Esc)",
+ "dupes.confirm_check": "Jokainen luetaan ensin kokonaan ja sitä verrataan kopioon, joka jää. Poikkeava jätetään ennalleen.",
  "dupes.confirm_ok": "Siirrä roskakoriin",
  "dupes.confirm_text": {
   "one": "Siirretäänkö {n} kopio ({size}) roskakoriin? Jokaisesta jää vähintään yksi kopio.",
@@ -1023,6 +1024,7 @@
   "one": "{n} kopio",
   "other": "{n} kopiota"
  },
+ "dupes.differs": "Ei (enää) sama kuin kopio, joka jää.",
  "dupes.each": "{size} kukin",
  "dupes.each_files": {
   "one": "{size} kukin, {n} tiedosto",
@@ -1040,10 +1042,13 @@
   "one": "{n} identtinen kansio",
   "other": "{n} identtistä kansiota"
  },
+ "dupes.in_bin": "Siirretty roskakoriin, mutta jäävää kopiota ei sen jälkeen löytynyt muuttumattomana: palauta tämä roskakorista. {why}",
  "dupes.keep_newest": "Merkitse kaikki paitsi uusin",
  "dupes.keep_oldest": "Merkitse kaikki paitsi vanhin",
  "dupes.keep_one": "Jokaiseen ryhmään jää vähintään yksi kopio.",
  "dupes.keep_under": "Merkitse kaikki paitsi kansiossa oleva",
+ "dupes.kept_unsure": "Kopio, joka jää, {path}: {why}",
+ "dupes.left": "Jätetty ennalleen: {n}",
  "dupes.look_in": "Hae kohteesta",
  "dupes.mark_tip": "Merkitse siirrettäväksi roskakoriin",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done}/{total} · {n} tiedosto löydetty · luettu {size}",
   "other": "{phase} · {done}/{total} · {n} tiedostoa löydetty · luettu {size}"
  },
+ "dupes.same_file": "Sama tiedosto kuin kopio, joka jää, toista polkua pitkin: ei toinen kopio.",
  "dupes.scan": "Hae",
  "dupes.scan_again": "Hae uudelleen",
  "dupes.scanned": {
@@ -5222,6 +5228,7 @@
  "sidebar.bin_tip": "Avaa roskakorin paneeliksi; tyhjennä oikealla napsautuksella",
  "bin.empty": "Tyhjä",
  "bin.ask_restore": "Palautetaanko {what} ({size}) paikalleen? Kumoa ei peru tätä.",
+ "bin.asked_gone": "{path}: tätä roskakoria ei enää ole tai sitä ei voi enää käyttää; mihinkään siinä ei koskettu.",
  "bin.ask_delete": "Poistetaanko {what} ({size}) pysyvästi? Tätä ei voi kumota.",
  "bin.ask_empty": "Tyhjennä roskakori: poistetaanko {what} ({size}) pysyvästi? Tätä ei voi kumota.",
  "bin.taken": "Kohteen {what} paikalla on nyt toinen tiedosto. Palautetaanko se viereen vapaalla nimellä, kuten ”nimi (2)”?",
@@ -5256,6 +5263,7 @@
  "notice.bin_mac": "macOS: Coxswain näyttää roskakorin vain täydellä levyn käyttöoikeudella (Järjestelmäasetukset → Tietosuoja ja turvallisuus → Täysi levyn käyttöoikeus); ilman sitä roskakori avautuu Finderissa. Tiedostoja ei voi palauttaa Coxswainista, vain poistaa pysyvästi.",
  "notice.bin_flatpak": "Flatpakissa Coxswain näkee vain oman roskakorinsa, ei järjestelmän: mitä muut sovellukset ja Coxswainin Poista vievät roskakoriin, ei näy siinä.",
  "notice.bin_shadowed": "Kotikansiossasi oleva oikea kansio nimeltä @bin ({path}) peittää roskakorin: Roskakori avaa sen sijaan tämän kansion. Nimeä se uudelleen tai siirrä se, niin roskakori näkyy taas.",
+ "notice.bin_silent": "Levy {path} ei vastannut ajoissa (verkkojako, jonka palvelin on poissa?): sen roskakoria ei näytetä, siitä ei palauteta eikä sitä tyhjennetä ennen kuin se vastaa taas.",
  "notice.bin_untrusted": "Roskakori {path} ei ole vain sinun: toinen käyttäjä on voinut tehdä sen tai voi muuttaa sitä. Sen kohteita ei näytetä, palauteta eikä tyhjennetä. Tarkista, kuka omistaa sen ja sen kansiot files ja info.",
  "notice.plugin_cache": "Käännettyjä liitännäisiä ei voi säilyttää kansiossa {path}: {why}. Kunnes se korjataan, jokainen liitännäinen käännetään uudelleen aina, kun Coxswain käynnistyy, eikä suuri lataudu.",
  "hint.bin": "{key}: palauta kohdistimen kohde, poista se pysyvästi tai tyhjennä roskakori",

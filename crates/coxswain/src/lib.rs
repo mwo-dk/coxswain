@@ -587,8 +587,9 @@ pub enum Dialog {
     /// open it there (`archive::beside`).
     Beside { title: String, text: String, beside: Box<coxswain_core::archive::Beside> },
     /// Restore, delete for good or empty the bin: `paths` (none to empty it), asked first;
-    /// `free_name`: a restore whose place is taken comes back beside it.
-    Bin { title: String, text: String, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool },
+    /// `free_name`: a restore whose place is taken comes back beside it; `asked`: the bins the
+    /// question counted, the only ones it acts on.
+    Bin { title: String, text: String, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked },
     /// Switch to the branch `entry` of the list of branches `dir`.
     Switch { title: String, text: String, dir: PathBuf, entry: String },
     /// Run the F2 entry `line` in `dir`, which may give a file's name to a program that reads
@@ -4754,19 +4755,19 @@ impl App {
         if op != Op::Empty && paths.is_empty() {
             return;
         }
-        let Some(text) = coxswain_core::bin::question(op, &paths) else { return self.status = Some(t!("bin.empty")) };
+        let Some((text, asked)) = coxswain_core::bin::question(op, &paths) else { return self.status = Some(t!("bin.empty")) };
         let title = Action::from_bin(op).label();
-        self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name: false });
+        self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name: false, asked });
     }
 
     // ponytail: on the UI thread; a bin of many gigabytes deletes for seconds. On a job thread if
     // that is felt.
-    fn bin_run(&mut self, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool) {
+    fn bin_run(&mut self, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked) {
         use coxswain_core::bin::Op;
         let r = match op {
-            Op::Restore => coxswain_core::bin::restore(&paths, free_name),
-            Op::Delete => coxswain_core::bin::delete(&paths),
-            Op::Empty => coxswain_core::bin::empty(),
+            Op::Restore => coxswain_core::bin::restore(&paths, free_name, &asked),
+            Op::Delete => coxswain_core::bin::delete(&paths, &asked),
+            Op::Empty => coxswain_core::bin::empty(&asked),
         };
         self.status = Some(match op {
             Op::Restore => t!("bin.restored", "what" => coxswain_core::tn!("items", r.done)),
@@ -4778,7 +4779,7 @@ impl App {
             self.dialog = Some(failure(t!("bin.failed"), &r.failed.join("\n")));
         } else if !r.taken.is_empty() {
             let what = if r.taken.len() == 1 { r.taken[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { coxswain_core::tn!("items", r.taken.len()) };
-            self.dialog = Some(Dialog::Bin { title: Action::BinRestore.label(), text: t!("bin.taken", "what" => what), op: Op::Restore, paths: r.taken, free_name: true });
+            self.dialog = Some(Dialog::Bin { title: Action::BinRestore.label(), text: t!("bin.taken", "what" => what), op: Op::Restore, paths: r.taken, free_name: true, asked });
         }
     }
 
@@ -5407,10 +5408,10 @@ impl App {
                     self.dialog = Some(Dialog::Input { title, label, value, prompt });
                 }
             },
-            Dialog::Bin { title, text, op, paths, free_name } => match (key.code, ch) {
-                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.bin_run(op, paths, free_name),
+            Dialog::Bin { title, text, op, paths, free_name, asked } => match (key.code, ch) {
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.bin_run(op, paths, free_name, asked),
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
-                _ => self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name }),
+                _ => self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name, asked }),
             },
             Dialog::Overwrite { title, text, path } => match (key.code, ch) {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
