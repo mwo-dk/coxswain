@@ -1133,8 +1133,9 @@ fn remove_top(top: &MadeDir, ours: &dyn Fn(&crate::pinned::Stat) -> bool) -> io:
 }
 
 /// The passing folder `top` (`passing_dir`), with what is left in it, taken away. On macOS an entry of
-/// its ACL may forbid it, as in `remove_made`. It is this user's alone, so every folder of this
-/// user's in it was made there.
+/// its ACL may forbid it, as in `remove_made`. Its mode is this user's alone, so
+/// the folders of this user's in it count as made there: only someone whom an entry handed down lets
+/// write in it could have moved another in.
 pub(crate) fn remove_passing(top: &MadeDir) -> io::Result<()> {
     #[cfg(target_vendor = "apple")]
     // SAFETY: geteuid cannot fail.
