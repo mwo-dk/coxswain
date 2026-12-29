@@ -249,15 +249,7 @@ fn restore_in(trash: &Path, name: &str, path: &Path) -> io::Result<()> {
 /// The path as the spec's URI escaping: unreserved characters and `/` stay, every other byte
 /// is `%XX`.
 fn encode(path: &Path) -> String {
-    let mut s = String::new();
-    for &b in path.as_os_str().as_bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
-            s.push(b as char);
-        } else {
-            s.push_str(&format!("%{b:02X}"));
-        }
-    }
-    s
+    crate::fs::percent_encode(path.as_os_str().as_bytes(), |b| b.is_ascii_alphanumeric() || b"-_.~/".contains(&b))
 }
 
 #[cfg(test)]

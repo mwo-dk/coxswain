@@ -297,6 +297,61 @@ test("ageStyle: the accent fading with age, letters readable on every chip, a th
     }
 });
 
+test("a change of the vectors' model is made at once only when it costs nothing", async () => {
+  const { vectorsQuestion } = await pick("vectorsAsked", "vectorsQuestion");
+  let made = 0;
+  const said = [];
+  const go = () => made++;
+  const show = (q) => said.push(q.why);
+  await vectorsQuestion({}, go, show, async () => null);
+  assert.deepEqual([made, said], [1, []]);
+  await vectorsQuestion({ meaning_model: "b" }, go, show, async (what, args) => ({ why: `${what} ${args.changes.meaning_model}`, again: true }));
+  assert.deepEqual([made, said], [1, ["meaning_change b"]], "asked, not made");
+  await assert.rejects(vectorsQuestion({}, go, show, async () => { throw new Error("no"); }));
+  assert.equal(made, 1, "not made when the cost could not be asked for");
+  // An answer that comes after a newer choice neither saves nor asks.
+  let late;
+  const older = vectorsQuestion({}, go, show, () => new Promise((done) => (late = done)));
+  await vectorsQuestion({}, go, show, async () => ({ why: "newer", again: false }));
+  late(null);
+  await older;
+  assert.deepEqual([made, said.at(-1)], [1, "newer"]);
+});
+
+test("the setup guide asks before it changes the vectors' model, with search by meaning off too", () => {
+  const guide = readFileSync(new URL("./SetupSearch.svelte", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  for (const name of ["useEmbed", "useBuiltin"]) {
+    const body = guide.split(`function ${name}()`)[1].split("\n  }\n")[0];
+    assert.match(body, /return choose\(/, name);
+    assert.doesNotMatch(body, /s\.search_meaning/, name);
+  }
+});
+
+test("turning search by meaning on asks where the files' text goes, on every page that can", () => {
+  const read = (name) => readFileSync(new URL(`./${name}.svelte`, import.meta.url), "utf8");
+  const pages = { Settings: read("Settings"), SetupSearch: read("SetupSearch"), Guide: read("Guide") };
+  for (const [name, page] of Object.entries(pages)) {
+    assert.match(page, /vectorsQuestion\(/, name);
+    assert.doesNotMatch(page, /(?:save|set)\(\{ search_text: true(?:, search_meaning| \}\)\})/, name);
+    assert.match(page, /vectorsChange\.again \? "settings\.meaning_change_go" : "common\.apply"/, `${name}: nothing is said to be read again when nothing is`);
+  }
+  assert.match(pages.Settings, /askVectors\(changes, "level"/);
+  assert.match(read("Dialogs"), /if \(!poor\.button \|\| !poor\.ask\) return/, "a better model for the vectors is asked about in Settings");
+});
+
+test("deleting a model in use sends what the page said follows", () => {
+  const page = readFileSync(new URL("./Settings.svelte", import.meta.url), "utf8");
+  // The command refuses to delete it otherwise (`Entry::ask_first`).
+  const calls = page.match(/invoke\("models_action", \{[^}]*\}/g);
+  assert.equal(calls.length, 3);
+  for (const c of calls) assert.match(c, /said: (e\.instead|d\.cost|shown\?\.instead)/);
+  // Delete the model under Meaning: the first click shows what follows.
+  assert.match(page, /if \(e\?\.instead && !shown\) return/);
+  assert.match(page, /\{#if meaningGoes\}<p role="alert">.*meaningGoes\.instead/);
+  assert.doesNotMatch(page, /set\("meaning_url"/, "another server is asked about too: the files' text goes there");
+  assert.match(page, /\{#if deleting === e\.id\}<p role="alert">.*e\.instead/, "and shows it before the second click");
+});
+
 test("only the newest ask's answer is taken, whatever order they come in", async () => {
   const { newestOnly } = await pick("newestOnly");
   const ask = newestOnly();

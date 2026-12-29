@@ -5,7 +5,7 @@
   // once (comments and layout kept) and applied without a restart.
   import { tick, untrack } from "svelte";
   import { ui, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item, pauseReading, withChanges } from "./app.svelte.js";
-  import { invoke, newestOnly, size, parent, without, setModulesOff } from "./lib.js";
+  import { invoke, newestOnly, size, parent, without, setModulesOff, vectorsQuestion } from "./lib.js";
   import { t, tn, setLanguage } from "./i18n.svelte.js";
   import CopyLine from "./CopyLine.svelte";
   import derafsh from "../../docs/flags/derafsh.svg?url";
@@ -258,7 +258,9 @@
     const changes = await invoke("search_level", { level }).catch((e) => ((error = String(e)), undefined));
     if (changes === undefined) return;
     if (!changes) return openSetup();
-    await save(changes);
+    await askVectors(changes, "level", () => {
+      for (const el of document.querySelectorAll("input[name=level]")) el.checked = el.value === ui.cfg.level;
+    }, "level");
   }
   // Ask's test question: how long the first word took.
   let trial = $state(null);
@@ -290,7 +292,7 @@
     if (line.step === "bench") return runBench();
     if (line.step === "details") return (details[line.part] = !details[line.part]);
     if (line.step === "pause_reading") return pauseReading();
-    const what = { read_now: "now", resume_reading: "resume_reading", pause: "pause", resume: "resume", stop_transcribing: "stop_transcribing", retry_now: "retry_pulls" }[line.step] ?? "restart";
+    const what = { read_now: "now", resume_reading: "resume_reading", pause: "pause", resume: "resume", stop_transcribing: "stop_transcribing", retry_now: "retry_pulls", read_again: "read_again" }[line.step] ?? "restart";
     await invoke("index_action", { what }).catch((e) => (error = String(e)));
     loadIndex();
   }
@@ -360,6 +362,24 @@
     await invoke("meaning_action", { what }).catch((e) => (error = String(e)));
     loadMeaning();
     loadIndex();
+  }
+  // Delete the model, under the switch: as in Built-in models, a second click when it is in use,
+  // with what follows shown before it.
+  let meaningGoes = $state(null);
+  async function meaningDelete() {
+    error = "";
+    const shown = meaningGoes;
+    meaningGoes = null;
+    try {
+      const e = (await invoke("models_list")).find((m) => m.folder === meaning.folder);
+      if (e?.instead && !shown) return void (meaningGoes = e);
+      if (e) await invoke("models_action", { what: "delete", id: e.id, said: shown?.instead });
+    } catch (e) {
+      error = String(e);
+    }
+    loadMeaning();
+    loadIndex();
+    if (models_) loadModels();
   }
   // A model server makes the vectors instead: its models are listed.
   const server = $derived(s.meaning_engine === "builtin" ? null : s.meaning_engine);
@@ -502,9 +522,7 @@
   async function usePoor(p) {
     if (p.ask) return "ask_model" in p.changes ? setAskModel(p.changes.ask_model) : save(p.changes);
     const c = p.changes;
-    const why = await invoke("meaning_change", { name: "meaning_model", value: c.meaning_model, engine: c.meaning_engine, url: c.meaning_url }).catch(() => null);
-    if (!why) return save(c);
-    vectorsChange = { why, go: () => save(c), keep: () => {} };
+    await askVectors(c, "meaning");
   }
   // The built-in models on the disk: loaded when their group opens, and after each action.
   let models_ = $state(null);
@@ -516,7 +534,7 @@
     // Deleting the one in use takes a second click.
     if (what === "delete" && e.in_use && deleting !== e.id) return (deleting = e.id);
     deleting = "";
-    modelsSaid = await invoke("models_action", { what, id: e.id }).catch((err) => String(err));
+    modelsSaid = await invoke("models_action", { what, id: e.id, said: e.instead }).catch((err) => String(err));
     loadModels();
     loadChat();
     loadIndex();
@@ -543,17 +561,26 @@
   const builtinAsk = $derived(s.ask_model.startsWith("builtin:"));
   // A change of the vectors' model reads every file's meaning again: said, and confirmed, first.
   let vectorsChange = $state(null);
-  async function setVectors(el, name, value) {
-    let why;
+  // A newer choice leaves the one asked about, or still being worked out: its field shows what is
+  // saved again, unless the newer choice was made in that same `field`.
+  let vectorsKeep = null;
+  function leaveVectors(field) {
+    if (vectorsKeep && vectorsKeep.field !== field) vectorsKeep.keep();
+    vectorsKeep = vectorsChange = null;
+  }
+  const setVectors = (el, name, value) => askVectors({ [name]: value }, "meaning", () => { if (el) el.value = s[name]; }, el ?? name);
+  /** Save `changes`, asked about first when files are read again or their text goes elsewhere: the
+   *  question shows at `at`, and `keep` puts the control back. */
+  async function askVectors(changes, at, keep = () => {}, field = null) {
+    leaveVectors(field);
+    const go = () => save(changes);
+    vectorsKeep = { field, keep };
     try {
-      why = await invoke("meaning_change", { name, value });
+      await vectorsQuestion(changes, go, (q) => (vectorsChange = { ...q, go, keep, at }));
     } catch (e) {
-      // Not saved unasked: the change could not be weighed.
-      if (el) el.value = s[name];
-      return void (error = String(e));
+      keep();
+      error = String(e);
     }
-    if (!why) return set(name, value);
-    vectorsChange = { why, go: () => set(name, value), keep: () => { if (el) el.value = s[name]; } };
   }
   // A pull that finished brings its model into the list.
   let pulling = false;
@@ -710,7 +737,7 @@
     const id = d?.id ?? "";
     if (clearing !== (id || "*")) return (clearing = id || "*");
     clearing = "";
-    diskSaid = await (d?.kind === "model" ? invoke("models_action", { what: "delete", id }) : invoke("disk_clear", { id, models: also.models, outside: also.outside })).catch((e) => String(e));
+    diskSaid = await (d?.kind === "model" ? invoke("models_action", { what: "delete", id, said: d.cost }) : invoke("disk_clear", { id, models: also.models, outside: also.outside })).catch((e) => String(e));
     disk = null;
     loadDisk();
     loadIndex();
@@ -822,6 +849,15 @@
     <label class="check"><input type="checkbox" checked={value} onchange={(e) => onchange(e.currentTarget.checked)} /> {@render head(name)}</label>
     <p class="hint">{t(`setting.${name}.hint`)}</p>
   </div>
+{/snippet}
+{#snippet vectorsAsk(at)}
+  {#if vectorsChange?.at === at}
+    <p role="alert"><strong>{vectorsChange.why}</strong></p>
+    <div class="buttons">
+      <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t(vectorsChange.again ? "settings.meaning_change_go" : "common.apply")}</button>
+      <button onclick={() => { vectorsChange.keep(); vectorsChange = null; }}>{t(vectorsChange.again ? "settings.meaning_change_keep" : "common.cancel")}</button>
+    </div>
+  {/if}
 {/snippet}
 {#snippet field(name, control)}
   <div class="opt" id="opt-{name}" class:flash={flash === name} title={keyOf(name)}>
@@ -1000,7 +1036,7 @@
           <div class="level-list">
             {#each ui.cfg.levels as [l, costs] (l)}
               <label class="level" class:on={ui.cfg.level === l}>
-                <input type="radio" name="level" checked={ui.cfg.level === l} onchange={() => chooseLevel(l)} />
+                <input type="radio" name="level" value={l} checked={ui.cfg.level === l} onchange={() => chooseLevel(l)} />
                 <span><span class="lab">{t(`settings.level.${l}`)}</span>{#each costs as b (b.cost)}<span class="badge" class:out={b.cost === "leaves"}>{costLabel(b)}</span>{/each}
                   <small class="hint">{t(`settings.level.${l}.hint`)}</small></span>
               </label>
@@ -1008,6 +1044,7 @@
             {#if !ui.cfg.level}<p class="hint err">{t("settings.level.custom")}</p>{/if}
           </div>
         </fieldset>
+        {@render vectorsAsk("level")}
         <div class="buttons"><button class="primary" onclick={openSetup}>{t("setup.open")}</button> <span class="hint">{t("setup.open_hint")}</span></div>
         <div class="buttons"><button onclick={() => (ui.modal = { kind: "guide", step: 0 })}>{t("guide.show_again")}</button> <span class="hint">{t("guide.show_again_hint")}</span></div>
 
@@ -1016,7 +1053,7 @@
 
           <details class="group" open>
             <summary>{t("settings.group.reads")}</summary>
-            {@render check("search_text")}
+            {@render check("search_text", s.search_text, (v) => askVectors({ search_text: v }, "level", () => (document.querySelector("#opt-search_text input").checked = s.search_text), "search_text"))}
             {@render check("search_archives")}
             {#if s.search_archives}{@render check("search_archives_everywhere", undefined, undefined, true)}{/if}
             {@render check("search_history")}
@@ -1100,12 +1137,13 @@
                   {#if s.search_meaning}
                     <button onclick={() => meaningAction("off")}>{t("settings.meaning_off")}</button>
                   {:else if server || meaning?.installed}
-                    <button class="primary" onclick={() => save({ search_text: true, search_meaning: true })}>{t("settings.meaning_on")}</button>
+                    <button class="primary" onclick={() => askVectors({ search_text: true, search_meaning: true }, "meaning")}>{t("settings.meaning_on")}</button>
                   {:else}
                     <button class="primary" onclick={meaningDownload}>{s.meaning_builtin ? againNotice || t("settings.ask_hub_download") : t("settings.meaning_download", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>
                   {/if}
-                  {#if !server && meaning?.installed}<button onclick={() => meaningAction("remove")}>{t("settings.meaning_remove")}</button>{/if}
+                  {#if !server && meaning?.installed}<button onclick={meaningDelete} onblur={() => (meaningGoes = null)}>{meaningGoes ? t("models.confirm_again", { model: meaningGoes.name }) : t("settings.meaning_remove")}</button>{/if}
                 </div>
+                {#if meaningGoes}<p role="alert"><strong>{t("models.confirm", { model: meaningGoes.name })} {meaningGoes.instead}</strong></p>{/if}
                 {#if !server && meaning?.folder && meaning?.installed}<p class="hint"><span class="mono">{meaning.folder}</span> <button class="link" onclick={() => showInPanel(meaning.folder, false)}>{t("settings.show_in_panel")}</button></p>{/if}
               {/if}
             {/snippet}
@@ -1139,7 +1177,7 @@
             {/if}
             {#if server}
               {#snippet url()}
-                <input id="in-meaning_url" value={s.meaning_url} spellcheck="false" placeholder={server === "ollama" ? "http://localhost:11434" : "http://localhost:8000/api/v1"} onchange={(e) => set("meaning_url", e.currentTarget.value.trim())} />
+                <input id="in-meaning_url" value={s.meaning_url} spellcheck="false" placeholder={server === "ollama" ? "http://localhost:11434" : "http://localhost:8000/api/v1"} onchange={(e) => setVectors(e.currentTarget, "meaning_url", e.currentTarget.value.trim())} />
                 <p class="hint">{models.ok ? t("settings.meaning_server_ok") : models.error}{#if ui.cfg.meaning_leaves}<br /><strong>{t(ui.cfg.meaning_leaves === t("settings.ollama_maybe") ? "settings.meaning_remote_maybe" : "settings.meaning_remote", { host: ui.cfg.meaning_leaves })}</strong>{/if}</p>
               {/snippet}
               {@render field("meaning_url", url)}
@@ -1155,13 +1193,7 @@
               {@render field("meaning_model", model)}
               {#if server === "openai"}{@render text("meaning_key_env", "OPENAI_API_KEY")}{/if}
             {/if}
-            {#if vectorsChange}
-              <p><strong>{vectorsChange.why}</strong></p>
-              <div class="buttons">
-                <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t("settings.meaning_change_go")}</button>
-                <button onclick={() => { vectorsChange.keep(); vectorsChange = null; }}>{t("settings.meaning_change_keep")}</button>
-              </div>
-            {/if}
+            {@render vectorsAsk("meaning")}
             {#each poorOf("meaning") as p (p.text)}
               <p class={p.tip ? "hint" : "err"}>{beforeLine(p)}</p>
               <div class="buttons">{#if p.button}<button class="primary" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}</div>
@@ -1276,6 +1308,7 @@
                   {#if e.loaded && e.what === "meaning"}<span class="hint">{t("models.stays_loaded")}</span>{/if}
                   <button class="danger" onclick={() => modelAction("delete", e)} onblur={() => (deleting = "")}>{deleting === e.id ? t("models.confirm_again", { model: e.name }) : t("common.delete")}</button>
                 </div>
+                {#if deleting === e.id}<p role="alert"><strong>{t("models.confirm", { model: e.name })} {e.instead}</strong></p>{/if}
               </div>
             {:else}
               <p class="hint">{t("models.none")}</p>

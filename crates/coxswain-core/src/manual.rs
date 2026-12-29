@@ -584,9 +584,11 @@ pub fn model(cfg: &crate::config::SearchConfig) -> Option<String> {
 /// The page `path` translated into `lang` by Ask's chat model, section by section: a section's
 /// number and its text so far to `shown` as it grows ("" only asks whether to go on); it returns
 /// false to stop (then nothing is kept). Every section's translation when done. Kept once whole
-/// (`cached`). The caller has asked the user when the model is not on this machine.
+/// (`cached`). The caller has asked the user when the model is not on this machine. A built-in
+/// model translates in the search `helper`, as it answers there.
 pub fn translate(
     cfg: &crate::config::SearchConfig,
+    helper: &crate::helper::Client,
     path: &str,
     lang: &str,
     shown: impl FnMut(usize, &str) -> bool,
@@ -597,7 +599,7 @@ pub fn translate(
     let system = instructions(&name);
     let english = sections(path);
     let english: Vec<&str> = english.iter().map(|s| s.text).collect();
-    let Some(done) = by_section(&english, |piece, word| crate::meaning::instruct(cfg, &system, piece, word), shown)? else {
+    let Some(done) = by_section(&english, |piece, word| helper.instruct(cfg, &system, piece, word), shown)? else {
         return Ok(None);
     };
     if let (Some(dir), Some(at)) = (guide_cache(), cached_at(path, lang, &model)) {
@@ -609,9 +611,7 @@ pub fn translate(
 /// The translation `done` written to `at`, in the folder `dir` of them all, which is in use.
 fn keep_in(dir: &std::path::Path, at: &std::path::Path, done: &[String]) {
     // Written beside and renamed: a crash or the other app never reads half of it.
-    let tmp = at.with_extension(format!("tmp-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(at.parent().unwrap_or(at)).and_then(|_| std::fs::write(&tmp, done.join("\0"))).and_then(|_| std::fs::rename(&tmp, at));
-    let _ = std::fs::remove_file(&tmp);
+    let _ = crate::fs::replace(at, done.join("\0").as_bytes(), false);
     // The folder's own date does not move by a file in the language's.
     crate::spill::used(dir);
 }

@@ -43,7 +43,7 @@ impl KqueueWatcher {
                 revents: 0,
             };
             // SAFETY: one pollfd, owned here.
-            unsafe { libc::poll(&mut p, 1, 500) };
+            unsafe { libc::poll(&mut p, 1, 2000) };
             let mut s = lock(&shared);
             let mut fired = vec![];
             while let Some(ev) = s.kq.poll(None) {
