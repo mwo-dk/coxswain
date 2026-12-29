@@ -2786,6 +2786,7 @@
  "find.off_ask_meaning": "Stel je bestanden een vraag · eerst is zoeken op betekenis nodig",
  "find.off_ask_model": "Stel je bestanden een vraag · kies een chatmodel",
  "find.off_meaning": "Vind ook bestanden over je woorden, in elke taal, zelfs zonder die woorden.",
+ "find.off_busy": "Woorden in bestanden kwamen niet op tijd: het lezen op de achtergrond is nog bezig. Probeer het zo meteen opnieuw.",
  "find.off_no_helper": "Woorden in bestanden kunnen nu niet worden gezocht: het lezen op de achtergrond draait niet.",
  "find.off_not_read": "{folder} hoort niet bij de gelezen mappen, dus de woorden erin worden niet gezocht.",
  "find.off_text": "Zoeken kan ook de woorden in je bestanden doorzoeken.",

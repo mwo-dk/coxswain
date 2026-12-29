@@ -5263,6 +5263,7 @@ impl App {
                 self.index.restart();
                 self.search_now();
             }
+            Off::Busy => self.search_now(),
             Off::NotRead(dir) => match find::save_read_too(&self.cfg.search, &dir) {
                 Ok(cfg) => {
                     self.cfg.search = cfg.search;
@@ -6829,7 +6830,7 @@ fn index_service(on: Option<&str>) {
         eprintln!("coxswain: {e}");
         std::process::exit(1)
     }
-    Client::start(&Config::load_search()).restart();
+    Client::start(&Config::load_search()).restart_now();
 }
 
 /// A command line option that could not be done: why, and the exit code.
@@ -7181,13 +7182,13 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let on = search.meaning && (search.meaning_engine != "builtin" || meaning::installed_for(&search));
             println!("{}", if on { "on" } else { "off" });
             // The built-in model: on the GPU (Metal) or on the CPU, and why.
-            if let Some(runs) = Client::start(&search).status().meaning_runs.filter(|_| on) {
+            if let Some(runs) = Client::start(&search).status_now().meaning_runs.filter(|_| on) {
                 println!("{}", t!("settings.meaning_runs", "where" => runs.text()));
             }
             return;
         }
     }
-    Client::start(&Config::load_search()).restart();
+    Client::start(&Config::load_search()).restart_now();
 }
 
 /// The GGUF files of the Hugging Face repository `repo` the built-in models can take, listed
@@ -7334,14 +7335,14 @@ fn models(rest: &[String]) {
             println!("{}", t!("models.deleted", "model" => e.name.as_str(), "size" => human(e.bytes)));
             if let Some((_, said)) = instead {
                 println!("{said}");
-                client.restart();
+                client.restart_now();
             }
         }
         (Some("update"), Some(name)) => {
             let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
             let said = download(&|p| models::update(e, p)).unwrap_or_else(|err| fail(err, 1));
             println!("{said}");
-            client.restart();
+            client.restart_now();
         }
         _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--models", "values" => "delete NAME, delete unused, update NAME"), 2),
     }
@@ -7570,6 +7571,8 @@ pub fn main() {
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
     ratatui::restore();
+    // A restart a Settings change asked for just before quitting still reaches the helper.
+    app.index.flush();
     coxswain_core::archive::clean_up();
     coxswain_core::spill::at_exit();
     if let Err(e) = res {

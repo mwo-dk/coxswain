@@ -2835,6 +2835,7 @@
  "find.off_ask_meaning": "Položte svým souborům otázku · nejprve je potřeba hledání podle významu",
  "find.off_ask_model": "Položte svým souborům otázku · vyberte chatovací model",
  "find.off_meaning": "Najděte i soubory o vašich slovech, v jakémkoli jazyce, i bez těch slov.",
+ "find.off_busy": "Slova v souborech nepřišla včas: čtení na pozadí je ještě zaneprázdněné. Zkuste to za chvíli znovu.",
  "find.off_no_helper": "Slova v souborech teď nelze hledat: čtení na pozadí neběží.",
  "find.off_not_read": "{folder} nepatří mezi čtené složky, proto se jeho slova nehledají.",
  "find.off_text": "Hledání umí hledat i slova uvnitř vašich souborů.",
