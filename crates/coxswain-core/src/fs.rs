@@ -811,22 +811,25 @@ pub(crate) fn writable(path: &Path) -> io::Result<()> {
     if path.ancestors().any(|a| crate::bsd::split(a).is_some()) {
         return denied("pkg.read_only");
     }
+    // Not on the disk, as what is in an archive. A link is, and is not followed: it may lead to a
+    // share that does not answer.
+    let off_disk = fs::symlink_metadata(path).is_err();
     // Inside a disk image nothing is made, changed or taken out (the image itself is a file).
-    if !path.exists()
+    if off_disk
         && crate::archive::split(path)
             .is_some_and(|(image, inner)| !inner.is_empty() && crate::archive::read_only(&image))
     {
         return denied("disk_image.read_only");
     }
     // Inside an archive inside an archive, which is looked into from a copy in the cache.
-    if !path.exists()
+    if off_disk
         && crate::archive::split(path)
             .is_some_and(|(a, inner)| crate::archive::nested(&a, &inner, false))
     {
         return denied("archive.nested_read_only");
     }
     match crate::history::split(path) {
-        Some(_) if !path.exists() => denied("history.read_only"),
+        Some(_) if off_disk => denied("history.read_only"),
         _ => Ok(()),
     }
 }
@@ -2540,7 +2543,7 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     writable(path)?;
     // Whatever was planned: an archive on a disk that was silent when the question was asked may
     // answer by now, and the question said the bin.
-    if !path.exists() && crate::archive::split(path).is_some() {
+    if fs::symlink_metadata(path).is_err() && crate::archive::split(path).is_some() {
         return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")));
     }
     // A Flatpak's XDG_DATA_HOME is its own folder, so a put of our own would fill a trash the
@@ -2573,9 +2576,8 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     {
         let home = crate::xdg_trash::dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
-        // The home bin's own disk is asked below, whatever bin the file goes to. By what goes into
-        // it, so a bin (or its folder) that is a link is followed to the disk it is on.
-        let home_answers = || ["files/x", "info/x"].iter().try_for_each(|x| answering(&home.join(x)));
+        // The home bin's own disk is asked below, whatever bin the file goes to.
+        let home_answers = || in_home_bin(&home).iter().try_for_each(|p| answering(p));
         home_answers()?;
         // Its folder resolved: one that is a link to another disk puts into that disk's bin, and
         // the info file names the place relative to that disk's top.
@@ -2698,6 +2700,13 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     put_bin_by(path, crate::bin::fd::far_looks())
 }
 
+/// Names a put gives in the home bin `home`, to tell the disks it is on (`silent_on`): the bin, or a
+/// folder of it, may be a link, which is followed only for what is in it.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn in_home_bin(home: &Path) -> [PathBuf; 2] {
+    ["files/x", "info/x"].map(|x| home.join(x))
+}
+
 /// `put_bin`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
@@ -2705,13 +2714,14 @@ fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
     // Among the tops the bins are listed at (`bin::fd::bin_tops`), and not a far disk a listing
     // finds silent (`bin::fd::Far`), so nothing goes into a bin no list shows.
     let table = crate::bin::fd::bin_tops(crate::machine::mount_table());
-    if silent_on(path, &table, far).is_some() {
+    // Nor when the home bin's disk is silent, which is asked next.
+    let home = crate::xdg_trash::dir()?;
+    if silent_on(path, &table, far).is_some() || in_home_bin(&home).iter().any(|p| silent_on(p, &table, far).is_some()) {
         return None;
     }
     let path = real_place(path)?;
     let dev = fs::symlink_metadata(&path).ok()?.dev();
     // On the home bin's disk (its nearest folder that exists).
-    let home = crate::xdg_trash::dir()?;
     #[cfg(test)]
     let dev_home = !OFF_HOME.get();
     #[cfg(not(test))]
@@ -3579,7 +3589,8 @@ pub fn delete_plan(paths: &[PathBuf], forever: bool, inside_archive: bool) -> De
         // In an archive on a disk that does not answer: as any file there, a put that is refused
         // and says why (`trash_when`, also when the disk answers by then), never a change of the
         // archive, which would hang.
-        let inside_archive = inside_archive && (forever || !paths.iter().any(|p| silent_disk(p).is_some()));
+        // All of them are in the one archive: the first tells.
+        let inside_archive = inside_archive && (forever || !paths.first().is_some_and(|p| silent_disk(p).is_some()));
         let takes = forever || inside_archive || if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) };
         plan_delete(forever, inside_archive, takes, crate::termux::active())
     })
@@ -5342,6 +5353,27 @@ mod tests {
         // Another share mounted there since, which has not been silent.
         let table = [row(&gone, ""), row(&gone, "2")];
         assert_eq!(super::silent_on(&gone.join("a.txt"), &table, far), None);
+        // This machine's disk mounted later over the share's parent: a put there is as any other.
+        let (item, home) = (d.join("gone/a.txt"), d.join("data"));
+        std::fs::create_dir(&gone).unwrap();
+        std::fs::write(&item, "a").unwrap();
+        #[cfg(not(any(target_os = "illumos", target_os = "solaris")))]
+        {
+            crate::dirs::DATA.set(Some(home.clone()));
+            crate::bin::fd::FAR_LOOKS.set(Some(far));
+            crate::machine::TABLE.set(Some(vec![gone.clone()]));
+            let in_sight = super::silent_disk(&item);
+            crate::machine::TABLE.set(Some(vec![gone.clone(), d.clone()]));
+            let (hidden, put) = (super::silent_disk(&item), super::trash_named(&item));
+            crate::machine::TABLE.set(None);
+            crate::bin::fd::FAR_LOOKS.set(None);
+            crate::dirs::DATA.set(None);
+            assert_eq!((in_sight, hidden), (Some(gone.clone()), None));
+            put.unwrap();
+            assert!(home.join("Trash/files/a.txt").exists() && !item.exists());
+        }
+        #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+        let _ = (item, home);
     }
 
     /// F8 on a file of a disk found silent (#2026): refused at once, that file named with why,
@@ -5377,6 +5409,8 @@ mod tests {
         crate::machine::TABLE.set(Some(vec![gone.clone()]));
         crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&gone])));
         let link_home = super::trash_named(&items[0]);
+        // Known before the home bin is asked for its device: else the answer were that bin.
+        let link_bin = super::put_bin(&items[0]);
         crate::dirs::DATA.set(Some(home.clone()));
         crate::machine::TABLE.set(Some(vec![share.clone(), gone.clone()]));
         crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&share, &gone])));
@@ -5392,6 +5426,7 @@ mod tests {
         let failed = |r: &crate::undo::Ran| r.failed.iter().map(|(p, e)| (p.clone(), e.to_string())).collect::<Vec<_>>();
         assert_eq!(no_home.unwrap_err().to_string(), said(&home));
         assert_eq!(link_home.unwrap_err().to_string(), said(&gone));
+        assert_eq!(link_bin, None);
         assert_eq!(failed(&stopped), [(items[1].clone(), said(&share))]);
         assert!(stopped.stopped.is_some());
         assert_eq!(failed(&ran), [(items[1].clone(), said(&share)), (items[2].clone(), said(&gone))]);

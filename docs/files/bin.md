@@ -210,7 +210,8 @@ again; once the server answers, the next listing shows the share's bin again. **
 of that share meanwhile leaves it where it is and says so
 ([Delete](delete.md#why-does-f8-say-that-the-disk-did-not-answer)). A share that answers, only slowly, is listed with
 what its last look found while the next one runs. A disk mounted inside a share is looked at
-the same way, as it is reached through it.
+the same way, as it is reached through it. A disk that lies under a folder another disk was
+mounted over later is out of sight, and so is its bin.
 
 Restore, delete for good and Empty act on the bins their question counted, so Empty never
 deletes from a share that came back after you were asked, and an undo puts back only out of

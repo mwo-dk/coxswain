@@ -996,8 +996,9 @@ pub(crate) mod fd {
         // is on that later disk. Told by the order of the mounts, as is the one in sight of several
         // at one top (`split_far`): asking for its device would hang on a dead share. Not by a later
         // `/`, which a system started from a boot image has.
-        // shortcut: a mount moved (`mount --move`) under a later one reads as out of sight, so no
-        // bin there is used; tell it by Linux's parent mount ids when one is met.
+        // shortcut: a mount moved (`mount --move`) under a later one, or one whose parent was
+        // mounted beneath another since (`MOVE_MOUNT_BENEATH`), reads as out of sight, so no bin
+        // there is used; tell it by Linux's parent mount ids when one is met.
         let mut later: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         let mut tops: Vec<_> = (table.into_iter().rev())
             .filter(|t| {
