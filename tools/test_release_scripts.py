@@ -126,7 +126,7 @@ def job(name):
 
 
 JOBS = {j: job(j) for j in ("draft", "verify", "publish", "rehearse", "discard")}
-BUILDS = [j for j in JOBS["verify"]["needs"] if j not in ("version", "draft", "macos-sign")]
+BUILDS = [j for j in JOBS["verify"]["needs"] if j not in ("version", "draft", "freebsd-start", "macos-sign")]
 
 
 @functools.cache

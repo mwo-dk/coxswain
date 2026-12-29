@@ -157,37 +157,222 @@ fn restore(path: &Path, name: &Path, since: i64) -> io::Result<()> {
     let gone = || io::Error::new(io::ErrorKind::NotFound, t!("undo.not_in_trash"));
     // ponytail: two trashings of one path within a second are told apart by nothing; the newest
     // listed wins.
-    #[cfg(not(windows))]
-    return {
-        let want = &want;
-        // Each bin's info files, read only (the bin's own list measures every folder in it).
-        let (info, _) = crate::bin::fd::bins()
-            .into_iter()
-            .flat_map(|b| {
-                let infos = std::fs::read_dir(b.dir.join("info")).into_iter().flatten().flatten();
-                infos.filter_map(move |e| {
-                    let info = e.path();
-                    if info.extension() != Some("trashinfo".as_ref()) {
-                        return None;
+    let item = LISTED.with_borrow_mut(|kept| -> io::Result<Option<Found>> {
+        Ok(match kept {
+            // In an undo (`Listing`): the bins listed once for all its items. An item not among
+            // them has the bins listed afresh once in the undo, as its folder may resolve
+            // otherwise now (made again by an item restored before it, under a link).
+            Some(listed) => match listed {
+                Some(l) => match l.take(&want, since) {
+                    None if !l.again => {
+                        let l = listed.insert(Listed::now()?);
+                        l.again = true;
+                        l.take(&want, since)
                     }
-                    std::fs::symlink_metadata(b.dir.join("files").join(info.file_stem()?)).ok()?;
-                    let (origin, deleted) = crate::bin::fd::read_info(&info, b.top.as_deref())?;
-                    (deleted >= since && comparable(&origin) == *want).then_some((info, deleted))
-                })
-            })
-            .max_by_key(|(_, deleted)| *deleted)
-            .ok_or_else(gone)?;
-        restore_item(&info, want)
-    };
+                    found => found,
+                },
+                None => listed.insert(Listed::now()?).take(&want, since),
+            },
+            None => Listed::now()?.take(&want, since),
+        })
+    })?;
+    let item = item.ok_or_else(gone)?;
+    #[cfg(not(windows))]
+    return restore_item(&item, &want);
+    // Never over anything at the place, a link to nothing included.
     #[cfg(windows)]
-    {
-        let item = crate::os_bin::list()?
-            .into_iter()
-            .filter(|i| i.deleted >= since && comparable(&i.parent.join(&i.name)) == want)
-            .max_by_key(|i| i.deleted)
-            .ok_or_else(gone)?;
-        // Never over anything at the place, a link to nothing included.
-        crate::os_bin::restore(&item, &item.name)
+    crate::os_bin::restore(&item, &item.name)
+}
+
+/// What an item found by its place is: its info file on the BSDs and Linux, the shell's entry
+/// on Windows.
+#[cfg(windows)]
+type Found = crate::os_bin::Entry;
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+type Found = PathBuf;
+
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+thread_local! {
+    /// The bins listed for the undo under way on this thread (`Listing`): `Some(None)` until
+    /// the first item found by its place needs them.
+    static LISTED: std::cell::RefCell<Option<Option<Listed>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The bins listed at most once in an undo, however many items it finds by their place: one
+/// listing per item read every info file of every bin (and on Windows asked the shell for the
+/// whole Recycle Bin) for each one. Items another program puts in the bin meanwhile are not
+/// among them, and each found is handed out once.
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+struct Listing;
+
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+impl Listing {
+    fn start() -> Option<Listing> {
+        LISTED.with_borrow_mut(|l| l.is_none().then(|| *l = Some(None))).map(|_| Listing)
+    }
+}
+
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+impl Drop for Listing {
+    fn drop(&mut self) {
+        LISTED.set(None);
+    }
+}
+
+/// The bins' items by the place each came from (`comparable`), with when it was deleted.
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+#[derive(Default)]
+struct Listed {
+    by_place: HashMap<PathBuf, Vec<(i64, Found)>>,
+    /// Listed afresh after a miss already: not again in this undo.
+    again: bool,
+}
+
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+impl Listed {
+    /// Every item in the bins now, each folder resolved once.
+    fn now() -> io::Result<Listed> {
+        let mut folders = HashMap::new();
+        let mut listed = Listed::default();
+        #[cfg(test)]
+        LISTINGS.set(LISTINGS.get() + 1);
+        // Each bin's info files, read only (the bin's own list measures every folder in it): the
+        // bins this undo holds, else the bins now.
+        #[cfg(not(windows))]
+        for b in HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.clone())).unwrap_or_else(crate::bin::fd::bins) {
+            for e in std::fs::read_dir(b.dir.join("info")).into_iter().flatten().flatten() {
+                let info = e.path();
+                if info.extension() != Some("trashinfo".as_ref()) {
+                    continue;
+                }
+                let Some(stem) = info.file_stem() else { continue };
+                if std::fs::symlink_metadata(b.dir.join("files").join(stem)).is_err() {
+                    continue;
+                }
+                let Some((origin, deleted)) = crate::bin::fd::read_info(&info, b.top.as_deref()) else { continue };
+                listed.by_place.entry(comparable_in(&origin, &mut folders)).or_default().push((deleted, info));
+            }
+        }
+        #[cfg(windows)]
+        for e in crate::os_bin::list()? {
+            let place = comparable_in(&e.parent.join(&e.name), &mut folders);
+            listed.by_place.entry(place).or_default().push((e.deleted, e));
+        }
+        Ok(listed)
+    }
+
+    /// The newest item from `want` deleted at `since` or later, taken out of the list.
+    fn take(&mut self, want: &Path, since: i64) -> Option<Found> {
+        let all = self.by_place.get_mut(want)?;
+        let newest = (0..all.len()).filter(|&i| all[i].0 >= since).max_by_key(|&i| all[i].0)?;
+        Some(all.swap_remove(newest).1)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often the bins were listed to find items by their place, on this thread.
+    static LISTINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+thread_local! {
+    /// The bins whose locks the undo under way on this thread holds (`Holding`), found by one
+    /// look: the only bins it lists and restores from, so no item comes out of a bin unlocked
+    /// (one on a disk that did not answer when the undo began is refused).
+    static HELD: std::cell::RefCell<Option<crate::bin::fd::Looked>> = const { std::cell::RefCell::new(None) };
+    /// Set when the last restore was refused as its bin's disk did not answer the undo's look:
+    /// the item is still in the bin, so the record keeps it for a later undo.
+    static SILENT_BIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The top of the far disk that did not answer the undo's look whose bin holds the item of info
+/// file `info`, if it is one.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn silent_top(info: &Path) -> Option<PathBuf> {
+    let top = crate::bin::fd::Bin::at(info.parent()?.parent()?.to_path_buf()).top?;
+    HELD.with_borrow(|h| h.as_ref().is_some_and(|h| h.silent.iter().any(|s| s.top == top))).then_some(top)
+}
+
+/// `HELD` for as long as the undo holds those bins' locks.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+struct Holding(#[allow(dead_code)] Vec<crate::bin::fd::Held>);
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+impl Holding {
+    /// The bins of one look, waited for (until Stop).
+    fn wait() -> io::Result<Holding> {
+        let looked = crate::bin::fd::looked();
+        let held = crate::bin::fd::wait(&looked.bins)?;
+        HELD.set(Some(looked));
+        Ok(Holding(held))
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+impl Drop for Holding {
+    fn drop(&mut self) {
+        HELD.set(None);
     }
 }
 
@@ -201,6 +386,19 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
         return Err(gone());
     };
     let bin = crate::bin::fd::Bin::at(bin.to_path_buf());
+    // Only out of a bin this undo holds (before its info file is read, which on a silent disk
+    // would hang); outside an undo, its lock taken for this item alone.
+    // One on a far disk that did not answer the undo's look stays for a later undo.
+    let held = HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.contains(&bin))).map(|ok| (ok, silent_top(info)));
+    let _own = match held {
+        Some((true, _)) => None,
+        Some((false, Some(top))) => {
+            SILENT_BIN.set(true);
+            return Err(io::Error::new(io::ErrorKind::TimedOut, t!("notice.bin_silent", "path" => top.display())));
+        }
+        Some((false, None)) => return Err(gone()),
+        None => Some(crate::bin::fd::wait(std::slice::from_ref(&bin))?),
+    };
     // Put back where the bin's info file says, which must be the place undo asks for (an info
     // file with a relative path is read against its disk's top).
     let origin = crate::bin::fd::read_info(info, bin.top.as_deref());
@@ -245,13 +443,23 @@ fn restore(_path: &Path, _name: &Path, _since: i64) -> io::Result<()> {
     )
 ))]
 fn comparable(p: &Path) -> PathBuf {
-    let p = match (
-        p.parent().and_then(|d| fs::canonicalize(d).ok()),
-        p.file_name(),
-    ) {
-        (Some(d), Some(n)) => d.join(n),
-        _ => p.to_path_buf(),
-    };
+    comparable_in(p, &mut HashMap::new())
+}
+
+/// `comparable`, each folder resolved once in `folders`.
+#[cfg(any(
+    windows,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "illumos"),
+        not(target_os = "solaris")
+    )
+))]
+fn comparable_in(p: &Path, folders: &mut HashMap<PathBuf, Option<PathBuf>>) -> PathBuf {
+    let p = cfs::resolved_in(p, folders);
     #[cfg(windows)]
     let p = {
         let s = p.to_string_lossy();
@@ -332,6 +540,26 @@ impl Record {
         self.sync = Some(u);
     }
 
+    /// `src` to the bin (`Kind::Trash`); `ready` is asked right before the move (`fs::trash_when`).
+    pub(crate) fn trash(&mut self, src: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+        let real = fs::symlink_metadata(src).is_ok();
+        let name = cfs::trash_when(src, password, ready)?.unwrap_or_default();
+        if real && trash_restores() {
+            self.done(src, Path::new(&name));
+        }
+        Ok(())
+    }
+
+    /// Undo the last item alone, at once, and forget it; whether it is back.
+    pub(crate) fn take_back(&mut self) -> bool {
+        let Some(item) = self.items.pop() else { return false };
+        let back = Record { items: vec![item.clone()], ..self.bare() }.undo(|_| {}).done == 1;
+        if !back {
+            self.items.push(item);
+        }
+        back
+    }
+
     /// The operation on `src`, as `fs` and `archive` do it (`dst`: where to, for a copy, a move
     /// or an extract), keeping what it left when that can be undone: not what went into or came
     /// out of an archive for a move, not what was merged into a folder that was there. Stopped
@@ -373,13 +601,7 @@ impl Record {
                 }
                 r?;
             }
-            Kind::Trash => {
-                let real = on_disk(src);
-                let name = cfs::trash_named(src, password)?.unwrap_or_default();
-                if real && trash_restores() {
-                    self.done(src, Path::new(&name));
-                }
-            }
+            Kind::Trash => self.trash(src, password, &|| Ok(()))?,
             Kind::Mkdir => {
                 // Each folder made, the outermost first, so undo removes the innermost first.
                 let mut made: Vec<PathBuf> = src
@@ -486,6 +708,8 @@ impl Record {
     /// Undo it, the last item first; `at` hears which item is next. What is no longer as the
     /// operation left it is refused, each with a line saying why.
     pub fn undo(&self, mut at: impl FnMut(usize)) -> Undone {
+        #[cfg(any(windows, all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
+        let _listing = Listing::start();
         let mut refused = vec![];
         let mut done = 0;
         // What came back where it was, for the apps to put the cursor on.
@@ -520,9 +744,7 @@ impl Record {
         // refuses nothing (the record is used up either way).
         // Stopped while waiting: nothing is done unlocked.
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
-        let _held = match matches!(self.kind, Kind::Trash | Kind::Sync)
-            .then(|| crate::bin::fd::wait(&crate::bin::fd::bins()))
-        {
+        let _held = match matches!(self.kind, Kind::Trash | Kind::Sync).then(Holding::wait) {
             Some(Err(e)) => {
                 return Undone {
                     label: self.label(),
@@ -542,6 +764,25 @@ impl Record {
             held => held,
         };
         if let Some(u) = self.sync.as_ref().filter(|_| self.kind == Kind::Sync) {
+            // Its folder aside in the bin of a far disk that did not answer the undo's look: the
+            // whole undo waits for a later one, the record kept.
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+            if let Some(top) = u.trashed().and_then(|i| silent_top(Path::new(i))) {
+                return Undone {
+                    label: self.label(),
+                    done: 0,
+                    refused: vec![t!("notice.bin_silent", "path" => top.display())],
+                    back: vec![],
+                    touched: vec![],
+                    again: Some(self.clone()),
+                    next: None,
+                    waits: None,
+                    renewed: HashMap::new(),
+                    dead: Dead { rec: self.bare(), last: false },
+                    found: vec![],
+                    freed: false,
+                };
+            }
             (done, refused) = u.undo(|path, name| restore(path, name, self.since));
         } else if self.kind == Kind::Rename {
             let (n, r) = self.undo_renames();
@@ -565,7 +806,14 @@ impl Record {
                     // another, the file it took is gone for good, whatever number the new one got.
                     self.write_back(item).map(|(now, own)| renewed.extend(took(item).zip(item.took).map(|(t, taken)| (t, (taken, own.then_some(now))))))
                 } else {
-                    self.undo_one(item).map_err(|why| (why, false))
+                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+                    SILENT_BIN.set(false);
+                    // A far disk that did not answer: its item waits for a later undo.
+                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+                    let waits = || self.kind == Kind::Trash && SILENT_BIN.replace(false);
+                    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"))))]
+                    let waits = || false;
+                    self.undo_one(item).map_err(|why| (why, waits()))
                 };
                 match r {
                     Err((_, true)) => {
@@ -841,6 +1089,17 @@ pub enum Op {
 }
 
 impl Op {
+    fn kind(self) -> Kind {
+        match self {
+            Op::Copy => Kind::Copy,
+            Op::Move => Kind::Move,
+            Op::Extract => Kind::Extract,
+            Op::Trash | Op::Forever => Kind::Trash,
+            Op::Mkdir => Kind::Mkdir,
+            Op::Pack { .. } => Kind::Pack,
+        }
+    }
+
     /// The folders an operation from `src` to `dst` changes the size of, to forget while it
     /// runs and measure again when it ends. A move, delete or new folder changes `src`; a
     /// copy, move or extract what is in `dst`, a pack `dst` itself.
@@ -924,7 +1183,24 @@ pub fn run_counted(
     bytes: &Arc<Bytes>,
     at: impl FnMut(usize),
 ) -> Ran {
-    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(|| run_items(op, items, dst, password, at)))))
+    under(stop, bytes, || run_items(op, items, dst, password, at))
+}
+
+/// `run_counted` for an operation of its own on each item: `f`, which keeps what can be undone
+/// in the record it is given.
+pub(crate) fn run_each(
+    op: Op,
+    items: &[PathBuf],
+    stop: &Arc<AtomicBool>,
+    bytes: &Arc<Bytes>,
+    at: impl FnMut(usize),
+    f: impl FnMut(&mut Record, &Path) -> io::Result<()>,
+) -> Ran {
+    under(stop, bytes, || one_by_one(op, items, 0, Record::new(op.kind()), at, f))
+}
+
+fn under<T>(stop: &Arc<AtomicBool>, bytes: &Arc<Bytes>, f: impl FnOnce() -> T) -> T {
+    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(f))))
 }
 
 pub use crate::stop::Bytes;
@@ -936,14 +1212,7 @@ fn run_items(
     password: Option<&str>,
     mut at: impl FnMut(usize),
 ) -> Ran {
-    let mut rec = Record::new(match op {
-        Op::Copy => Kind::Copy,
-        Op::Move => Kind::Move,
-        Op::Extract => Kind::Extract,
-        Op::Trash | Op::Forever => Kind::Trash,
-        Op::Mkdir => Kind::Mkdir,
-        Op::Pack { .. } => Kind::Pack,
-    });
+    let mut rec = Record::new(op.kind());
     // Nothing is copied, moved, extracted, packed or made into the bin's panel: a real `@bin`
     // folder would hide the bin from then on.
     if !matches!(op, Op::Trash | Op::Forever) && crate::bin::inside(dst) {
@@ -966,8 +1235,10 @@ fn run_items(
         };
     }
     let mut failed = vec![];
-    // Files of one folder of a 7z or a compressed tar: unpacked in one pass, not each from the
-    // archive's start (a game database unpacked beside its archive).
+    // The items still to do, one at a time, and how many were done before them.
+    let (mut rest, mut base, mut place): (Vec<PathBuf>, usize, Vec<usize>) = (items.to_vec(), 0, (0..items.len()).collect());
+    // Files of one folder of an archive: unpacked in one pass, not each from the archive's start
+    // (a game database unpacked beside its archive, #1821).
     if op == Op::Copy
         && cfs::writable(dst).is_ok()
         && let Some((archive, names)) = crate::archive::one_pass(items, dst)
@@ -986,22 +1257,61 @@ fn run_items(
                 failed.push((p.clone(), io::Error::new(e.kind(), e.to_string())));
             }
         }
-        return match r {
-            Err(e) if crate::stop::is(&e) => Ran { failed: vec![], rec, stopped: stopped(done) },
-            Err(_) if crate::stop::asked() => Ran { failed, rec, stopped: stopped(done) },
-            _ => Ran { failed, rec, stopped: None },
-        };
+        match r {
+            Err(e) if crate::stop::is(&e) => return Ran { failed: vec![], rec, stopped: stopped(done) },
+            Err(_) if crate::stop::asked() => return Ran { failed, rec, stopped: stopped(done) },
+            Ok(()) => return Ran { failed, rec, stopped: None },
+            // Failed on one entry (locked, broken) of an archive whose entries are read apart:
+            // the rest that did not come out go one at a time, so each healthy file still comes
+            // out and the bad one says why. A broken stream would break again for each.
+            Err(_) if !crate::archive::entries_apart(&archive) => return Ran { failed, rec, stopped: None },
+            Err(_) => {
+                (rest, place) = items.iter().enumerate().filter(|(_, p)| !by.contains_key(cfs::target(p, dst).as_path())).map(|(i, p)| (p.clone(), i)).unzip();
+                base = done;
+                failed.clear();
+            }
+        }
     }
+    let items = &rest[..];
+    // Items whose job writes one archive: written once for them all, not once each (#1821).
+    if let Some(each) = in_one_archive(op, items, dst, password, &mut at) {
+        let (mut done, mut stop) = (0, false);
+        for (p, r) in items.iter().zip(each) {
+            match r {
+                Some(Ok(())) => done += 1,
+                Some(Err(e)) if crate::stop::is(&e) => stop = true,
+                Some(Err(e)) => failed.push((p.clone(), e)),
+                None => {}
+            }
+        }
+        // Stopped only when it left one undone: Stop pressed after the last is done is late.
+        let stopped = (stop || done + failed.len() < items.len()).then(|| stopped_line(op, base + done, base + items.len()));
+        return Ran { failed, rec, stopped };
+    }
+    one_by_one(op, items, base, rec, |i| at(place[i]), |rec, p| match op {
+        Op::Forever => cfs::delete_locked(p, password),
+        _ => rec.run(p, dst, password),
+    })
+}
+
+/// `f` on every item in turn, `at(i)` before item `i`, until Stop, whose line counts the `base`
+/// items done before these too.
+fn one_by_one(
+    op: Op,
+    items: &[PathBuf],
+    base: usize,
+    mut rec: Record,
+    mut at: impl FnMut(usize),
+    mut f: impl FnMut(&mut Record, &Path) -> io::Result<()>,
+) -> Ran {
+    let stopped = |done: usize| Some(stopped_line(op, base + done, base + items.len()));
+    let mut failed = vec![];
     for (i, p) in items.iter().enumerate() {
         if crate::stop::asked() {
             return Ran { stopped: stopped(i - failed.len()), failed, rec };
         }
         at(i);
-        let r = match op {
-            Op::Forever => cfs::delete_locked(p, password),
-            _ => rec.run(p, dst, password),
-        };
-        match r {
+        match f(&mut rec, p) {
             Err(e) if crate::stop::is(&e) => {
                 return Ran { stopped: stopped(i - failed.len()), failed, rec };
             }
@@ -1016,6 +1326,169 @@ fn run_items(
         }
     }
     Ran { failed, rec, stopped: None }
+}
+
+/// Each item's outcome in a job that writes one archive (`in_one_archive`): `None`, not started
+/// (stopped before it).
+type Each = Vec<Option<io::Result<()>>>;
+
+/// The outcome of one writing of an archive, for the items `idx` that went into it: the error
+/// to the first, and said again for the rest; Stop's to the first alone, the rest not started.
+fn spread(each: &mut Each, idx: &[usize], r: io::Result<()>) {
+    let Err(e) = r else {
+        idx.iter().for_each(|&i| each[i] = Some(Ok(())));
+        return;
+    };
+    let (kind, said, stop) = (e.kind(), e.to_string(), crate::stop::is(&e));
+    let mut first = Some(e);
+    for &i in idx {
+        each[i] = match first.take() {
+            Some(e) => Some(Err(e)),
+            None if stop => None,
+            None => Some(Err(io::Error::new(kind, said.clone()))),
+        };
+    }
+}
+
+/// A job of many items that writes one archive: deleted from it, copied or moved into it from
+/// the disk (or from another archive), moved out of it. That archive is written once for them
+/// all, not once each, which for 300 files in a 2 GB zip was 300 copies of it, a `.tar.xz` or
+/// 7z unpacked and packed 300 times (#1821). Each item's outcome; `None` for a job that goes an
+/// item at a time (one item, a move within one archive, items of several archives).
+fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>, at: &mut impl FnMut(usize)) -> Option<Each> {
+    if items.len() < 2 || !matches!(op, Op::Copy | Op::Move | Op::Trash | Op::Forever) {
+        return None;
+    }
+    let n = items.len();
+    // All of them in one archive: it, and their names in it.
+    let one = || -> Option<(PathBuf, Vec<String>)> {
+        let mut a = None;
+        let mut names = vec![];
+        for p in items {
+            let (archive, inner) = cfs::out_of_archive(p)?;
+            if a.get_or_insert_with(|| archive.clone()) != &archive {
+                return None;
+            }
+            names.push(inner);
+        }
+        a.map(|a| (a, names))
+    };
+    let into = || cfs::into_archive(dst);
+    let mut each: Each = (0..n).map(|_| None).collect();
+    let all = (0..n).collect::<Vec<_>>();
+    // Into a folder of the archive (or its top): each source under its own name. Into a new name,
+    // each goes as a copy one at a time takes it (the first takes the name, the next go into it).
+    let into_folder = || into().filter(|(a, inner)| crate::archive::is_folder(a, inner).unwrap_or(false));
+    match op {
+        Op::Trash | Op::Forever => {
+            let (a, names) = one()?;
+            at(0);
+            let mut idx = vec![];
+            for i in 0..n {
+                match cfs::writable(&items[i]) {
+                    Ok(()) => idx.push(i),
+                    Err(e) => each[i] = Some(Err(e)),
+                }
+            }
+            if !idx.is_empty() {
+                let names: Vec<String> = idx.iter().map(|&i| names[i].clone()).collect();
+                spread(&mut each, &idx, crate::archive::remove(&a, &names, password));
+            }
+        }
+        Op::Copy => {
+            into_folder()?;
+            at(0);
+            match cfs::copy_into_archive_each(items, dst, password, false) {
+                Ok(rs) => each = rs.into_iter().map(|r| Some(r.map(drop))).collect(),
+                Err(e) => spread(&mut each, &all, Err(e)),
+            }
+        }
+        Op::Move => match one() {
+            Some((a, names)) => {
+                // Within one archive: renamed there, one at a time.
+                if into().is_some_and(|(b, _)| b == a) {
+                    return None;
+                }
+                // Out of it first, each whole, on the disk or into the other archive.
+                if into().is_some() {
+                    into_folder()?;
+                    at(0);
+                    // Each must be one that may be taken out of its archive, as a move of it alone
+                    // asks first: never copied into the other when it cannot then be taken out.
+                    let mut idx = vec![];
+                    for (i, p) in items.iter().enumerate() {
+                        // A disk image, a mailbox, a nested archive, the bin: refused here.
+                        match cfs::writable(p) {
+                            Ok(()) => idx.push(i),
+                            Err(e) => each[i] = Some(Err(e)),
+                        }
+                    }
+                    let srcs: Vec<PathBuf> = idx.iter().map(|&i| items[i].clone()).collect();
+                    match cfs::copy_into_archive_each(&srcs, dst, password, true) {
+                        Ok(rs) => idx.iter().zip(rs).for_each(|(&i, r)| each[i] = Some(r.map(drop))),
+                        Err(e) => {
+                            spread(&mut each, &idx, Err(e));
+                            return Some(each);
+                        }
+                    }
+                } else {
+                    for (i, p) in items.iter().enumerate() {
+                        if crate::stop::asked() {
+                            break;
+                        }
+                        at(i);
+                        let r = cfs::move_out_of_archive(p, dst, password).map(drop);
+                        let stopped = r.as_ref().is_err_and(crate::stop::is);
+                        each[i] = Some(r);
+                        if stopped {
+                            break;
+                        }
+                    }
+                }
+                // Then taken out of it, all at once: what is out whole goes, Stop or not, never
+                // in two places.
+                let idx: Vec<usize> = (0..n).filter(|&i| matches!(each[i], Some(Ok(())))).collect();
+                if !idx.is_empty() {
+                    let names: Vec<String> = idx.iter().map(|&i| names[i].clone()).collect();
+                    let r = crate::stop::during(&Default::default(), || crate::archive::remove(&a, &names, password));
+                    spread(&mut each, &idx, r);
+                }
+            }
+            None => {
+                // From the disk into an archive; never the archive itself (a new case of its
+                // name is a rename, `rename_locked`).
+                let (a, _) = into_folder()?;
+                if items.iter().any(|p| cfs::out_of_archive(p).is_some() || cfs::same_file(p, &a)) {
+                    return None;
+                }
+                at(0);
+                let mut idx = vec![];
+                // What each held before it was packed: one that changed meanwhile stays.
+                let mut before = HashMap::new();
+                for (i, p) in items.iter().enumerate() {
+                    match cfs::movable_into_archive(p) {
+                        Ok(()) => {
+                            idx.push(i);
+                            before.insert(i, cfs::tree_stamp(p));
+                        }
+                        Err(e) => each[i] = Some(Err(e)),
+                    }
+                }
+                let srcs: Vec<PathBuf> = idx.iter().map(|&i| items[i].clone()).collect();
+                match cfs::copy_into_archive_each(&srcs, dst, password, true) {
+                    // Each that went in whole is deleted from the disk.
+                    Ok(rs) => {
+                        for (&i, r) in idx.iter().zip(rs) {
+                            each[i] = Some(r.and_then(|_| cfs::delete_moved_in(&items[i], &before[&i])));
+                        }
+                    }
+                    Err(e) => spread(&mut each, &idx, Err(e)),
+                }
+            }
+        },
+        _ => return None,
+    }
+    Some(each)
 }
 
 /// "Stopped: 120 of 400 copied": how far `op` got of `all` items when it was stopped.
@@ -1691,6 +2164,86 @@ mod tests {
         assert_eq!(restore(&f, Path::new(""), i64::MAX).unwrap_err().kind(), io::ErrorKind::NotFound);
         restore(&f, Path::new(""), 0).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "back");
+    }
+
+    /// An undo restores only out of a bin whose lock it holds: an item in a bin its one look
+    /// left out (a far disk that did not answer then) is refused and stays in the bin, never
+    /// restored unlocked (#1949).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_restores_only_out_of_the_bins_it_holds() {
+        let d = crate::fs::Scratch::named("undo-held");
+        let d = fs::canonicalize(&*d).unwrap();
+        let home = crate::xdg_trash::dir().unwrap();
+        crate::xdg_trash::make(&home).unwrap();
+        let f = d.join("held.txt");
+        fs::write(&f, "held").unwrap();
+        let n = crate::xdg_trash::put_in_bin(&home, &f).unwrap();
+        let info = home.join("info").join(format!("{n}.trashinfo"));
+        // Its one look found no bin: none held.
+        HELD.set(Some(crate::bin::fd::Looked::default()));
+        let r = restore(&f, &info, 0);
+        HELD.set(None);
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert!(fs::symlink_metadata(&f).is_err() && home.join("files").join(&n).exists());
+        // A disk's bin whose disk did not answer: said so, and kept for a later undo.
+        let (top, b) = (d.join("top"), d.join("top/.Trash-1"));
+        fs::create_dir_all(b.join("info")).unwrap();
+        let far_info = b.join("info/x.trashinfo");
+        HELD.set(Some(crate::bin::fd::Looked { bins: vec![], silent: vec![crate::bin::fd::Silent { top: top.clone(), since: 0 }] }));
+        SILENT_BIN.set(false);
+        // A sync's folder aside there makes the whole sync undo wait (`silent_top`).
+        assert_eq!(silent_top(&far_info), Some(top.clone()));
+        let r = restore_item(&far_info, &top.join("x"));
+        HELD.set(None);
+        assert_eq!(r.unwrap_err().to_string(), t!("notice.bin_silent", "path" => top.display()));
+        assert!(SILENT_BIN.replace(false));
+        {
+            let _held = Holding::wait().unwrap();
+            restore(&f, &info, 0).unwrap();
+        }
+        assert_eq!(fs::read_to_string(&f).unwrap(), "held");
+    }
+
+    /// An undo of many items put in the bin without a name lists the bins once, not once per
+    /// item; two puts of one place come back newest first, each once.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_of_many_unnamed_puts_lists_the_bins_once() {
+        let d = crate::fs::Scratch::named("undo-unnamed-many");
+        let d = fs::canonicalize(&*d).unwrap();
+        let home = crate::xdg_trash::dir().unwrap();
+        crate::xdg_trash::make(&home).unwrap();
+        let files: Vec<PathBuf> = (0..6).map(|i| d.join(format!("f{i}.txt"))).collect();
+        for f in &files {
+            fs::write(f, f.display().to_string()).unwrap();
+            crate::xdg_trash::put_in_bin(&home, f).unwrap();
+        }
+        LISTINGS.set(0);
+        {
+            let _listing = Listing::start();
+            for f in &files {
+                restore(f, Path::new(""), 0).unwrap();
+            }
+            assert!(Listing::start().is_none(), "one listing per undo, not nested");
+        }
+        assert_eq!(LISTINGS.get(), 1);
+        assert!(files.iter().all(|f| fs::read_to_string(f).unwrap() == f.display().to_string()));
+        // Items no longer in the bin: the bins listed afresh once in the undo, not once each.
+        LISTINGS.set(0);
+        {
+            let _listing = Listing::start();
+            for f in &files {
+                assert_eq!(restore(f, Path::new(""), 0).unwrap_err().kind(), io::ErrorKind::NotFound);
+            }
+        }
+        assert_eq!(LISTINGS.get(), 2, "the first listing and one afresh");
+        // Outside an undo, each restore lists afresh.
+        fs::remove_file(&files[0]).unwrap();
+        fs::write(&files[0], "x").unwrap();
+        crate::xdg_trash::put_in_bin(&home, &files[0]).unwrap();
+        restore(&files[0], Path::new(""), 0).unwrap();
+        assert_eq!(LISTINGS.get(), 3);
     }
 
     /// Undo of a delete whose file went to the home bin from another disk: back across, with its
@@ -3307,5 +3860,285 @@ mod tests {
         // A name written twice: the first counts, as before.
         let twice = vec![(PathBuf::from("/d/a"), PathBuf::from("/d/a")), (PathBuf::from("/d/a"), PathBuf::from("/d/a (2)"))];
         assert_eq!(written(&twice).get(Path::new("/d/a")), Some(&&PathBuf::from("/d/a")));
+    }
+
+    /// The names inside `archive`, sorted.
+    fn inside(archive: &Path) -> Vec<String> {
+        let mut names: Vec<String> = crate::archive::list(archive, usize::MAX).unwrap().0.into_iter().map(|e| e.name.trim_end_matches('/').to_string()).collect();
+        names.sort();
+        names
+    }
+
+    /// Archives written anew while `f` runs, on this thread.
+    fn rewrites(f: impl FnOnce() -> Ran) -> (Ran, usize) {
+        crate::archive::REWRITES.set(0);
+        let r = f();
+        (r, crate::archive::REWRITES.get())
+    }
+
+    /// Marked files deleted from, copied into, moved into and moved out of one archive: it is
+    /// written once for them all, not once each (#1821), in every kind that can be written.
+    #[test]
+    fn many_items_of_one_archive_write_it_once() {
+        let d = tmp("one-rewrite");
+        let src = d.join("src");
+        fs::create_dir(&src).unwrap();
+        let names: Vec<String> = (0..6).map(|i| format!("f{i}.txt")).collect();
+        let items: Vec<PathBuf> = names.iter().map(|n| src.join(n)).collect();
+        for (n, p) in names.iter().zip(&items) {
+            fs::write(p, n).unwrap();
+        }
+        for kind in ["zip", "7z", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
+            let a = d.join(format!("a.{kind}"));
+            crate::archive::create(&a, &items).unwrap();
+            // Deleted for good: one rewrite for five.
+            let gone: Vec<PathBuf> = names[..5].iter().map(|n| a.join(n)).collect();
+            let (r, n) = rewrites(|| super::run(Op::Forever, &gone, Path::new(""), None, &Arc::default(), |_| {}));
+            assert!(r.failed.is_empty() && r.stopped.is_none(), "{kind}: {:?}", r.failed);
+            assert_eq!(n, 1, "{kind}: delete");
+            assert_eq!(inside(&a), ["f5.txt"], "{kind}");
+            // Copied in, one of them refused alone (its name is there): one rewrite for the rest.
+            let (r, n) = rewrites(|| super::run(Op::Copy, &items, &a, None, &Arc::default(), |_| {}));
+            assert_eq!(n, 1, "{kind}: copy in");
+            assert_eq!(r.failed.iter().map(|(p, e)| (p.clone(), e.kind())).collect::<Vec<_>>(), [(items[5].clone(), io::ErrorKind::AlreadyExists)], "{kind}");
+            assert_eq!(inside(&a), names, "{kind}");
+            // Moved out to the disk: each comes out, then one rewrite takes them all out.
+            let out = d.join(format!("out-{kind}"));
+            fs::create_dir(&out).unwrap();
+            let moving: Vec<PathBuf> = names.iter().map(|n| a.join(n)).collect();
+            let (r, n) = rewrites(|| super::run(Op::Move, &moving, &out, None, &Arc::default(), |_| {}));
+            assert!(r.failed.is_empty(), "{kind}: {:?}", r.failed);
+            assert_eq!(n, 1, "{kind}: move out");
+            assert!(inside(&a).is_empty(), "{kind}");
+            for name in &names {
+                assert_eq!(fs::read_to_string(out.join(name)).unwrap(), *name, "{kind}");
+            }
+            // Moved in from the disk: one rewrite, and the files leave the disk.
+            let back: Vec<PathBuf> = names.iter().map(|n| out.join(n)).collect();
+            let (r, n) = rewrites(|| super::run(Op::Move, &back, &a, None, &Arc::default(), |_| {}));
+            assert!(r.failed.is_empty(), "{kind}: {:?}", r.failed);
+            assert_eq!(n, 1, "{kind}: move in");
+            assert_eq!(inside(&a), names, "{kind}");
+            assert!(back.iter().all(|p| !p.exists()), "{kind}: moved, not copied");
+            // Moved into another archive: one rewrite of each.
+            let b = d.join(format!("b.{kind}"));
+            crate::archive::create(&b, &items[..1]).unwrap();
+            let moving: Vec<PathBuf> = names[1..].iter().map(|n| a.join(n)).collect();
+            let (r, n) = rewrites(|| super::run(Op::Move, &moving, &b, None, &Arc::default(), |_| {}));
+            assert!(r.failed.is_empty(), "{kind}: {:?}", r.failed);
+            assert_eq!(n, 2, "{kind}: one archive to another");
+            assert_eq!(inside(&a), ["f0.txt"], "{kind}");
+            assert_eq!(inside(&b), names, "{kind}");
+        }
+    }
+
+    /// Several files copied out of one folder of an archive, of any kind but a disk image: one
+    /// pass through it, not one from its start (or a walk of a zip's directory) each (#1821).
+    #[test]
+    fn many_files_copied_out_of_an_archive_take_one_pass() {
+        let d = tmp("one-pass");
+        let src = d.join("src");
+        fs::create_dir(&src).unwrap();
+        let names: Vec<String> = (0..8).map(|i| format!("f{i}.txt")).collect();
+        let items: Vec<PathBuf> = names.iter().map(|n| src.join(n)).collect();
+        for (n, p) in names.iter().zip(&items) {
+            fs::write(p, n).unwrap();
+        }
+        for (kind, sub) in [("zip", false), ("7z", false), ("tar", false), ("tar.gz", false), ("tar.bz2", false), ("tar.xz", false), ("tar.zst", false), ("zip", true), ("tar.gz", true)] {
+            let a = d.join(format!("a-{sub}.{kind}"));
+            // At the top, or in a folder of the archive.
+            if sub { crate::archive::create(&a, std::slice::from_ref(&src)).unwrap() } else { crate::archive::create(&a, &items).unwrap() }
+            let at = if sub { a.join("src") } else { a.clone() };
+            let out = d.join(format!("out-{kind}-{sub}"));
+            fs::create_dir(&out).unwrap();
+            let picked: Vec<PathBuf> = names[1..7].iter().map(|n| at.join(n)).collect();
+            crate::archive::PASSES.set(0);
+            let r = super::run(Op::Copy, &picked, &out, None, &Arc::default(), |_| {});
+            assert!(r.failed.is_empty(), "{kind}: {:?}", r.failed);
+            assert_eq!(crate::archive::PASSES.get(), 1, "{kind} {sub}: passes through the archive");
+            let mut got: Vec<String> = fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+            got.sort();
+            assert_eq!(got, names[1..7], "{kind}");
+            assert_eq!(r.rec.items.len(), 6, "{kind}: undo has each");
+        }
+    }
+
+    /// A move out of an archive that cannot be written (a mailbox) into another is refused for
+    /// each item before anything is copied: the other archive is not written (#1821 review).
+    #[test]
+    fn a_move_out_of_a_read_only_archive_into_another_writes_neither() {
+        let d = tmp("move-read-only");
+        let mbox = d.join("mail.mbox");
+        fs::write(&mbox, "From a@example.org Mon Jan  1 00:00:00 2024\nSubject: one\n\nfirst\n\nFrom b@example.org Tue Jan  2 00:00:00 2024\nSubject: two\n\nsecond\n").unwrap();
+        let messages: Vec<PathBuf> = inside(&mbox).into_iter().map(|n| mbox.join(n)).collect();
+        assert_eq!(messages.len(), 2);
+        fs::write(d.join("x.txt"), "x").unwrap();
+        let zip = d.join("b.zip");
+        crate::archive::create(&zip, &[d.join("x.txt")]).unwrap();
+        let was = fs::read(&zip).unwrap();
+        let (r, n) = rewrites(|| super::run(Op::Move, &messages, &zip, None, &Arc::default(), |_| {}));
+        assert_eq!(n, 0, "nothing written");
+        assert_eq!(r.failed.len(), 2, "{:?}", r.failed);
+        assert_eq!(fs::read(&zip).unwrap(), was);
+        assert_eq!(inside(&mbox).len(), 2);
+    }
+
+    /// One source that cannot be read fails alone: the others still go into the archive, and
+    /// the job says which one failed and why (#1821 review).
+    #[cfg(unix)]
+    #[test]
+    fn one_unreadable_source_fails_alone_in_a_copy_into_an_archive() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("copy-in-unreadable");
+        let items: Vec<PathBuf> = ["a.txt", "b.txt", "c.txt"].iter().map(|n| d.join(n)).collect();
+        for p in &items {
+            fs::write(p, "x").unwrap();
+        }
+        fs::set_permissions(&items[1], fs::Permissions::from_mode(0o000)).unwrap();
+        // As root every file can be read: nothing to prove.
+        if fs::read(&items[1]).is_ok() {
+            return;
+        }
+        for kind in ["zip", "tar.gz", "7z"] {
+            fs::write(d.join("seed.txt"), "s").unwrap();
+            let a = d.join(format!("a.{kind}"));
+            crate::archive::create(&a, &[d.join("seed.txt")]).unwrap();
+            let r = super::run(Op::Copy, &items, &a, None, &Arc::default(), |_| {});
+            assert_eq!(r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), [items[1].clone()], "{kind}");
+            assert_eq!(inside(&a), ["a.txt", "c.txt", "seed.txt"], "{kind}");
+        }
+        fs::set_permissions(&items[1], fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    /// Several files out of a zip, one locked and no password given: the others still come out,
+    /// the locked one alone fails (#1821 review).
+    #[test]
+    fn a_locked_file_among_many_copied_out_fails_alone() {
+        use std::io::Write as _;
+        let d = tmp("copy-out-locked");
+        let zip = d.join("mixed.zip");
+        let mut z = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            let o = zip::write::SimpleFileOptions::default();
+            let o = if name == "b.txt" { o.with_aes_encryption(zip::AesMode::Aes256, "hunter2") } else { o };
+            z.start_file(name, o).unwrap();
+            z.write_all(name.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        let out = d.join("out");
+        fs::create_dir(&out).unwrap();
+        let items: Vec<PathBuf> = ["a.txt", "b.txt", "c.txt", "d.txt"].iter().map(|n| zip.join(n)).collect();
+        let r = super::run(Op::Copy, &items, &out, None, &Arc::default(), |_| {});
+        assert_eq!(r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), [items[1].clone()]);
+        assert!(r.stopped.is_none());
+        for n in ["a.txt", "c.txt", "d.txt"] {
+            assert_eq!(fs::read_to_string(out.join(n)).unwrap(), n);
+        }
+        assert!(!out.join("b.txt").exists());
+        // Stopped among those done one at a time: the progress names each by its place among all,
+        // and the line counts what the one pass brought out too.
+        let out = d.join("stopped");
+        fs::create_dir(&out).unwrap();
+        let (stop, mut starts) = (Arc::new(AtomicBool::new(false)), vec![]);
+        let r = super::run(Op::Copy, &items, &out, None, &stop, |i| {
+            starts.push(i);
+            stop.store(i == 2, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert_eq!(starts, [0, 1, 2]);
+        assert_eq!(r.failed.len(), 1);
+        let done = fs::read_dir(&out).unwrap().count();
+        assert!(done > 0);
+        assert_eq!(r.stopped, Some(super::stopped_line(Op::Copy, done, 4)));
+    }
+
+    /// Stop at any look during a delete of many items from one archive: the archive is as it was
+    /// or without them all, never half written, and the job says which (#1821 review).
+    #[test]
+    fn a_stopped_delete_from_one_archive_leaves_it_whole() {
+        let d = tmp("stop-batch-delete");
+        let names: Vec<String> = (0..6).map(|i| format!("f{i}.txt")).collect();
+        let items: Vec<PathBuf> = names.iter().map(|n| d.join(n)).collect();
+        for (n, p) in names.iter().zip(&items) {
+            fs::write(p, n.repeat(20_000)).unwrap();
+        }
+        for kind in ["zip", "tar.xz"] {
+            let a = d.join(format!("a.{kind}"));
+            each_stop(|k| {
+                let _ = fs::remove_file(&a);
+                crate::archive::create(&a, &items).unwrap();
+                let gone: Vec<PathBuf> = names[..5].iter().map(|n| a.join(n)).collect();
+                let r = stopped_at(k, Op::Forever, &gone, Path::new(""));
+                assert!(r.failed.is_empty(), "{kind} {k}: {:?}", r.failed);
+                let left = inside(&a);
+                if r.stopped.is_some() {
+                    assert_eq!(left, names, "{kind} {k}: stopped, as it was");
+                } else {
+                    assert_eq!(left, ["f5.txt"], "{kind} {k}: done");
+                }
+                r.stopped.is_some()
+            });
+        }
+    }
+
+    /// A folder that changes while it is moved into an archive (a file added after it was
+    /// packed) stays on the disk, said so; the rest of the move is done (#1821 review).
+    #[test]
+    fn a_folder_changed_while_it_is_moved_in_stays() {
+        let d = tmp("move-in-changed");
+        let dir = d.join("dir");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("a.txt"), "a").unwrap();
+        fs::write(d.join("b.txt"), "b").unwrap();
+        fs::write(d.join("seed.txt"), "s").unwrap();
+        let zip = d.join("a.zip");
+        crate::archive::create(&zip, &[d.join("seed.txt")]).unwrap();
+        let late = dir.join("late.txt");
+        let at = late.clone();
+        crate::archive::BEFORE_PUTTING.set(Some(Box::new(move || fs::write(&at, "late").unwrap())));
+        let r = super::run(Op::Move, &[dir.clone(), d.join("b.txt")], &zip, None, &Arc::default(), |_| {});
+        crate::archive::BEFORE_PUTTING.set(None);
+        assert_eq!(r.failed.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), std::slice::from_ref(&dir));
+        assert_eq!(fs::read_to_string(&late).unwrap(), "late", "the file added meanwhile is kept");
+        assert!(!d.join("b.txt").exists());
+        assert_eq!(inside(&zip), ["b.txt", "dir", "dir/a.txt", "seed.txt"]);
+        // A move of it alone: the same.
+        let one = d.join("one");
+        fs::create_dir(&one).unwrap();
+        fs::write(one.join("a.txt"), "a").unwrap();
+        let at = one.join("late.txt");
+        crate::archive::BEFORE_PUTTING.set(Some(Box::new(move || fs::write(&at, "late").unwrap())));
+        let r = super::run(Op::Move, std::slice::from_ref(&one), &zip, None, &Arc::default(), |_| {});
+        crate::archive::BEFORE_PUTTING.set(None);
+        assert_eq!(r.failed.len(), 1);
+        assert_eq!(fs::read_to_string(one.join("late.txt")).unwrap(), "late");
+    }
+
+    /// Files copied out of a solid 7z whose stream breaks: the pass fails once for them, and
+    /// no file is then unpacked again from the start, to break again (#1821 review).
+    #[test]
+    fn a_broken_stream_fails_its_files_once() {
+        let d = tmp("broken-stream");
+        let src = d.join("src");
+        fs::create_dir(&src).unwrap();
+        let items: Vec<PathBuf> = (0..6).map(|i| src.join(format!("f{i}.bin"))).collect();
+        for (i, p) in items.iter().enumerate() {
+            // Bytes that do not pack: the break lands among the files, not after them.
+            let bytes: Vec<u8> = (0..200_000u32).map(|j| (j.wrapping_mul(2_654_435_761).wrapping_add(i as u32 * 7919) >> 13) as u8).collect();
+            fs::write(p, bytes).unwrap();
+        }
+        // Its list is at its end, read whole: only the packed stream breaks.
+        let a = d.join("a.7z");
+        crate::archive::create(&a, &items).unwrap();
+        let mut raw = fs::read(&a).unwrap();
+        let mid = raw.len() / 3;
+        raw[mid..mid + 64].iter_mut().for_each(|b| *b ^= 0x5a);
+        fs::write(&a, raw).unwrap();
+        let out = d.join("out");
+        fs::create_dir(&out).unwrap();
+        let picked: Vec<PathBuf> = (0..6).map(|i| a.join(format!("f{i}.bin"))).collect();
+        crate::archive::PASSES.set(0);
+        let r = super::run(Op::Copy, &picked, &out, None, &Arc::default(), |_| {});
+        assert_eq!(crate::archive::PASSES.get(), 1, "one pass, no retries");
+        assert!(!r.failed.is_empty() && r.failed.len() + r.rec.items.len() == 6, "{:?}", r.failed);
     }
 }

@@ -741,7 +741,7 @@ fn text_is_numbered_highlighted_filtered_and_its_hits_gone_to() {
     }
     v.key(key(KeyCode::Enter), None);
     assert!(heard().contains(&"Query(Some(1), \"burn\")".to_string()));
-    v.key(ch('n'), None);
+    // Enter goes to the first hit, as in the built-in viewer.
     assert_eq!(v.states[&1].cursor, 5);
     v.key(ch('n'), None);
     assert_eq!(v.states[&1].cursor, 40);
@@ -2058,6 +2058,27 @@ fn n_whose_hits_come_at_the_end_of_a_poll_is_not_lost() {
     assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
 }
 
+/// A search whose hits come after the frame still goes to the first one (#2017).
+#[test]
+fn a_search_goes_to_a_first_hit_that_comes_late() {
+    let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    for k in [ch('/'), ch('b'), key(KeyCode::Enter)] {
+        v.key(k, None);
+    }
+    assert!(v.busy(), "the query is still on its way");
+    // The word for the query, then for its hits.
+    go.send(()).unwrap();
+    go.send(()).unwrap();
+    settle(&mut v);
+    assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
+}
+
 /// Enter on a tree's node whose answer comes after the frame still opens it, once the session
 /// says it does nothing with it.
 #[test]
@@ -2395,4 +2416,43 @@ fn a_cell_cut_at_its_column_ends_in_an_ellipsis_at_a_word() {
     assert_eq!(cut("漢字", 3), "漢 …");
     assert_eq!(cut("🙂🙂🙂", 5), "🙂 🙂 …");
     assert_eq!(cut("🙂🙂🙂", 6), "🙂 🙂 🙂 ");
+}
+
+/// `/` on a rendered document marks what matches and goes to it, down a paragraph longer than
+/// the screen too; N and the Source tab the same (#2017).
+#[test]
+fn a_markdown_file_is_searched_as_drawn_and_as_typed() {
+    use coxswain_core::preview::Session;
+    let d = scratch("md-search");
+    let p = d.join("notes.md");
+    let para: String = (0..150).map(|i| format!("line {i} of the notes\n")).collect();
+    std::fs::write(&p, format!("# Rowing\n\n{para}selftest**zebra** marks this line: OARLOCK\n{para}\nthe SelftestZebra again\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "notes.md".into(), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("Rowing") && !s.contains("OARLOCK"), "{s}");
+    let search = |v: &mut Viewer| {
+        v.key(ch('/'), None);
+        for c in "selftestzebra".chars() {
+            v.key(ch(c), None);
+        }
+        v.key(key(KeyCode::Enter), None);
+        screen(v, 80, 24)
+    };
+    let s = search(&mut v);
+    assert!(s.contains("OARLOCK"), "{s}");
+    v.key(ch('n'), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("SelftestZebra again"), "{s}");
+    // To the tabs, to Source, to its text.
+    v.key(key(KeyCode::Tab), None);
+    v.key(key(KeyCode::Right), None);
+    screen(&mut v, 80, 24);
+    v.key(key(KeyCode::Tab), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("# Rowing") && !s.contains("OARLOCK"), "{s}");
+    // As typed, the stars part the word: only the later one matches.
+    let s = search(&mut v);
+    assert!(s.contains("SelftestZebra again"), "{s}");
+    std::fs::remove_dir_all(d).unwrap();
 }

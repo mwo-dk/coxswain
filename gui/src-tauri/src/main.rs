@@ -187,36 +187,19 @@ struct UiConfig {
     looks: BTreeMap<String, String>,
     /// Which themes draw the tube (`Theme::crt`), by name.
     crt: BTreeMap<String, bool>,
-    /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
-    builtin_themes: Vec<(&'static str, &'static str)>,
     glyphs: Glyphs,
     show_hidden: bool,
     folder_sizes: bool,
     confirm_delete: bool,
-    start: [PathBuf; 2],
-    duplicates: Option<Vec<PathBuf>>,
-    /// Pick mode: what is asked for, its status line, and the actions it refuses.
-    pick: Option<coxswain_core::pick::Request>,
+    /// Pick mode's question for the status line, in the language in use.
     pick_ask: String,
-    /// The key of Show all (`pick::SHOW_ALL_KEY`).
-    pick_key: &'static str,
-    pick_refused: Vec<&'static str>,
-    /// Start with Settings open, at this section ("" for the top).
-    open_settings: Option<String>,
-    /// The language in use (resolved from `language`), its texts, and whether it is written
-    /// right to left.
+    /// The language in use (resolved from `language`) and whether it is written right to left;
+    /// its texts are `strings`.
     language: &'static str,
-    strings: std::collections::HashMap<String, serde_json::Value>,
     rtl: bool,
-    /// Every language Coxswain has, by region; where to help improve a new translation.
-    languages: &'static [coxswain_core::i18n::Language],
-    improve_url: &'static str,
     /// The config file's raw values, for the Settings window, by option name.
     settings: serde_json::Map<String, serde_json::Value>,
-    /// What Settings shows: every option with its area and costs, every name it can be opened
-    /// at, what can leave the machine, and where things are kept.
-    options: &'static [coxswain_core::settings::Opt],
-    sections: Vec<(&'static str, coxswain_core::settings::Area, Option<&'static str>)>,
+    /// What can leave the machine (`settings::outbound`).
     outbound: Vec<coxswain_core::settings::Out>,
     /// The server search by meaning and Ask use (`settings::server_url`).
     server_url: String,
@@ -224,19 +207,63 @@ struct UiConfig {
     /// to, when not this machine: a server elsewhere, or the cloud an Ollama here sends a model on to.
     meaning_leaves: Option<String>,
     ask_leaves: Option<String>,
-    /// The server the update check asks, whether or not it is on.
-    update_host: String,
     /// The host the built-in models are downloaded from, and what to know beside *Model mirror*.
     hub_host: String,
     mirror_note: Option<String>,
-    paths: Vec<(&'static str, Option<PathBuf>)>,
     /// The search level the settings make (none for a mix), and each level's costs.
     level: Option<coxswain_core::settings::Level>,
     levels: Vec<(coxswain_core::settings::Level, Vec<coxswain_core::settings::Badge>)>,
     /// Each option's cost badges with the settings as they are, by option name.
     badges: std::collections::BTreeMap<&'static str, Vec<coxswain_core::settings::Badge>>,
-    config_path: Option<PathBuf>,
     gui: GuiConfig,
+    /// Settings → Modules: each module, its line and whether it is on.
+    modules: Vec<coxswain_core::modules::Row>,
+    /// The first-run guide's keys.
+    guide_keys: Vec<(String, String)>,
+    /// Step 1's line on the action menu and right-clicks.
+    guide_menu: String,
+    guide_features: String,
+    /// The guide's steps by number, in order: the images step only with a container tool.
+    guide_steps: Vec<usize>,
+    /// Ask's chat model as the user sees it: a built-in one by its name.
+    ask_name: String,
+    /// The language's texts: in every whole config, and in a reply to a change only when the
+    /// change took the language (`ui_changes`): the page keeps them, about 1 MB with German.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strings: Option<std::collections::HashMap<String, serde_json::Value>>,
+    /// What stays as it is while the app runs: in the whole config (`get_config`) only.
+    #[serde(flatten)]
+    fixed: Option<UiFixed>,
+}
+
+/// The part of `UiConfig` no setting changes, nor the language: tables, endings, where things
+/// are, and whether video and sound can play here (looked up only when `get_config` is asked). Sent
+/// once; the page keeps it.
+#[derive(Serialize)]
+struct UiFixed {
+    /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
+    builtin_themes: Vec<(&'static str, &'static str)>,
+    start: [PathBuf; 2],
+    duplicates: Option<Vec<PathBuf>>,
+    /// Pick mode: what is asked for, its status line, and the actions it refuses.
+    pick: Option<coxswain_core::pick::Request>,
+    /// The key of Show all (`pick::SHOW_ALL_KEY`).
+    pick_key: &'static str,
+    pick_refused: Vec<&'static str>,
+    /// Start with Settings open, at this section ("" for the top).
+    open_settings: Option<String>,
+    /// Every language Coxswain has, by region; where to help improve a new translation.
+    languages: &'static [coxswain_core::i18n::Language],
+    improve_url: &'static str,
+    /// What Settings shows: every option with its area and costs, and every name it can be
+    /// opened at.
+    options: &'static [coxswain_core::settings::Opt],
+    sections: Vec<(&'static str, coxswain_core::settings::Area, Option<&'static str>)>,
+    /// The server the update check asks, whether or not it is on.
+    update_host: String,
+    /// Where things are kept.
+    paths: Vec<(&'static str, Option<PathBuf>)>,
+    config_path: Option<PathBuf>,
     home: PathBuf,
     sep: char,
     version: &'static str,
@@ -271,22 +298,12 @@ struct UiConfig {
     viewer_reads: BTreeMap<&'static str, coxswain_core::viewers::Read>,
     /// The module that shows each kind (`modules::of`); a kind of none is always shown.
     viewer_modules: BTreeMap<&'static str, &'static str>,
-    /// Settings → Modules: each module, its line and whether it is on.
-    modules: Vec<coxswain_core::modules::Row>,
-    /// Open the first-run guide at start; its keys and themes.
+    /// Open the first-run guide at start; its themes.
     guide: bool,
-    guide_keys: Vec<(String, String)>,
-    /// Step 1's line on the action menu and right-clicks.
-    guide_menu: String,
-    guide_features: String,
     guide_themes: [&'static str; 5],
-    /// The guide's steps by number, in order: the images step only with a container tool.
-    guide_steps: Vec<usize>,
     /// The line that installs each search tool and the icon font here, where Coxswain knows one
     /// (a preview tool's comes with its engines, `preview_engines`).
     installs: BTreeMap<&'static str, Option<String>>,
-    /// Ask's chat model as the user sees it: a built-in one by its name.
-    ask_name: String,
     /// The trash gives back what went into it, so Ctrl+Z undoes a move to the trash.
     trash_restores: bool,
     /// The endings of recordings whose speech can be transcribed (`transcribe::FORMATS`).
@@ -299,14 +316,76 @@ fn css(c: &str) -> Option<String> {
     color_to_rgb(c).map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
 }
 
-#[tauri::command(async)]
-fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    let cfg = ctx.cfg();
+/// The config the page uses, the settings and texts included.
+#[tauri::command]
+async fn get_config(app: tauri::AppHandle) -> Res<UiConfig> {
+    // What is installed is looked up along PATH, the plugins in config.toml: the disk.
+    with_ctx(app, ui_config).await
+}
+
+/// The whole config: what changes with the settings, the texts and what stays as it is.
+fn ui_config(ctx: &Ctx) -> Res<UiConfig> {
+    ui_reply(ctx, None)
+}
+
+/// The reply to a change of the settings (a save, a preview tool, a plugin's choices): what
+/// changes with them, and the texts only when the language is no longer `language_was`. The
+/// page keeps the rest from `get_config` (`withChanges` in `app.svelte.js`).
+pub(crate) fn ui_changes(ctx: &Ctx, language_was: &str) -> Res<UiConfig> {
+    ui_reply(ctx, Some(language_was))
+}
+
+fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
+    // A copy: a save must not wait while the reply is made.
+    let cfg = ctx.cfg().clone();
     // Every way the config is read again ends here: the core's gate follows the page's.
     coxswain_core::modules::set_off(&cfg.modules.off);
     // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::now();
+    ui_from(&cfg, ctx.pick.as_ref(), coxswain_core::i18n::language(), language_was, || UiFixed {
+        builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
+        start: ctx.start.clone(),
+        duplicates: ctx.duplicates.clone(),
+        pick: ctx.pick.clone(),
+        pick_key: coxswain_core::pick::SHOW_ALL_KEY,
+        pick_refused: Action::ALL.iter().filter(|a| coxswain_core::pick::changes_files(**a)).map(|a| a.name()).collect(),
+        open_settings: ctx.open_settings.clone(),
+        languages: coxswain_core::i18n::LANGUAGES,
+        improve_url: coxswain_core::i18n::IMPROVE_URL,
+        options: coxswain_core::settings::OPTIONS,
+        sections: coxswain_core::settings::sections(),
+        update_host: coxswain_core::update::host(),
+        paths: Config::paths(),
+        config_path: Config::path(),
+        home: coxswain_core::dirs::home_dir().unwrap_or_default(),
+        sep: std::path::MAIN_SEPARATOR,
+        version: coxswain_core::update::VERSION,
+        media_missing: coxswain_core::tools::media_missing(),
+        media_in_memory: page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
+        pack_formats: coxswain_core::archive::PACK_FORMATS,
+        archive_endings: coxswain_core::archive::endings(),
+        disk_endings: coxswain_core::disk_image::endings(),
+        picture_endings: coxswain_core::pictures::endings(),
+        media_endings: coxswain_core::media::endings(),
+        media_ops: coxswain_core::media::Program::ALL.map(|p| coxswain_core::media::Op::menu(p).iter().map(|o| o.id()).collect()),
+        geo_endings: coxswain_core::geo::endings(),
+        ptool_endings: coxswain_core::preview_tools::endings(),
+        viewer_rules: coxswain_core::viewers::rules(),
+        viewer_reads: coxswain_core::viewers::reads_by_kind(),
+        viewer_modules: coxswain_core::modules::MODULES.iter().flat_map(|m| m.kinds.iter().map(|k| (*k, m.id))).collect(),
+        guide: ctx.guide && ctx.pick.is_none(),
+        guide_themes: coxswain_core::guide::THEMES,
+        trash_restores: coxswain_core::undo::trash_restores(),
+        speech_endings: coxswain_core::transcribe::FORMATS,
+        plugins: cfg!(feature = "plugins"),
+        installs: ["tesseract", "pdftoppm", "soffice", "gs"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
+    })
+}
+
+/// The page's config from `cfg` in `language`; `fixed` makes what stays as it is, asked for only
+/// in the whole config (no `language_was`).
+fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language: &'static str, language_was: Option<&str>, fixed: impl FnOnce() -> UiFixed) -> Res<UiConfig> {
     let server_url = coxswain_core::settings::server_url(&cfg.search);
     let themes = cfg
         .themes
@@ -325,95 +404,74 @@ fn get_config(ctx: tauri::State<Ctx>) -> Res<UiConfig> {
         themes,
         looks: cfg.themes.iter().map(|(name, t)| (name.clone(), t.look.clone())).collect(),
         crt: cfg.themes.iter().map(|(name, t)| (name.clone(), t.crt)).collect(),
-        builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
         glyphs: cfg.glyphs(),
         show_hidden: cfg.show_hidden,
         folder_sizes: cfg.folder_sizes,
         confirm_delete: cfg.confirm_delete,
-        start: ctx.start.clone(),
-        duplicates: ctx.duplicates.clone(),
-        pick: ctx.pick.clone(),
-        pick_ask: ctx.pick.as_ref().map(|r| r.ask()).unwrap_or_default(),
-        pick_key: coxswain_core::pick::SHOW_ALL_KEY,
-        pick_refused: Action::ALL.iter().filter(|a| coxswain_core::pick::changes_files(**a)).map(|a| a.name()).collect(),
-        open_settings: ctx.open_settings.clone(),
-        language: coxswain_core::i18n::language(),
-        strings: coxswain_core::i18n::catalogue(coxswain_core::i18n::language()),
-        rtl: coxswain_core::i18n::is_rtl(coxswain_core::i18n::language()),
-        languages: coxswain_core::i18n::LANGUAGES,
-        improve_url: coxswain_core::i18n::IMPROVE_URL,
+        pick_ask: pick.map(|r| r.ask()).unwrap_or_default(),
+        language,
+        rtl: coxswain_core::i18n::is_rtl(language),
         settings: coxswain_core::settings::values(&cfg, true),
-        options: coxswain_core::settings::OPTIONS,
-        sections: coxswain_core::settings::sections(),
         outbound: coxswain_core::settings::outbound(&cfg),
         meaning_leaves: coxswain_core::settings::leaves_to(&cfg.search, "meaning_url"),
         ask_leaves: coxswain_core::settings::leaves_to(&cfg.search, "ask_model").or_else(|| coxswain_core::settings::leaves_to(&cfg.search, "ask_code_model")),
         server_url,
-        update_host: coxswain_core::update::host(),
         hub_host: coxswain_core::meaning::hub_host_of(&cfg.search),
         mirror_note: coxswain_core::meaning::mirror_note(&cfg.search),
-        paths: Config::paths(),
         level: coxswain_core::settings::level(&cfg.search),
         levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.badges(&cfg.search))).collect(),
         badges: coxswain_core::settings::OPTIONS.iter().map(|o| (o.name, o.badges(&cfg.search))).collect(),
-        config_path: Config::path(),
         gui: cfg.gui.clone(),
-        home: coxswain_core::dirs::home_dir().unwrap_or_default(),
-        sep: std::path::MAIN_SEPARATOR,
-        version: coxswain_core::update::VERSION,
-        media_missing: coxswain_core::tools::media_missing(),
-        media_in_memory: page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
-        pack_formats: coxswain_core::archive::PACK_FORMATS,
-        archive_endings: coxswain_core::archive::endings(),
-        disk_endings: coxswain_core::disk_image::endings(),
-        picture_endings: coxswain_core::pictures::endings(),
-        media_endings: coxswain_core::media::endings(),
-        media_ops: coxswain_core::media::Program::ALL.map(|p| coxswain_core::media::Op::menu(p).iter().map(|o| o.id()).collect()),
-        geo_endings: coxswain_core::geo::endings(),
-        ptool_endings: coxswain_core::preview_tools::endings(),
-        viewer_rules: coxswain_core::viewers::rules(),
-        viewer_reads: coxswain_core::viewers::reads_by_kind(),
-        viewer_modules: coxswain_core::modules::MODULES.iter().flat_map(|m| m.kinds.iter().map(|k| (*k, m.id))).collect(),
         modules: coxswain_core::modules::rows(&cfg.modules.off),
-        guide: ctx.guide && ctx.pick.is_none(),
         guide_keys: coxswain_core::guide::keys(&cfg),
         guide_menu: coxswain_core::guide::menu_line(&cfg),
         guide_features: coxswain_core::guide::features_line(&cfg),
-        guide_themes: coxswain_core::guide::THEMES,
         guide_steps: coxswain_core::guide::plan(&cfg),
         ask_name: coxswain_core::chat::shown(&cfg.search.ask_model),
-        trash_restores: coxswain_core::undo::trash_restores(),
-        speech_endings: coxswain_core::transcribe::FORMATS,
-        plugins: cfg!(feature = "plugins"),
-        installs: ["tesseract", "pdftoppm", "soffice", "gs"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
+        strings: texts(language, language_was),
+        fixed: language_was.is_none().then(fixed),
     })
+}
+
+/// The catalogue of `language`, unless the page has it: it got it in `language_was`.
+fn texts(language: &'static str, language_was: Option<&str>) -> Option<std::collections::HashMap<String, serde_json::Value>> {
+    (language_was != Some(language)).then(|| coxswain_core::i18n::catalogue(language))
 }
 
 // ---------------------------------------------------------------- settings
 
 /// Write the changed settings into config.toml, keeping its comments and layout, then use
-/// the new config at once. Returns the new UI config (texts in the new language and so on).
-#[tauri::command(async)]
-fn save_settings(changes: serde_json::Map<String, serde_json::Value>, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    let cfg = coxswain_core::settings::save(&changes)?;
-    // An open games session follows the save (notation, engine).
-    blocks::config_saved(&cfg);
-    *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
-    // The helper reads its options when it starts: a helper with the new ones takes over.
-    if changes.keys().any(|k| coxswain_core::settings::find(k).is_some_and(|o| o.restarts_helper())) {
-        ctx.index.restart();
-    }
-    get_config(ctx)
+/// the new config at once. Returns what changed of the UI config (`ui_changes`: the texts only
+/// in a new language).
+#[tauri::command]
+async fn save_settings(changes: serde_json::Map<String, serde_json::Value>, app: tauri::AppHandle) -> Res<UiConfig> {
+    with_ctx(app, move |ctx| {
+        let language_was = coxswain_core::i18n::language();
+        let cfg = coxswain_core::settings::save(&changes)?;
+        // An open games session follows the save (notation, engine).
+        blocks::config_saved(&cfg);
+        *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+        // The helper reads its options when it starts: a helper with the new ones takes over.
+        if changes.keys().any(|k| coxswain_core::settings::find(k).is_some_and(|o| o.restarts_helper())) {
+            ctx.index.restart();
+        }
+        ui_changes(ctx, language_was)
+    })
+    .await
 }
 
 /// Settings → Previews → Preview tools: how `kind` is made ("local", "container", "off"; ""
 /// follows How previews are made), written into config.toml and used at once.
-#[tauri::command(async)]
-fn set_preview_tool(kind: String, choice: String, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    let path = coxswain_core::config::Config::path().ok_or_else(|| coxswain_core::t!("err.no_config_folder"))?;
-    let cfg = coxswain_core::preview_tools::set_choice(&path, &kind, &choice)?;
-    *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
-    get_config(ctx)
+#[tauri::command]
+async fn set_preview_tool(kind: String, choice: String, app: tauri::AppHandle) -> Res<UiConfig> {
+    with_ctx(app, move |ctx| {
+        let path = coxswain_core::config::Config::path().ok_or_else(|| coxswain_core::t!("err.no_config_folder"))?;
+        let language_was = coxswain_core::i18n::language();
+        let cfg = coxswain_core::preview_tools::set_choice(&path, &kind, &choice)?;
+        *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+        ui_changes(ctx, language_was)
+    })
+    .await
 }
 
 /// Settings → Previews → Chess engines: the known engines, each found or not (only looked
@@ -443,22 +501,25 @@ async fn chess_engine_test(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::che
 /// One of the tested engine's options set (`value` null: back to the engine's default), or
 /// with `reset` all of them; checked, written into config.toml under `[chess.engines]` and
 /// used at once. The engine's options as they are now.
-#[tauri::command(async)]
-fn chess_engine_set(name: String, value: Option<serde_json::Value>, reset: bool, ctx: tauri::State<Ctx>) -> Res<coxswain_core::chess::play::EngineInfo> {
-    use coxswain_core::chess::play;
-    let path = coxswain_core::config::Config::path().ok_or_else(|| coxswain_core::t!("err.no_config_folder"))?;
-    let mut held = ENGINE_INFO.lock().unwrap_or_else(|e| e.into_inner());
-    let info = held.as_mut().ok_or_else(|| coxswain_core::t!("chess.engine_test_first"))?;
-    let cfg = if reset { play::reset_options(&path, &info.key)? } else { play::set_option(&path, info, &name, value.as_ref())? };
-    info.refresh(&cfg.chess);
-    *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
-    Ok(info.clone())
+#[tauri::command]
+async fn chess_engine_set(name: String, value: Option<serde_json::Value>, reset: bool, app: tauri::AppHandle) -> Res<coxswain_core::chess::play::EngineInfo> {
+    with_ctx(app, move |ctx| {
+        use coxswain_core::chess::play;
+        let path = coxswain_core::config::Config::path().ok_or_else(|| coxswain_core::t!("err.no_config_folder"))?;
+        let mut held = ENGINE_INFO.lock().unwrap_or_else(|e| e.into_inner());
+        let info = held.as_mut().ok_or_else(|| coxswain_core::t!("chess.engine_test_first"))?;
+        let cfg = if reset { play::reset_options(&path, &info.key)? } else { play::set_option(&path, info, &name, value.as_ref())? };
+        info.refresh(&cfg.chess);
+        *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
+        Ok(info.clone())
+    })
+    .await
 }
 
 /// config.toml opened at the table of the chess engine `key`'s options, in the editor.
-#[tauri::command(async)]
-fn chess_engine_config(key: String) -> Res<(PathBuf, usize)> {
-    coxswain_core::config::Config::prepare_chess_engine(&key)
+#[tauri::command]
+async fn chess_engine_config(key: String) -> Res<(PathBuf, usize)> {
+    blocking(move || coxswain_core::config::Config::prepare_chess_engine(&key)).await
 }
 
 /// Settings → Finding files: one line for each part of search, with its next step.
@@ -487,31 +548,34 @@ fn action_menu(mut subject: coxswain_core::menu::Subject, ctx: tauri::State<Ctx>
 
 /// The hint for what is under the cursor: its id and text. `last`: the subject the hint on show
 /// was picked for, and its id.
-#[tauri::command(async)]
-fn hint(subject: coxswain_core::menu::Subject, last: Option<(coxswain_core::menu::Subject, String)>, ctx: tauri::State<Ctx>) -> Option<(&'static str, String)> {
-    // The counts in memory, shared with `hint_once`: state.json is read and written only when
-    // one changes (or another app wrote it), not each time the cursor moves.
-    coxswain_core::menu::hint(&subject, &ctx.cfg(), last.as_ref().map(|(s, id)| (s, id.as_str())))
+#[tauri::command]
+async fn hint(subject: coxswain_core::menu::Subject, last: Option<(coxswain_core::menu::Subject, String)>, app: tauri::AppHandle) -> Res<Option<(&'static str, String)>> {
+    with_ctx(app, move |ctx| {
+        // The counts in memory, shared with `hint_once`: state.json is read and written only when
+        // one changes (or another app wrote it), not each time the cursor moves.
+        Ok(coxswain_core::menu::hint(&subject, &ctx.cfg(), last.as_ref().map(|(s, id)| (s, id.as_str()))))
+    })
+    .await
 }
 
 /// Whether the hint `id` that shows in place (Find's scope) is still to be shown; counted.
-#[tauri::command(async)]
-fn hint_once(id: String, ctx: tauri::State<Ctx>) -> bool {
-    coxswain_core::menu::once(&id, &ctx.cfg())
+#[tauri::command]
+async fn hint_once(id: String, app: tauri::AppHandle) -> Res<bool> {
+    with_ctx(app, move |ctx| Ok(coxswain_core::menu::once(&id, &ctx.cfg()))).await
 }
 
 /// An action ran, from its key or (`via_menu`) from F9 or the action menu: the hint that names
 /// its key once it was only ever run from the menu; counted.
-#[tauri::command(async)]
-fn action_ran(action: String, via_menu: bool, can_show: bool, ctx: tauri::State<Ctx>) -> Option<String> {
-    let a = coxswain_core::config::Action::ALL.iter().copied().find(|a| a.name() == action)?;
-    coxswain_core::menu::ran(a, via_menu, can_show, &ctx.cfg())
+#[tauri::command]
+async fn action_ran(action: String, via_menu: bool, can_show: bool, app: tauri::AppHandle) -> Res<Option<String>> {
+    let Some(a) = coxswain_core::config::Action::ALL.iter().copied().find(|a| a.name() == action) else { return Ok(None) };
+    with_ctx(app, move |ctx| Ok(coxswain_core::menu::ran(a, via_menu, can_show, &ctx.cfg()))).await
 }
 
 /// F1 → Features: every feature with its keys and questions, filtered by `query`.
-#[tauri::command(async)]
-fn features(query: String, ctx: tauri::State<Ctx>) -> Vec<coxswain_core::features::Entry> {
-    coxswain_core::features::list(&ctx.cfg(), &query, true)
+#[tauri::command]
+async fn features(query: String, app: tauri::AppHandle) -> Res<Vec<coxswain_core::features::Entry>> {
+    with_ctx(app, move |ctx| Ok(coxswain_core::features::list(&ctx.cfg(), &query, true))).await
 }
 
 /// Settings → *Find a setting*: the options that hold every word of `query` (label,
@@ -578,17 +642,24 @@ fn manual_search(query: String) -> Vec<coxswain_core::manual::Hit> {
 }
 
 /// Who would translate a guide page (*Translate this page*), and why there is none, said once.
-#[tauri::command(async)]
-fn manual_translator(ctx: tauri::State<Ctx>) -> serde_json::Value {
-    let cfg = ctx.cfg().search.clone();
-    serde_json::json!({ "who": coxswain_core::manual::translator(&cfg), "off": coxswain_core::manual::translate_off_notice(&cfg) })
+#[tauri::command]
+async fn manual_translator(app: tauri::AppHandle) -> Res<serde_json::Value> {
+    with_ctx(app, move |ctx| {
+        let cfg = ctx.cfg().search.clone();
+        Ok(serde_json::json!({ "who": coxswain_core::manual::translator(&cfg), "off": coxswain_core::manual::translate_off_notice(&cfg) }))
+    })
+    .await
 }
 
 /// The page's translation into the app's language, made before: each section's.
-#[tauri::command(async)]
-fn manual_cached(path: String, ctx: tauri::State<Ctx>) -> Option<Vec<String>> {
-    let model = coxswain_core::manual::model(&ctx.cfg().search)?;
-    coxswain_core::manual::cached(&path, coxswain_core::i18n::language(), &model)
+#[tauri::command]
+async fn manual_cached(path: String, app: tauri::AppHandle) -> Res<Option<Vec<String>>> {
+    with_ctx(app, move |ctx| {
+        // The config's lock let go before the cache is read.
+        let model = coxswain_core::manual::model(&ctx.cfg().search);
+        Ok(model.and_then(|model| coxswain_core::manual::cached(&path, coxswain_core::i18n::language(), &model)))
+    })
+    .await
 }
 
 /// Bumped to stop the translation being made.
@@ -623,32 +694,38 @@ fn manual_translate_stop() {
 }
 
 /// A feature tip if one is due (`coxswain_core::tips`): only once it is saved as shown.
-#[tauri::command(async)]
-fn tip_next(ctx: tauri::State<Ctx>) -> Res<Option<coxswain_core::tips::Tip>> {
-    let cfg = ctx.cfg().clone();
-    ctx.edit_if(|st| {
-        let tip = coxswain_core::tips::next(&cfg, st, true, coxswain_core::tips::now());
-        let shown = tip.is_some();
-        (tip, shown)
+#[tauri::command]
+async fn tip_next(app: tauri::AppHandle) -> Res<Option<coxswain_core::tips::Tip>> {
+    with_ctx(app, move |ctx| {
+        let cfg = ctx.cfg().clone();
+        ctx.edit_if(|st| {
+            let tip = coxswain_core::tips::next(&cfg, st, true, coxswain_core::tips::now());
+            let shown = tip.is_some();
+            (tip, shown)
+        })
     })
+    .await
 }
 
 /// The tip shown last, for Settings → Overview.
-#[tauri::command(async)]
-fn tip_latest(ctx: tauri::State<Ctx>) -> Res<Option<coxswain_core::tips::Tip>> {
-    let cfg = ctx.cfg().clone();
-    Ok(coxswain_core::tips::latest(&cfg, &ctx.fresh()?, true, coxswain_core::tips::now()))
+#[tauri::command]
+async fn tip_latest(app: tauri::AppHandle) -> Res<Option<coxswain_core::tips::Tip>> {
+    with_ctx(app, move |ctx| {
+        let cfg = ctx.cfg().clone();
+        Ok(coxswain_core::tips::latest(&cfg, &ctx.fresh()?, true, coxswain_core::tips::now()))
+    })
+    .await
 }
 
 /// The silenced tips: id and the feature's title.
-#[tauri::command(async)]
-fn tips_silenced(ctx: tauri::State<Ctx>) -> Res<Vec<(String, String)>> {
-    Ok(coxswain_core::tips::silenced(&ctx.fresh()?))
+#[tauri::command]
+async fn tips_silenced(app: tauri::AppHandle) -> Res<Vec<(String, String)>> {
+    with_ctx(app, move |ctx| Ok(coxswain_core::tips::silenced(&ctx.fresh()?))).await
 }
 
-#[tauri::command(async)]
-fn hints_reset(ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| st.hints_shown.clear())
+#[tauri::command]
+async fn hints_reset(app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(|st| st.hints_shown.clear())).await
 }
 
 // ---------------------------------------------------------------- listing
@@ -952,9 +1029,9 @@ async fn viewer_detect(path: PathBuf) -> Res<&'static str> {
 
 /// A file of the module `module`, which is off, is shown as text: the first time for that
 /// module, what to say (which module would show it, and `key` that opens Settings).
-#[tauri::command(async)]
-fn module_notice(module: String, key: String) -> Option<String> {
-    coxswain_core::modules::notice_once(coxswain_core::modules::find(&module)?, &key)
+#[tauri::command]
+async fn module_notice(module: String, key: String) -> Res<Option<String>> {
+    blocking(move || Ok(coxswain_core::modules::find(&module).and_then(|m| coxswain_core::modules::notice_once(m, &key)))).await
 }
 
 /// A status line's error in plain words (`fs::plain`).
@@ -964,16 +1041,16 @@ fn plain_error(raw: String) -> String {
 }
 
 /// The git tools installed here, in the order they are tried: for Settings.
-#[tauri::command(async)]
-fn git_tools() -> Vec<&'static str> {
-    coxswain_core::handoff::installed()
+#[tauri::command]
+async fn git_tools() -> Res<Vec<&'static str>> {
+    blocking(move || Ok(coxswain_core::handoff::installed())).await
 }
 
 /// For Settings: what *Open a terminal here* opens when none is named (none: nothing would), and
 /// the terminals installed here, by name and label.
-#[tauri::command(async)]
-fn terminals() -> (Option<String>, Vec<(&'static str, &'static str)>) {
-    coxswain_core::terminals::for_settings()
+#[tauri::command]
+async fn terminals() -> Res<(Option<String>, Vec<(&'static str, &'static str)>)> {
+    blocking(move || Ok(coxswain_core::terminals::for_settings())).await
 }
 
 /// The statuses of `dir`'s entries, from git's alone: the folder is not read again.
@@ -1029,25 +1106,32 @@ async fn bin_summary() -> Res<BinRow> {
     .await
 }
 
-/// The question before restoring, deleting for good or emptying: count, size, no undo.
-#[tauri::command]
-async fn bin_question(op: coxswain_core::bin::Op, paths: Vec<PathBuf>) -> Res<Option<String>> {
-    blocking(move || Ok(coxswain_core::bin::question(op, &paths))).await
+/// The question before restoring, deleting for good or emptying: count, size, no undo; and
+/// the bins it counted (`asked`), which the answer's command is given back.
+#[derive(Serialize)]
+struct BinQuestion {
+    text: String,
+    asked: coxswain_core::bin::Asked,
 }
 
 #[tauri::command]
-async fn bin_restore(paths: Vec<PathBuf>, free_name: bool) -> Res<coxswain_core::bin::Done> {
-    blocking(move || Ok(coxswain_core::bin::restore(&paths, free_name))).await
+async fn bin_question(op: coxswain_core::bin::Op, paths: Vec<PathBuf>) -> Res<Option<BinQuestion>> {
+    blocking(move || Ok(coxswain_core::bin::question(op, &paths).map(|(text, asked)| BinQuestion { text, asked }))).await
 }
 
 #[tauri::command]
-async fn bin_delete(paths: Vec<PathBuf>) -> Res<coxswain_core::bin::Done> {
-    blocking(move || Ok(coxswain_core::bin::delete(&paths))).await
+async fn bin_restore(paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::restore(&paths, free_name, &asked))).await
 }
 
 #[tauri::command]
-async fn bin_empty() -> Res<coxswain_core::bin::Done> {
-    blocking(|| Ok(coxswain_core::bin::empty())).await
+async fn bin_delete(paths: Vec<PathBuf>, asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::delete(&paths, &asked))).await
+}
+
+#[tauri::command]
+async fn bin_empty(asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::empty(&asked))).await
 }
 
 /// The bin in a Finder window: a Mac without Full Disk Access.
@@ -1065,8 +1149,13 @@ struct Place {
     icon: &'static str,
 }
 
-#[tauri::command(async)]
-fn places() -> Vec<Place> {
+#[tauri::command]
+async fn places() -> Res<Vec<Place>> {
+    // Whether each is a folder asks the disk, which may be a hung mount.
+    blocking(|| Ok(places_found())).await
+}
+
+fn places_found() -> Vec<Place> {
     let p = |name: &str, dir: Option<PathBuf>, icon: &'static str| dir.filter(|d| d.is_dir()).map(|path| Place { name: coxswain_core::t!(name), path, icon });
     [
         p("place.home", coxswain_core::dirs::home_dir(), "\u{f015}"),
@@ -1111,76 +1200,89 @@ fn read_disks() -> Vec<Disk> {
 
 /// Before a history opens: the Subversion or CVS server it would be read from, when the user
 /// has not said yes to it yet (the question is asked), else none.
-#[tauri::command(async)]
+#[tauri::command]
 async fn history_server(path: PathBuf) -> Res<Option<coxswain_core::wc::Ask>> {
     tauri::async_runtime::spawn_blocking(move || coxswain_core::wc::ask_first(&path)).await.map_err(|e| e.to_string())
 }
 
 /// Yes to a server: its history may be read from now on (`AppState::history_servers`).
-#[tauri::command(async)]
-fn history_allow(server: String, ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| {
-        if !st.history_servers.contains(&server) {
-            st.history_servers.push(server);
-        }
-        coxswain_core::wc::allow(&st.history_servers);
+#[tauri::command]
+async fn history_allow(server: String, app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| {
+        ctx.edit(|st| {
+            if !st.history_servers.contains(&server) {
+                st.history_servers.push(server);
+            }
+            coxswain_core::wc::allow(&st.history_servers);
+        })
     })
+    .await
 }
 
 /// Settings → Privacy: a server forgotten, asked about again next time.
-#[tauri::command(async)]
-fn history_forget(server: String, ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| {
-        st.history_servers.retain(|s| *s != server);
-        coxswain_core::wc::allow(&st.history_servers);
+#[tauri::command]
+async fn history_forget(server: String, app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| {
+        ctx.edit(|st| {
+            st.history_servers.retain(|s| *s != server);
+            coxswain_core::wc::allow(&st.history_servers);
+        })
     })
+    .await
 }
 
-#[tauri::command(async)]
-fn get_state(ctx: tauri::State<Ctx>) -> Res<AppState> {
-    ctx.state.lock().map(|s| s.clone()).map_err(|e| e.to_string())
+#[tauri::command]
+async fn get_state(app: tauri::AppHandle) -> Res<AppState> {
+    // The state's lock is held while a save writes state.json: wait for it off the workers.
+    with_ctx(app, |ctx| ctx.state.lock().map(|s| s.clone()).map_err(|e| e.to_string())).await
 }
 
 /// The sidebar's repositories, in the order of `[gui] repos_order`.
-#[tauri::command(async)]
-fn repos(ctx: tauri::State<Ctx>) -> Res<Vec<coxswain_core::state::Repo>> {
-    let by_name = ctx.cfg().gui.repos_order != "used";
-    Ok(ctx.state.lock().map_err(|e| e.to_string())?.repos(by_name))
+#[tauri::command]
+async fn repos(app: tauri::AppHandle) -> Res<Vec<coxswain_core::state::Repo>> {
+    with_ctx(app, |ctx| {
+        let by_name = ctx.cfg().gui.repos_order != "used";
+        Ok(ctx.state.lock().map_err(|e| e.to_string())?.repos(by_name))
+    })
+    .await
 }
 
 /// Pins or unpins a repository of the sidebar's list, or with `remove` takes it out: the list then.
-#[tauri::command(async)]
-fn repo_edit(path: PathBuf, pin: bool, remove: bool, ctx: tauri::State<Ctx>) -> Res<Vec<coxswain_core::state::Repo>> {
-    let by_name = ctx.cfg().gui.repos_order != "used";
-    ctx.edit_if(|st| {
-        let changed = if remove { st.remove_repo(&path) } else { st.pin_repo(&path, pin) };
-        (st.repos(by_name), changed)
+#[tauri::command]
+async fn repo_edit(path: PathBuf, pin: bool, remove: bool, app: tauri::AppHandle) -> Res<Vec<coxswain_core::state::Repo>> {
+    with_ctx(app, move |ctx| {
+        let by_name = ctx.cfg().gui.repos_order != "used";
+        ctx.edit_if(|st| {
+            let changed = if remove { st.remove_repo(&path) } else { st.pin_repo(&path, pin) };
+            (st.repos(by_name), changed)
+        })
     })
+    .await
 }
 
-#[tauri::command(async)]
-fn save_session(session: serde_json::Value, ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| st.session = session)
+#[tauri::command]
+async fn save_session(session: serde_json::Value, app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(|st| st.session = session)).await
 }
 
-#[tauri::command(async)]
-fn save_favorites(favorites: Vec<FavoriteGroup>, ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| st.favorites = favorites)
+#[tauri::command]
+async fn save_favorites(favorites: Vec<FavoriteGroup>, app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(|st| st.favorites = favorites)).await
 }
 
-#[tauri::command(async)]
-fn set_tags(paths: Vec<PathBuf>, color: String, ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| paths.iter().for_each(|p| st.set_tag(p, &color)))
+#[tauri::command]
+async fn set_tags(paths: Vec<PathBuf>, color: String, app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(|st| paths.iter().for_each(|p| st.set_tag(p, &color)))).await
 }
 
-#[tauri::command(async)]
-fn set_note(dir: PathBuf, text: String, ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| st.set_note(&dir, &text))
+#[tauri::command]
+async fn set_note(dir: PathBuf, text: String, app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(|st| st.set_note(&dir, &text))).await
 }
 
-#[tauri::command(async)]
-fn get_note(dir: PathBuf, ctx: tauri::State<Ctx>) -> Res<String> {
-    Ok(ctx.state.lock().map_err(|e| e.to_string())?.notes.get(&dir).cloned().unwrap_or_default())
+#[tauri::command]
+async fn get_note(dir: PathBuf, app: tauri::AppHandle) -> Res<String> {
+    with_ctx(app, move |ctx| Ok(ctx.state.lock().map_err(|e| e.to_string())?.notes.get(&dir).cloned().unwrap_or_default())).await
 }
 
 // ---------------------------------------------------------------- search & ops
@@ -1265,9 +1367,9 @@ fn changes() -> Vec<coxswain_core::notices::Change> {
 }
 
 /// What's new has been looked at: the versions up to this one are read.
-#[tauri::command(async)]
-fn read_changes(ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(coxswain_core::notices::read)
+#[tauri::command]
+async fn read_changes(app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(coxswain_core::notices::read)).await
 }
 
 /// macOS: the page asks about unsaved text before the app closes (`mac_menu`): the window is
@@ -1314,15 +1416,15 @@ fn set_title(title: String, window: tauri::WebviewWindow) -> Res<()> {
 }
 
 /// The first-run guide was closed: it does not open by itself again.
-#[tauri::command(async)]
-fn guide_seen(ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(coxswain_core::guide::seen)
+#[tauri::command]
+async fn guide_seen(app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(coxswain_core::guide::seen)).await
 }
 
 /// Whether a Nerd Font is installed (None: it cannot be told), for the first-run guide.
-#[tauri::command(async)]
-fn nerd_font() -> Option<bool> {
-    coxswain_core::tools::nerd_font()
+#[tauri::command]
+async fn nerd_font() -> Res<Option<bool>> {
+    blocking(move || Ok(coxswain_core::tools::nerd_font())).await
 }
 
 /// A line of text on the system clipboard: an install command.
@@ -1333,16 +1435,19 @@ fn copy_text(text: String) -> Res<()> {
 }
 
 /// What was silenced (a feature tip, model advice) is shown again (Settings).
-#[tauri::command(async)]
-fn show_tip_again(id: String, ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(|st| coxswain_core::notices::unsilence(st, &id))
+#[tauri::command]
+async fn show_tip_again(id: String, app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(|st| coxswain_core::notices::unsilence(st, &id))).await
 }
 
-#[tauri::command(async)]
-fn dismiss_notice(id: String, seen: Option<bool>, ctx: tauri::State<Ctx>) -> Res<()> {
-    // Show me (`seen`) puts a tip's notice away, and leaves the tip.
-    let id = if seen == Some(true) { coxswain_core::notices::seen_id(&id) } else { id };
-    ctx.edit(|st| coxswain_core::notices::dismiss(st, &id))
+#[tauri::command]
+async fn dismiss_notice(id: String, seen: Option<bool>, app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| {
+        // Show me (`seen`) puts a tip's notice away, and leaves the tip.
+        let id = if seen == Some(true) { coxswain_core::notices::seen_id(&id) } else { id };
+        ctx.edit(|st| coxswain_core::notices::dismiss(st, &id))
+    })
+    .await
 }
 
 /// Search by meaning, for Settings: the model there or not, its size, a download under way
@@ -1556,7 +1661,7 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
             })
             .await?;
             if let Some((changes, _)) = &instead {
-                save_settings(changes.clone(), ctx.clone())?;
+                save_settings(changes.clone(), app.clone()).await?;
                 let _ = app.emit("config-changed", ());
             }
             let said = blocking({
@@ -1670,7 +1775,7 @@ async fn long_files_change(changes: serde_json::Map<String, serde_json::Value>, 
     let new = coxswain_core::settings::apply(&text, &changes).and_then(|t| coxswain_core::config::Config::parse_saved(&text, &t))?;
     tauri::async_runtime::spawn_blocking(move || {
         let measured = index.status().meaning_ms_per_passage;
-        coxswain_core::long_files::change_notice(&cfg.search, &new.search, measured, |r| index.long_files_cost(r))
+        coxswain_core::long_files::change_notice(&cfg.search, &new.search, measured, |r| index.long_files_cost(r, None))
             // The changes of commits: their room and time said first, or what turning them off frees.
             .or_else(|| coxswain_core::store::changes_notice(&cfg.search, &new.search))
     })
@@ -1685,7 +1790,7 @@ async fn long_files_choices(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<Vec
     let (cfg, index) = (ctx.cfg().search.clone(), ctx.index.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let measured = index.status().meaning_ms_per_passage;
-        coxswain_core::long_files::choices(&cfg, &dir, measured, |r| index.long_files_cost(r))
+        coxswain_core::long_files::choices(&cfg, &dir, measured, |r| index.long_files_cost(r, Some(&dir)))
     })
     .await
     .map_err(|e| e.to_string())
@@ -2035,25 +2140,25 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
 }
 
 /// Enter on Find's line of disks that are not plugged in: their hits hidden, or shown again.
-#[tauri::command(async)]
-fn find_away(ctx: tauri::State<Ctx>) -> Res<()> {
-    ctx.edit(coxswain_core::find::toggle_away)
+#[tauri::command]
+async fn find_away(app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| ctx.edit(coxswain_core::find::toggle_away)).await
 }
 
 /// Where a hit of Find or a source of Ask opens: on a disk that is not plugged in, where the
 /// disk is mounted now, or the error "Plug in BACKUP1 to open this file".
-#[tauri::command(async)]
-fn hit_place(path: PathBuf, away: Option<coxswain_core::store::Away>) -> Res<PathBuf> {
-    coxswain_core::find::place(&coxswain_core::index::Hit { path, away, ..Default::default() })
+#[tauri::command]
+async fn hit_place(path: PathBuf, away: Option<coxswain_core::store::Away>) -> Res<PathBuf> {
+    blocking(move || coxswain_core::find::place(&coxswain_core::index::Hit { path, away, ..Default::default() })).await
 }
 
 /// "Read this folder too": `dir` added to the folders whose text is read; the helper starts again.
 #[tauri::command]
-async fn find_read_too(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<UiConfig> {
+async fn find_read_too(dir: PathBuf, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<UiConfig> {
     let roots = coxswain_core::find::read_too(&ctx.cfg().search, &dir);
     let mut changes = serde_json::Map::new();
     changes.insert("text_roots".into(), serde_json::to_value(roots).map_err(|e| e.to_string())?);
-    let cfg = save_settings(changes, ctx.clone())?;
+    let cfg = save_settings(changes, app).await?;
     let index = ctx.index.clone();
     tauri::async_runtime::spawn_blocking(move || index.restart()).await.map_err(|e| e.to_string())?;
     Ok(cfg)
@@ -2115,15 +2220,15 @@ fn resolve(base: &Path, s: &str) -> PathBuf {
     coxswain_core::fs::canonical(&p).unwrap_or(p)
 }
 
-#[tauri::command(async)]
-fn resolve_path(base: PathBuf, input: String) -> PathBuf {
-    resolve(&base, &input)
+#[tauri::command]
+async fn resolve_path(base: PathBuf, input: String) -> Res<PathBuf> {
+    blocking(move || Ok(resolve(&base, &input))).await
 }
 
 /// What an Add box under Settings → Finding files → Folders adds (`settings::folder_to_add`).
-#[tauri::command(async)]
-fn folder_to_add(panel: PathBuf, input: String) -> Option<PathBuf> {
-    coxswain_core::settings::folder_to_add(&panel, &input)
+#[tauri::command]
+async fn folder_to_add(panel: PathBuf, input: String) -> Res<Option<PathBuf>> {
+    blocking(move || Ok(coxswain_core::settings::folder_to_add(&panel, &input))).await
 }
 
 /// How far the file operation under way is, for its progress bar: the item it is on, of how
@@ -2154,21 +2259,37 @@ static WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 /// what can be undone goes into the history, and failures come back as one message. Stopped
 /// (`job_stop`), the line that says how far it got; one that waited is not started.
 async fn job(ctx: &Ctx, op: Op, paths: Vec<PathBuf>, dst: PathBuf, password: Option<String>) -> Res<Option<String>> {
+    let touched = op.touches(&paths, &dst);
+    let (failed, stopped, ()) = job_of(ctx, op, paths, touched, move |paths, stop, counted, at| (coxswain_core::undo::run_counted(op, paths, &dst, password.as_deref(), stop, counted, at), ())).await?;
+    // One line for each item that failed: the page counts them for the title. Stopped as well,
+    // the failures are said; stopped alone, how far it got.
+    let errors: Vec<String> = failed.iter().map(|(p, e)| format!("{}: {e}", p.display())).collect();
+    if errors.is_empty() { Ok(stopped) } else { Err(errors.join("\n")) }
+}
+
+/// `job` for the work `run` on `paths`, which changes the folders `touched`: what failed, each
+/// with why in one line; the line of a stop; and what else `run` gives.
+async fn job_of<T: Default + Send + 'static>(
+    ctx: &Ctx,
+    op: Op,
+    paths: Vec<PathBuf>,
+    touched: Vec<PathBuf>,
+    run: impl FnOnce(&[PathBuf], &Arc<std::sync::atomic::AtomicBool>, &Arc<coxswain_core::undo::Bytes>, &mut dyn FnMut(usize)) -> (coxswain_core::undo::Ran, T) + Send + 'static,
+) -> Res<(Vec<(PathBuf, String)>, Option<String>, T)> {
     use std::sync::atomic::Ordering;
     let stop = ctx.job_stop.lock().map_err(|e| e.to_string())?.clone();
     WAITING.fetch_add(1, Ordering::SeqCst);
     let turn = ctx.job_turn.lock().await;
     WAITING.fetch_sub(1, Ordering::SeqCst);
     if stop.load(Ordering::SeqCst) {
-        return Ok(Some(coxswain_core::undo::stopped_line(op, 0, paths.len())));
+        return Ok((vec![], Some(coxswain_core::undo::stopped_line(op, 0, paths.len())), T::default()));
     }
-    let touched = op.touches(&paths, &dst);
     touched.iter().for_each(|p| ctx.sizer.forget(p));
     let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
     let counted = Arc::new(coxswain_core::undo::Bytes::default());
     *JOB.lock().map_err(|e| e.to_string())? = Some(JobProgress { all: paths.len(), name: names.first().cloned().unwrap_or_default(), stop: stop.clone(), counted: counted.clone(), ..Default::default() });
     let ran = tauri::async_runtime::spawn_blocking(move || {
-        coxswain_core::undo::run_counted(op, &paths, &dst, password.as_deref(), &stop, &counted, |i| {
+        run(&paths, &stop, &counted, &mut |i| {
             if let Some(p) = JOB.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                 (p.at, p.name) = (i, names.get(i).cloned().unwrap_or_default());
             }
@@ -2177,13 +2298,10 @@ async fn job(ctx: &Ctx, op: Op, paths: Vec<PathBuf>, dst: PathBuf, password: Opt
     .await;
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
     drop(turn);
-    let ran = ran.map_err(|e| e.to_string())?;
+    let (ran, more) = ran.map_err(|e| e.to_string())?;
     ctx.changed(&touched);
     ctx.remember(ran.rec);
-    // One line for each item that failed: the page counts them for the title. Stopped as well,
-    // the failures are said; stopped alone, how far it got.
-    let errors: Vec<String> = ran.failed.iter().map(|(p, e)| format!("{}: {}", p.display(), e.to_string().replace('\n', " "))).collect();
-    if errors.is_empty() { Ok(ran.stopped) } else { Err(errors.join("\n")) }
+    Ok((ran.failed.into_iter().map(|(p, e)| (p, e.to_string().replace('\n', " "))).collect(), ran.stopped, more))
 }
 
 /// The file operation under way, for its progress bar; `None` when none runs.
@@ -2226,6 +2344,11 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
+/// `f` with the app's context on a blocking thread (`blocking`), its answer back here.
+async fn with_ctx<T: Send + 'static>(app: tauri::AppHandle, f: impl FnOnce(&Ctx) -> Res<T> + Send + 'static) -> Res<T> {
+    blocking(move || f(&app.state::<Ctx>())).await
+}
+
 #[tauri::command]
 async fn copy(paths: Vec<PathBuf>, base: PathBuf, dest: String, password: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
     // The password of a locked archive, held for this copy only.
@@ -2239,9 +2362,9 @@ async fn rename(paths: Vec<PathBuf>, base: PathBuf, dest: String, password: Opti
 
 /// How deleting `paths` goes (as in the terminal app): for good inside an archive or where the
 /// trash cannot take them, and then asked even when deleting is not confirmed.
-#[tauri::command(async)]
-fn delete_plan(paths: Vec<PathBuf>, forever: bool, inside: bool) -> bfs::DeletePlan {
-    bfs::delete_plan(&paths, forever, inside)
+#[tauri::command]
+async fn delete_plan(paths: Vec<PathBuf>, forever: bool, inside: bool) -> Res<bfs::DeletePlan> {
+    blocking(move || Ok(bfs::delete_plan(&paths, forever, inside))).await
 }
 
 /// To the trash, or gone for good with `forever` (as `delete_plan` says). Inside a locked 7z,
@@ -2253,16 +2376,16 @@ async fn delete(paths: Vec<PathBuf>, forever: bool, password: Option<String>, ct
 
 /// Why F8 left `paths` out of their disk's bin when folders on the way are open to other users:
 /// `[why, fix label or null, the paths kept out]`, or null (`fs::open_way`, #1264).
-#[tauri::command(async)]
-fn bin_open_way(paths: Vec<PathBuf>) -> Option<(String, Option<String>, Vec<PathBuf>)> {
-    bfs::open_way(&paths)
+#[tauri::command]
+async fn bin_open_way(paths: Vec<PathBuf>) -> Res<Option<(String, Option<String>, Vec<PathBuf>)>> {
+    blocking(move || Ok(bfs::open_way(&paths))).await
 }
 
 /// The fix `bin_open_way` offers: those folders closed to other users (`chmod go-w`); the page
 /// then moves `paths` to the bin again.
-#[tauri::command(async)]
-fn bin_close_way(paths: Vec<PathBuf>) -> Res<()> {
-    bfs::close_on_way(&paths).map_err(|e| e.to_string())
+#[tauri::command]
+async fn bin_close_way(paths: Vec<PathBuf>) -> Res<()> {
+    blocking(move || bfs::close_on_way(&paths).map_err(|e| e.to_string())).await
 }
 
 /// Async, as inside an archive the archive is written anew.
@@ -2310,15 +2433,18 @@ struct PlannedShown {
     to_shown: String,
 }
 
-#[tauri::command(async)]
-fn rename_plan(dir: PathBuf, selected: Vec<String>, pattern: String, replacement: String, flags: Flags) -> Res<Vec<PlannedShown>> {
-    let existing: Vec<String> = std::fs::read_dir(&dir)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .map(|d| d.file_name().to_string_lossy().into_owned())
-        .collect();
-    let plan = rename::plan(&selected, &existing, &pattern, &replacement, flags)?;
-    Ok(plan.into_iter().map(|p| PlannedShown { from_shown: rename::shown(&p.from), to_shown: rename::shown(&p.to), plan: p }).collect())
+#[tauri::command]
+async fn rename_plan(dir: PathBuf, selected: Vec<String>, pattern: String, replacement: String, flags: Flags) -> Res<Vec<PlannedShown>> {
+    blocking(move || {
+        let existing: Vec<String> = std::fs::read_dir(&dir)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .map(|d| d.file_name().to_string_lossy().into_owned())
+            .collect();
+        let plan = rename::plan(&selected, &existing, &pattern, &replacement, flags)?;
+        Ok(plan.into_iter().map(|p| PlannedShown { from_shown: rename::shown(&p.from), to_shown: rename::shown(&p.to), plan: p }).collect())
+    })
+    .await
 }
 
 /// A name as the Rename field shows it: a control character as its picture.
@@ -2510,12 +2636,15 @@ struct EnterOn {
     maybe_games: bool,
 }
 
-#[tauri::command(async)]
-fn enter_on(path: PathBuf, is_dir: bool, inside: bool) -> EnterOn {
-    use coxswain_core::enter;
-    let place = if inside { enter::Place::Archive } else { enter::Place::Disk };
-    let e = enter::enter(&path, is_dir, place);
-    EnterOn { enter: e, label: enter::key_line(&path, is_dir, place), maybe_games: inside && !is_dir && enter::may_be_games(&path) }
+#[tauri::command]
+async fn enter_on(path: PathBuf, is_dir: bool, inside: bool) -> Res<EnterOn> {
+    blocking(move || {
+        use coxswain_core::enter;
+        let place = if inside { enter::Place::Archive } else { enter::Place::Disk };
+        let e = enter::enter(&path, is_dir, place);
+        Ok(EnterOn { enter: e, label: enter::key_line(&path, is_dir, place), maybe_games: inside && !is_dir && enter::may_be_games(&path) })
+    })
+    .await
 }
 
 // ---------------------------------------------------------------- pick mode
@@ -2523,31 +2652,37 @@ fn enter_on(path: PathBuf, is_dir: bool, inside: bool) -> EnterOn {
 /// Pick mode, Enter or a double-click: `marked` and `cursor` are (path, is a folder), as
 /// `pick::Request::judge` takes them; `show_all`: the Show all switch. True: the page opens the
 /// entry as usual. Chosen: the paths are written and the app exits with 0.
-#[tauri::command(async)]
-fn pick_choose(marked: Vec<(PathBuf, bool)>, cursor: Option<(PathBuf, bool)>, goes_in: bool, show_all: bool, ctx: tauri::State<Ctx>) -> Res<bool> {
-    let Some(req) = &ctx.pick else { return Err("not in pick mode".into()) };
-    let req = coxswain_core::pick::Request { show_all, ..req.clone() };
-    match req.judge(&marked, cursor, goes_in) {
-        coxswain_core::pick::Verdict::Enter => Ok(true),
-        coxswain_core::pick::Verdict::Refuse(why) => Err(coxswain_core::t!(why)),
-        coxswain_core::pick::Verdict::Choose(paths) => {
-            let paths = paths.iter().map(|p| coxswain_core::pick::on_disk(p)).collect::<std::io::Result<Vec<_>>>().map_err(|e| e.to_string())?;
-            picked(&ctx, &paths).map(|()| false)
+#[tauri::command]
+async fn pick_choose(marked: Vec<(PathBuf, bool)>, cursor: Option<(PathBuf, bool)>, goes_in: bool, show_all: bool, app: tauri::AppHandle) -> Res<bool> {
+    with_ctx(app, move |ctx| {
+        let Some(req) = &ctx.pick else { return Err("not in pick mode".into()) };
+        let req = coxswain_core::pick::Request { show_all, ..req.clone() };
+        match req.judge(&marked, cursor, goes_in) {
+            coxswain_core::pick::Verdict::Enter => Ok(true),
+            coxswain_core::pick::Verdict::Refuse(why) => Err(coxswain_core::t!(why)),
+            coxswain_core::pick::Verdict::Choose(paths) => {
+                let paths = paths.iter().map(|p| coxswain_core::pick::on_disk(p)).collect::<std::io::Result<Vec<_>>>().map_err(|e| e.to_string())?;
+                picked(ctx, &paths).map(|()| false)
+            }
         }
-    }
+    })
+    .await
 }
 
 /// Pick mode with `--save`: `name` in the folder `dir`; `replace`: the question whether the
 /// file there may be replaced was said yes to. The name of a file that is there comes back, for
 /// that question; chosen, the path is written and the app exits with 0.
-#[tauri::command(async)]
-fn pick_save(dir: PathBuf, name: String, replace: bool, ctx: tauri::State<Ctx>) -> Res<Option<String>> {
-    let Some(req) = &ctx.pick else { return Err("not in pick mode".into()) };
-    match req.save_to(&dir, &name, replace) {
-        coxswain_core::pick::Save::Choose(path) => picked(&ctx, &[path]).map(|()| None),
-        coxswain_core::pick::Save::Ask(path) => Ok(Some(path.file_name().unwrap_or_default().to_string_lossy().into_owned())),
-        coxswain_core::pick::Save::Refuse(why) => Err(coxswain_core::t!(why)),
-    }
+#[tauri::command]
+async fn pick_save(dir: PathBuf, name: String, replace: bool, app: tauri::AppHandle) -> Res<Option<String>> {
+    with_ctx(app, move |ctx| {
+        let Some(req) = &ctx.pick else { return Err("not in pick mode".into()) };
+        match req.save_to(&dir, &name, replace) {
+            coxswain_core::pick::Save::Choose(path) => picked(ctx, &[path]).map(|()| None),
+            coxswain_core::pick::Save::Ask(path) => Ok(Some(path.file_name().unwrap_or_default().to_string_lossy().into_owned())),
+            coxswain_core::pick::Save::Refuse(why) => Err(coxswain_core::t!(why)),
+        }
+    })
+    .await
 }
 
 /// The paths chosen go to the file or the original standard output, and the app ends with 0.
@@ -2576,7 +2711,7 @@ fn picked(ctx: &Ctx, paths: &[PathBuf]) -> Res<()> {
 /// command line): every command that writes, moves or deletes files, runs a program on them,
 /// or writes settings or the session. A picker only chooses.
 const PICK_REFUSES: &[&str] = &[
-    "copy", "rename", "delete", "mkdir", "archive_unpack_beside", "cloud_fetch", "rename_apply", "replace_apply", "attrs_apply", "sync_apply", "undo", "edit_open", "edit_save", "edit_path", "compare_take", "compare_save", "compare_undo",
+    "copy", "rename", "delete", "dupes_bin", "mkdir", "archive_unpack_beside", "cloud_fetch", "rename_apply", "replace_apply", "attrs_apply", "sync_apply", "undo", "edit_open", "edit_save", "edit_path", "compare_take", "compare_save", "compare_undo",
     "open_keys", "open_config_at", "scripts_folder", "run_command", "run_script", "add_user_command", "extract", "pack", "set_flags", "set_permissions", "paste", "start_drag", "set_tags", "set_note",
     "save_session", "save_favorites", "repo_edit", "git_switch", "git_new_branch", "git_tool", "remote_run", "bin_restore", "bin_delete", "bin_empty",
     "chess_engine_set", "chess_engine_test", "chess_engine_config", "ebook_run", "searchable_run", "viruses_run", "viruses_act", "media_run", "export_run", "sums_make", "split_file", "join_parts", "transcribe",
@@ -2585,11 +2720,15 @@ const PICK_REFUSES: &[&str] = &[
 ];
 
 /// The password of the locked archive `path` is in (or is), kept in memory for this run.
-#[tauri::command(async)]
-fn archive_password(path: PathBuf, password: String) {
-    if let Some((archive, _)) = coxswain_core::archive::split(&path).or_else(|| coxswain_core::archive::is_archive(&path).then(|| (path.clone(), String::new()))) {
-        coxswain_core::archive::remember(&archive, &password);
-    }
+#[tauri::command]
+async fn archive_password(path: PathBuf, password: String) -> Res<()> {
+    blocking(move || {
+        if let Some((archive, _)) = coxswain_core::archive::split(&path).or_else(|| coxswain_core::archive::is_archive(&path).then(|| (path.clone(), String::new()))) {
+            coxswain_core::archive::remember(&archive, &password);
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// Whether a password was given for the archive `path` is in: one that still fails was wrong.
@@ -2673,21 +2812,24 @@ async fn properties(path: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<bfs::Props
 }
 
 /// The user flags named in `on` set on `path`, the others cleared (FreeBSD, macOS).
-#[tauri::command(async)]
-fn set_flags(path: PathBuf, on: Vec<String>) -> Res<()> {
-    coxswain_core::flags::set_user(&path, &on.iter().map(String::as_str).collect::<Vec<_>>()).map_err(|e| e.to_string())
+#[tauri::command]
+async fn set_flags(path: PathBuf, on: Vec<String>) -> Res<()> {
+    blocking(move || coxswain_core::flags::set_user(&path, &on.iter().map(String::as_str).collect::<Vec<_>>()).map_err(|e| e.to_string())).await
 }
 
 /// Unix permission bits when `mode` is given, else the read-only flag.
-#[tauri::command(async)]
-fn set_permissions(path: PathBuf, mode: Option<u32>, readonly: bool) -> Res<()> {
-    let mut perms = std::fs::metadata(&path).map_err(|e| e.to_string())?.permissions();
-    match mode {
-        #[cfg(unix)]
-        Some(m) => std::os::unix::fs::PermissionsExt::set_mode(&mut perms, m & 0o7777),
-        _ => perms.set_readonly(readonly),
-    }
-    std::fs::set_permissions(&path, perms).map_err(|e| e.to_string())
+#[tauri::command]
+async fn set_permissions(path: PathBuf, mode: Option<u32>, readonly: bool) -> Res<()> {
+    blocking(move || {
+        let mut perms = std::fs::metadata(&path).map_err(|e| e.to_string())?.permissions();
+        match mode {
+            #[cfg(unix)]
+            Some(m) => std::os::unix::fs::PermissionsExt::set_mode(&mut perms, m & 0o7777),
+            _ => perms.set_readonly(readonly),
+        }
+        std::fs::set_permissions(&path, perms).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------- clipboard
@@ -2979,6 +3121,24 @@ fn dupes_progress(ctx: tauri::State<Ctx>) -> Option<DupesProgress> {
     Some(DupesProgress { phase: p.phase.load(Relaxed), files: p.files.load(Relaxed), done: p.done.load(Relaxed), total: p.total.load(Relaxed), bytes: p.bytes.load(Relaxed) })
 }
 
+/// What `dupes_bin` did: what is gone from its place, what was left alone with why, and how far
+/// it got when stopped.
+#[derive(Serialize)]
+struct DupesBinned {
+    gone: Vec<PathBuf>,
+    left: Vec<(PathBuf, String)>,
+    stopped: Option<String>,
+}
+
+/// The `marked` copies of `groups` to the bin, each compared in full with a copy that stays
+/// right before (`dupes::bin`): a file operation, with its progress, Stop and Undo.
+#[tauri::command]
+async fn dupes_bin(groups: Vec<Vec<PathBuf>>, marked: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<DupesBinned> {
+    let touched = Op::Trash.touches(&marked, Path::new(""));
+    let (left, stopped, gone) = job_of(&ctx, Op::Trash, marked, touched, move |marked, stop, counted, at| coxswain_core::dupes::bin(&groups, marked, stop, counted, at)).await?;
+    Ok(DupesBinned { gone, left, stopped })
+}
+
 #[tauri::command]
 fn dupes_cancel(ctx: tauri::State<Ctx>) {
     if let Some(p) = ctx.dupes.lock().ok().and_then(|g| g.clone()) {
@@ -3245,32 +3405,69 @@ struct Script {
 
 /// F2 in `dir` with `file` under the cursor: the user menu's entries that fit there, then the
 /// executables in `<config>/coxswain/scripts/`, then "Add your own command".
-#[tauri::command(async)]
-fn scripts(dir: PathBuf, file: Option<PathBuf>, ctx: tauri::State<Ctx>) -> Vec<Script> {
-    // Read again: an entry just added in the editor shows at once.
-    if let (Ok(new), Ok(mut cfg)) = (Config::load(), ctx.cfg.write()) {
-        cfg.user_menu = new.user_menu;
-    }
-    let mut out: Vec<Script> = coxswain_core::user_menu::entries(&ctx.cfg(), &dir, file.as_deref())
-        .into_iter()
-        .enumerate()
-        .map(|(i, u)| Script { key: u.key, label: u.label, user: Some(i), path: None, wait: u.wait })
-        .collect();
-    for p in coxswain_core::user_menu::scripts() {
-        let label = coxswain_core::user_menu::script_label(&p);
-        out.push(Script { key: String::new(), label, user: None, path: Some(p), wait: true });
-    }
-    let key = if out.iter().any(|s| s.key == "+") { "" } else { "+" };
-    out.push(Script { key: key.into(), label: coxswain_core::t!("usermenu.add"), user: None, path: None, wait: false });
-    out
+#[tauri::command]
+async fn scripts(dir: PathBuf, file: Option<PathBuf>, app: tauri::AppHandle) -> Res<Vec<Script>> {
+    with_ctx(app, move |ctx| {
+        // Read again: an entry just added in the editor shows at once.
+        if let (Ok(new), Ok(mut cfg)) = (Config::load(), ctx.cfg.write()) {
+            cfg.user_menu = new.user_menu;
+        }
+        // A copy: which entries fit asks the disk, and a save must not wait for a hung mount.
+        let cfg = ctx.cfg().clone();
+        let mut out: Vec<Script> = coxswain_core::user_menu::entries(&cfg, &dir, file.as_deref())
+            .into_iter()
+            .enumerate()
+            .map(|(i, u)| Script { key: u.key, label: u.label, user: Some(i), path: None, wait: u.wait })
+            .collect();
+        for p in coxswain_core::user_menu::scripts() {
+            let label = coxswain_core::user_menu::script_label(&p);
+            out.push(Script { key: String::new(), label, user: None, path: Some(p), wait: true });
+        }
+        let key = if out.iter().any(|s| s.key == "+") { "" } else { "+" };
+        out.push(Script { key: key.into(), label: coxswain_core::t!("usermenu.add"), user: None, path: None, wait: false });
+        Ok(out)
+    })
+    .await
 }
 
-/// Run a user-menu entry (expanded) or a script file with the selection as arguments.
+/// The user-menu entry `user`, expanded.
+/// The user-menu entry at `user`, expanded; none unless it is still the one labelled `label`
+/// (the list's entries move when the folder changes: `when` reads it).
+fn user_line(user: usize, label: &str, dir: &Path, file: Option<&Path>, selected: &[PathBuf], ctx: &Ctx) -> Res<coxswain_core::tools::Line> {
+    let list = coxswain_core::user_menu::entries(&ctx.cfg(), dir, file);
+    let entry = list.get(user).filter(|u| u.label == label).ok_or_else(|| coxswain_core::t!("err.no_such_command"))?;
+    Ok(entry.expand(dir, file, selected)?)
+}
+
+/// The command to show before the user-menu entry `user` runs, when it may give a file's name
+/// to a program that reads it as code (#1871); none when it runs at once.
 #[tauri::command]
-async fn run_script(user: Option<usize>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<String> {
+async fn user_ask(user: usize, label: String, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+    let line = user_line(user, &label, &dir, file.as_deref(), &selected, &ctx)?;
+    Ok(line.ask.then(|| coxswain_core::menu_rule::shown(&line)))
+}
+
+/// Whether the user-menu entry `line` may run: when the page showed a command, only if it is
+/// still this one (whether this one asks or not: the list may have moved under the dialog);
+/// with none shown, only an entry that runs at once.
+fn shown_matches(line: &coxswain_core::tools::Line, shown: Option<&str>) -> bool {
+    match shown {
+        Some(s) => s == coxswain_core::menu_rule::shown(&line),
+        None => !line.ask,
+    }
+}
+
+/// Run a user-menu entry (expanded) or a script file with the selection as arguments. An entry
+/// that asks first (`user_ask`) runs only when `shown` is the command it showed, expanded again
+/// here: should the folder change while the dialog is open (a file becomes a folder, `.git`
+/// comes or goes), the list's entries move, and another entry must not run in its place.
+#[tauri::command]
+async fn run_script(user: Option<usize>, label: Option<String>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, shown: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<String> {
     if let Some(i) = user {
-        let list = coxswain_core::user_menu::entries(&ctx.cfg(), &dir, file.as_deref());
-        let line = list.get(i).ok_or_else(|| coxswain_core::t!("err.no_such_command"))?.expand(&dir, file.as_deref(), &selected)?;
+        let line = user_line(i, label.as_deref().unwrap_or_default(), &dir, file.as_deref(), &selected, &ctx)?;
+        if !shown_matches(&line, shown.as_deref()) {
+            return Err(coxswain_core::t!("usermenu.ask").into());
+        }
         return blocking(move || output(line.command(), &dir)).await;
     }
     let script = path.ok_or_else(|| coxswain_core::t!("err.nothing_to_run"))?;
@@ -3303,9 +3500,9 @@ async fn edit_at(path: PathBuf, line: usize, editor: Option<String>) -> Res<()> 
 }
 
 /// F2's scripts folder, made when it is not there yet, for Settings → Keys to open.
-#[tauri::command(async)]
-fn scripts_folder() -> Res<PathBuf> {
-    coxswain_core::user_menu::scripts_folder()
+#[tauri::command]
+async fn scripts_folder() -> Res<PathBuf> {
+    blocking(coxswain_core::user_menu::scripts_folder).await
 }
 
 /// F2's "Add your own command": config.toml in `editor` at `[[user_menu]]` (an example
@@ -3591,11 +3788,11 @@ fn main() {
             find, find_read_too, ask, ask_stop, ask_check, meaning_change, meaning_named, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
-            read_text, code_language, run_command, run_stop, scripts, run_script, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, media_from_memory, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
+            read_text, code_language, run_command, run_stop, scripts, run_script, user_ask, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, media_from_memory, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
+            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::web_link, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,
-            dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, whisper_name, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
+            dupes_progress, dupes_cancel, dupes_bin, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, whisper_name, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
         ]))
         .build(context)
         .expect("error while running Coxswain")
@@ -3617,6 +3814,9 @@ fn main() {
             }
             if let tauri::RunEvent::Exit = event {
                 if let Some(ctx) = app.try_state::<Ctx>() {
+                    // A restart a Settings change asked for just before quitting still reaches
+                    // the helper.
+                    ctx.index.flush();
                     let _ = job_stop(ctx);
                 }
                 convert::searchable_end();
@@ -3873,7 +4073,7 @@ mod tests {
     /// memory (a hint counted, a tab's marks), and change no file, start no program on one and
     /// write no setting. `open_path` opens only web and mail links in pick mode.
     const PICK_ALLOWS: &[&str] = &[
-        "preview_decide", "run_stop",
+        "preview_decide", "run_stop", "user_ask",
         "get_config", "action_menu", "hint", "enter_on", "hint_once", "action_ran", "hints_reset", "notices", "dismiss_notice", "show_tip_again", "find_away", "hit_place",
         "changes", "read_changes", "set_title", "quit_asking", "quit_cancelled", "index_status", "meaning_status", "chat_status", "meaning_models", "tab_list", "tab_rows",
         "tab_sort", "tab_find", "tab_quick", "tab_mark", "tab_pick", "tab_drop", "tab_reset", "dir_summary", "zfs_facts", "disk_health", "bsd_places", "clouds", "git_status",
@@ -3888,7 +4088,7 @@ mod tests {
         "page_scripts_running", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop", "sealed_check_plugin_pages",
         "sealed_check_keys", "sealed_check", "sealed_check_done", "sealed_check_titles", "sealed_check_page_windows", "sealed_check_ipc", "storage_place", "properties", "clip_set",
         "drop_keys", "watch_dirs", "chess_looks", "chess_hit", "chess_is_book", "chess_streams", "chess_sniffed", "chess_memory", "chess_engines", "plugins_list", "plugin_show",
-        "plugin_cancel", "plugin_claims", "plugins_done", "preview_open", "preview_event", "preview_fetch", "preview_close", "preview_output", "git_diff", "file_facts",
+        "plugin_cancel", "plugin_claims", "plugins_done", "preview_open", "preview_event", "preview_fetch", "preview_close", "preview_output", "git_diff", "file_facts", "web_link",
         "old_picture", "module_names", "preview_cache", "job_progress", "job_stop", "pack_room", "preview_tools", "long_files_change", "long_files_choices", "preview_sample",
         "ebook_plan", "ebook_progress", "ebook_stop", "pull_stop", "searchable_plan", "searchable_progress", "searchable_stop", "pdf_scanned", "viruses_plan", "viruses_progress",
         "viruses_stop", "viruses_facts", "media_thumbnail", "media_plan", "media_progress", "media_stop", "export_plan", "export_progress", "export_stop", "drawio_xml",
@@ -3898,6 +4098,28 @@ mod tests {
         "models_list", "hub_files", "disk_list", "own_store", "sums_algos", "sums_verify", "work_progress", "work_stop", "transcribe_plan", "transcript", "whisper_models", "whisper_name", "split_sizes",
         "split_size", "join_plan", "remote_progress", "remote_stop", "pick_choose", "pick_save",
     ];
+
+    /// Every command that runs a file operation or gives the history something to undo changes
+    /// files: found in the sources, so a new one put among `PICK_ALLOWS` fails here.
+    #[test]
+    fn a_picker_refuses_every_command_that_changes_files() {
+        let mut found = vec![];
+        for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "rs")) {
+            let src = std::fs::read_to_string(&f).unwrap().replace('\r', "");
+            for after in src.split("\n#[tauri::command").skip(1) {
+                let name = after.split_once("fn ").and_then(|(_, r)| r.split(['(', '<']).next()).unwrap();
+                let body = after.split("\n}\n").next().unwrap();
+                if ["job(", "job_of(", "each_undo(", ".remember("].iter().any(|c| body.contains(c)) {
+                    found.push(name.to_string());
+                }
+            }
+        }
+        for known in ["delete", "dupes_bin", "copy", "attrs_apply", "replace_apply"] {
+            assert!(found.iter().any(|c| c == known), "{known} not found: {found:?}");
+        }
+        let through: Vec<_> = found.iter().filter(|c| !PICK_REFUSES.contains(&c.as_str())).collect();
+        assert!(through.is_empty(), "they change files, and a picker lets them through: {through:?}");
+    }
 
     #[test]
     fn a_picker_opens_only_web_and_mail_links() {
@@ -3924,42 +4146,94 @@ mod tests {
         // Words, settings and texts built in or already loaded.
         "inside_forget", "chess_looks", "chess_memory", "action_menu", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
         "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",
-        "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull",
+        "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull", "web_link",
         // The window and its views: they need the main thread.
         "quit_asking", "quit_cancelled", "set_title", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop",
         // The sealed-view check (`COXSWAIN_SEALED_CHECK`), never in a user's run.
         "sealed_check_titles", "sealed_check_page_windows", "sealed_check_plugin_pages", "sealed_check_keys", "sealed_check", "sealed_check_ipc", "sealed_check_done",
     ];
 
+    /// The `command(async)` functions that are not `async`: they run on the async runtime's few
+    /// workers, so one that read the disk would hold a worker while a hung mount answers, and a
+    /// few of them every command. Each only reads memory.
+    const ON_THE_WORKERS: &[&str] = &[
+        // The panes' listings, held in memory (`tab_rows` takes the tags from the state, whose
+        // lock a save holds while it writes state.json).
+        "tab_rows", "tab_find", "tab_quick", "tab_pick", "tab_reset", "tab_drop",
+        // The built-in guide, and the clipboard.
+        "manual_search", "copy_text", "clip_set",
+    ];
+
+    /// A change of the settings that leaves the language as it is sends neither the catalogue nor
+    /// what stays as it is (bytes counted); a new language sends its texts, the whole config all.
+    #[test]
+    fn a_change_sends_the_texts_only_in_a_new_language() {
+        let cfg = Config::default();
+        let language = coxswain_core::i18n::language();
+        let catalogue = serde_json::to_vec(&coxswain_core::i18n::catalogue(language)).unwrap().len();
+        let change = serde_json::to_vec(&ui_from(&cfg, None, language, Some(language), || unreachable!("asked only for the whole config")).unwrap()).unwrap();
+        let change_text = String::from_utf8_lossy(&change);
+        assert!(!change_text.contains("\"strings\"") && !change_text.contains("\"viewer_rules\""), "no texts, nothing fixed");
+        assert!(change.len() * 4 < catalogue, "a change is {} bytes, the catalogue {catalogue}", change.len());
+        assert!(texts(language, Some("xx")).is_some(), "a new language: its texts");
+        assert!(texts(language, None).is_some(), "the whole config: the texts");
+        assert!(texts(language, Some(language)).is_none());
+    }
+
     #[test]
     fn only_named_commands_run_on_the_main_thread() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut plain = std::collections::BTreeSet::new();
+        let (mut plain, mut workers) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
         for f in std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "rs")) {
             let src = std::fs::read_to_string(&f).unwrap();
             let lines: Vec<&str> = src.lines().collect();
             for (i, l) in lines.iter().enumerate() {
-                if l.trim() != "#[tauri::command]" {
-                    continue;
-                }
+                let on_workers = match l.trim() {
+                    "#[tauri::command]" => false,
+                    "#[tauri::command(async)]" => true,
+                    a if a.starts_with("#[tauri::command") => panic!("{}: {a}: name its form here", f.display()),
+                    _ => continue,
+                };
                 let sig = lines[i + 1..].iter().map(|l| l.trim()).find(|l| !l.starts_with("#[") && !l.starts_with("//")).unwrap();
                 let words: Vec<&str> = sig.split(|c: char| !(c.is_alphanumeric() || c == '_')).collect();
                 let at = words.iter().position(|w| *w == "fn").unwrap_or_else(|| panic!("{}: {sig}", f.display()));
-                if !words[..at].contains(&"async") {
-                    plain.insert(words[at + 1].to_string());
+                let name = words[at + 1].to_string();
+                if words[..at].contains(&"async") {
+                    // An `async fn` holds no thread while it waits: `command(async)` adds nothing.
+                    assert!(!on_workers, "{name}: an `async fn` is a plain `#[tauri::command]`");
+                } else if on_workers {
+                    workers.insert(name);
+                } else {
+                    plain.insert(name);
                 }
             }
         }
-        let named: std::collections::BTreeSet<String> = ON_THE_MAIN_THREAD.iter().map(|n| n.to_string()).collect();
-        let unnamed: Vec<_> = plain.difference(&named).collect();
-        assert!(unnamed.is_empty(), "{unnamed:?} run on the main thread: make each `async` with its disk work in `blocking`, or name it in ON_THE_MAIN_THREAD if it only reads memory");
-        let stale: Vec<_> = named.difference(&plain).collect();
-        assert!(stale.is_empty(), "{stale:?} named in ON_THE_MAIN_THREAD but not plain commands");
+        for (found, list, name, place) in [(&plain, ON_THE_MAIN_THREAD, "ON_THE_MAIN_THREAD", "on the main thread"), (&workers, ON_THE_WORKERS, "ON_THE_WORKERS", "on the async runtime's workers")] {
+            let named: std::collections::BTreeSet<String> = list.iter().map(|n| n.to_string()).collect();
+            let unnamed: Vec<_> = found.difference(&named).collect();
+            assert!(unnamed.is_empty(), "{unnamed:?} run {place}: make each `async` with its disk work in `blocking` (`with_ctx` for one that needs the context), or name it in {name} if it only reads memory");
+            let stale: Vec<_> = named.difference(found).collect();
+            assert!(stale.is_empty(), "{stale:?} named in {name} but not such commands");
+        }
     }
 
     /// Every command the page can call is either refused in pick mode or named here as one that
     /// changes nothing, so a new command cannot slip through by being forgotten; and every name
     /// in either list is a command, so a mistyped one cannot let its command through.
+
+    /// An asked user-menu entry runs only as it was shown: a command the page did not show
+    /// (the list moved under the dialog to another entry, asked or not) runs nothing (#1871).
+    #[test]
+    fn a_user_entry_runs_only_as_shown() {
+        let line = |cmd: &str, ask| coxswain_core::tools::Line { cmd: cmd.into(), env: vec![], ask };
+        let asked = line("xargs vim x", true);
+        let shown = coxswain_core::menu_rule::shown(&asked);
+        assert!(shown_matches(&asked, Some(&shown)));
+        assert!(!shown_matches(&asked, None), "asked but not shown");
+        assert!(!shown_matches(&line("xargs rm x", true), Some(&shown)), "another asked entry");
+        assert!(!shown_matches(&line("rm -rf x", false), Some(&shown)), "another entry that does not ask");
+        assert!(shown_matches(&line("vim x", false), None));
+    }
     #[test]
     fn pick_mode_knows_every_command() {
         let src = include_str!("main.rs");

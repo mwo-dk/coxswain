@@ -47,6 +47,46 @@ fn below(dir: &str) -> (String, String) {
     )
 }
 
+/// The paths below the folder `dir` as a walk writes them (`dir` joined with a name), as the
+/// range between two strings, both out: what `join` puts before the name (a root set as `C:/x/`
+/// has `C:/x/y`, one set as `C:/x` has `C:/x\y`, a drive alone `C:` has `C:y`), and that with
+/// its last character one up.
+fn under(dir: &str) -> (String, String) {
+    let joined = Path::new(dir).join("x");
+    let from = match joined.to_str() {
+        Some(j) if j.len() > 1 => j[..j.len() - 1].to_string(),
+        _ => format!("{dir}{}", std::path::MAIN_SEPARATOR),
+    };
+    let mut to = from.clone();
+    let last = to.pop().unwrap_or(std::path::MAIN_SEPARATOR);
+    to.push(char::from_u32(last as u32 + 1).unwrap_or(char::MAX));
+    (from, to)
+}
+
+/// The value kept in the meta table under `key`, if any.
+fn meta_value(db: &Connection, key: &str) -> Option<String> {
+    db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).ok()
+}
+
+/// Every archive on disk the store knows is listed again by the next walk: dated as no file on
+/// disk is, the walk takes it as changed.
+fn list_archives_again(db: &Connection) -> rusqlite::Result<()> {
+    let paths: Vec<String> = db
+        .prepare("SELECT path FROM files WHERE inside IS NULL")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for path in paths.into_iter().filter(|p| crate::archive::is_archive(Path::new(p))) {
+        db.execute("UPDATE files SET modified = -1 WHERE path = ?1", [path])?;
+    }
+    Ok(())
+}
+
+/// Whether a pass whose tag in the meta table is `before` is done for `tag`: at it already, or
+/// at a newer one (a newer Coxswain did it; an older one leaves it be).
+fn tag_done(before: &str, tag: &str) -> bool {
+    before == tag || matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b)
+}
+
 /// The files of the disks that are not plugged in that the names index would hold, read once
 /// from their rows while the same disks stay away (#1175): the rows of a disk that is away do
 /// not change, so Find by name matches them in memory, off the store's lock, instead of reading
@@ -154,6 +194,9 @@ pub struct Store {
     hidden_ids: Mutex<Option<HiddenIds>>,
     /// Reading waits for the mains.
     pub paused: AtomicBool,
+    /// A wait for the mains under way that found work waiting when it began (`backlog`): till
+    /// the mains is back, or the next scan, only the battery is looked at again.
+    mains_wait: AtomicBool,
     /// The roots of the settings, as the last scan had them.
     configured: Mutex<Vec<PathBuf>>,
     /// Search by meaning is on (and the model is downloaded).
@@ -195,11 +238,16 @@ pub struct Store {
     /// How many rows Find by name read from SQL for a disk that is not plugged in, for the tests.
     #[cfg(test)]
     names_read: AtomicUsize,
+    /// How many rows the scan's comparison, the backlog's probes and the Long files cost read
+    /// from SQL, for the tests.
+    #[cfg(test)]
+    rows_read: AtomicUsize,
 }
 
 /// What to look through for files to hash. Every size is looked through once (`full`); after
 /// that only those of files added or changed since, which triggers leave in the temporary table
-/// `look` (`Look::begin`), whichever write it was, and of files whose hash `prune_hashes` took.
+/// `look` (`Look::begin`), whichever write it was. `prune_hashes` takes only hashes that did not
+/// count any more.
 /// `apply` and `clear` take hashes only of files that go or are left in the cloud: a trigger for
 /// them would make a large folder's delete three times as slow, with a copy in the temp folder.
 #[derive(Default)]
@@ -287,9 +335,8 @@ struct Unhashed {
     modified: u64,
 }
 
-/// A file as the store knows it: size, date, and whether it was left in the cloud; and whether
-/// the walk met it.
-type Known = HashMap<String, ((u64, i64, bool), bool)>;
+/// A file as the store knows it: size, date, and whether it was left in the cloud.
+type Known = (u64, i64, bool);
 /// A file that changed: path, size, date, left in the cloud.
 type Changed = (String, u64, i64, bool);
 /// A file inside an archive: its path as a key, size, modified.
@@ -542,6 +589,7 @@ impl Store {
             away_kept: Mutex::default(),
             hidden_ids: Mutex::default(),
             paused: AtomicBool::new(false),
+            mains_wait: AtomicBool::new(false),
             configured: Mutex::default(),
             meaning: AtomicBool::new(false),
             engine: Mutex::default(),
@@ -561,6 +609,8 @@ impl Store {
             bodies_read: AtomicUsize::new(0),
             #[cfg(test)]
             names_read: AtomicUsize::new(0),
+            #[cfg(test)]
+            rows_read: AtomicUsize::new(0),
         })
     }
 
@@ -725,9 +775,7 @@ impl Store {
     fn tools_changed(&self, exts: &[&str], known: &[&str]) -> rusqlite::Result<()> {
         let now = exts.join(",");
         let db = self.db.lock().unwrap();
-        let meta = |key: &str| -> Option<String> {
-            db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0)).ok()
-        };
+        let meta = |key: &str| meta_value(&db, key);
         // Written by this app or a later one; else the list of an app from before (`tools`).
         let ours = meta("tools.2");
         let before = ours.clone().or_else(|| meta("tools")).unwrap_or_default();
@@ -798,10 +846,7 @@ impl Store {
         if self.tag_reached(key, tag) {
             return Ok(());
         }
-        let (at, away_at) = (format!("{key}.after"), format!("{key}.away"));
-        let kept = |k: &str| self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0)).unwrap_or_default();
-        let mut after: i64 = kept(&at).parse().unwrap_or(0);
-        let away: Vec<i64> = kept(&away_at).split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        let (at, away_at, mut after, away) = self.resume_at(key);
         const PICK: &str = "SELECT f.id, f.path, length(CAST(t.body AS BLOB)) + ?1 >= ?2 FROM files f JOIN text t ON t.rowid = f.id WHERE f.embedded = 1";
         let pick = |sql: &str, n: i64| -> rusqlite::Result<Vec<(i64, String, bool)>> {
             self.db
@@ -842,24 +887,33 @@ impl Store {
             look(pick(&format!("{PICK} AND f.id = ?3 LIMIT ?4"), id)?, &mut still)?;
         }
         // `.away` first: stopped between the two, the pass starts again from the first file.
-        // (A new `tag` for `key` must clear these two, or it starts where this one ended.)
         if !still.is_empty() {
             self.set_tag(&away_at, &still.iter().map(i64::to_string).collect::<Vec<_>>().join(" "))?;
             return self.set_tag(&at, &i64::MAX.to_string());
         }
-        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
-        self.set_tag(key, tag)
+        self.pass_done(key, tag)
     }
 
     /// Whether `key` is at `tag` already, or at a newer one (an older app leaves it be).
     fn tag_reached(&self, key: &str, tag: &str) -> bool {
-        let before: String = self
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .unwrap_or_default();
-        before == tag || matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b)
+        tag_done(&meta_value(&self.db.lock().unwrap(), key).unwrap_or_default(), tag)
+    }
+
+    /// Where a pass under `key` that goes on from scan to scan got to: its keys for that
+    /// (`key.after`, `key.away`), the last file id it looked at, and the files that were away.
+    fn resume_at(&self, key: &str) -> (String, String, i64, Vec<i64>) {
+        let (at, away_at) = (format!("{key}.after"), format!("{key}.away"));
+        let db = self.db.lock().unwrap();
+        let after = meta_value(&db, &at).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let away = meta_value(&db, &away_at).unwrap_or_default().split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        (at, away_at, after, away)
+    }
+
+    /// A pass under `key` that went on from scan to scan is done at `tag`: where it got to
+    /// goes. (A new `tag` for `key` must clear these two, or it starts where this one ended.)
+    fn pass_done(&self, key: &str, tag: &str) -> rusqlite::Result<()> {
+        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN (?1, ?2)", [format!("{key}.after"), format!("{key}.away")])?;
+        self.set_tag(key, tag)
     }
 
     fn set_tag(&self, key: &str, tag: &str) -> rusqlite::Result<()> {
@@ -967,10 +1021,7 @@ impl Store {
         if self.tag_reached(key, tag) {
             return Ok(());
         }
-        let (at, away_at) = (format!("{key}.after"), format!("{key}.away"));
-        let kept = |k: &str| self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0)).unwrap_or_default();
-        let mut after: i64 = kept(&at).parse().unwrap_or(0);
-        let mut away: Vec<i64> = kept(&away_at).split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        let (at, away_at, mut after, mut away) = self.resume_at(key);
         let save = |after: i64, away: &[i64]| -> rusqlite::Result<()> {
             self.set_tag(&at, &after.to_string())?;
             self.set_tag(&away_at, &away.iter().map(i64::to_string).collect::<Vec<_>>().join(" "))
@@ -1028,8 +1079,7 @@ impl Store {
         if !still.is_empty() {
             return save(after, &still);
         }
-        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
-        self.set_tag(key, tag)
+        self.pass_done(key, tag)
     }
 
     /// PDFs of `min_size` bytes or more that the reader before coxswain 2.34.0 (#463) got less
@@ -1057,10 +1107,7 @@ impl Store {
         if self.tag_reached(key, tag) {
             return Ok(());
         }
-        let (at, away_at) = (format!("{key}.after"), format!("{key}.away"));
-        let kept = |k: &str| self.db.lock().unwrap().query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0)).unwrap_or_default();
-        let mut after: i64 = kept(&at).parse().unwrap_or(0);
-        let mut away: Vec<i64> = kept(&away_at).split_whitespace().filter_map(|v| v.parse().ok()).collect();
+        let (at, away_at, mut after, mut away) = self.resume_at(key);
         let save = |after: i64, away: &[i64]| -> rusqlite::Result<()> {
             self.set_tag(&at, &after.to_string())?;
             self.set_tag(&away_at, &away.iter().map(i64::to_string).collect::<Vec<_>>().join(" "))
@@ -1127,8 +1174,7 @@ impl Store {
         if !still.is_empty() {
             return save(after, &still);
         }
-        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN (?1, ?2)", [&at, &away_at])?;
-        self.set_tag(key, tag)
+        self.pass_done(key, tag)
     }
 
     /// What search keeps of long files follows `rule` (`long_files`), once after each change
@@ -1262,12 +1308,14 @@ impl Store {
     /// incrementally; a store from before is vacuumed whole once, to that.
     fn compact(&self) -> rusqlite::Result<()> {
         let db = self.db.lock().unwrap();
-        let mode: i64 = db.pragma_query_value(None, "auto_vacuum", |r| r.get(0))?;
-        db.execute_batch(if mode == 2 {
-            "PRAGMA incremental_vacuum;"
+        if db.pragma_query_value(None, "auto_vacuum", |r| r.get::<_, i32>(0))? == 2 {
+            // Each step frees a page: stepped to its end.
+            let mut q = db.prepare("PRAGMA incremental_vacuum")?;
+            let mut rows = q.query([])?;
+            while rows.next()?.is_some() {}
         } else {
-            "PRAGMA auto_vacuum = INCREMENTAL; VACUUM;"
-        })?;
+            db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
+        }
         db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
     }
 
@@ -1275,21 +1323,55 @@ impl Store {
     /// kept whole that are not, with the passages they would get besides theirs (about one
     /// per `PASSAGE_BYTES` of text), the bytes that adds (their text twice over, text and
     /// index, and each passage's vector and text) and the bytes read again; and those kept
-    /// whole that would not be, with the bytes that frees.
-    pub fn long_files_cost(&self, rule: &crate::long_files::Rule) -> rusqlite::Result<crate::long_files::Cost> {
-        let rows = self.long_rows()?;
-        let capped = self.capped()?;
+    /// whole that would not be, with the bytes that frees. Only the files below `under` when
+    /// given (a folder's choice touches no other), read as they come, never all held at once;
+    /// a file's passages are counted only when it is one the rule changes.
+    pub fn long_files_cost(&self, rule: &crate::long_files::Rule, under: Option<&Path>) -> rusqlite::Result<crate::long_files::Cost> {
         let meaning = self.meaning.load(Ordering::Relaxed);
         let db = self.db.lock().unwrap();
         let dims: u64 = db
             .query_row("SELECT length(vector) FROM chunks LIMIT 1", [], |r| r.get::<_, i64>(0))
             .map_or(384, |n| n as u64);
         let per_passage = dims + PASSAGE_ROW;
+        // As `capped` counts them: as many as `meaning::PASSAGES` keeps or more, else none.
+        let mut passages = db.prepare_cached("SELECT count(*) FROM chunks WHERE file = ?1")?;
+        let mut count = |id: i64| -> rusqlite::Result<usize> {
+            let n = passages.query_row([id], |r| r.get::<_, i64>(0))? as usize;
+            Ok(if n >= crate::meaning::PASSAGES { n } else { 0 })
+        };
+        // A folder's files are one range of paths, commits outside it.
+        let range = match under {
+            Some(dir) => match key(dir) {
+                Some(dir) => Some(below(&dir)),
+                None => return Ok(crate::long_files::Cost::default()),
+            },
+            None => None,
+        };
+        const ROW: &str = "SELECT id, path, modified, whole, size, coalesce(has_text, 0) FROM files WHERE";
+        let mut q = db.prepare(&match range {
+            Some(_) => format!("{ROW} path > ?1 AND path < ?2"),
+            None => format!("{ROW} path NOT LIKE 'git:%'"),
+        })?;
+        let mut rows = match &range {
+            Some((from, to)) => q.query([from, to])?,
+            None => q.query([])?,
+        };
         let mut c = crate::long_files::Cost::default();
-        for r in rows {
-            let count = capped.get(&r.id).copied().unwrap_or(0);
+        while let Some(row) = rows.next()? {
+            #[cfg(test)]
+            self.rows_read.fetch_add(1, Ordering::Relaxed);
+            let r = LongRow {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                modified: row.get(2)?,
+                whole: row.get(3)?,
+                size: row.get::<_, i64>(4)? as u64,
+                has_text: row.get(5)?,
+            };
             let now = r.whole == Some(r.modified);
-            if rule.whole(Path::new(&r.path)) && !now {
+            let whole = rule.whole(Path::new(&r.path));
+            if whole && !now {
+                let count = count(r.id)?;
                 if count == 0 && !r.may_be_cut() {
                     continue;
                 }
@@ -1309,7 +1391,8 @@ impl Store {
                     c.passages += more;
                     c.bytes += more as u64 * per_passage;
                 }
-            } else if !rule.whole(Path::new(&r.path)) && r.whole.is_some() {
+            } else if !whole && r.whole.is_some() {
+                let count = count(r.id)?;
                 let len = text_len(&db, r.id);
                 let fewer = count.saturating_sub(crate::meaning::PASSAGES) as u64;
                 let less = if crate::extract::streams(Path::new(&r.path)) { len.saturating_sub(crate::extract::MAX_TEXT) as u64 } else { 0 };
@@ -1327,10 +1410,7 @@ impl Store {
     /// `tag`, as `reader_changed`): a reader now reads files of any size of some kinds.
     fn large_unread(&self, key: &str, tag: &str, max: u64) -> rusqlite::Result<()> {
         let db = self.db.lock().unwrap();
-        let before: String = db
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .unwrap_or_default();
-        if before == tag || matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b) {
+        if tag_done(&meta_value(&db, key).unwrap_or_default(), tag) {
             return Ok(());
         }
         db.execute(
@@ -1363,12 +1443,8 @@ impl Store {
         forget: bool,
     ) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
-        let before: String = db
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .unwrap_or_default();
         // A newer Coxswain read these files with a newer reader: an older one leaves them be.
-        let newer = matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
-        if before == tag || newer {
+        if tag_done(&meta_value(&db, key).unwrap_or_default(), tag) {
             return Ok(());
         }
         let tx = db.transaction()?;
@@ -1725,19 +1801,135 @@ impl Store {
             .unwrap_or(0) as usize
     }
 
-    /// Every file the store knows: path -> (size, modified, left in the cloud).
-    fn known(&self) -> rusqlite::Result<Known> {
+    /// What the store knows directly in the folder `dir` (as a walk has its path): its files,
+    /// path -> (size, date, left in the cloud), and the folders in it that have files below
+    /// them. One range of paths, in their order, the rows below each folder in it passed over
+    /// with one step: a walk compares folder by folder, never holding every file at once.
+    ///
+    /// Rows spelled another way below it (`C:/x/sub/f` where a walk writes `C:/x/sub\f`,
+    /// `/r//f`), written by a root set so, are no file of it: their ranges come back in
+    /// `foreign`, for `gone_after` to judge against the roots.
+    fn children(&self, dir: &str, foreign: &mut Vec<(String, String)>) -> rusqlite::Result<(HashMap<String, Known>, HashSet<String>)> {
+        let (from, to) = under(dir);
         let db = self.db.lock().unwrap();
-        let mut q = db.prepare(
-            "SELECT path, size, modified, cloud IS NOT NULL FROM files WHERE inside IS NULL",
+        let mut q = db.prepare_cached(
+            "SELECT path, size, modified, cloud IS NOT NULL FROM files WHERE inside IS NULL AND path >= ?1 AND path < ?2 ORDER BY path",
         )?;
-        let rows = q.query_map([], |r| {
-            Ok((
-                r.get(0)?,
-                ((r.get::<_, i64>(1)? as u64, r.get(2)?, r.get(3)?), false),
-            ))
-        })?;
-        rows.collect()
+        let (mut files, mut dirs) = (HashMap::new(), HashSet::new());
+        let mut lower = from.clone();
+        'range: loop {
+            let mut rows = q.query([&lower, &to])?;
+            while let Some(r) = rows.next()? {
+                #[cfg(test)]
+                self.rows_read.fetch_add(1, Ordering::Relaxed);
+                let path: String = r.get(0)?;
+                // Every path in the range starts with `from`: the folder and its separator.
+                let rest = path.get(from.len()..).unwrap_or_default();
+                // Any separator: a row another root wrote (`C:/x/y/f` beside `C:/x\y\f`) is
+                // below a folder too, never a file of this one.
+                if let Some((i, sep)) = rest.char_indices().find(|(_, c)| std::path::is_separator(*c)) {
+                    let next = |head: &str| format!("{head}{}", char::from_u32(sep as u32 + 1).unwrap_or(char::MAX));
+                    if i == 0 {
+                        // A path with an empty part (`/r//f`, from a root set so): no folder
+                        // of this listing; passed over with all that share it.
+                        foreign.push((format!("{from}{sep}"), next(&from)));
+                        lower = next(&from);
+                        continue 'range;
+                    }
+                    // A folder's rows: the next row looked at is the first after them.
+                    let sub = format!("{from}{}", &rest[..i]);
+                    if under(&sub).0 != format!("{sub}{sep}") {
+                        foreign.push((format!("{sub}{sep}"), next(&sub)));
+                    }
+                    lower = next(&sub);
+                    dirs.insert(sub);
+                    continue 'range;
+                }
+                let k = (r.get::<_, i64>(1)? as u64, r.get(2)?, r.get(3)?);
+                files.insert(path, k);
+            }
+            break;
+        }
+        Ok((files, dirs))
+    }
+
+    /// The files the store knows whose rows a walk of every root (`found`) did not meet: those
+    /// left in the folders it listed, those below the folders of the store it no longer walks
+    /// into (gone, left out, a file now), and those outside `roots`; never those `kept` holds,
+    /// nor commits. The rows are read range by range, only those that go are held.
+    fn gone_after(&self, found: &Walk, roots: &[PathBuf], kept: &[(String, String)]) -> rusqlite::Result<Vec<String>> {
+        let mut gone: Vec<String> = found.gone.clone();
+        // As the walk has them: its rows are written as it found them.
+        let roots: Vec<&str> = roots.iter().filter_map(|r| r.to_str()).collect();
+        let db = self.db.lock().unwrap();
+        // Rows from `lo` to `hi` (both in), or to the last when `hi` is `None`, but those `skip` says.
+        let mut rows_in = |lo: &str, hi: Option<&str>, skip: &dyn Fn(&str) -> bool| -> rusqlite::Result<()> {
+            let mut q = db.prepare_cached(match hi {
+                Some(_) => "SELECT path FROM files WHERE inside IS NULL AND path >= ?1 AND path <= ?2",
+                None => "SELECT path FROM files WHERE inside IS NULL AND path >= ?1",
+            })?;
+            let mut rows = match hi {
+                Some(hi) => q.query([lo, hi])?,
+                None => q.query([lo])?,
+            };
+            while let Some(r) = rows.next()? {
+                #[cfg(test)]
+                self.rows_read.fetch_add(1, Ordering::Relaxed);
+                let p: String = r.get(0)?;
+                if !skip(&p) {
+                    gone.push(p);
+                }
+            }
+            Ok(())
+        };
+        // Below a folder no longer walked into: all but what a root inside it walked (a root
+        // that is the folder itself among them: one that went since `place` keeps its rows
+        // till the next scan, which finds it gone).
+        for dir in &found.gone_dirs {
+            let (from, to) = under(dir);
+            let inner: Vec<(String, String)> = roots
+                .iter()
+                .filter(|r| Path::new(r).starts_with(dir))
+                .map(|r| under(r))
+                .collect();
+            let walked = |p: &str| inner.iter().any(|(f, t)| p > f.as_str() && p < t.as_str());
+            rows_in(&from, Some(&to), &|p| p == from || p == to || walked(p) || held(kept, p))?;
+        }
+        // Spelled another way below a folder listed: gone unless a root spelled so (which wrote
+        // them: its rows start with the same spelling) or `kept` holds them.
+        let in_root: Vec<(String, String)> = roots.iter().map(|r| under(r)).collect();
+        let mut foreign = found.foreign.clone();
+        foreign.sort();
+        foreign.dedup();
+        for (from, to) in &foreign {
+            let wrote: Vec<&(String, String)> = in_root.iter().filter(|(f, _)| f.starts_with(from.as_str())).collect();
+            rows_in(from, Some(to), &|p| p == from || p == to || wrote.iter().any(|(f, t)| p > f.as_str() && p < t.as_str()) || held(kept, p))?;
+        }
+        // Outside every root: the ranges between them (a root's rows are those strictly
+        // between its `under`), from the first path to the last; commits and what `kept` holds
+        // are left out of the ranges too, never read.
+        let mut ranges: Vec<(String, String)> = roots.iter().map(|r| under(r)).collect();
+        ranges.push(("git:".into(), "git;".into()));
+        ranges.extend(kept.iter().cloned());
+        ranges.sort();
+        let mut merged: Vec<(String, String)> = vec![];
+        for (from, to) in ranges {
+            match merged.last_mut() {
+                Some(last) if from < last.1 => last.1 = last.1.clone().max(to),
+                _ => merged.push((from, to)),
+            }
+        }
+        let mut lo = String::new();
+        for (from, to) in merged {
+            rows_in(&lo, Some(&from), &|_| false)?;
+            lo = to;
+        }
+        rows_in(&lo, None, &|_| false)?;
+        // A row at exactly a range's ends (a kept folder's own path) is judged here.
+        gone.retain(|p| !p.starts_with("git:") && !held(kept, p));
+        gone.sort();
+        gone.dedup();
+        Ok(gone)
     }
 
     /// The clouds the walks came upon: (name, folder).
@@ -1945,23 +2137,48 @@ impl Store {
     }
 
     /// How many files are still to be read.
+    #[cfg(test)]
     fn unread_count(&self) -> rusqlite::Result<usize> {
+        self.unread_count_here(&[])
+    }
+
+    /// `unread_count`, leaving out the files in `away` (as `unread_here` takes them).
+    fn unread_count_here(&self, away: &[(String, String)]) -> rusqlite::Result<usize> {
+        let outside: String = (0..away.len())
+            .map(|i| format!(" AND NOT (path > ?{} AND path < ?{})", 1 + 2 * i, 2 + 2 * i))
+            .collect();
+        let args: Vec<&dyn rusqlite::ToSql> = away.iter().flat_map(|(f, t)| [f as &dyn rusqlite::ToSql, t]).collect();
         self.db.lock().unwrap().query_row(
-            "SELECT count(*) FROM files WHERE has_text IS NULL",
-            [],
+            &format!("SELECT count(*) FROM files WHERE has_text IS NULL{outside}"),
+            &args[..],
             |r| Ok(r.get::<_, i64>(0)? as usize),
         )
     }
 
     /// Up to `n` files on disk still to be read after the id `after`: (id, path, size).
     fn unread_disk(&self, after: i64, n: usize) -> rusqlite::Result<Vec<(i64, String, u64)>> {
+        self.unread_here(after, n, &[])
+    }
+
+    /// `unread_disk`, leaving out the files in `away` (ranges of paths, as `below` gives them:
+    /// the disks not plugged in), in SQL: the rows of a disk that is away are not paged
+    /// through each time the watcher's changes are read.
+    fn unread_here(&self, after: i64, n: usize, away: &[(String, String)]) -> rusqlite::Result<Vec<(i64, String, u64)>> {
         let db = self.db.lock().unwrap();
-        let mut q = db.prepare_cached(
-            "SELECT id, path, size FROM files WHERE has_text IS NULL AND inside IS NULL AND id > ?1 ORDER BY id LIMIT ?2",
-        )?;
-        let rows = q.query_map(rusqlite::params![after, n as i64], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64))
-        })?;
+        let outside: String = (0..away.len())
+            .map(|i| format!(" AND NOT (path > ?{} AND path < ?{})", 3 + 2 * i, 4 + 2 * i))
+            .collect();
+        let mut q = db.prepare_cached(&format!(
+            "SELECT id, path, size FROM files WHERE has_text IS NULL AND inside IS NULL AND id > ?1{outside} ORDER BY id LIMIT ?2",
+        ))?;
+        let mut args: Vec<&dyn rusqlite::ToSql> = vec![&after];
+        let n = n as i64;
+        args.push(&n);
+        for (from, to) in away {
+            args.push(from);
+            args.push(to);
+        }
+        let rows = q.query_map(&args[..], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64)))?;
         rows.collect()
     }
 
@@ -1996,17 +2213,7 @@ impl Store {
              DELETE FROM files WHERE inside IS NOT NULL;",
         )?;
         if on {
-            let paths: Vec<String> = tx
-                .prepare("SELECT path FROM files")?
-                .query_map([], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            for path in paths
-                .into_iter()
-                .filter(|p| crate::archive::is_archive(Path::new(p)))
-            {
-                // Not what is on disk: the next walk takes it as changed.
-                tx.execute("UPDATE files SET modified = -1 WHERE path = ?1", [path])?;
-            }
+            list_archives_again(&tx)?;
         }
         tx.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('archives', ?1)",
@@ -2022,11 +2229,7 @@ impl Store {
     fn image_reader_changed(&self, key: &str, tag: &str, on: bool) -> rusqlite::Result<()> {
         let tars: Vec<String> = {
             let db = self.db.lock().unwrap();
-            let before: String = db
-                .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-                .unwrap_or_default();
-            let newer = matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
-            if before == tag || newer {
+            if tag_done(&meta_value(&db, key).unwrap_or_default(), tag) {
                 return Ok(());
             }
             if on {
@@ -2112,24 +2315,13 @@ impl Store {
     /// nothing inside them: only the tag is kept.
     fn archive_reader_changed(&self, key: &str, tag: &str, on: bool) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
-        let before: String = db
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .unwrap_or_default();
-        let newer = matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
-        if before == tag || newer {
+        if tag_done(&meta_value(&db, key).unwrap_or_default(), tag) {
             return Ok(());
         }
         let tx = db.transaction()?;
         if on {
             tx.execute("UPDATE files SET has_text = NULL, embedded = NULL WHERE inside IS NOT NULL", [])?;
-            let paths: Vec<String> = tx
-                .prepare("SELECT path FROM files WHERE inside IS NULL")?
-                .query_map([], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            for path in paths.into_iter().filter(|p| crate::archive::is_archive(Path::new(p))) {
-                // Not what is on disk: the next walk lists it again.
-                tx.execute("UPDATE files SET modified = -1 WHERE path = ?1", [path])?;
-            }
+            list_archives_again(&tx)?;
         }
         tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", [key, tag])?;
         tx.commit()
@@ -2139,11 +2331,7 @@ impl Store {
     /// by the next walk, its members of the same size and time kept as they are.
     fn gzip_tars_changed(&self, key: &str, tag: &str, on: bool) -> rusqlite::Result<()> {
         let mut db = self.db.lock().unwrap();
-        let before: String = db
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .unwrap_or_default();
-        let newer = matches!((before.parse::<u32>(), tag.parse::<u32>()), (Ok(a), Ok(b)) if a > b);
-        if before == tag || newer {
+        if tag_done(&meta_value(&db, key).unwrap_or_default(), tag) {
             return Ok(());
         }
         let tx = db.transaction()?;
@@ -2595,19 +2783,10 @@ impl Store {
     }
 
     /// The room of rows taken out given back to the disk: the text index merged, then the
-    /// free pages handed back (a store from before incremental vacuum is vacuumed whole once).
+    /// free pages handed back (`compact`).
     fn reclaim(&self) -> rusqlite::Result<()> {
-        let db = self.db.lock().unwrap();
-        db.execute_batch("INSERT INTO text(text) VALUES ('optimize');")?;
-        if db.pragma_query_value(None, "auto_vacuum", |r| r.get::<_, i32>(0))? == 2 {
-            // Each step frees a page: stepped to its end.
-            let mut q = db.prepare("PRAGMA incremental_vacuum")?;
-            let mut rows = q.query([])?;
-            while rows.next()?.is_some() {}
-        } else {
-            db.execute_batch("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;")?;
-        }
-        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+        self.db.lock().unwrap().execute_batch("INSERT INTO text(text) VALUES ('optimize');")?;
+        self.compact()
     }
 
     /// Up to `HASH_ROUND` files that share their size with another and have no current hash;
@@ -2705,6 +2884,19 @@ impl Store {
         Ok(())
     }
 
+    /// Whether a quiet file waits for its vectors (`has_backlog`), by `files_unembedded`,
+    /// without its text.
+    fn to_embed(&self) -> rusqlite::Result<bool> {
+        let db = self.db.lock().unwrap();
+        let mut q = db.prepare_cached(
+            "SELECT 1 FROM files WHERE has_text = 1 AND embedded IS NULL AND (modified <= ?1 OR settled = modified) LIMIT 1",
+        )?;
+        let found = q.exists([self.quiet_since()])?;
+        #[cfg(test)]
+        self.rows_read.fetch_add(usize::from(found), Ordering::Relaxed);
+        Ok(found)
+    }
+
     /// Rows a file kept whole was given while it streamed (`embed_streamed`, under `-id`)
     /// whose file is gone: left by a stream cut off (the app closed, a crash). A file still
     /// streaming has its row in `files`, so its rows stay.
@@ -2726,16 +2918,24 @@ impl Store {
         Ok(())
     }
 
-    /// Hashes of files that are gone or changed, wherever they are, go.
+    /// Hashes of files that are gone or changed, wherever they are, go. Run after a scan: a
+    /// hash whose file the scan found as it was hashed is current and not looked at again; one
+    /// whose file the scan found changed, or left in the cloud, goes; only those of files the
+    /// store does not know (outside the folders read: Find duplicates hashes any) are looked
+    /// at on the disk.
     fn prune_hashes(&self) -> rusqlite::Result<()> {
-        let rows: Vec<(String, u64, u64)> = {
+        let rows: Vec<(String, u64, u64, bool)> = {
             let db = self.db.lock().unwrap();
-            let mut q = db.prepare("SELECT path, size, modified FROM hashes")?;
+            let mut q = db.prepare(
+                "SELECT h.path, h.size, h.modified, f.cloud IS NOT NULL FROM hashes h LEFT JOIN files f ON f.path = h.path
+                 WHERE f.id IS NULL OR f.size IS NOT h.size OR f.modified IS NOT h.modified OR f.cloud IS NOT NULL",
+            )?;
             let rows = q.query_map([], |r| {
                 Ok((
                     r.get(0)?,
                     r.get::<_, i64>(1)? as u64,
                     r.get::<_, i64>(2)? as u64,
+                    r.get(3)?,
                 ))
             })?;
             rows.collect::<rusqlite::Result<_>>()?
@@ -2744,25 +2944,26 @@ impl Store {
         // back its files are not read again to be hashed.
         let kept = self.hidden(false);
         // So do those of files gone back to the cloud, which are not read again.
-        let stale: Vec<(String, u64)> = rows
+        let stale: Vec<String> = rows
             .into_iter()
-            .filter(|(path, size, modified)| {
+            .filter(|(path, size, modified, in_cloud)| {
+                #[cfg(test)]
+                self.rows_read.fetch_add(1, Ordering::Relaxed);
                 !held(&kept, path)
-                    && (crate::cloud::keep_out(Path::new(path))
+                    && (*in_cloud
+                        || crate::cloud::keep_out(Path::new(path))
                         || Path::new(path).ancestors().any(crate::fs::protected)
                         || std::fs::metadata(path)
                             .map_or(true, |m| (m.len(), secs(&m) as u64) != (*size, *modified)))
             })
-            .map(|r| (r.0, r.1))
+            .map(|r| r.0)
             .collect();
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
-        for (path, _) in &stale {
+        for path in stale {
             tx.execute("DELETE FROM hashes WHERE path = ?1", [path])?;
         }
-        tx.commit()?;
-        self.look.lock().unwrap().sizes.extend(stale.iter().map(|s| (s.1 as i64, 0)));
-        Ok(())
+        tx.commit()
     }
 
     /// Search by meaning with this engine, or none.
@@ -2796,12 +2997,7 @@ impl Store {
     /// another name (by `digest`), keeps them.
     fn model_is(&self, id: &str, digest: Option<&str>) -> rusqlite::Result<()> {
         let db = self.db.lock().unwrap();
-        let meta = |key: &str| {
-            db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| {
-                r.get::<_, String>(0)
-            })
-            .unwrap_or_default()
-        };
+        let meta = |key: &str| meta_value(&db, key).unwrap_or_default();
         let (before, weights) = (meta("meaning_model"), meta("meaning_digest"));
         if !crate::meaning::same_model(&before, id) && digest.is_none_or(|d| d != weights) {
             // Every vector goes: none of the old ones is used meanwhile (`one_model`'s notice).
@@ -2943,7 +3139,7 @@ impl Store {
 
     /// A file's passages' vectors, packed.
     fn put_vectors(&self, file: i64, vectors: &[Vec<u8>]) -> rusqlite::Result<()> {
-        self.put_passages(file, vectors, None, None)
+        self.put_passages(file, vectors.to_vec(), None, None)
     }
 
     /// `put_vectors`, with the passages themselves when they were made from the whole file
@@ -2951,7 +3147,7 @@ impl Store {
     fn put_passages(
         &self,
         file: i64,
-        vectors: &[Vec<u8>],
+        vectors: Vec<Vec<u8>>,
         passages: Option<&[crate::meaning::Passage]>,
         starts: Option<&[bool]>,
     ) -> rusqlite::Result<()> {
@@ -2968,7 +3164,7 @@ impl Store {
         tx.execute("UPDATE files SET embedded = 1, partial = NULL WHERE id = ?1", [file])?;
         self.commit_signs(
             || tx.commit(),
-            SignsChange::Put(file, vectors.to_vec(), had),
+            SignsChange::Put(file, vectors, had),
         )
     }
 
@@ -3529,8 +3725,9 @@ fn quiet_since(quiet: u64) -> i64 {
     crate::fs::now().saturating_sub(quiet) as i64
 }
 
-/// The facts of the store in `path`, opened read-only: an error when it is no search store.
-pub fn facts(path: &Path) -> Result<Facts, String> {
+/// The search store in `path`, opened read-only, and its tables: an error when it is no
+/// search store.
+fn open_facts(path: &Path) -> Result<(Connection, HashSet<String>), String> {
     use rusqlite::OpenFlags;
     let mut head = [0u8; 16];
     std::io::Read::read_exact(
@@ -3558,13 +3755,23 @@ pub fn facts(path: &Path) -> Result<Facts, String> {
     {
         return Err("not a search store".into());
     }
+    Ok((db, tables))
+}
+
+/// How many files the store in `path` knows only in the cloud (not read), for Disk use: that
+/// one count, not all of `facts`.
+pub fn cloud_count(path: &Path) -> Result<usize, String> {
+    let (db, _) = open_facts(path)?;
+    db.query_row("SELECT count(*) FROM files WHERE cloud = 1", [], |r| r.get::<_, i64>(0))
+        .map(|n| n as usize)
+        .map_err(|e| e.to_string())
+}
+
+/// The facts of the store in `path`, opened read-only: an error when it is no search store.
+pub fn facts(path: &Path) -> Result<Facts, String> {
+    let (db, tables) = open_facts(path)?;
     let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize;
-    let meta = |k: &str| {
-        db.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| {
-            r.get::<_, String>(0)
-        })
-        .ok()
-    };
+    let meta = |k: &str| meta_value(&db, k);
     let mut f = Facts {
         files: count("SELECT count(*) FROM files WHERE path NOT LIKE 'git:%' AND inside IS NULL"),
         read: count("SELECT count(*) FROM files WHERE has_text = 1"),
@@ -3594,11 +3801,8 @@ pub fn facts(path: &Path) -> Result<Facts, String> {
     if let Ok(mut q) =
         db.prepare("SELECT path FROM files WHERE has_text = 1 AND path NOT LIKE 'git:%'")
     {
-        let paths = q
-            .query_map([], |r| r.get::<_, String>(0))
-            .map(|rows| rows.flatten().collect::<Vec<_>>())
-            .unwrap_or_default();
-        for p in paths {
+        // Counted as the rows come: the paths are never all held at once.
+        for p in q.query_map([], |r| r.get::<_, String>(0)).into_iter().flatten().flatten() {
             let ext = Path::new(&p)
                 .extension()
                 .map(|e| e.to_string_lossy().to_lowercase())
@@ -3839,6 +4043,13 @@ struct Walk {
     /// Folders where a disk was mounted, now empty and on their parent's disk: the disk is not
     /// plugged in (or not unlocked), and the rows below them stay, found marked as away (#983).
     away: Vec<String>,
+    /// With `compare`: the files the store knew in the folders listed that were not met, and
+    /// the folders of the store below which the walk no longer went (`Store::gone_after`).
+    gone: Vec<String>,
+    gone_dirs: Vec<String>,
+    /// With `compare`: ranges of rows spelled another way than the walk writes them, found
+    /// below the folders listed (`Store::children`).
+    foreign: Vec<(String, String)>,
 }
 
 /// Folders a test takes for ones another disk is mounted on.
@@ -3928,13 +4139,15 @@ fn left_in_cloud(store: &Store, meta: &std::fs::Metadata, path: &Path) -> bool {
     crate::cloud::keep_out_meta(meta, path)
 }
 
-/// Walk `dirs` and everything below them, marking in `known` the files met. `None` when
-/// `stop` was set meanwhile.
+/// Walk `dirs` and everything below them. With `compare`, each folder listed is compared with
+/// what the store knows in it (`Store::children`): the files that differ are `changed`, those
+/// not met `gone`, and its folders of the store no longer walked into `gone_dirs`; without,
+/// every file met is `changed`. `None` when `stop` was set meanwhile.
 fn walk(
     store: &Store,
     dirs: Vec<PathBuf>,
     cfg: &SearchConfig,
-    known: &mut Known,
+    compare: bool,
     stop: &AtomicBool,
 ) -> Option<Walk> {
     let mut found = Walk::default();
@@ -3968,7 +4181,20 @@ fn walk(
                 // not gone either.
                 if !not_there(&e) || dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
                     found.unlisted.extend(dir.to_str().map(String::from));
+                } else if compare {
+                    found.gone_dirs.extend(dir.to_str().map(String::from));
                 }
+                continue;
+            }
+        };
+        // What the store knows here, taken off as it is met; a folder whose rows cannot be
+        // read now keeps them, as one that cannot be listed.
+        let (mut known, mut known_dirs) = match dir.to_str().filter(|_| compare).map(|d| store.children(d, &mut found.foreign)) {
+            None => Default::default(),
+            Some(Ok(k)) => k,
+            // Nothing below it compared, changed or gone: it is held as one not listed.
+            Some(Err(_)) => {
+                found.unlisted.extend(dir.to_str().map(String::from));
                 continue;
             }
         };
@@ -4010,6 +4236,9 @@ fn walk(
                 if crate::cloud::unread_mount(&path) {
                     store.saw_cloud(&path);
                 } else if !left_out(&path, cfg) {
+                    if let Some(text) = path.to_str() {
+                        known_dirs.remove(text);
+                    }
                     stack.push((path, here));
                 } else if let (Some(text), Some(size)) = (
                     path.to_str(),
@@ -4033,26 +4262,22 @@ fn walk(
             };
             let modified = secs(&meta);
             let cloud = left_in_cloud(store, &meta, &path);
-            // Roots may overlap: a file met twice still matches its row.
-            match known.get_mut(text) {
-                Some((k, seen)) if *k == (meta.len(), modified, cloud) => {
-                    *seen = true;
+            // Roots may overlap: a folder listed twice compares the same way twice.
+            match known.remove(text) {
+                Some(k) if k == (meta.len(), modified, cloud) => {
                     // A date in the future never gets quiet by itself: unchanged is quiet.
                     if modified > now() as i64 {
                         found.settled.push((text.to_string(), modified));
                     }
                 }
-                Some((_, seen)) => {
-                    *seen = true;
-                    found
-                        .changed
-                        .push((text.to_string(), meta.len(), modified, cloud));
-                }
-                None => found
+                _ => found
                     .changed
                     .push((text.to_string(), meta.len(), modified, cloud)),
             }
         }
+        // Not met here: gone (unless `kept` holds them, as for a listing that broke off).
+        found.gone.extend(known.into_keys());
+        found.gone_dirs.extend(known_dirs);
     }
     Some(found)
 }
@@ -4095,10 +4320,7 @@ fn by_files(ranked: Vec<(i64, f32, u32, Vec<u8>)>) -> Vec<(i64, f32, u32, Vec<u8
 /// (`one_model`) for good; a version that drops this repair must still write the mark on
 /// open, and passages a newer Coxswain cut are left alone, so its vectors are never thrown away.
 fn one_model(db: &Connection) -> rusqlite::Result<()> {
-    let meta = |key: &str| {
-        db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get::<_, String>(0))
-            .ok()
-    };
+    let meta = |key: &str| meta_value(db, key);
     if meta("one_model").is_some() {
         return Ok(());
     }
@@ -4138,12 +4360,7 @@ fn one_model(db: &Connection) -> rusqlite::Result<()> {
 /// new ones in the background. Checked when the store is opened, by whichever process opens
 /// it first: how many files are being renewed, kept in the meta (`renew`) until they are done.
 fn passages_are(db: &Connection, scheme: &str) -> rusqlite::Result<usize> {
-    let meta = |key: &str| {
-        db.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| {
-            r.get::<_, String>(0)
-        })
-        .unwrap_or_default()
-    };
+    let meta = |key: &str| meta_value(db, key).unwrap_or_default();
     let stored = meta("passages");
     // A newer Coxswain cut these passages: an older one leaves its vectors alone instead of
     // throwing them away, so going back and forth between versions costs no new vectors.
@@ -4190,6 +4407,8 @@ fn scan_for(
     slice: Option<Duration>,
 ) -> rusqlite::Result<bool> {
     let began = now();
+    // What waits for the mains is asked again after the scan, which may have changed it.
+    store.mains_wait.store(false, Ordering::Relaxed);
     // Every plugin gets files again in this scan, whatever failed in the last (#1288).
     #[cfg(feature = "plugins")]
     let plugin_readers = crate::plugins::run::scan_started(cfg);
@@ -4373,8 +4592,7 @@ fn scan_for(
     // and only the files it was missing are read. Nothing else.
     store.gzip_tars_changed("readers.gzip-tar", "1", cfg.archives)?;
     store.exclude_changed(&cfg.text_exclude)?;
-    let mut known = store.known()?;
-    let Some(found) = walk(store, roots.clone(), cfg, &mut known, stop) else {
+    let Some(found) = walk(store, roots.clone(), cfg, true, stop) else {
         return Ok(false);
     };
     // Rows of a disk that is not plugged in stay, below a root or a folder it was mounted on,
@@ -4396,11 +4614,7 @@ fn scan_for(
         .collect();
     store.mounts_are(&mounts)?;
     // Commits are not files on disk: `history` keeps them.
-    let gone: Vec<String> = known
-        .into_iter()
-        .filter(|(path, (_, seen))| !seen && !path.starts_with("git:") && !held(&kept, path))
-        .map(|(path, _)| path)
-        .collect();
+    let gone = store.gone_after(&found, &roots, &kept)?;
     *store.offline.lock().unwrap() = offline;
     store.forget_away();
     store.apply(
@@ -4453,16 +4667,22 @@ fn scan_for(
 /// vectors). `true` when there is more to do.
 fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlite::Result<bool> {
     // On battery the work waits for the mains here, a second at a time, the watcher followed;
-    // with none left the backlog is done, not paused.
+    // with none left the backlog is done, not paused. Whether there is any is asked once, when
+    // the wait begins: after that only the battery is looked at, and searches never wait on
+    // the store's lock for it.
     if slice.is_some() && !store.hurry.load(Ordering::Relaxed) && crate::machine::on_battery() {
-        if !has_backlog(store, stop)? {
-            store.paused.store(false, Ordering::Relaxed);
-            return Ok(false);
+        if !store.mains_wait.load(Ordering::Relaxed) {
+            if !has_backlog(store, stop)? {
+                store.paused.store(false, Ordering::Relaxed);
+                return Ok(false);
+            }
+            store.mains_wait.store(true, Ordering::Relaxed);
         }
         store.paused.store(true, Ordering::Relaxed);
         std::thread::sleep(Duration::from_secs(1));
         return Ok(true);
     }
+    store.mains_wait.store(false, Ordering::Relaxed);
     store.paused.store(false, Ordering::Relaxed);
     let until = slice.map(|s| Instant::now() + s);
     if hash(store, stop, until)? {
@@ -4472,18 +4692,25 @@ fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlit
 }
 
 /// Whether there are files to hash, or (with search by meaning on) to give their vectors.
+/// A file that cannot be hashed now is no work waiting: dated within the last second or in the
+/// future, left in the cloud since the last scan (opening it could download it), or not to be
+/// opened. A scan has those tried again, also on battery.
 /// Also `true` when stopped before that is known.
 fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
-    if store.engine().is_some() && !store.unembedded(1)?.is_empty() {
+    if store.engine().is_some() && store.to_embed()? {
         return Ok(true);
     }
     while !stop.load(Ordering::Relaxed) {
         let start = Instant::now();
-        match store.unhashed()? {
-            None => return Ok(false),
-            Some(files) if !files.is_empty() => return Ok(true),
-            Some(_) => store.rest_from_look(start),
+        let Some(files) = store.unhashed()? else {
+            return Ok(false);
+        };
+        let can = |f: &Unhashed| crate::dupes::settled(f.modified) && !crate::cloud::keep_out(&f.path) && crate::fs::open_regular(&f.path).is_ok();
+        if files.iter().any(can) {
+            return Ok(true);
         }
+        store.looked(&files, &HashSet::new());
+        store.rest_from_look(start);
     }
     Ok(true)
 }
@@ -5068,7 +5295,7 @@ fn embed_round(
                 *store.meaning_error.lock().unwrap() = None;
                 store.put_passages(
                     f.id,
-                    &vectors.iter().map(|v| crate::meaning::pack(v)).collect::<Vec<_>>(),
+                    vectors.iter().map(|v| crate::meaning::pack(v)).collect(),
                     f.whole.as_deref(),
                     f.starts.as_deref(),
                 )?;
@@ -5255,9 +5482,11 @@ thread_local! {
 /// Read the text of the files waiting for it: those on disk, then those inside archives, one
 /// archive at a time and in one pass through it. `true` when stopped.
 fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Result<bool> {
+    let away_at: Vec<(String, String)> = store.offline.lock().unwrap().iter().map(|o| below(&o.at)).collect();
+    // What waits for its disk is not counted: it is not read now.
     store
         .pending
-        .store(store.unread_count()?, Ordering::Relaxed);
+        .store(store.unread_count_here(&away_at)?, Ordering::Relaxed);
     let done = |n: usize| {
         store.pending.fetch_sub(n, Ordering::Relaxed);
         stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed)
@@ -5268,19 +5497,18 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
     let mut after = 0;
     // A file that is not there now (its disk unplugged, or it went since the scan) is not read
     // as one without text: it keeps what it had, and waits for its disk or for the next scan.
-    let away: Vec<(String, String)> = store.offline.lock().unwrap().iter().map(|o| below(&o.at)).collect();
-    let away = |p: &str| away.iter().any(|(from, to)| p > from.as_str() && p < to.as_str());
+    let away = |p: &str| away_at.iter().any(|(from, to)| p > from.as_str() && p < to.as_str());
     // What plugins read not known this scan (`run::scan_started`): what they may take waits.
     #[cfg(feature = "plugins")]
     let plugin_left = if crate::plugins::run::scan_knows() { None } else { Some(store.plugin_left()?) };
     loop {
-        let batch = store.unread_disk(after, 200)?;
+        let batch = store.unread_here(after, 200, &away_at)?;
         let Some(last) = batch.last() else { break };
         after = last.0;
         let n = batch.len();
         let batch: Vec<_> = batch
             .into_iter()
-            .filter(|(_, path, _)| !away(path) && std::fs::symlink_metadata(path).is_ok())
+            .filter(|(_, path, _)| std::fs::symlink_metadata(path).is_ok())
             .collect();
         let start = Instant::now();
         let (mut rows, mut held, mut whole) = (vec![], 0, vec![]);
@@ -5633,14 +5861,7 @@ fn history(
     kept: &[(String, String)],
     stop: &AtomicBool,
 ) -> rusqlite::Result<bool> {
-    let meta = |k: &str| -> Option<String> {
-        store
-            .db
-            .lock()
-            .unwrap()
-            .query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0))
-            .ok()
-    };
+    let meta = |k: &str| meta_value(&store.db.lock().unwrap(), k);
     let set = |k: &str, v: Option<&str>| -> rusqlite::Result<()> {
         let db = store.db.lock().unwrap();
         match v {
@@ -5834,7 +6055,7 @@ pub fn refresh(
         }
     }
     *paths = again;
-    let Some(found) = walk(store, new, cfg, &mut Known::default(), stop) else {
+    let Some(found) = walk(store, new, cfg, false, stop) else {
         return Ok(());
     };
     changed.extend(found.changed);
@@ -5845,6 +6066,8 @@ pub fn refresh(
         false,
         cfg.archives.then_some(&roots[..]),
     )?;
+    // What waits for the mains may have come or gone with it: asked again.
+    store.mains_wait.store(false, Ordering::Relaxed);
     walked_now(store, began);
     read(store, cfg, stop).map(|_| ())
 }
@@ -5875,7 +6098,7 @@ pub fn measure(
             skipped.push((text, size));
         }
     }
-    let Some(found) = walk(store, again, cfg, &mut Known::default(), stop) else {
+    let Some(found) = walk(store, again, cfg, false, stop) else {
         return Ok(());
     };
     // A folder with a part that could not be listed, or a disk away, keeps its rows; a folder
@@ -5894,6 +6117,7 @@ pub fn measure(
         false,
         cfg.archives.then(|| roots(cfg)).as_deref(),
     )?;
+    store.mains_wait.store(false, Ordering::Relaxed);
     walked_now(store, began);
     read(store, cfg, stop).map(|_| ())
 }
@@ -6234,6 +6458,7 @@ mod tests {
         assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap(), "nothing to do: not paused");
         let files = [d.join("a"), d.join("b")];
         for f in &files {
+            std::fs::write(f, "words").unwrap();
             store
                 .db
                 .lock()
@@ -6378,10 +6603,10 @@ mod tests {
             round();
             assert!(has(&name("b"), &text("six"), 2000), "changed, by {n}");
             // Another file for a moment, so its hash goes; it is hashed again.
-            write(&name("a"), &text("one"), 3000);
+            by.apply(&[], &[write(&name("a"), &text("one"), 3000)], &[], false, None).unwrap();
             by.prune_hashes().unwrap();
             assert!(!has(&name("a"), &text("one"), 1000));
-            write(&name("a"), &text("one"), 1000);
+            by.apply(&[], &[write(&name("a"), &text("one"), 1000)], &[], false, None).unwrap();
             round();
             assert!(has(&name("a"), &text("one"), 1000), "its hash went, by {n}");
             // Back from the cloud, or no longer in it, is a change too.
@@ -6485,6 +6710,128 @@ mod tests {
         store.hash_again(false).unwrap();
         assert!(store.look.lock().unwrap().full.is_some());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A file that cannot be hashed now (dated this second or in the future, or not to be
+    /// read, tried or not) is no backlog, so the wait for the mains ends at once (#1820), after
+    /// a scan too, which has the ones that failed tried again.
+    #[test]
+    fn only_files_that_can_be_hashed_are_a_backlog() {
+        let d = std::env::temp_dir().join(format!("coxswain-probes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        let add = |name: &str, size: i64, modified: i64| {
+            store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, ?2, ?3, 1)", params![key(&d.join(name)).unwrap(), size, modified]).unwrap();
+        };
+        let waits = || has_backlog(&store, &AtomicBool::new(false)).unwrap();
+        // On the disk, and dated in the future: hashed only once their date can tell a change.
+        let later = crate::fs::now() as i64 + 3600;
+        for name in ["a", "b"] {
+            std::fs::write(d.join(name), "seven b").unwrap();
+            add(name, 7, later);
+        }
+        assert!(!waits(), "not to hash yet");
+        // Two that cannot be opened: not work before they are tried, nor after, nor after a scan.
+        add("c", 9, 1);
+        add("e", 9, 1);
+        assert!(!waits(), "not tried");
+        store.hash_again(true).unwrap();
+        assert!(!hash(&store, &AtomicBool::new(false), None).unwrap());
+        assert!(!waits(), "tried");
+        store.hash_again(true).unwrap();
+        assert!(!waits(), "after a scan");
+        // One can be read now: a scan finds it is work.
+        std::fs::write(d.join("c"), "nine byte").unwrap();
+        store.hash_again(true).unwrap();
+        assert!(waits());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A scan compares the store with the disk folder by folder: each row is read about once
+    /// (no map of every file), what is unchanged keeps its text, and what went goes: a deleted
+    /// file, a deleted folder, a folder now left out, a file outside the folders read (#1820).
+    #[test]
+    fn a_scan_compares_folder_by_folder() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-compare-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let root = d.join("root");
+        for i in 0..20 {
+            let dir = root.join(format!("dir{i}/inner"));
+            std::fs::create_dir_all(&dir).unwrap();
+            for j in 0..10 {
+                std::fs::write(dir.join(format!("f{j}.txt")), format!("comet {i} {j}\n")).unwrap();
+                std::fs::write(dir.parent().unwrap().join(format!("g{j}.txt")), format!("comet {i} {j}\n")).unwrap();
+            }
+        }
+        std::fs::create_dir_all(root.join("logs")).unwrap();
+        std::fs::write(root.join("logs/a.txt"), b"nebula\n").unwrap();
+        let cfg = SearchConfig { text_roots: vec![root.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        let files = || store.db.lock().unwrap().query_row("SELECT count(*) FROM files", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(files(), 401);
+        // Outside the folders read: a row left from a folder no longer read.
+        store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, 1, 1, 1)", [key(&d.join("old/x.txt")).unwrap()]).unwrap();
+        // Unchanged: each row read once, and a step for each folder's folders.
+        store.rows_read.store(0, Ordering::Relaxed);
+        scan(&store, &cfg, &go).unwrap();
+        let read = store.rows_read.load(Ordering::Relaxed);
+        assert!(read <= 402 + 2 * 42, "{read} rows read for 402 files in 42 folders");
+        assert_eq!(files(), 401, "the row outside went, the rest stayed");
+        let unread: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE has_text IS NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(unread, 0, "nothing to read again");
+        // A file and a folder deleted, a folder left out.
+        std::fs::remove_file(root.join("dir0/g0.txt")).unwrap();
+        std::fs::remove_dir_all(root.join("dir1")).unwrap();
+        let cfg = SearchConfig { text_exclude: vec!["logs".into()], ..cfg };
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(files(), 401 - 1 - 20 - 1);
+        assert_eq!(store.search("nebula", None, 10).total, 0, "left out");
+        assert_eq!(store.search("comet", None, 1000).total, 379);
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Roots that overlap, one set with a separator at its end, one with an empty part, one
+    /// inside a folder left out: a second scan reads nothing again and drops no row (#1820).
+    #[test]
+    fn overlapping_roots_keep_their_rows() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-overlap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let root = d.join("root");
+        for sub in ["a", "b", "logs"] {
+            std::fs::create_dir_all(root.join(sub)).unwrap();
+            std::fs::write(root.join(sub).join("f.txt"), format!("quasar {sub}\n")).unwrap();
+        }
+        std::fs::write(root.join("top.txt"), b"quasar top\n").unwrap();
+        let text = root.to_str().unwrap();
+        let sep = std::path::MAIN_SEPARATOR;
+        let cfg = SearchConfig {
+            text_roots: vec![root.clone(), PathBuf::from(format!("{text}{sep}a{sep}")), PathBuf::from(format!("{text}{sep}{sep}b")), root.join("logs")],
+            text_exclude: vec!["logs".into()],
+            ..SearchConfig::default()
+        };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let state = || -> (i64, i64) {
+            store.db.lock().unwrap().query_row("SELECT count(*), count(*) FILTER (WHERE has_text IS NULL) FROM files", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        scan(&store, &cfg, &go).unwrap();
+        let first = state();
+        // The top, a, b and logs (by the root inside the folder left out), and b again as the
+        // root with the empty part writes it.
+        assert_eq!(first, (5, 0));
+        for _ in 0..2 {
+            scan(&store, &cfg, &go).unwrap();
+            assert_eq!(state(), first, "nothing dropped, nothing read again");
+        }
+        assert_eq!(store.search("quasar", None, 10).total, 5, "every file, the root in a folder left out too");
+        // The root with the empty part no longer read: its rows go, the rest stay.
+        let cfg = SearchConfig { text_roots: cfg.text_roots.iter().filter(|r| !r.to_string_lossy().contains(&format!("{sep}{sep}"))).cloned().collect(), ..cfg };
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(state(), (4, 0));
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
@@ -8257,6 +8604,54 @@ mod tests {
         assert!(!store.too_long(id), "read again once it changed");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Mails the old reader read keep their text and vectors when the mail reader changes (its
+    /// HTML is read as a web page's is): nothing is redone, only a mail that changes is read.
+    #[test]
+    fn mails_read_by_the_old_reader_are_not_read_again() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-old-mails-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mail = |alt: &str| format!("Subject: s\nContent-Type: text/html\n\n<p>Hello <img alt=\"{alt}\"></p>\n");
+        for name in ["a.eml", "b.mbox", "c.msg"] {
+            std::fs::write(home.join(name), mail("harvest")).unwrap();
+        }
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        // As the release before left it: a text of the old reader, vectors made, and of the
+        // readers' tags those that take in mails, at the versions they had.
+        let ids: Vec<i64> = {
+            let db = store.db.lock().unwrap();
+            db.execute_batch(
+                "DELETE FROM meta WHERE key LIKE 'readers.%' AND key NOT IN ('readers.msg-dbf', 'readers.large');
+                 UPDATE meta SET value = '1' WHERE key = 'readers.msg-dbf';
+                 INSERT OR REPLACE INTO meta(key, value) VALUES ('readers', 'code-1'), ('passages', '4');
+                 UPDATE files SET has_text = NULL",
+            )
+            .unwrap();
+            let mut q = db.prepare("SELECT id FROM files WHERE path LIKE '%.eml' OR path LIKE '%.mbox' OR path LIKE '%.msg'").unwrap();
+            q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(ids.len(), 3);
+        store.read(&ids.iter().map(|id| (*id, Some("oldreader".to_string()))).collect::<Vec<_>>()).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 1", []).unwrap();
+        // Opened anew: the way passages are cut is checked there.
+        drop(store);
+        let store = Store::open(&d.join("search.db")).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        let count = |q: &str| store.db.lock().unwrap().query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(store.search("oldreader", None, 10).hits.len(), 3, "their text stays");
+        assert_eq!(count("SELECT count(*) FROM files WHERE has_text = 1 AND embedded = 1"), 3, "nothing to redo");
+        // One that changes goes through the new reader.
+        std::fs::write(home.join("a.eml"), mail("sowing and reaping")).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("oldreader", None, 10).hits.len(), 2);
+        assert_eq!(store.search("reaping", None, 10).hits.len(), 1, "what a picture says is found");
+        drop(store);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// A store made with the first `.cbv` reader (only an archive's first database) reads its
@@ -10545,10 +10940,10 @@ mod tests {
         let short_vectors = vectors(short);
 
         // The warning: the two long files, more passages and room, the log read again.
-        let cost = store.long_files_cost(&crate::long_files::Rule::of(&everything)).unwrap();
+        let cost = store.long_files_cost(&crate::long_files::Rule::of(&everything), None).unwrap();
         assert_eq!((cost.files, cost.back), (3, 0), "{cost:?}");
         assert!(cost.passages > 5000 && cost.bytes > (1 << 20) && cost.read >= log.len() as u64, "{cost:?}");
-        assert_eq!(store.long_files_cost(&crate::long_files::Rule::of(&sample)).unwrap(), crate::long_files::Cost::default(), "nothing changes");
+        assert_eq!(store.long_files_cost(&crate::long_files::Rule::of(&sample), None).unwrap(), crate::long_files::Cost::default(), "nothing changes");
         let small = size();
 
         scan(&store, &everything, &go).unwrap();
@@ -10569,7 +10964,7 @@ mod tests {
         assert!(asked.iter().any(|(p, text, _)| p.ends_with("big.log") && text.contains("harbour")), "{asked:?}");
 
         // The cost of going back, then going back: nothing read or embedded again.
-        let back = store.long_files_cost(&crate::long_files::Rule::of(&sample)).unwrap();
+        let back = store.long_files_cost(&crate::long_files::Rule::of(&sample), None).unwrap();
         assert_eq!((back.files, back.back), (0, 3), "{back:?}");
         assert!(back.freed > (1 << 20), "{back:?}");
         store.long_files_changed(&crate::long_files::Rule::of(&sample)).unwrap();

@@ -1,0 +1,1 @@
+| **Search works again on F3 of a Markdown, AsciiDoc, HTML, Word or notebook file** in the terminal app: **/** marks what matches and goes to it, **n** to the next. In every text preview, **Enter** after **/** now goes to the first match. | [Text and code](previews/text-and-code.md#markdown) |

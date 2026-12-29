@@ -65,6 +65,11 @@ out of it there. Shift+F8 deletes the demo file for good instead.
 `macos-latest` (Apple silicon) and `macos-15-intel`, and uploads the report, screenshots and logs
 as the `macos-selftest-<arch>` artifact.
 
+`ci.yml`'s Linux job runs the terminal app's steps on every pull request, against the build it
+just made (`--ci --dry-run --terminal-bin`, nothing downloaded), so a step that no longer fits a
+screen fails there. What only a Mac shows (the signature, the `.dmg`, the desktop app, macOS's
+own terminal and paths) is left to the release check.
+
 ## Checking the script
 
 Bash 3.2 (what macOS ships): no associative arrays, `${x,,}` or `mapfile`.

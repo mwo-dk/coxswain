@@ -26,7 +26,7 @@ name: Release
 #            │                                     (the systems' own workflows and the previews' speed gate, in parallel)
 #            ├─ stage (a rehearsal: the release pull request's changes, checked)
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
-#            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd, unix-* (── macos-sign) ── verify ── publish
+#            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd (── freebsd-start), unix-* (── macos-sign) ── verify ── publish
 #                      └─ crates-pack (the crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
 #                                                (rehearsal) rehearse, freebsd-port ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
@@ -1058,7 +1058,8 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y rust pkgconf webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
           run: |
             set -e
-            cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
+            # The header keeps DuckDB's C++ from calling a libc++ function that 14.5 has and 15.1 lacks (#2016); 14.5's libc++.a is not position-independent, so it cannot be linked in instead.
+            CXXFLAGS="-include $PWD/packaging/freebsd/libcxx-19.h" cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out
             cp target/release/coxswain target/release/coxswain-gui out/
             for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
@@ -1100,6 +1101,73 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The files freebsd made, unpacked and started on every FreeBSD they are for, before anything is
+  # published: built on 14.5, those of 3.1.0 and 3.2.0 did not start on 15.1 (#2016). It makes no
+  # file of its own. The same releases as release-check.yml.
+  freebsd-start:
+    name: freebsd-start (${{ matrix.release }})
+    needs: [draft, freebsd]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["14.5", "15.1"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
+          recommends: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-freebsd
+          path: built
+      - name: The files the freebsd job made
+        env:
+          SUMS: ${{ needs.freebsd.outputs.sums }}
+        run: cd built && sha256sum --strict -c - <<<"$SUMS"
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        env:
+          TAG: ${{ needs.draft.outputs.tag }}
+        with:
+          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
+          release: ${{ matrix.release }}
+          usesh: true
+          envs: TAG
+          # Only what install-freebsd.sh installs for the desktop app.
+          prepare: sh packaging/pkg-retry.sh pkg install -y webkit2-gtk_41 gtk3 libsoup3
+          run: |
+            set -e
+            freebsd-version
+            export LD_BIND_NOW=1 # every function looked up at the start, so none missing goes unseen
+            t="$TAG-x86_64-unknown-freebsd"
+            for a in terminal desktop; do tar xzf "built/coxswain-$a-$t.tar.gz"; done
+            term="coxswain-terminal-$t/coxswain" desk="coxswain-desktop-$t/coxswain-gui"
+            test "$("$term" --version)" = "coxswain ${TAG#v}" || { echo "::error::coxswain does not start on FreeBSD ${{ matrix.release }}"; exit 1; }
+            "$term" --help >/dev/null
+            test "$("$desk" --version)" = "coxswain-gui ${TAG#v}" || { echo "::error::coxswain-gui does not start on FreeBSD ${{ matrix.release }}"; exit 1; }
+            # DuckDB answers, and its errors (C++ exceptions) are caught, asked as the previews ask it
+            # (crates/coxswain-core/src/sql.rs): the query's length and text, the input then left open.
+            printf 'a,b\n40,2\n' > t.csv
+            mkfifo ask
+            exec 3<>ask
+            sql() { # <app> <query> <a line its answer holds>
+              printf '%s\n%s' "${#2}" "$2" >&3
+              "$1" --sql-query csv "$PWD/t.csv" <&3 > said.txt 2>&1 || true
+              cat said.txt
+              grep -q "$3" said.txt || { echo "::error::SQL does not work in $1"; exit 1; }
+            }
+            for b in "$term" "$desk"; do
+              sql "$b" "select a+b as s from data" '^42$'
+              sql "$b" "select nosuch from data" 'Binder Error.*nosuch'
+            done
+
   # NetBSD, OpenBSD and illumos: the terminal app (and on NetBSD and OpenBSD the desktop app, experimental),
   # each built in a virtual machine of that system and packed here (packaging/pack-unix.sh).
   # A failure of one of them stops the release: every system ships, or none.
@@ -1112,7 +1180,7 @@ jobs:
         include:
           - { sys: netbsd, target: x86_64-unknown-netbsd, service: packaging/netbsd/coxswain_index }
     runs-on: ubuntu-24.04
-    timeout-minutes: 180 # with SQL (DuckDB) over 80 min on 28 Dec, 39 without it on 25 Dec; a job stopped here costs the whole release
+    timeout-minutes: 180 # the NetBSD mirror outage of 28 Dec: prepare alone took 109 of 120 min; a job stopped here costs the whole release
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps: &unix-steps
@@ -1142,9 +1210,10 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
+          sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
           mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
           prepare: |
-            /usr/sbin/pkg_add pkgin || true
+            sh packaging/netbsd/get-pkgin.sh || exit 1
             # The image has no X: the base system's X sets (libraries, headers and .pc files),
             # checked against the release's SHA512, before pkgsrc's GTK and WebKitGTK, which link to them.
             sh packaging/pkg-retry.sh sh -c 'u=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-$(uname -r)/amd64/binary/sets && cd /var/tmp && ftp -V -o SHA512 "$u/SHA512" && for s in xbase xcomp; do ftp -V -o $s.tar.xz "$u/$s.tar.xz" &&
@@ -1267,7 +1336,7 @@ jobs:
       desktop-linux-x64, desktop-linux-arm64, desktop-macos-arm64, desktop-macos-x64, desktop-windows-x64, desktop-windows-arm64,
       terminal-x86_64-unknown-linux-musl, terminal-aarch64-unknown-linux-musl, terminal-aarch64-apple-darwin,
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
-      freebsd, unix-netbsd, unix-openbsd, unix-illumos,
+      freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign,
     ]
     runs-on: ubuntu-24.04
@@ -1518,7 +1587,7 @@ jobs:
       desktop-linux-x64, desktop-linux-arm64, desktop-macos-arm64, desktop-macos-x64, desktop-windows-x64, desktop-windows-arm64,
       terminal-x86_64-unknown-linux-musl, terminal-aarch64-unknown-linux-musl, terminal-aarch64-apple-darwin,
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
-      freebsd, unix-netbsd, unix-openbsd, unix-illumos,
+      freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign, verify, crates-pack, rehearse, publish,
       freebsd-port, # a rehearsal's: it builds from the branch deleted here
     ]
