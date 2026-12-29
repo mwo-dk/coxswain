@@ -434,6 +434,8 @@ pub(crate) mod fd {
         pub(crate) static EXDEV: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// A test's count of the looks at an item (`item`, `id`): Empty's work, counted.
         pub(crate) static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// A test's far disks, in place of this machine's (`far_looks`).
+        pub(crate) static FAR_LOOKS: std::cell::Cell<Option<&'static Far>> = const { std::cell::Cell::new(None) };
     }
 
     pub(crate) fn midway() {
@@ -629,33 +631,27 @@ pub(crate) mod fd {
             .collect();
         #[allow(unused_mut)]
         let mut far: Vec<FarTop> = vec![];
-        // The disks' bins, at each mount point's top; never in tests, which have a home of
-        // their own and must not look at the machine's disks. A Flatpak sees only its own.
-        #[cfg(all(
-            not(any(test, feature = "test-home")),
-            unix,
-            not(target_os = "macos"),
-            not(target_os = "ios"),
-            not(target_os = "android"),
-            not(target_os = "illumos"),
-            not(target_os = "solaris")
-        ))]
-        if crate::tools::flatpak().is_none() {
+        // The disks' bins, at each mount point's top. A Flatpak sees only its own.
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+        if lists_disks() && crate::tools::flatpak().is_none() {
             let (near, f) = split_far(bin_tops(crate::machine::mount_table()));
             dirs.extend(disk_candidates(near.into_iter()));
             far = f;
         }
-        #[cfg(all(
-            not(any(test, feature = "test-home")),
-            any(target_os = "illumos", target_os = "solaris")
-        ))]
-        dirs.extend(disk_candidates(
-            crate::machine::mounted().into_iter().map(|m| m.mount),
-        ));
         let (looked, refused) = looked_with(dirs, &far, far_looks());
         *UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()) = refused;
         *SILENT.lock().unwrap_or_else(|e| e.into_inner()) = looked.silent.clone();
         looked
+    }
+
+    /// Never in tests, which have a home of their own and must not look at the machine's disks:
+    /// only at those of the mount table a test made itself (`machine::TABLE`).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    fn lists_disks() -> bool {
+        #[cfg(all(test, not(any(target_os = "illumos", target_os = "solaris"))))]
+        return crate::machine::TABLE.with_borrow(Option::is_some);
+        #[cfg(not(all(test, not(any(target_os = "illumos", target_os = "solaris")))))]
+        !cfg!(any(test, feature = "test-home"))
     }
 
     /// The bins of `dirs` (on this machine's own disks) and of the far disks `far`, each of
@@ -689,8 +685,7 @@ pub(crate) mod fd {
     /// mounted more than once (one disk mounted over another) is far when any of its mounts is,
     /// as a look at it may reach that one, and so is one mounted under a far disk, reached
     /// through it; each top once, with its last mount's identity, the one in sight.
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
     pub(crate) fn split_far(tops: Vec<(PathBuf, String, String)>) -> (Vec<PathBuf>, Vec<FarTop>) {
         let far_points: std::collections::HashSet<PathBuf> = tops.iter().filter(|t| crate::machine::is_network(&t.1)).map(|t| t.0.clone()).collect();
         // A disk mounted under a far one is reached through it: far too.
@@ -726,6 +721,10 @@ pub(crate) mod fd {
 
     /// The looks at the far disks of this machine.
     pub(crate) fn far_looks() -> &'static Far {
+        #[cfg(test)]
+        if let Some(far) = FAR_LOOKS.get() {
+            return far;
+        }
         static FAR: std::sync::LazyLock<Far> = std::sync::LazyLock::new(|| Far::new(FAR_LIMIT, FAR_SLOW_LIMIT, std::sync::Arc::new(far_look)));
         &FAR
     }
@@ -869,6 +868,15 @@ pub(crate) mod fd {
             until.is_some_and(|u| std::time::Instant::now() >= u)
         }
 
+        /// Far disks of a test whose looks at `tops` never answer: silent, by the state of the
+        /// look and no clock. Its threads wait for the end of the tests.
+        #[cfg(all(test, unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+        pub(crate) fn hung(tops: &[&Path]) -> &'static Far {
+            let far = Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, std::sync::Arc::new(|_: &Path| loop { std::thread::park() }));
+            let _ = far.answers(&tops.iter().map(|t| (t.to_path_buf(), String::new())).collect::<Vec<_>>());
+            Box::leak(Box::new(far))
+        }
+
         #[cfg(test)]
         pub(crate) fn started(&self, top: &FarTop) -> usize {
             self.disk(top).state.lock().unwrap().started
@@ -965,7 +973,7 @@ pub(crate) mod fd {
     /// Where these disks' tops may have a bin of this user's, whether or not it passes `real`:
     /// for `usable`, which judges them and names a refused one with items in the notice.
     #[cfg(unix)]
-    #[cfg_attr(any(test, feature = "test-home", target_os = "android"), allow(dead_code))]
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn disk_candidates(tops: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
@@ -979,12 +987,29 @@ pub(crate) mod fd {
 
     /// The tops of the disks in the mount `table` that may hold a bin, with their file system's
     /// type: never the kernel's own file systems, which hold no file of the user's (`/proc`,
-    /// `/sys`, cgroups) or would mount what an automounter serves when looked into. The put
+    /// `/sys`, cgroups) or would mount what an automounter serves when looked into, nor one that is
+    /// out of sight under a later mount. The put
     /// looks for its disk's top among the same (`fs::put_bin`), and leaves out a far disk the
     /// listing finds silent (`Far::silent`), so no put goes into a bin a listing leaves out.
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
     pub(crate) fn bin_tops(table: Vec<(PathBuf, String, String)>) -> Vec<(PathBuf, String, String)> {
-        table.into_iter().filter(|(_, fstype, _)| !crate::machine::kernel_fs(fstype)).collect()
+        // One under a folder that another disk was mounted over later is out of sight: a path there
+        // is on that later disk. Told by the order of the mounts, as is the one in sight of several
+        // at one top (`split_far`): asking for its device would hang on a dead share. Not by a later
+        // `/`, which a system started from a boot image has.
+        // shortcut: a mount moved (`mount --move`) under a later one, or one whose parent was
+        // mounted beneath another since (`MOVE_MOUNT_BENEATH`), reads as out of sight, so no bin
+        // there is used; tell it by Linux's parent mount ids when one is met.
+        let mut later: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+        let mut tops: Vec<_> = (table.into_iter().rev())
+            .filter(|t| {
+                let hidden = t.0.ancestors().skip(1).any(|a| a.parent().is_some() && later.contains(a));
+                later.insert(t.0.clone());
+                !hidden && !crate::machine::kernel_fs(&t.1)
+            })
+            .collect();
+        tops.reverse();
+        tops
     }
 
     /// The bins' `info` folders: what changes when something goes in or comes out.
@@ -1166,83 +1191,35 @@ pub(crate) mod fd {
         }
         #[cfg(unix)]
         {
+            use crate::fs::{NoWay, Way, Why};
             use std::os::unix::ffi::OsStrExt;
-            use std::os::unix::fs::MetadataExt;
             let c = |s: &std::ffi::OsStr| std::ffi::CString::new(s.as_bytes()).map_err(|_| bad());
-            // Searched, not read: a folder the user may pass but not list (`-wx`) is on the way
-            // as with a path. Elsewhere read, which such a folder refuses.
-            #[cfg(any(target_os = "linux", target_os = "android"))]
-            let search = libc::O_PATH;
-            #[cfg(not(any(target_os = "linux", target_os = "android")))]
-            let search = libc::O_RDONLY;
-            let flags = search | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
             // SAFETY: getuid cannot fail.
             let uid = unsafe { libc::getuid() };
-            // Held open as it was looked at: a folder of the top's disk, never a link, that only
-            // the user or root can change (the top's rule; for root, also a user's folder only
-            // its owner may write: `crate::fs::passable`). `at`, `part`:
-            // where it was opened, to tell a plain file there from a link; `folder`: its path,
-            // for the text.
-            // The user whose folder root's walk went into (after it, only theirs or root's), and
-            // the mode of the folder held last (`None`: at the top).
-            let (entered, parent) = (std::cell::Cell::new(None), std::cell::Cell::new(None));
-            let held = |fd: libc::c_int, dev: Option<u64>, at: libc::c_int, part: &std::ffi::CStr, folder: &Path| -> io::Result<(std::os::fd::OwnedFd, u64)> {
-                let not_folder = || io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.not_a_folder", "folder" => folder.display()));
-                if fd < 0 {
-                    let e = io::Error::last_os_error();
-                    // A link or no folder at the name (each system says so its own way): bad,
-                    // or a plain file there said as such; anything else (no permission, too
-                    // many files open) said as it is.
-                    #[cfg(target_os = "netbsd")]
-                    let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK, libc::EFTYPE];
-                    #[cfg(not(target_os = "netbsd"))]
-                    let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK];
-                    // The folder named: "Permission denied" alone does not say where (#1264).
-                    if !e.raw_os_error().is_some_and(|c| link.contains(&c)) {
-                        return Err(io::Error::new(e.kind(), format!("{}: {e}", folder.display())));
-                    }
-                    // SAFETY: zeroed is a valid `stat`, filled by fstatat.
-                    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-                    // SAFETY: a held folder (or the working folder) and a valid C string.
-                    let file = unsafe { libc::fstatat(at, part.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0
-                        && st.st_mode & libc::S_IFMT != libc::S_IFLNK;
-                    return Err(if file { not_folder() } else { bad() });
-                }
-                // SAFETY: a descriptor just opened, owned here alone.
-                let f = fs::File::from(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd) });
-                let m = f.metadata()?;
-                if !m.is_dir() {
-                    return Err(not_folder());
-                }
-                if dev.is_some_and(|d| d != m.dev()) {
-                    return Err(bad());
-                }
-                if !crate::fs::passable(m.uid(), m.gid(), m.mode(), uid, parent.get(), entered.get(), || crate::fs::acl_fd(std::os::fd::AsRawFd::as_raw_fd(&f))) {
-                    let text = if put {
-                        crate::t!("bin.put_open_folder", "folder" => folder.display())
-                    } else {
-                        crate::t!("bin.open_folder", "folder" => folder.display())
-                    };
-                    return Err(io::Error::new(io::ErrorKind::InvalidInput, text));
-                }
-                if m.uid() != 0 && m.uid() != uid {
-                    entered.set(Some(m.uid()));
-                }
-                parent.set(Some(m.mode()));
-                Ok((f.into(), m.dev()))
+            let said = |n: NoWay| match n.why {
+                Why::Link | Why::OtherDisk => bad(),
+                Why::File => io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.not_a_folder", "folder" => n.folder.display())),
+                // The folder named: "Permission denied" alone does not say where (#1264).
+                Why::Error => io::Error::new(n.error.kind(), format!("{}: {}", n.folder.display(), n.error)),
             };
-            let top_c = c(top.as_os_str())?;
-            // SAFETY: a valid C string.
-            let (mut dir, dev) = held(unsafe { libc::open(top_c.as_ptr(), flags) }, None, libc::AT_FDCWD, &top_c, top)?;
-            let mut folder = top.clone();
+            // Each folder one that only the user or root can change (the top's rule; for root,
+            // also a user's folder only its owner may write: `crate::fs::passable`).
+            let ours = |w: Way| {
+                if w.passes(uid) {
+                    return Ok(w);
+                }
+                let text = if put {
+                    crate::t!("bin.put_open_folder", "folder" => w.folder.display())
+                } else {
+                    crate::t!("bin.open_folder", "folder" => w.folder.display())
+                };
+                Err(io::Error::new(io::ErrorKind::InvalidInput, text))
+            };
+            let mut way = Way::top(top).map_err(said).and_then(ours)?;
             for part in rest.parent().into_iter().flat_map(Path::components) {
-                folder.push(part);
-                let part = c(part.as_os_str())?;
-                let at = std::os::fd::AsRawFd::as_raw_fd(&dir);
-                // SAFETY: a held folder and a valid C string.
-                let open = || held(unsafe { libc::openat(at, part.as_ptr(), flags) }, Some(dev), at, &part, &folder);
-                dir = match open() {
-                    Ok((d, _)) => d,
+                let open = || way.into_folder(part.as_os_str()).map_err(said).and_then(ours);
+                way = match open() {
+                    Ok(w) => w,
                     Err(e) if e.kind() == io::ErrorKind::NotFound && !make => {
                         return Ok(Place::new(origin));
                     }
@@ -1250,8 +1227,9 @@ pub(crate) mod fd {
                         // Inside the folder held, never through a link at the name (mkdirat
                         // fails on one). Writable by the user alone, so it passes the rule above;
                         // the umask may close it further.
+                        let part = c(part.as_os_str())?;
                         // SAFETY: a held folder and a valid C string.
-                        let made = unsafe { libc::mkdirat(at, part.as_ptr(), 0o755) } == 0;
+                        let made = unsafe { libc::mkdirat(way.fd(), part.as_ptr(), 0o755) } == 0;
                         if !made {
                             let e = io::Error::last_os_error();
                             if e.kind() != io::ErrorKind::AlreadyExists {
@@ -1264,15 +1242,14 @@ pub(crate) mod fd {
                         open().inspect_err(|_| {
                             if made {
                                 // SAFETY: a held folder and a valid C string.
-                                unsafe { libc::unlinkat(at, part.as_ptr(), libc::AT_REMOVEDIR) };
+                                unsafe { libc::unlinkat(way.fd(), part.as_ptr(), libc::AT_REMOVEDIR) };
                             }
                         })?
-                        .0
                     }
                     Err(e) => return Err(e),
                 };
             }
-            Ok(Place { path: origin.to_path_buf(), at: Some((dir, c(name)?)) })
+            Ok(Place { path: origin.to_path_buf(), at: Some((way.held.into(), c(name)?)) })
         }
         #[cfg(not(unix))]
         {
@@ -3065,7 +3042,7 @@ mod tests {
     /// The disks whose bins are looked at, and where a put looks for its disk's top: never the
     /// kernel's own file systems or an automounter's trigger; every disk that can hold a file
     /// (`/dev`'s devtmpfs, tmpfs, a network share) stays.
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
     #[test]
     fn bins_are_looked_for_on_disks_not_on_the_kernels_file_systems() {
         let table: Vec<(PathBuf, String, String)> = [("/", "ext4"), ("/proc", "proc"), ("/sys/fs/cgroup", "cgroup2"), ("/net", "autofs"), ("/dev", "devtmpfs"), ("/mnt/nas", "nfs4"), ("/mnt/drive", "fuse.rclone"), ("/media/usb", "vfat"), ("/tmp", "tmpfs"), ("/mnt/test", "")]
@@ -3087,6 +3064,13 @@ mod tests {
         let (near, far) = split_far(bin_tops(table));
         assert_eq!(near, ["/", "/media/stick"].map(PathBuf::from));
         assert_eq!(far, vec![(PathBuf::from("/srv"), "4".to_string())]);
+        // A disk mounted later over a share's parent hides it; one mounted over a folder beside it,
+        // and the root after them all, do not.
+        let table = [("/mnt/a/nas", "nfs", "1"), ("/srv/nas", "nfs", "2"), ("/mnt/a", "ext4", "3"), ("/srv/nas2", "ext4", "4"), ("/", "ext4", "5"), ("/mnt/a/new", "nfs", "6")]
+            .iter()
+            .map(|(p, t, i)| (PathBuf::from(p), t.to_string(), i.to_string()))
+            .collect();
+        assert_eq!(bin_tops(table).iter().map(|t| t.2.as_str()).collect::<Vec<_>>(), ["2", "3", "4", "5", "6"]);
         // A disk mounted under a share is reached through it: far.
         let table = [("/", "ext4", "1"), ("/mnt/nas", "nfs", "2"), ("/mnt/nas/usb", "ext4", "3"), ("/mnt/nasty", "ext4", "4")]
             .iter()

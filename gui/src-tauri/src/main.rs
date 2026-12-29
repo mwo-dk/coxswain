@@ -42,6 +42,7 @@ mod convert;
 mod ebook;
 mod preview;
 mod replace;
+mod runs;
 mod work;
 mod remote;
 mod page_scripts;
@@ -79,9 +80,9 @@ pub struct Ctx {
     space: Arc<Mutex<SpaceTree>>,
     sizer: Arc<coxswain_core::sizes::Sizer>,
     /// The model download for search by meaning, while one runs or has failed.
-    meaning: Mutex<Option<(Arc<coxswain_core::meaning::Progress>, Option<String>)>>,
+    meaning: runs::Downloads,
     /// The download of a built-in chat model (its `ask_model`), while one runs or has failed.
-    chat: Mutex<Option<ChatDownload>>,
+    chat: runs::Downloads,
     /// The stop flag of each tab's background measuring.
     measuring: Mutex<std::collections::HashMap<String, Arc<std::sync::atomic::AtomicBool>>>,
     /// Which Ask may still write its answer; a new question or Stop moves it on.
@@ -231,13 +232,17 @@ struct UiConfig {
     /// change took the language (`ui_changes`): the page keeps them, about 1 MB with German.
     #[serde(skip_serializing_if = "Option::is_none")]
     strings: Option<std::collections::HashMap<String, serde_json::Value>>,
+    /// Why video and sound cannot play in the preview here, if they cannot: a sentence in the
+    /// language in use, so sent with its texts (null when they can play).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_missing: Option<Option<String>>,
     /// What stays as it is while the app runs: in the whole config (`get_config`) only.
     #[serde(flatten)]
     fixed: Option<UiFixed>,
 }
 
 /// The part of `UiConfig` no setting changes, nor the language: tables, endings, where things
-/// are, and whether video and sound can play here (looked up only when `get_config` is asked). Sent
+/// are. Sent
 /// once; the page keeps it.
 #[derive(Serialize)]
 struct UiFixed {
@@ -267,8 +272,6 @@ struct UiFixed {
     home: PathBuf,
     sep: char,
     version: &'static str,
-    /// Why video and sound cannot play in the preview here, if they cannot.
-    media_missing: Option<String>,
     /// The most of a song or video read into memory where the web view plays none from the
     /// app's own addresses (`notices::MEDIA_IN_MEMORY`, `Media.svelte`): on Linux and the BSDs
     /// with a WebKitGTK older than 2.54; `None` elsewhere, where nothing is asked.
@@ -361,7 +364,6 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
         home: coxswain_core::dirs::home_dir().unwrap_or_default(),
         sep: std::path::MAIN_SEPARATOR,
         version: coxswain_core::update::VERSION,
-        media_missing: coxswain_core::tools::media_missing(),
         media_in_memory: page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
         pack_formats: coxswain_core::archive::PACK_FORMATS,
         archive_endings: coxswain_core::archive::endings(),
@@ -429,6 +431,7 @@ fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language: 
         guide_steps: coxswain_core::guide::plan(&cfg),
         ask_name: coxswain_core::chat::shown(&cfg.search.ask_model),
         strings: texts(language, language_was),
+        media_missing: (language_was != Some(language)).then(coxswain_core::tools::media_missing),
         fixed: language_was.is_none().then(fixed),
     })
 }
@@ -1471,11 +1474,7 @@ struct MeaningStatus {
 /// The model's files are looked at on a blocking thread, the download's lock not held meanwhile.
 #[tauri::command]
 async fn meaning_status(ctx: tauri::State<'_, Ctx>) -> Res<MeaningStatus> {
-    use std::sync::atomic::Ordering;
-    let (downloading, error) = {
-        let m = ctx.meaning.lock().map_err(|e| e.to_string())?;
-        (m.as_ref().filter(|(_, err)| err.is_none()).map(|(p, _)| (p.done.load(Ordering::Relaxed), p.total.load(Ordering::Relaxed))), m.as_ref().and_then(|(_, e)| e.clone()))
-    };
+    let (downloading, error) = (ctx.meaning.now().map(|(_, done, total)| (done, total)), ctx.meaning.error());
     let cfg = ctx.cfg().search.clone();
     blocking(move || {
         Ok(MeaningStatus {
@@ -1492,9 +1491,6 @@ async fn meaning_status(ctx: tauri::State<'_, Ctx>) -> Res<MeaningStatus> {
     })
     .await
 }
-
-/// A chat model's download: its `ask_model`, how far it is, and the error that stopped it.
-type ChatDownload = (String, Arc<coxswain_core::meaning::Progress>, Option<String>);
 
 /// A built-in chat model, for Settings and the setup.
 #[derive(Serialize)]
@@ -1537,12 +1533,8 @@ struct ChatStatus {
 #[tauri::command]
 async fn chat_status(ctx: tauri::State<'_, Ctx>) -> Res<ChatStatus> {
     use coxswain_core::chat;
-    use std::sync::atomic::Ordering;
     static RAM: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    let (downloading, error) = {
-        let d = ctx.chat.lock().map_err(|e| e.to_string())?;
-        (d.as_ref().filter(|(_, _, err)| err.is_none()).map(|(k, p, _)| (k.clone(), p.done.load(Ordering::Relaxed), p.total.load(Ordering::Relaxed))), d.as_ref().and_then(|(_, _, e)| e.clone()))
-    };
+    let (downloading, error) = (ctx.chat.now(), ctx.chat.error());
     let cfg = ctx.cfg().search.clone();
     blocking(move || {
         // The first time on a processor: the probe, under a second, then kept.
@@ -1626,16 +1618,12 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
     match what.as_str() {
         // A newer version of a model named from Hugging Face, beside the one there.
         "update" => {
-            // One download at a time: the one under way keeps its progress and its Cancel.
-            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
-                return Ok(String::new());
-            }
             let e = all.into_iter().find(|e| e.id == id).ok_or_else(|| coxswain_core::t!("models.no_such", "name" => id))?;
-            let p = Arc::new(coxswain_core::meaning::Progress::default());
             let key = models::named_of(&e).map(|m| m.key()).unwrap_or_default();
-            *ctx.chat.lock().map_err(|e| e.to_string())? = Some((key, p.clone(), None));
+            // One download at a time: the one under way keeps its progress and its Cancel.
+            let Some(p) = ctx.chat.begin(&key) else { return Ok(String::new()) };
+            // Its error is this command's answer, not kept to be shown again.
             let said = blocking(move || models::update(&e, &p)).await;
-            *ctx.chat.lock().map_err(|e| e.to_string())? = None;
             index.unload();
             said
         }
@@ -1691,7 +1679,6 @@ async fn hub_files(repo: String) -> Res<Vec<(String, u64)>> {
 /// `config-changed`); "cancel" the download; "remove" it, and turn Ask off if it was Ask's.
 #[tauri::command]
 async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<()> {
-    use std::sync::atomic::Ordering;
     let m = coxswain_core::chat::of(&model).ok_or_else(|| coxswain_core::chat_hub::Name::parse(&model).err().unwrap_or_else(|| format!("no built-in model {model}")))?.into_owned();
     // Saved as the model's own key: a pasted address of a file becomes `builtin:owner/repo/file`.
     let model = m.key();
@@ -1704,26 +1691,13 @@ async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: ta
     match what.as_str() {
         "download" => {
             // One download at a time: the one under way keeps its progress and its Cancel.
-            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
-                return Ok(());
-            }
-            let p = Arc::new(coxswain_core::meaning::Progress::default());
-            *ctx.chat.lock().map_err(|e| e.to_string())? = Some((model.clone(), p.clone(), None));
+            let Some(p) = ctx.chat.begin(&model) else { return Ok(()) };
             std::thread::spawn(move || {
                 let done = m.download(&p).map_err(|e| e.to_string()).and_then(|()| use_it(&app, &model));
-                if let Ok(mut d) = app.state::<Ctx>().chat.lock() {
-                    *d = match done {
-                        Err(e) if !p.cancel.load(Ordering::Relaxed) => Some((model, p, Some(e))),
-                        _ => None,
-                    };
-                }
+                p.end(&done);
             });
         }
-        "cancel" => {
-            if let Some((_, p, _)) = ctx.chat.lock().map_err(|e| e.to_string())?.as_ref() {
-                p.cancel.store(true, Ordering::Relaxed);
-            }
-        }
+        "cancel" => ctx.chat.cancel(),
         _ => {
             if ctx.cfg().search.ask_model == model {
                 use_it(&app, "")?;
@@ -1763,7 +1737,7 @@ async fn meaning_change(name: String, value: String, engine: Option<String>, url
         "meaning_builtin" => new.meaning_builtin = value,
         _ => return Ok(None),
     }
-    tauri::async_runtime::spawn_blocking(move || { let st = index.status(); coxswain_core::meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) }).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || { let st = index.status_now(); coxswain_core::meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) }).await.map_err(|e| e.to_string())
 }
 
 /// What changing what is kept of long files (`long_files`, `long_files_everything`,
@@ -1806,21 +1780,16 @@ async fn ask_check(try_it: bool, ctx: tauri::State<'_, Ctx>) -> Res<Option<Strin
 
 /// Ask Ollama to pull `model`; the progress is the download's, in `meaning_status`.
 #[tauri::command]
-fn meaning_pull(model: String, url: String, kind: Option<coxswain_core::setup::Kind>, app: tauri::AppHandle, ctx: tauri::State<Ctx>) -> Res<()> {
+fn meaning_pull(model: String, url: String, kind: Option<coxswain_core::setup::Kind>, ctx: tauri::State<Ctx>) -> Res<()> {
     use coxswain_core::setup;
-    let p = Arc::new(coxswain_core::meaning::Progress::default());
-    *ctx.meaning.lock().map_err(|e| e.to_string())? = Some((p.clone(), None));
+    // One download at a time: the one under way keeps its progress and its Cancel.
+    let Some(p) = ctx.meaning.begin(&model) else { return Ok(()) };
     let index = ctx.index.clone();
     // Ollama unless the setup names another server (Lemonade pulls too).
     let server = setup::Found { kind: kind.unwrap_or(setup::Kind::Ollama), url, engine: String::new(), models: vec![] };
     std::thread::spawn(move || {
         let done = setup::pull(&server, &model, &p);
-        if let Ok(mut m) = app.state::<Ctx>().meaning.lock() {
-            *m = match done {
-                Err(e) if !p.cancel.load(std::sync::atomic::Ordering::Relaxed) => Some((p, Some(e))),
-                _ => None,
-            };
-        }
+        p.end(&done);
         index.restart();
     });
     Ok(())
@@ -1915,23 +1884,16 @@ async fn setup_speed(server: coxswain_core::setup::Found, ctx: tauri::State<'_, 
 /// (`meaning_change`).
 #[tauri::command]
 async fn meaning_named(repo: String, ctx: tauri::State<'_, Ctx>) -> Res<String> {
-    use std::sync::atomic::Ordering;
     // One download at a time: the one under way keeps its progress and its Cancel.
-    if ctx.meaning.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, err)| err.is_none()) || ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+    let Some(p) = (if ctx.chat.now().is_none() { ctx.meaning.begin(&repo) } else { None }) else {
         return Err(coxswain_core::t!("models.hub_refused", "file" => repo.as_str(), "why" => "another download is under way"));
-    }
-    let p = Arc::new(coxswain_core::meaning::Progress::default());
-    *ctx.meaning.lock().map_err(|e| e.to_string())? = Some((p.clone(), None));
-    let q = p.clone();
-    let done = blocking(move || coxswain_core::hub_models::embedding_key(&repo, &q)).await;
-    if let Ok(mut m) = ctx.meaning.lock() {
-        *m = match &done {
-            Ok(_) => None,
-            Err(_) if p.cancel.load(Ordering::Relaxed) => None,
-            Err(e) => Some((p, Some(e.clone()))),
-        };
-    }
-    done
+    };
+    blocking(move || {
+        let done = coxswain_core::hub_models::embedding_key(&repo, &p);
+        p.end(&done);
+        done
+    })
+    .await
 }
 
 /// "download": fetch the model, then turn search by meaning on with it, and search inside files
@@ -1940,7 +1902,6 @@ async fn meaning_named(repo: String, ctx: tauri::State<'_, Ctx>) -> Res<String> 
 /// with the new setting.
 #[tauri::command]
 async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<()> {
-    use std::sync::atomic::Ordering;
     let set = |on: bool| -> Res<()> {
         let cfg = Config::save_value(&["search", "meaning"], on.into())?;
         *app.state::<Ctx>().cfg.write().map_err(|e| e.to_string())? = cfg;
@@ -1949,11 +1910,10 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
     match what.as_str() {
         "download" => {
             // One download at a time: the one under way keeps its progress and its Cancel.
-            if ctx.chat.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, _, err)| err.is_none()) {
+            if ctx.chat.now().is_some() {
                 return Ok(());
             }
-            let p = Arc::new(coxswain_core::meaning::Progress::default());
-            *ctx.meaning.lock().map_err(|e| e.to_string())? = Some((p.clone(), None));
+            let Some(p) = ctx.meaning.begin("builtin") else { return Ok(()) };
             let (app, index) = (app.clone(), ctx.index.clone());
             std::thread::spawn(move || {
                 let ctx = app.state::<Ctx>();
@@ -1965,21 +1925,13 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
                     let _ = app.emit("config-changed", ());
                     Ok(())
                 });
-                if let Ok(mut m) = ctx.meaning.lock() {
-                    *m = match done {
-                        Ok(()) => None,
-                        Err(_) if p.cancel.load(Ordering::Relaxed) => None,
-                        Err(e) => Some((p, Some(e))),
-                    };
-                }
+                p.end(&done);
                 index.restart();
             });
             return Ok(());
         }
         "cancel" => {
-            if let Some((p, _)) = ctx.meaning.lock().map_err(|e| e.to_string())?.as_ref() {
-                p.cancel.store(true, Ordering::Relaxed);
-            }
+            ctx.meaning.cancel();
             return Ok(());
         }
         "off" => set(false)?,
@@ -2528,10 +2480,8 @@ async fn suggest_translation(language: String) -> Res<()> {
 /// once, and the shell's word for it is the error.
 #[tauri::command]
 async fn edit_path(path: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<()> {
-    let Some(ed) = ctx.cfg().editor.clone() else { return open_default(path).await };
-    let mut line = coxswain_core::tools::Line::default();
-    line.cmd = format!("{ed} {}", line.word(&path.to_string_lossy()));
-    tauri::async_runtime::spawn_blocking(move || coxswain_core::tools::spawn_watched(line.command(), std::time::Duration::from_secs(1)).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+    let editor = ctx.cfg().editor.clone();
+    edit_at(path, None, editor).await
 }
 
 /// The built-in editor (Shift+F4): `path` read for editing (`edit::open`).
@@ -3430,11 +3380,12 @@ async fn scripts(dir: PathBuf, file: Option<PathBuf>, app: tauri::AppHandle) -> 
     .await
 }
 
-/// The user-menu entry `user`, expanded.
 /// The user-menu entry at `user`, expanded; none unless it is still the one labelled `label`
 /// (the list's entries move when the folder changes: `when` reads it).
 fn user_line(user: usize, label: &str, dir: &Path, file: Option<&Path>, selected: &[PathBuf], ctx: &Ctx) -> Res<coxswain_core::tools::Line> {
-    let list = coxswain_core::user_menu::entries(&ctx.cfg(), dir, file);
+    // A copy, as in `scripts`: a save must not wait for a hung mount.
+    let cfg = ctx.cfg().clone();
+    let list = coxswain_core::user_menu::entries(&cfg, dir, file);
     let entry = list.get(user).filter(|u| u.label == label).ok_or_else(|| coxswain_core::t!("err.no_such_command"))?;
     Ok(entry.expand(dir, file, selected)?)
 }
@@ -3442,9 +3393,12 @@ fn user_line(user: usize, label: &str, dir: &Path, file: Option<&Path>, selected
 /// The command to show before the user-menu entry `user` runs, when it may give a file's name
 /// to a program that reads it as code (#1871); none when it runs at once.
 #[tauri::command]
-async fn user_ask(user: usize, label: String, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
-    let line = user_line(user, &label, &dir, file.as_deref(), &selected, &ctx)?;
-    Ok(line.ask.then(|| coxswain_core::menu_rule::shown(&line)))
+async fn user_ask(user: usize, label: String, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, app: tauri::AppHandle) -> Res<Option<String>> {
+    with_ctx(app, move |ctx| {
+        let line = user_line(user, &label, &dir, file.as_deref(), &selected, ctx)?;
+        Ok(line.ask.then(|| coxswain_core::menu_rule::shown(&line)))
+    })
+    .await
 }
 
 /// Whether the user-menu entry `line` may run: when the page showed a command, only if it is
@@ -3462,13 +3416,16 @@ fn shown_matches(line: &coxswain_core::tools::Line, shown: Option<&str>) -> bool
 /// here: should the folder change while the dialog is open (a file becomes a folder, `.git`
 /// comes or goes), the list's entries move, and another entry must not run in its place.
 #[tauri::command]
-async fn run_script(user: Option<usize>, label: Option<String>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, shown: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<String> {
+async fn run_script(user: Option<usize>, label: Option<String>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, shown: Option<String>, app: tauri::AppHandle) -> Res<String> {
     if let Some(i) = user {
-        let line = user_line(i, label.as_deref().unwrap_or_default(), &dir, file.as_deref(), &selected, &ctx)?;
-        if !shown_matches(&line, shown.as_deref()) {
-            return Err(coxswain_core::t!("usermenu.ask").into());
-        }
-        return blocking(move || output(line.command(), &dir)).await;
+        return with_ctx(app, move |ctx| {
+            let line = user_line(i, label.as_deref().unwrap_or_default(), &dir, file.as_deref(), &selected, ctx)?;
+            if !shown_matches(&line, shown.as_deref()) {
+                return Err(coxswain_core::t!("usermenu.ask").into());
+            }
+            output(line.command(), &dir)
+        })
+        .await;
     }
     let script = path.ok_or_else(|| coxswain_core::t!("err.nothing_to_run"))?;
     blocking(move || output(coxswain_core::user_menu::script_line(&script, file.as_deref(), &selected)?.command(), &dir)).await
@@ -3480,7 +3437,7 @@ async fn run_script(user: Option<usize>, label: Option<String>, path: Option<Pat
 async fn open_keys(ctx: tauri::State<'_, Ctx>) -> Res<()> {
     let (path, line) = blocking(Config::prepare_keys).await?;
     let editor = ctx.cfg().editor.clone();
-    edit_at(path, line, editor).await
+    edit_at(path, Some(line), editor).await
 }
 
 /// A notice of a mistake in config.toml: the file in `editor` at its `line`, or with the
@@ -3489,11 +3446,11 @@ async fn open_keys(ctx: tauri::State<'_, Ctx>) -> Res<()> {
 async fn open_config_at(line: usize, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     let path = Config::path().ok_or_else(|| coxswain_core::t!("err.no_config_folder"))?;
     let editor = ctx.cfg().editor.clone();
-    edit_at(path, line, editor).await
+    edit_at(path, Some(line), editor).await
 }
 
-/// `path` in `editor` at `line`, or with the desktop's default when no editor is set.
-async fn edit_at(path: PathBuf, line: usize, editor: Option<String>) -> Res<()> {
+/// `path` in `editor` (at `line`), or with the desktop's default when no editor is set.
+async fn edit_at(path: PathBuf, line: Option<usize>, editor: Option<String>) -> Res<()> {
     let Some(ed) = editor else { return open_default(path).await };
     let line = coxswain_core::config::edit_command(&ed, &path, line);
     tauri::async_runtime::spawn_blocking(move || coxswain_core::tools::spawn_watched(line.command(), std::time::Duration::from_secs(1)).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
@@ -3511,7 +3468,7 @@ async fn scripts_folder() -> Res<PathBuf> {
 async fn add_user_command(ctx: tauri::State<'_, Ctx>) -> Res<()> {
     let (path, line) = blocking(coxswain_core::user_menu::prepare).await?;
     let editor = ctx.cfg().editor.clone();
-    edit_at(path, line, editor).await
+    edit_at(path, Some(line), editor).await
 }
 
 /// A newer release, if the (daily, cached) check found one, and the command that upgrades this
@@ -3721,8 +3678,8 @@ fn main() {
         dupes: Mutex::default(),
         space_walk: Mutex::default(),
         space: Arc::default(),
-        meaning: Mutex::default(),
-        chat: Mutex::default(),
+        meaning: Default::default(),
+        chat: Default::default(),
         measuring: Mutex::default(),
         asking: Arc::default(),
         undo: Mutex::default(),
@@ -3814,22 +3771,20 @@ fn main() {
             }
             if let tauri::RunEvent::Exit = event {
                 if let Some(ctx) = app.try_state::<Ctx>() {
+                    // A restart a Settings change asked for just before quitting still reaches
+                    // the helper.
+                    ctx.index.flush();
                     let _ = job_stop(ctx);
                 }
-                convert::searchable_end();
-                convert::media_end();
-                ebook::end();
-                for _ in 0..100 {
-                    if JOB.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                }
+                convert::SEARCHABLE.end();
+                convert::MEDIA.end();
+                ebook::RUN.end();
+                runs::wait(|| JOB.lock().unwrap_or_else(|e| e.into_inner()).is_none());
                 coxswain_core::archive::clean_up();
                 coxswain_core::drag::done();
-                work::work_end();
-                convert::export_end();
-                viruses::viruses_end();
+                work::WORK.end();
+                convert::EXPORT.end();
+                viruses::SCAN.end();
                 coxswain_core::spill::at_exit();
                 // Pick mode closed without a choice (Cancel, Esc, the window's close): 1.
                 if picking && !PICKED.load(std::sync::atomic::Ordering::SeqCst) {
@@ -4171,6 +4126,9 @@ mod tests {
         let change = serde_json::to_vec(&ui_from(&cfg, None, language, Some(language), || unreachable!("asked only for the whole config")).unwrap()).unwrap();
         let change_text = String::from_utf8_lossy(&change);
         assert!(!change_text.contains("\"strings\"") && !change_text.contains("\"viewer_rules\""), "no texts, nothing fixed");
+        assert!(!change_text.contains("\"media_missing\""), "the page keeps the sentence it has");
+        let other = serde_json::to_value(ui_from(&cfg, None, language, Some("xx"), || unreachable!("asked only for the whole config")).unwrap()).unwrap();
+        assert!(other.get("media_missing").is_some(), "a new language: why nothing plays, said in it");
         assert!(change.len() * 4 < catalogue, "a change is {} bytes, the catalogue {catalogue}", change.len());
         assert!(texts(language, Some("xx")).is_some(), "a new language: its texts");
         assert!(texts(language, None).is_some(), "the whole config: the texts");

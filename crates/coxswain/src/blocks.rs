@@ -461,6 +461,17 @@ struct State {
     numbers: Vec<u64>,
     /// The widest number shown so far: the gutter does not grow and shrink as the window moves.
     widest: u64,
+    /// A wrapped line taller than the block: the rows of it scrolled past (`within`), of at
+    /// most `tall` as last drawn, and the line that is so scrolled (another starts at its top).
+    within: usize,
+    tall: usize,
+    within_of: u64,
+    /// A search went to the cursor's line: the next draw shows the row the match is in.
+    to_match: bool,
+    /// The size a wrapped text was drawn at when its move shown (`Role::Match`) was last gone
+    /// to (#1458); none for a new revision, so it is gone to again, and a scroll or a focus
+    /// change leaves the user's place.
+    followed: Option<(u16, u64)>,
     /// The part of the cursor's line chosen to pick (Enter, then ← →, then Enter): its span.
     span: Option<u32>,
     rows: Window<Vec<Styled>>,
@@ -656,6 +667,9 @@ pub struct Viewer {
     /// N or Shift+N whose hits are still on their way (block, revision, forward): gone to when
     /// they come (#1466).
     hit_wanted: Option<(u32, u32, bool)>,
+    /// A text's block just searched: its first hit is gone to once the session has taken the
+    /// query.
+    search_wanted: Option<u32>,
     /// Enter on a tree's node whose answer is still on its way: the node opens or closes when
     /// the session answers that it does nothing with it.
     toggle_wanted: Option<Toggle>,
@@ -741,6 +755,7 @@ impl Viewer {
             saving: None,
             asking_where: None,
             hit_wanted: None,
+            search_wanted: None,
             toggle_wanted: None,
             save_key: None,
         };
@@ -992,6 +1007,7 @@ impl Viewer {
                 self.next_hit(id, rev, forward, 0);
             }
         }
+        self.go_to_first_hit();
         if self.staging
             && let Some(r) = self.driver.stage_late()
         {
@@ -1021,7 +1037,7 @@ impl Viewer {
     /// or a change for its staging: the app polls it often. What they wait for can come in at the
     /// drain that ends a poll, after it looked; the next poll takes it (#1719).
     pub fn busy(&self) -> bool {
-        self.view.busy || self.driver.waiting() || self.hit_wanted.is_some() || self.staging || self.states.values().any(|s| s.decoding.is_some())
+        self.view.busy || self.driver.waiting() || self.hit_wanted.is_some() || self.search_wanted.is_some() || self.staging || self.states.values().any(|s| s.decoding.is_some())
     }
 
     /// The pages shown by the view's pagers, each the one its pager is on.
@@ -1206,6 +1222,8 @@ impl Viewer {
         let saves = key.code == KeyCode::F(2) || key.ctrl && !key.alt && key.code == KeyCode::Char('s');
         let at = now();
         let held = self.save_key.is_some_and(|(k, t)| k == key && at.duration_since(t) < HELD);
+        // A search still on its way does not move a user who has gone on.
+        self.search_wanted = None;
         self.save_key = saves.then_some((key, at));
         // The app keeps the keys until the save has ended (`App::hold`).
         if self.saving.is_some() {
@@ -1288,6 +1306,8 @@ impl Viewer {
                 KeyCode::Enter => match self.typing.take() {
                     Some(Typing::Prompt { button, value, .. }) => self.send(Event::Press(&button, Some(&value))),
                     Some(Typing::Query { block, value }) => {
+                        // Looked up before the event: a PDF page's text goes with the old revision.
+                        let text = self.placed(block).is_some_and(|(_, p)| matches!(p.block, B::Text { .. }));
                         self.send(Event::Query(Some(block), &value));
                         if let Some(s) = self.view.blocks.iter().find(|p| p.id == block).map(|p| p.revision) {
                             let s = self.state(block, s);
@@ -1295,6 +1315,9 @@ impl Viewer {
                             s.cursor = 0;
                             s.top = 0;
                         }
+                        // A text goes to what was searched for; a table's query filters.
+                        self.search_wanted = (text && !value.is_empty()).then_some(block);
+                        self.go_to_first_hit();
                     }
                     Some(Typing::Line { block, value }) => {
                         let rev = self.placed(block).map(|(_, p)| p.revision);
@@ -1487,7 +1510,7 @@ impl Viewer {
                 match code {
                     KeyCode::Left => s.left = s.left.saturating_sub(8),
                     KeyCode::Right => s.left = s.left.saturating_add(8),
-                    _ => rows_key(s, code, n),
+                    _ => text_key(s, code, n),
                 }
             }
             B::Bytes { range, .. } => {
@@ -1721,6 +1744,32 @@ impl Viewer {
         keep_in_sight(s, n);
     }
 
+    /// The first hit of a text just searched, its own line among them.
+    fn go_to_first_hit(&mut self) {
+        if self.driver.waiting() {
+            return;
+        }
+        let Some(id) = self.search_wanted.take() else { return };
+        // A PDF page's text is there once the draw has fetched its new page (`draw_pager`).
+        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else { return self.search_wanted = Some(id) };
+        let c = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
+            Ok(c) => c,
+            // Still on its way: asked again when it has come.
+            Err(Error::Stopped) if self.driver.waiting() => return self.search_wanted = Some(id),
+            // A session that does not search says nothing.
+            Err(_) => return,
+        };
+        let s = self.state(id, rev);
+        if let Some(&h) = c.hits.first() {
+            s.cursor = h;
+            s.top = h.saturating_sub(s.page / 2);
+            s.to_match = true;
+            s.hits = Some(c.hits);
+        } else {
+            self.said = Some(t!("preview.no_more_hits"));
+        }
+    }
+
     /// N and Shift+N: the next or the last row or line that matches the block's query.
     fn next_hit(&mut self, id: u32, rev: u32, forward: bool, _count: u64) {
         if self.state(id, rev).hits.is_none() {
@@ -1740,6 +1789,7 @@ impl Viewer {
         match at {
             Some(h) => {
                 s.cursor = h;
+                s.to_match = true;
                 if h < s.top || h >= s.top.saturating_add(s.page.max(1)) {
                     s.top = h.saturating_sub(s.page / 2);
                 }
@@ -1932,6 +1982,10 @@ impl Viewer {
         }
         if let Some(g) = self.gfx.as_mut() {
             g.finish(f.buffer_mut());
+        }
+        // Drawn, and nothing on its way: a block searched that is not here is not coming.
+        if !self.driver.waiting() && self.search_wanted.is_some_and(|id| self.placed(id).is_none()) {
+            self.search_wanted = None;
         }
         // A fetch refused while a call is out is asked again on a later draw, still the user's.
         if !self.driver.waiting() {
@@ -2148,6 +2202,7 @@ impl Viewer {
                     && !page.blocks.iter().any(|b| matches!(b.block, B::Pager { .. }))
                     && !page.blocks.is_empty()
                 {
+                    self.go_to_first_hit();
                     self.draw_block(buf, pen, &page, 0, rest, depth + 1);
                 }
             }
@@ -2284,9 +2339,9 @@ impl Viewer {
         s.page = h;
         keep_in_sight(s, n);
         // Fetched when a line on screen is missing: the screen and a screen's margin each way. A
-        // text that wraps and follows its move shown (below) is fetched whole, as the desktop
+        // text that wraps and goes to its move shown (below) is fetched whole, as the desktop
         // app does, when it is not long: the move may be anywhere in it.
-        let follows = wrap && !focused && n <= WRAP_MOST;
+        let follows = wrap && s.followed != Some((area.width, h)) && n <= WRAP_MOST;
         if !s.lines.covers(&shown(s, h, n)) || follows && !s.lines.covers(&(0..n)) {
             let want = if follows { 0..n } else { window(s.top, h, n, pv::MAX_LINES) };
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
@@ -2308,11 +2363,39 @@ impl Viewer {
             let w = (at.width as usize).saturating_sub(gutter);
             buf.set_stringn(at.x + gutter as u16, at.y, fit(&shown, w), w, pen.header);
         }
-        // Focused, wrapped lines take more rows than one each: the top moves down until the
-        // cursor's line fits, so ↓ and PgDn keep the cursor on screen (#1572).
-        let cols = (area.width as usize).saturating_sub(gutter);
-        if wrap && focused && cols > 0 && s.cursor > s.top {
-            let mut rows: std::collections::VecDeque<usize> = (s.top..=s.cursor).map(|r| s.lines.get(r).map_or(1, |l| by_columns(&pen.cells(l), cols).len().max(1))).collect();
+        if s.within_of != s.cursor {
+            (s.within, s.within_of) = (0, s.cursor);
+        }
+        s.tall = 0;
+        let w = (area.width as usize).saturating_sub(gutter);
+        // The row of `l` holding the first run in `role`.
+        let row_of = |l: &Styled, role: Role| {
+            let k = l.iter().position(|x| x.role == role)?;
+            let at: usize = l[..k].iter().map(|x| printable(&x.text).chars().count()).sum();
+            let mut seen = 0;
+            Some(by_columns(&pen.cells(l), w).iter().take_while(|c| {
+                seen += c.len();
+                seen <= at
+            }).count())
+        };
+        // A text that wraps goes to its move shown once for each revision and size (a game's
+        // move text, #1458). Focused, only a text with parts to pick does: a move was picked.
+        let size = (area.width, h);
+        if wrap && w > 0 && s.followed != Some(size) && s.lines.covers(&if n <= WRAP_MOST { 0..n } else { shown(s, h, n) }) {
+            s.followed = Some(size);
+            let parts = |r: u64| s.marks.keys().any(|t| matches!(t, Target::Span(q, _) if *q == r));
+            let found = s.lines.asked.clone().find_map(|r| Some((r, row_of(s.lines.get(r)?, Role::Match)?))).filter(|&(r, _)| !focused || parts(r));
+            // A search on its way to the screen comes first.
+            if let Some((r, k)) = found.filter(|_| !s.to_match) {
+                s.cursor = r;
+                keep_in_sight(s, n);
+                (s.within, s.within_of) = ((k + 1).saturating_sub(h as usize), r);
+            }
+        }
+        // Wrapped lines take more rows than one each: the top moves down until the cursor's line
+        // fits, so ↓ and PgDn keep the cursor on screen (#1572).
+        if wrap && w > 0 && s.cursor > s.top {
+            let mut rows: std::collections::VecDeque<usize> = (s.top..=s.cursor).map(|r| s.lines.get(r).map_or(1, |l| by_columns(&pen.cells(l), w).len().max(1))).collect();
             let mut total: usize = rows.iter().sum();
             while total > h as usize && rows.len() > 1 {
                 total -= rows.pop_front().unwrap_or(0);
@@ -2334,35 +2417,22 @@ impl Viewer {
                 }
             }
         }
-        let w = (area.width as usize).saturating_sub(gutter);
-        // Not focused, a text that wraps (a game's move text) keeps its `match` run, the move
-        // shown, in view (#1458): the cursor goes to its line, and a line taller than the block
-        // starts at the row that holds it.
+        // A line taller than the block is scrolled row by row (`text_key`); a search's hit far
+        // down it is shown.
         let mut skip = 0;
-        if wrap && !focused && w > 0 {
-            let hit = (s.lines.asked.start..s.lines.asked.end).find_map(|r| {
-                let l = s.lines.get(r)?;
-                let k = l.iter().position(|x| x.role == Role::Match)?;
-                Some((r, l[..k].iter().map(|x| printable(&x.text).chars().count()).sum::<usize>()))
-            });
-            if let Some((r, at)) = hit {
-                s.cursor = r;
-                keep_in_sight(s, n);
-                let rows = |l: &Styled| by_columns(&pen.cells(l), w).len().max(1);
-                let cells = s.lines.get(r).map(|l| pen.cells(l)).unwrap_or_default();
-                let mut seen = 0;
-                let k = by_columns(&cells, w)
-                    .iter()
-                    .take_while(|c| {
-                        seen += c.len();
-                        seen <= at
-                    })
-                    .count();
-                let above: usize = (s.top..r).map(|q| s.lines.get(q).map_or(1, rows)).sum();
-                if above + k >= h as usize {
-                    s.top = r;
-                    skip = (k + 1).saturating_sub(h as usize);
-                }
+        if wrap && w > 0
+            && let Some(l) = s.lines.get(s.cursor)
+        {
+            s.tall = by_columns(&pen.cells(l), w).len().saturating_sub(h as usize);
+            // A hit that is the move shown keeps that role.
+            if std::mem::take(&mut s.to_match)
+                && let Some(k) = row_of(l, Role::Hit).or_else(|| row_of(l, Role::Match))
+            {
+                s.within = (k + 1).saturating_sub(h as usize);
+            }
+            s.within = s.within.min(s.tall);
+            if s.top == s.cursor {
+                skip = s.within;
             }
         }
         let top = s.top;
@@ -2956,6 +3026,30 @@ fn rows_key(s: &mut State, code: KeyCode, n: u64) {
     keep_in_sight(s, n);
 }
 
+/// A text block's keys: in a line taller than the block the arrows and Page Up and Down scroll its
+/// rows first; a line come to from below starts at its end.
+fn text_key(s: &mut State, code: KeyCode, n: u64) {
+    let (page, within) = ((s.page.max(1) as usize), s.within.min(s.tall));
+    let within = match code {
+        KeyCode::Down if within < s.tall => within + 1,
+        KeyCode::PageDown if within < s.tall => (within + page).min(s.tall),
+        KeyCode::Up if within > 0 => within - 1,
+        KeyCode::PageUp if within > 0 => within.saturating_sub(page),
+        _ => {
+            let from = s.cursor;
+            rows_key(s, code, n);
+            s.to_match = false;
+            if s.cursor != from || matches!(code, KeyCode::Home | KeyCode::End) {
+                // The draw keeps it within the line's rows.
+                s.within = if matches!(code, KeyCode::Up | KeyCode::PageUp | KeyCode::End) { usize::MAX } else { 0 };
+                (s.within_of, s.tall) = (s.cursor, 0);
+            }
+            return;
+        }
+    };
+    s.within = within;
+}
+
 fn keep_in_sight(s: &mut State, n: u64) {
     let page = s.page.max(1);
     s.cursor = s.cursor.min(n.saturating_sub(1));
@@ -3276,7 +3370,7 @@ struct Pen {
     light: Color,
     dark: Color,
     tints: [Option<Color>; 4],
-    roles: [Style; 17],
+    roles: [Style; 18],
 }
 
 impl Pen {
@@ -3301,6 +3395,7 @@ impl Pen {
             fg(&theme.git_deleted),                                        // Removed
             fg(&theme.git_modified),                                       // Changed
             sty(&theme.search_hit),                                        // Match
+            sty(&theme.search_hit),                                        // Hit
             fg(&theme.git_modified).add_modifier(Modifier::BOLD),          // Warning
             base.fg(alert).add_modifier(Modifier::BOLD),                   // Error
         ];

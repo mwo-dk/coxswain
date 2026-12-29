@@ -16,17 +16,13 @@
 //! the folder is capped, the least recently used going first.
 
 use super::Error;
-#[cfg(target_os = "macos")]
-use super::process::resident;
-use super::process::limit_process;
-#[cfg(target_os = "macos")]
-use super::process::past;
+use super::process::{self, Ended};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -625,7 +621,7 @@ pub fn start() {
 /// The child's own limits, set before it reads a byte: an address space of `CHILD_MEMORY`
 /// (`limit_process`), no core file. Its compiling threads are at most `CHILD_THREADS`.
 fn limit_child() {
-    limit_process(CHILD_MEMORY, None);
+    process::limit_process(CHILD_MEMORY, None);
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let _ = rayon::ThreadPoolBuilder::new()
         .num_threads(cores.min(CHILD_THREADS))
@@ -708,80 +704,29 @@ pub(super) fn run_child(
     deadline: Duration,
     keep_waiting: &dyn Fn(u32, Duration) -> bool,
 ) -> Result<(), Error> {
-    c.env(KEY, hex(&key.full))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    // CREATE_NO_WINDOW: the desktop app's child flashes no console.
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
-    let cannot = |e: std::io::Error| Error::Again(format!("the compiler cannot be started: {e}"));
-    let mut child = c.spawn().map_err(cannot)?;
-    let pid = child.id();
-    let (Some(mut stdin), Some(mut stderr)) = (child.stdin.take(), child.stderr.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(Error::Again("the compiler cannot be started".into()));
-    };
-    let wasm = wasm.to_vec();
-    // A child that stops reading cannot hold the write: it runs on a thread of its own.
-    let feeder = std::thread::spawn(move || {
-        let _ = stdin.write_all(&wasm);
-    });
-    let said = std::thread::spawn(move || {
-        let mut s = Vec::new();
-        let _ = (&mut stderr).take(4096).read_to_end(&mut s);
-        // The rest is read and dropped, so the child never blocks on a full pipe.
-        let _ = std::io::copy(&mut stderr, &mut std::io::sink());
-        String::from_utf8_lossy(&s).into_owned()
-    });
-    let started = Instant::now();
-    // macOS does not enforce the child's address space: its footprint is watched here.
-    let over = |_pid: u32| {
-        #[cfg(target_os = "macos")]
-        return past(resident(_pid), CHILD_MEMORY);
-        #[cfg(not(target_os = "macos"))]
-        false
-    };
-    let mut too_large;
-    let status = loop {
-        too_large = over(pid);
-        match child.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) if !too_large && keep_waiting(pid, started.elapsed()) => {
-                std::thread::sleep(Duration::from_millis(20))
-            }
-            _ => {
-                let _ = child.kill();
-                // Stopped for its footprint, which a child that has just ended no longer has: one
-                // that ended by itself first keeps its own status.
-                let got = child.wait().ok();
-                break if too_large { crate::process_limits::ended_by_itself(got) } else { None };
-            }
-        }
-    };
-    let _ = feeder.join();
-    let said = said.join().unwrap_or_default();
-    if !status.is_some_and(|s| s.success()) {
+    c.env(KEY, hex(&key.full));
+    let ran = process::run(c, wasm, None, CHILD_MEMORY, keep_waiting).map_err(|e| Error::Again(format!("the compiler cannot be started: {e}")))?;
+    let said = String::from_utf8_lossy(&ran.err).into_owned();
+    if !matches!(ran.ended, Ended::Itself(s) if s.success()) {
         // What a stopped child was writing.
-        let prefix = format!(".tmp-{pid}-");
+        let prefix = format!(".tmp-{}-", ran.pid);
         for (name, ..) in dir.entries() {
             if name.starts_with(&prefix) {
                 dir.remove(&name);
             }
         }
     }
-    match status {
-        None if too_large => Err(Error::Load(format!(
+    match ran.ended {
+        Ended::Large => Err(Error::Load(format!(
             "compiling took more than {} GiB",
             CHILD_MEMORY >> 30
         ))),
-        None => Err(Error::Again(format!(
+        Ended::Late => Err(Error::Again(format!(
             "compiling took longer than {} s",
             deadline.as_secs()
         ))),
-        Some(s) if s.success() => Ok(()),
-        Some(s) => {
+        Ended::Itself(s) if s.success() => Ok(()),
+        Ended::Itself(s) => {
             // The child says why it gives up. One that ended with an exit code and no word did not
             // (Task Manager ends a program with code 1, the child's own): may pass (#1338).
             // Twice in a run is no passing fault: it is not tried a third time (#1528).

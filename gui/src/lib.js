@@ -92,6 +92,15 @@ export const without = (list, i) => list.filter((_, j) => j !== i);
 /** The folders to watch: each tab's own, the columns view's other columns, `extra(t)` (a
  *  repository's), then `more`; each once. */
 export const watchList = (tabs, extra, more) => [...new Set([...tabs.flatMap((t) => [t.dir, ...t.columns, ...extra(t)]), ...more].filter(Boolean))];
+/** Asks that may overlap: `ask(promise, ok, bad)` hands on the newest one's answer alone, whatever
+ *  order they come in. */
+export const newestOnly = () => {
+  let asks = 0;
+  return (promise, ok, bad) => {
+    const ask = ++asks;
+    return promise.then((v) => ask === asks && ok(v), (e) => ask === asks && bad(e));
+  };
+};
 export const basename = (p) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 export const parent = (p) => {
   const sep = p.includes("\\") && !p.includes("/") ? "\\" : "/";

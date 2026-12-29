@@ -878,6 +878,8 @@ pub struct App {
     pub panels: [Panel; 2],
     /// Each side's tabs (`panel_tabs`): the one shown is `panels[side]`, its place here empty.
     pub tabs: [coxswain_core::panel_tabs::Strip<Option<Panel>>; 2],
+    /// Whether this window had a second tab, or started from the saved ones (`save_tabs`).
+    tabs_ours: bool,
     /// The tab lines drawn last (a side with more than one tab): the row, and each tab's
     /// columns, for mouse hits.
     pub tab_hits: [TabHits; 2],
@@ -1310,6 +1312,7 @@ impl App {
             glyphs: cfg.glyphs(),
             panels: [left, right],
             tabs: [coxswain_core::panel_tabs::Strip::new(None), coxswain_core::panel_tabs::Strip::new(None)],
+            tabs_ours: false,
             tab_hits: [None, None],
             active: 0,
             cmdline: String::new(),
@@ -1847,8 +1850,9 @@ impl App {
     }
 
     /// The tabs in `state.json` (`panel_tabs::Saved`), for the next start; only while a side
-    /// has more than one, and never by a picker.
-    fn save_tabs(&self) {
+    /// has more than one, and never by a picker. A window that never had a second tab leaves
+    /// what is there: the tabs of another window.
+    fn save_tabs(&mut self) {
         use coxswain_core::panel_tabs::{Saved, SavedSide, SavedTab};
         if self.pick.is_some() {
             return;
@@ -1862,6 +1866,10 @@ impl App {
             SavedSide { tabs: tabs.collect(), active: strip.active }
         };
         let kept = Saved::of([side(0), side(1)]);
+        self.tabs_ours |= kept.is_some();
+        if !self.tabs_ours {
+            return;
+        }
         let _ = coxswain_core::state::AppState::edit_if(|st| {
             let changed = st.terminal_tabs != kept;
             st.terminal_tabs = kept;
@@ -1891,6 +1899,7 @@ impl App {
                     p
                 })
             });
+            self.tabs_ours = true;
             self.tabs[side] = coxswain_core::panel_tabs::Strip { tabs: tabs.collect(), active: kept.active };
         }
     }
@@ -4388,7 +4397,7 @@ impl App {
             return self.status = Some(t!("edit.not_found", "name" => prog));
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
-        self.run = Some(Run::Shell { line: config::edit_command(&editor, file, line), typed: false, dir, wait: false });
+        self.run = Some(Run::Shell { line: config::edit_command(&editor, file, Some(line)), typed: false, dir, wait: false });
     }
 
     /// View, edit (in the editor set, else the built-in one) or edit here (the built-in one).
@@ -4767,7 +4776,11 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let inside = coxswain_core::archive::split(&self.panel().dir);
+        // On a disk that does not answer, whether the folder is in an archive is not asked for
+        // a put, which would hang the keys: the put refuses and says why.
+        // By a name in it: the folder itself may be a link to that disk.
+        let dir = &self.panel().dir;
+        let inside = if !forever && bfs::silent_disk(&dir.join("x")).is_some() { None } else { coxswain_core::archive::split(dir) };
         let plan = bfs::delete_plan(&paths, forever, inside.is_some());
         if self.cfg.confirm_delete || plan.must_confirm {
             let archive = inside.map(|(a, _)| a.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default();
@@ -5269,6 +5282,7 @@ impl App {
                 self.index.restart();
                 self.search_now();
             }
+            Off::Busy => self.search_now(),
             Off::NotRead(dir) => match find::save_read_too(&self.cfg.search, &dir) {
                 Ok(cfg) => {
                     self.cfg.search = cfg.search;
@@ -6842,7 +6856,7 @@ fn index_service(on: Option<&str>) {
         eprintln!("coxswain: {e}");
         std::process::exit(1)
     }
-    Client::start(&Config::load_search()).restart();
+    Client::start(&Config::load_search()).restart_now();
 }
 
 /// A command line option that could not be done: why, and the exit code.
@@ -7056,7 +7070,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         let old = Config::load_search();
         let mut new = old.clone();
         change(&mut new);
-        let st = Client::start(&old).status();
+        let st = Client::start(&old).status_now();
         if let Some(why) = meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
             eprint!("{why} {} ", t!("tui.meaning_change_ask"));
             let mut answer = String::new();
@@ -7128,7 +7142,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             if let (Some(url), Some(model)) = (rest.first(), rest.get(1)) {
                 (cfg.meaning_engine, cfg.meaning_url, cfg.meaning_model) = ("openai".into(), url.clone(), model.clone());
             }
-            let status = Client::start(&saved).status();
+            let status = Client::start(&saved).status_now();
             println!("{}", meaning::bench_report(&cfg, Some(&status)).unwrap_or_else(|e| fail(e)));
         }
         Some("delete") => {
@@ -7194,13 +7208,13 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let on = search.meaning && (search.meaning_engine != "builtin" || meaning::installed_for(&search));
             println!("{}", if on { "on" } else { "off" });
             // The built-in model: on the GPU (Metal) or on the CPU, and why.
-            if let Some(runs) = Client::start(&search).status().meaning_runs.filter(|_| on) {
+            if let Some(runs) = Client::start(&search).status_now().meaning_runs.filter(|_| on) {
                 println!("{}", t!("settings.meaning_runs", "where" => runs.text()));
             }
             return;
         }
     }
-    Client::start(&Config::load_search()).restart();
+    Client::start(&Config::load_search()).restart_now();
 }
 
 /// The GGUF files of the Hugging Face repository `repo` the built-in models can take, listed
@@ -7305,6 +7319,7 @@ fn models(rest: &[String]) {
     use coxswain_core::models::{self, For};
     let cfg = Config::load().unwrap_or_else(|e| fail(e, 2));
     let client = Client::start(&cfg.search);
+    client.status_now();
     let entries = models::list(&cfg.search, &client.loaded());
     let human = coxswain_core::settings::human;
     match (rest.first().map(String::as_str), rest.get(1)) {
@@ -7347,14 +7362,14 @@ fn models(rest: &[String]) {
             println!("{}", t!("models.deleted", "model" => e.name.as_str(), "size" => human(e.bytes)));
             if let Some((_, said)) = instead {
                 println!("{said}");
-                client.restart();
+                client.restart_now();
             }
         }
         (Some("update"), Some(name)) => {
             let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
             let said = download(&|p| models::update(e, p)).unwrap_or_else(|err| fail(err, 1));
             println!("{said}");
-            client.restart();
+            client.restart_now();
         }
         _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--models", "values" => "delete NAME, delete unused, update NAME"), 2),
     }
@@ -7367,6 +7382,7 @@ fn disk(rest: &[String]) {
     use coxswain_core::disk::{self, Kind};
     let cfg = Config::load().unwrap_or_else(|e| fail(e, 2));
     let client = Client::start(&cfg.search);
+    client.status_now();
     let items = disk::items(&cfg, &client.loaded(), true);
     let name = match (rest.first().map(String::as_str), rest.get(1)) {
         (None, _) => return print!("{}", disk::table(&items)),
@@ -7583,6 +7599,8 @@ pub fn main() {
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
     ratatui::restore();
+    // A restart a Settings change asked for just before quitting still reaches the helper.
+    app.index.flush();
     coxswain_core::archive::clean_up();
     coxswain_core::spill::at_exit();
     if let Err(e) = res {
@@ -7781,12 +7799,15 @@ mod tests {
     fn tabs_come_back_after_a_restart() {
         let _one = TABS.lock().unwrap_or_else(|e| e.into_inner());
         let d = tab_tree("tabs-kept");
+        // A second window, open at the same time, that never gets a second tab.
+        let mut single = App::new(Config::default(), d.join("b"), d.join("b")).unwrap();
         let mut app = App::new(Config::default(), d.join("a"), d.join("a")).unwrap();
         listed(&mut app);
         app.act(Action::NewTab);
         app.cd(0, d.join("b"));
         listed(&mut app);
         app.save_tabs();
+        single.save_tabs();
         let kept = coxswain_core::state::AppState::load().terminal_tabs.expect("kept");
         assert_eq!(kept.sides[0].tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>(), vec![d.join("a"), d.join("b")]);
         // Started in `d`: it takes the place of the tab shown (b); a stays.
@@ -7989,6 +8010,13 @@ mod tests {
         assert_eq!(line_key(k(KeyCode::Enter, true, false), None), None);
         assert_eq!(line_key(k(KeyCode::Char('a'), false, false), Some('a')), Some(LineKey::Type('a')));
         assert_eq!(line_key(k(KeyCode::F(5), false, false), None), None);
+    }
+
+    /// Held by each test that opens a file inside an archive or a history: the app keeps one such
+    /// copy per run, and a run is this whole process, so another's next look would take it away.
+    pub(crate) fn peeking() -> std::sync::MutexGuard<'static, ()> {
+        static PEEKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        PEEKING.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// An app on two folders, with its own index (no helper) and no update check.
@@ -8309,6 +8337,7 @@ mod tests {
     /// at once, `?` as one letter, a wrong password said, an editor that is not there.
     #[test]
     fn find_views_a_hit_a_history_refuses_and_a_missing_editor_is_said() {
+        let _peeking = peeking();
         let d = std::env::temp_dir().join(format!("coxswain-test-usertest-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -8989,6 +9018,7 @@ mod tests {
     #[test]
     #[cfg(feature = "games")]
     fn games_in_an_archive_open_as_games() {
+        let _peeking = peeking();
         use coxswain_core::archive;
         let d = std::env::temp_dir().join(format!("coxswain-test-archive-games-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -9047,6 +9077,7 @@ mod tests {
     #[test]
     #[cfg(all(feature = "bom", feature = "provenance"))]
     fn a_bom_and_provenance_inside_an_archive_open_in_their_viewers() {
+        let _peeking = peeking();
         let d = std::env::temp_dir().join(format!("coxswain-test-bom-inside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();

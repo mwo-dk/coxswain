@@ -741,7 +741,7 @@ fn text_is_numbered_highlighted_filtered_and_its_hits_gone_to() {
     }
     v.key(key(KeyCode::Enter), None);
     assert!(heard().contains(&"Query(Some(1), \"burn\")".to_string()));
-    v.key(ch('n'), None);
+    // Enter goes to the first hit, as in the built-in viewer.
     assert_eq!(v.states[&1].cursor, 5);
     v.key(ch('n'), None);
     assert_eq!(v.states[&1].cursor, 40);
@@ -1889,6 +1889,7 @@ fn a_games_line_and_its_review_are_saved_as_new_files() {
 #[cfg(feature = "games")]
 #[test]
 fn a_line_of_a_game_in_an_archive_asks_where_it_goes() {
+    let _peeking = crate::tests::peeking();
     use coxswain_core::preview::Session;
     let d = scratch("games-zip");
     let p = d.join("one.pgn");
@@ -2055,6 +2056,27 @@ fn n_whose_hits_come_at_the_end_of_a_poll_is_not_lost() {
         assert!(start.elapsed() < limit, "busy for ever");
         v.poll();
     }
+    assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
+}
+
+/// A search whose hits come after the frame still goes to the first one (#2017).
+#[test]
+fn a_search_goes_to_a_first_hit_that_comes_late() {
+    let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    for k in [ch('/'), ch('b'), key(KeyCode::Enter)] {
+        v.key(k, None);
+    }
+    assert!(v.busy(), "the query is still on its way");
+    // The word for the query, then for its hits.
+    go.send(()).unwrap();
+    go.send(()).unwrap();
+    settle(&mut v);
     assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
 }
 
@@ -2297,17 +2319,20 @@ fn the_cursor_stays_on_screen_in_wrapped_text() {
     assert!(screen(&mut v, 18, 12).contains("burn_99()"));
 }
 
-/// A wrapped line taller than the block starts at the top, the cursor's line first (#1572).
+/// A wrapped line taller than the block starts at the top, the cursor's line first (#1572);
+/// ↓ goes through its rows before the next line (#2020).
 #[test]
 fn a_wrapped_line_taller_than_the_block_starts_at_the_top() {
     let mut v = viewer("tabbed", Files::default());
     screen(&mut v, 8, 7);
-    for _ in 0..3 {
+    let mut presses = 0;
+    while v.states[&2].cursor < 3 {
         v.key(key(KeyCode::Down), None);
         screen(&mut v, 8, 7);
+        presses += 1;
     }
     let s = screen(&mut v, 8, 7);
-    assert_eq!(v.states[&2].cursor, 3);
+    assert!(presses > 3, "{presses}");
     assert_eq!(v.states[&2].top, 3, "{s}");
 }
 
@@ -2395,4 +2420,204 @@ fn a_cell_cut_at_its_column_ends_in_an_ellipsis_at_a_word() {
     assert_eq!(cut("漢字", 3), "漢 …");
     assert_eq!(cut("🙂🙂🙂", 5), "🙂 🙂 …");
     assert_eq!(cut("🙂🙂🙂", 6), "🙂 🙂 🙂 ");
+}
+
+/// `/` on a rendered document marks what matches and goes to it, down a paragraph longer than
+/// the screen too; N and the Source tab the same (#2017).
+#[test]
+fn a_markdown_file_is_searched_as_drawn_and_as_typed() {
+    use coxswain_core::preview::Session;
+    let d = scratch("md-search");
+    let p = d.join("notes.md");
+    let para: String = (0..150).map(|i| format!("line {i} of the notes\n")).collect();
+    std::fs::write(&p, format!("# Rowing\n\n{para}selftest**zebra** marks this line: OARLOCK\n{para}\nthe SelftestZebra again\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "notes.md".into(), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("Rowing") && !s.contains("OARLOCK"), "{s}");
+    let search = |v: &mut Viewer| {
+        v.key(ch('/'), None);
+        for c in "selftestzebra".chars() {
+            v.key(ch(c), None);
+        }
+        v.key(key(KeyCode::Enter), None);
+        screen(v, 80, 24)
+    };
+    let s = search(&mut v);
+    assert!(s.contains("OARLOCK"), "{s}");
+    v.key(ch('n'), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("SelftestZebra again"), "{s}");
+    // Leaving the text keeps the place, and so does coming back (#2020).
+    for k in [KeyCode::Tab, KeyCode::Tab] {
+        v.key(key(k), None);
+        let s = screen(&mut v, 80, 24);
+        assert!(s.contains("SelftestZebra again"), "{s}");
+    }
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
+    // To the tabs, to Source, to its text.
+    v.key(key(KeyCode::Tab), None);
+    v.key(key(KeyCode::Right), None);
+    screen(&mut v, 80, 24);
+    v.key(key(KeyCode::Tab), None);
+    let s = screen(&mut v, 80, 24);
+    assert!(s.contains("# Rowing") && !s.contains("OARLOCK"), "{s}");
+    // As typed, the stars part the word: only the later one matches.
+    let s = search(&mut v);
+    assert!(s.contains("SelftestZebra again"), "{s}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A paragraph taller than the block is scrolled a row at a time by the arrows, and left when its
+/// end shows (#2020).
+#[test]
+fn a_paragraph_taller_than_the_screen_scrolls_row_by_row() {
+    use coxswain_core::preview::Session;
+    let d = scratch("md-tall");
+    let p = d.join("tall.md");
+    let para: String = (100..300).map(|i| format!("word{i} is here\n")).collect();
+    std::fs::write(&p, format!("{para}\nafter it\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "markdown", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "tall.md".into(), None);
+    screen(&mut v, 80, 12);
+    let press = |v: &mut Viewer, code| {
+        v.key(key(code), None);
+        screen(v, 80, 12)
+    };
+    let first = screen(&mut v, 80, 12);
+    assert!(first.contains("word100 ") && !first.contains("word299 "), "{first}");
+    // One row: the top row goes, the next comes.
+    let s = press(&mut v, KeyCode::Down);
+    assert!(!s.contains("word100 ") && s != first, "{s}");
+    assert_eq!(press(&mut v, KeyCode::Up), first);
+    // Every word comes by, and then the line after.
+    let mut all = first.clone();
+    for _ in 0..80 {
+        all += &press(&mut v, KeyCode::Down);
+    }
+    let rows: String = all.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!((100..300).all(|i| rows.contains(&format!("word{i}"))) && all.contains("after it"), "{rows}");
+    // Up into it from below shows its end.
+    let mut s = String::new();
+    for _ in 0..3 {
+        s = press(&mut v, KeyCode::Up);
+        if s.contains("word299") {
+            break;
+        }
+    }
+    assert!(s.contains("word299") && !s.contains("word100 "), "{s}");
+    // Page Up goes up the paragraph, not past it.
+    let s = press(&mut v, KeyCode::PageUp);
+    assert!(s.contains("word2") && !s.contains("word100 ") && !s.contains("word299"), "{s}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// `/` in a PDF's text goes to the first hit, though the text is a page inside a pager (#2020).
+#[test]
+fn a_search_in_a_pdf_page_goes_to_the_hit() {
+    use coxswain_core::preview::Session;
+    let d = scratch("pdf-search");
+    let p = d.join("a.pdf");
+    let text: String = (0..60).map(|i| format!("BT /F1 8 Tf 72 {} Td (row {i}{}) Tj ET\n", 760 - i * 12, if i == 55 { " OARLOCK" } else { "" })).collect();
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>".into(),
+        format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len()),
+    ];
+    let mut out = String::from("%PDF-1.7\n");
+    let mut at = vec![];
+    for (i, o) in objs.iter().enumerate() {
+        at.push(out.len());
+        out += &format!("{} 0 obj\n{o}\nendobj\n", i + 1);
+    }
+    let start = out.len();
+    out += &format!("xref\n0 6\n0000000000 65535 f \n{}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n", at.iter().map(|a| format!("{a:010} 00000 n \n")).collect::<String>());
+    std::fs::write(&p, out).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "pdf", Offer::terminal("en-GB", 80, 16), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "a.pdf".into(), None);
+    let mut s;
+    screen(&mut v, 80, 16);
+    // Past the buttons to the tabs, to Text, to its pager and the page's text.
+    for k in [KeyCode::Tab, KeyCode::Tab, KeyCode::Right, KeyCode::Tab, KeyCode::Tab] {
+        v.key(key(k), None);
+        screen(&mut v, 80, 16);
+    }
+    s = screen(&mut v, 80, 16);
+    assert!(s.contains("row 0") && !s.contains("OARLOCK"), "{s}");
+    v.key(ch('/'), None);
+    for c in "oarlock".chars() {
+        v.key(ch(c), None);
+    }
+    v.key(key(KeyCode::Enter), None);
+    s = screen(&mut v, 80, 16);
+    assert!(s.contains("OARLOCK"), "{s}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A game's move text with a line taller than its block: a search shows its hit there, leaving
+/// keeps the place, and a move picked in it stays in sight (#2020).
+#[cfg(feature = "games")]
+#[test]
+fn a_tall_line_of_moves_is_searched_and_picked_in_place() {
+    use coxswain_core::preview::Session;
+    let d = scratch("game-tall");
+    let p = d.join("tall.pgn");
+    let comment: String = (0..120).map(|i| format!("word{i} ")).collect();
+    std::fs::write(&p, format!("[White \"Ann\"]\n[Black \"Bob\"]\n\n1. e4 {{{comment}}} e5 {{needle}} 2. Nf3 *\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 16), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "tall.pgn".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while !screen(&mut v, 80, 16).contains("to move") {
+        assert!(Instant::now() < limit, "the board never came");
+        v.send(Event::Tick);
+    }
+    // To the move text.
+    for _ in 0..12 {
+        if v.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. })) {
+            break;
+        }
+        v.key(key(KeyCode::Tab), None);
+        screen(&mut v, 80, 16);
+    }
+    let id = v.focused().map(|(_, p)| p.id).expect("the move text");
+    let first = screen(&mut v, 80, 16);
+    assert!(first.contains("word0 ") && !first.contains("needle"), "{first}");
+    v.key(ch('/'), None);
+    for c in "needle".chars() {
+        v.key(ch(c), None);
+    }
+    v.key(key(KeyCode::Enter), None);
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("needle"), "the hit, far down the line: {s}");
+    v.key(key(KeyCode::Tab), None);
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("needle") && !s.contains("word0 "), "left, the place stays: {s}");
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("needle") && v.focused().is_some_and(|(_, p)| p.id == id), "{s}");
+    // Up to the top of the line, then the last move chosen and picked: the text goes to it.
+    v.key(key(KeyCode::Home), None);
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("word0 "), "{s}");
+    for k in [KeyCode::Enter, KeyCode::Left, KeyCode::Enter] {
+        v.key(key(k), None);
+        screen(&mut v, 80, 16);
+    }
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("Nf3") || s.contains("\u{2658}f3"), "the move picked stays in sight: {s}");
+    assert!(!s.contains("word0 "), "{s}");
+    std::fs::remove_dir_all(d).ok();
+}
+
+/// A search for a block that is not there is dropped once drawn: the view is not busy for ever.
+#[test]
+fn a_search_for_a_vanished_block_does_not_stay_busy() {
+    let mut v = viewer("tabbed", Files::default());
+    screen(&mut v, 80, 12);
+    v.search_wanted = Some(999);
+    screen(&mut v, 80, 12);
+    assert!(!v.busy());
 }

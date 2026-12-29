@@ -811,22 +811,25 @@ pub(crate) fn writable(path: &Path) -> io::Result<()> {
     if path.ancestors().any(|a| crate::bsd::split(a).is_some()) {
         return denied("pkg.read_only");
     }
+    // Not on the disk, as what is in an archive. A link is, and is not followed: it may lead to a
+    // share that does not answer.
+    let off_disk = fs::symlink_metadata(path).is_err();
     // Inside a disk image nothing is made, changed or taken out (the image itself is a file).
-    if !path.exists()
+    if off_disk
         && crate::archive::split(path)
             .is_some_and(|(image, inner)| !inner.is_empty() && crate::archive::read_only(&image))
     {
         return denied("disk_image.read_only");
     }
     // Inside an archive inside an archive, which is looked into from a copy in the cache.
-    if !path.exists()
+    if off_disk
         && crate::archive::split(path)
             .is_some_and(|(a, inner)| crate::archive::nested(&a, &inner, false))
     {
         return denied("archive.nested_read_only");
     }
     match crate::history::split(path) {
-        Some(_) if !path.exists() => denied("history.read_only"),
+        Some(_) if off_disk => denied("history.read_only"),
         _ => Ok(()),
     }
 }
@@ -2564,30 +2567,29 @@ pub fn delete_locked(path: &Path, password: Option<&str>) -> io::Result<()> {
     }
 }
 
-/// Move to the desktop's trash (Recycle Bin on Windows). Inside an archive there is no trash:
-/// it is taken out of the archive, as `delete` does.
+/// Move to the desktop's trash (Recycle Bin on Windows). Inside an archive there is no trash: it
+/// is refused, never taken out, which is for good (`delete`) and only done when the user was told.
 pub fn trash(path: &Path) -> io::Result<()> {
-    trash_locked(path, None)
+    trash_named(path).map(drop)
 }
 
-/// `trash`, with the password of the locked 7z `path` is inside.
-pub fn trash_locked(path: &Path, password: Option<&str>) -> io::Result<()> {
-    trash_named(path, password).map(drop)
-}
-
-/// `trash_locked`; in Coxswain's own put (Termux, illumos, the home bin on the BSDs and Linux),
-/// the name it has there (for undo to put it back).
-pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Option<String>> {
-    trash_when(path, password, &|| Ok(()))
+/// `trash`; in Coxswain's own put (Termux, illumos, the home bin on the BSDs and Linux),
+/// the name it has there, or its info file (for undo to put it back): a path, as the home folder
+/// may be no valid UTF-8 (#2026).
+pub(crate) fn trash_named(path: &Path) -> io::Result<Option<PathBuf>> {
+    trash_when(path, &|| Ok(()))
 }
 
 /// `trash_named`; `ready` is asked right before the move (once the bin's lock is held), and its
 /// error leaves `path` where it is.
-pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<Option<String>> {
+pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io::Result<Option<PathBuf>> {
+    // Before anything asks its disk, which would hang.
+    answering(path)?;
     writable(path)?;
-    if !path.exists() && crate::archive::split(path).is_some() {
-        ready()?;
-        return delete_locked(path, password).map(|_| None);
+    // Whatever was planned: an archive on a disk that was silent when the question was asked may
+    // answer by now, and the question said the bin.
+    if fs::symlink_metadata(path).is_err() && crate::archive::split(path).is_some() {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")));
     }
     // A Flatpak's XDG_DATA_HOME is its own folder, so a put of our own would fill a trash the
     // desktop never shows: the host's gio puts it in the desktop's.
@@ -2619,6 +2621,8 @@ pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     {
         let home = crate::xdg_trash::dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+        // The home bin's own disk is asked below, whatever bin the file goes to.
+        home_answers()?;
         // Its folder resolved: one that is a link to another disk puts into that disk's bin, and
         // the info file names the place relative to that disk's top.
         let real = real_place(path);
@@ -2635,20 +2639,30 @@ pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -
         let _held = crate::bin::fd::wait(&bins.into_iter().map(crate::bin::fd::Bin::at).collect::<Vec<_>>())?;
         // Looked at again under the lock, right before the move: still that bin, still sound.
         let bin = if bin != home && put_bin(path).as_ref() != Some(&bin) { home.clone() } else { bin };
-        let put = |bin: &Path| crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo")).to_string_lossy().into_owned()));
+        // Its disk silent since, `put_bin` gives no bin, which reads as the home bin: a copy from a
+        // share that does not answer (#2026).
+        answering(path)?;
+        home_answers()?;
+        let put = |bin: &Path| crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))));
         return match put(&bin) {
             // A disk's bin that does not let this user write: the home bin, as the spec says.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && bin != home => put(&home),
             r => r,
         };
     }
+    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+    home_answers()?;
     // No other Coxswain empties the bin while this put runs.
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     let _held = crate::bin::fd::wait(&crate::bin::fd::bins_for(path))?;
+    #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
+    answering(path)?;
+    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+    home_answers()?;
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
     return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
-    crate::xdg_trash::put(path, ready).map(Some)
+    crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
 }
 
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
@@ -2664,6 +2678,16 @@ pub fn trash_takes(paths: &[PathBuf]) -> bool {
 /// `trash_takes` for one path. Not `deep`: a folder is not looked into (for the delete question,
 /// asked at once; the put looks again, deep).
 fn bin_takes(path: &Path, deep: bool) -> bool {
+    // On a disk that does not answer: not asked, and never offered to be deleted for good
+    // instead; the put refuses it and says why.
+    if silent_disk(path).is_some() {
+        return true;
+    }
+    // Nor with the home bin on such a disk, which every put asks.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    if home_answers().is_err() {
+        return true;
+    }
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     return {
         let _ = deep;
@@ -2722,20 +2746,41 @@ pub(crate) fn trash_renames(path: &Path) -> bool {
 
 /// The bin a freedesktop.org put of `path` reaches by a rename: the home bin (on its disk) or
 /// its own disk's bin; `None` when neither (it is not there, or its disk has no bin for this
-/// user), so it goes to the home bin from another disk.
+/// user), so it goes to the home bin from another disk. `None` too on a disk found silent, which
+/// `trash_when` refuses (`answering`).
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin(path: &Path) -> Option<PathBuf> {
     put_bin_by(path, crate::bin::fd::far_looks())
+}
+
+/// Names a put gives in the home bin `home`, to tell the disks it is on (`silent_on`): the bin, or a
+/// folder of it, may be a link, which is followed only for what is in it.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+fn in_home_bin(home: &Path) -> [PathBuf; 2] {
+    ["files/x", "info/x"].map(|x| home.join(x))
+}
+
+/// The home bin's disk was not found silent (`answering`); told without asking it.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+fn home_answers() -> io::Result<()> {
+    crate::xdg_trash::dir().map_or(Ok(()), |home| in_home_bin(&home).iter().try_for_each(|p| answering(p)))
 }
 
 /// `put_bin`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
+    // Among the tops the bins are listed at (`bin::fd::bin_tops`), and not a far disk a listing
+    // finds silent (`bin::fd::Far`), so nothing goes into a bin no list shows.
+    let table = crate::bin::fd::bin_tops(crate::machine::mount_table());
+    // Nor when the home bin's disk is silent, which is asked next.
+    let home = crate::xdg_trash::dir()?;
+    if silent_on(path, &table, far).is_some() || in_home_bin(&home).iter().any(|p| silent_on(p, &table, far).is_some()) {
+        return None;
+    }
     let path = real_place(path)?;
     let dev = fs::symlink_metadata(&path).ok()?.dev();
     // On the home bin's disk (its nearest folder that exists).
-    let home = crate::xdg_trash::dir()?;
     #[cfg(test)]
     let dev_home = !OFF_HOME.get();
     #[cfg(not(test))]
@@ -2743,18 +2788,82 @@ fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
     if dev_home && home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
         return Some(home);
     }
-    // Among the tops the bins are listed at (`bin::fd::bin_tops`), and not a far disk a listing
-    // finds silent (`bin::fd::Far`), so nothing goes into a bin no list shows.
-    let table = crate::bin::fd::bin_tops(crate::machine::mount_table());
-    let tops: Vec<PathBuf> = table.iter().map(|t| t.0.clone()).collect();
+    let tops: Vec<PathBuf> = table.into_iter().map(|t| t.0).collect();
     let top = disk_top(&path, dev, &tops, |p| fs::metadata(p).ok().map(|m| m.dev()))?;
-    // Its mount in sight (the last at that top), as the listing looks at it (`split_far`).
-    let id = table.iter().rev().find(|t| t.0 == top).map(|t| t.2.clone()).unwrap_or_default();
-    if far.silent(&(top.clone(), id)) {
-        return None;
-    }
     // SAFETY: getuid cannot fail.
     disk_bin(&top, unsafe { libc::getuid() }, dev)
+}
+
+/// `path` on a far disk that a listing of the bins found silent: refused, naming that disk. A
+/// put would wait for its server, whatever bin it goes to.
+pub(crate) fn answering(path: &Path) -> io::Result<()> {
+    match silent_disk(path) {
+        Some(top) => Err(io::Error::new(io::ErrorKind::TimedOut, crate::t!("bin.disk_silent", "path" => top.display()))),
+        None => Ok(()),
+    }
+}
+
+/// The top of the far disk (NFS, SMB, FUSE) `path` is on, when a listing of the bins found it
+/// silent and it has not answered since (`bin::fd::Far::silent`). That disk is not asked. `path`
+/// itself is not followed when it is a link: for what is in a folder, give a name in it.
+pub fn silent_disk(path: &Path) -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return silent_on(path, &crate::bin::fd::bin_tops(crate::machine::mount_table()), crate::bin::fd::far_looks());
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it. The links on the
+/// way are followed one at a time from `/`, each only once the part before it is known to be on no
+/// silent disk: resolving `path` whole would ask the disk a link leads to.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+fn silent_on(path: &Path, table: &[(PathBuf, String, String)], far: &crate::bin::fd::Far) -> Option<PathBuf> {
+    use std::path::Component;
+    // Each top's mount in sight (the last there), as the listing looks at it (`split_far`).
+    let silent: Vec<&PathBuf> = (table.iter().enumerate())
+        .filter(|(i, t)| far.silent(&(t.0.clone(), t.2.clone())) && !table[i + 1..].iter().any(|l| l.0 == t.0))
+        .map(|(_, t)| &t.0)
+        .collect();
+    if silent.is_empty() {
+        return None;
+    }
+    let parts = |p: &Path| p.components().rev().map(|c| c.as_os_str().to_owned()).collect::<Vec<_>>();
+    let mut left = parts(&std::path::absolute(path).ok()?);
+    let (mut at, mut links) = (PathBuf::from("/"), 0);
+    while let Some(part) = left.pop() {
+        match Path::new(&part).components().next() {
+            Some(Component::ParentDir) => {
+                at.pop();
+                continue;
+            }
+            Some(Component::Normal(_)) => {}
+            Some(Component::RootDir) => {
+                at = PathBuf::from("/");
+                continue;
+            }
+            _ => continue,
+        }
+        at.push(&part);
+        if let Some(top) = silent.iter().find(|t| at.starts_with(t)) {
+            return Some(top.to_path_buf());
+        }
+        // `path` itself is not followed: a link goes in the bin as a link.
+        if !left.is_empty()
+            && let Ok(to) = fs::read_link(&at)
+        {
+            links += 1;
+            // A ring of links, which the system refuses too.
+            if links > 40 {
+                return None;
+            }
+            at.pop();
+            left.extend(parts(&to));
+        }
+    }
+    None
 }
 
 /// A folder on the way from a disk's top to an item that its disk's bin refuses as open to
@@ -2792,6 +2901,10 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
         // Each folder holding items: whether its way has an open folder.
         let mut seen: std::collections::HashMap<(PathBuf, u64), bool> = std::collections::HashMap::new();
         for p in paths {
+            // On a silent disk: refused for that, and not asked.
+            if silent_disk(p).is_some() {
+                continue;
+            }
             let Some(path) = real_place(p).filter(|p| fs::symlink_metadata(p).is_ok() && bin_takes(p, false)) else { continue };
             // By its folder and its own device: a mount point among the files has a bin of its own.
             let Some(dir) = path.parent().map(Path::to_path_buf).zip(fs::symlink_metadata(&path).ok().map(|m| m.dev())) else { continue };
@@ -2806,35 +2919,19 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
                 let top = crate::bin::fd::Bin::at(bin.clone()).top.filter(|_| Some(&bin) != home.as_ref())?;
                 let rest = dir.0.strip_prefix(&top).ok()?;
                 let mut found = vec![];
-                let (mut parent, mut entered, mut folder) = (None, None, top.clone());
-                for part in std::iter::once(None).chain(rest.components().map(Some)) {
-                    if let Some(part) = part {
-                        folder.push(part);
-                    }
-                    let Ok(m) = fs::symlink_metadata(&folder) else { break };
-                    if !m.is_dir() {
-                        break;
-                    }
-                    // Off Linux the put's walk (and the fix's) reads each folder: one this user
-                    // may not read refuses it whatever is closed, so nothing is offered.
-                    #[cfg(not(target_os = "linux"))]
-                    if !std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str()))
-                        // SAFETY: a valid C string.
-                        .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::R_OK) } == 0)
-                    {
-                        return None;
-                    }
-                    let mut mode = m.mode();
-                    if let Some(closable) = closable(m.uid(), m.gid(), mode, uid, parent, entered, || acl(&folder)) {
+                // A folder that cannot be reached (off Linux one this user may not read) refuses
+                // the put whatever is closed, so nothing is offered.
+                let mut way = Way::top(&top).ok()?;
+                let mut parts = rest.components();
+                loop {
+                    if let Some(closable) = closable(way.meta.uid(), way.meta.gid(), way.mode, uid, way.parent, way.entered, || acl_fd(way.fd())) {
                         if closable {
-                            mode &= !0o022;
+                            way.mode &= !0o022;
                         }
-                        found.push(OpenFolder { folder: folder.clone(), owner: m.uid(), gid: m.gid(), closable, top: top.clone(), dev: m.dev(), ino: m.ino() });
+                        found.push(OpenFolder { folder: way.folder.clone(), owner: way.meta.uid(), gid: way.meta.gid(), closable, top: top.clone(), dev: way.meta.dev(), ino: way.meta.ino() });
                     }
-                    if m.uid() != 0 && m.uid() != uid {
-                        entered = Some(m.uid());
-                    }
-                    parent = Some(mode);
+                    let Some(part) = parts.next() else { break };
+                    way = way.into_folder(part.as_os_str()).ok()?;
                 }
                 Some(found)
             })()
@@ -2940,50 +3037,26 @@ fn close_all(open: &[OpenFolder]) -> io::Result<()> {
 /// held, and its mode before.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn close_held(o: &OpenFolder) -> io::Result<(fs::File, fs::Permissions)> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let refused = || io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.put_open_folder", "folder" => o.folder.display()));
     let rest = o.folder.strip_prefix(&o.top).map_err(|_| refused())?;
-    let c = |s: &std::ffi::OsStr| std::ffi::CString::new(s.as_bytes()).map_err(|_| refused());
-    // On Linux every folder is held with `O_PATH`, as the put's walk holds them, so one of the
-    // user's own that they may not read (`0333`) is closed too; elsewhere each is read.
-    #[cfg(target_os = "linux")]
-    let search = libc::O_PATH;
-    #[cfg(not(target_os = "linux"))]
-    let search = libc::O_RDONLY;
-    let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    let parts: Vec<_> = rest.components().map(|p| p.as_os_str().to_owned()).collect();
-    let open_at = |at: libc::c_int, name: &std::ffi::CStr| -> io::Result<fs::File> {
-        // SAFETY: a held folder (or the working folder) and a valid C string.
-        let fd = unsafe { libc::openat(at, name.as_ptr(), flags | search) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: a descriptor just opened, owned here alone.
-        Ok(fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
-    };
     // The folder that failed, named.
     let named = |at: &Path, e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", at.display()));
-    let mut at = o.top.clone();
-    let mut held = open_at(libc::AT_FDCWD, &c(o.top.as_os_str())?).map_err(|e| named(&at, e))?;
-    let dev = held.metadata()?.dev();
-    for part in &parts {
-        at.push(part);
-        let next = open_at(held.as_raw_fd(), &c(part)?).map_err(|e| named(&at, e))?;
-        if next.metadata()?.dev() != dev {
-            return Err(refused());
-        }
-        held = next;
+    let not_there = |n: NoWay| match n.why {
+        Why::OtherDisk => refused(),
+        _ => named(&n.folder, n.error),
+    };
+    let mut way = Way::top(&o.top).map_err(not_there)?;
+    for part in rest.components() {
+        way = way.into_folder(part.as_os_str()).map_err(not_there)?;
     }
-    let m = held.metadata()?;
     // SAFETY: getuid cannot fail.
-    if !m.is_dir() || (m.dev(), m.ino()) != (o.dev, o.ino) || m.uid() != unsafe { libc::getuid() } {
+    if (way.meta.dev(), way.meta.ino()) != (o.dev, o.ino) || way.meta.uid() != unsafe { libc::getuid() } {
         return Err(refused());
     }
-    let mode = m.mode() & 0o7777;
-    set_held(&held, fs::Permissions::from_mode(mode & !0o022)).map_err(|e| named(&at, e))?;
-    Ok((held, fs::Permissions::from_mode(mode)))
+    let mode = way.meta.mode() & 0o7777;
+    set_held(&way.held, fs::Permissions::from_mode(mode & !0o022)).map_err(|e| named(&way.folder, e))?;
+    Ok((way.held, fs::Permissions::from_mode(mode)))
 }
 
 /// The mode of the folder `held` set, through its handle.
@@ -3116,6 +3189,129 @@ pub(crate) fn passable(owner: u32, gid: u32, mode: u32, uid: u32, parent: Option
         return only_ours(owner, gid, mode, uid, acl);
     }
     uid == 0 && mode & 0o022 == 0 && parent.is_some_and(|p| p & 0o022 == 0) && entered.is_none_or(|u| u == owner) && !(acl_counts(mode) && acl())
+}
+
+/// A folder on the way from a disk's top to an item, held open: the one walk over them, which
+/// the restore's and the put's check (`bin::fd::place`, `way_back`), what F8 says of open
+/// folders (`open_on_way`) and its fix (`close_held`) all take. Each folder is opened in the one
+/// held before it, never through a link and never onto another disk, so another user who swaps
+/// one meanwhile leads the walk nowhere. What a folder's owner and mode allow is the caller's to
+/// ask (`passes`).
+#[cfg(unix)]
+pub(crate) struct Way {
+    pub(crate) held: fs::File,
+    /// Its path, for the texts.
+    pub(crate) folder: PathBuf,
+    /// As it was when opened.
+    pub(crate) meta: fs::Metadata,
+    /// Its mode, for `passes` and the folder after it: `open_on_way` lowers it to what the fix
+    /// will leave.
+    pub(crate) mode: u32,
+    /// The mode of the folder before it; `None` at the disk's top.
+    pub(crate) parent: Option<u32>,
+    /// The user whose folder the walk went into before it, neither this user nor root: root's
+    /// walk then passes only theirs or root's (`passable`).
+    pub(crate) entered: Option<u32>,
+}
+
+/// Why the walk could not go into `folder`.
+#[cfg(unix)]
+pub(crate) struct NoWay {
+    pub(crate) why: Why,
+    pub(crate) folder: PathBuf,
+    pub(crate) error: io::Error,
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Why {
+    /// A link at its name, or a name that is none of a folder in the one held (`..`, a NUL).
+    Link,
+    /// Something else there that is no folder.
+    File,
+    /// A folder of another disk than the top's.
+    OtherDisk,
+    /// Any other error (none there, no permission, too many files open).
+    Error,
+}
+
+#[cfg(unix)]
+impl Way {
+    /// The top of a disk.
+    pub(crate) fn top(top: &Path) -> Result<Way, NoWay> {
+        Way::open(libc::AT_FDCWD, top.as_os_str(), top.to_path_buf(), None)
+    }
+
+    /// The folder `part` in this one.
+    pub(crate) fn into_folder(&self, part: &std::ffi::OsStr) -> Result<Way, NoWay> {
+        Way::open(self.fd(), part, self.folder.join(part), Some(self))
+    }
+
+    pub(crate) fn fd(&self) -> libc::c_int {
+        std::os::fd::AsRawFd::as_raw_fd(&self.held)
+    }
+
+    /// Whether only `uid` and root can change it (`passable`).
+    pub(crate) fn passes(&self, uid: u32) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        passable(self.meta.uid(), self.meta.gid(), self.mode, uid, self.parent, self.entered, || acl_fd(self.fd()))
+    }
+
+    fn open(at: libc::c_int, name: &std::ffi::OsStr, folder: PathBuf, before: Option<&Way>) -> Result<Way, NoWay> {
+        use std::os::fd::FromRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::MetadataExt;
+        let no = |why, error| Err(NoWay { why, folder: folder.clone(), error });
+        let c = match std::ffi::CString::new(name.as_bytes()) {
+            Ok(c) => c,
+            Err(e) => return no(Why::Link, e.into()),
+        };
+        // One name in the folder held: `..` or `a/b` would lead out of it, or through a link.
+        if before.is_some() && (matches!(name.as_bytes(), b"" | b"." | b"..") || name.as_bytes().contains(&b'/')) {
+            return no(Why::Link, io::ErrorKind::InvalidInput.into());
+        }
+        // Searched, not read: a folder the user may pass but not list (`-wx`) is on the way as
+        // with a path. Elsewhere read, which such a folder refuses.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let search = libc::O_PATH;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let search = libc::O_RDONLY;
+        // SAFETY: a held folder (or the working folder) and a valid C string.
+        let fd = unsafe { libc::openat(at, c.as_ptr(), search | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+        if fd < 0 {
+            let e = io::Error::last_os_error();
+            // A link or no folder at the name: each system says so its own way.
+            #[cfg(target_os = "netbsd")]
+            let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK, libc::EFTYPE];
+            #[cfg(not(target_os = "netbsd"))]
+            let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK];
+            if !e.raw_os_error().is_some_and(|c| link.contains(&c)) {
+                return no(Why::Error, e);
+            }
+            // SAFETY: zeroed is a valid `stat`, filled by fstatat.
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: a held folder (or the working folder) and a valid C string.
+            let file = unsafe { libc::fstatat(at, c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0
+                && st.st_mode & libc::S_IFMT != libc::S_IFLNK;
+            return no(if file { Why::File } else { Why::Link }, e);
+        }
+        // SAFETY: a descriptor just opened, owned here alone.
+        let held = fs::File::from(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) });
+        let meta = match held.metadata() {
+            Ok(m) => m,
+            Err(e) => return no(Why::Error, e),
+        };
+        if !meta.is_dir() {
+            return no(Why::File, io::ErrorKind::NotADirectory.into());
+        }
+        if before.is_some_and(|b| b.meta.dev() != meta.dev()) {
+            return no(Why::OtherDisk, io::ErrorKind::CrossesDevices.into());
+        }
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let entered = before.and_then(|b| Some(b.meta.uid()).filter(|&o| o != 0 && o != uid).or(b.entered));
+        Ok(Way { held, folder, mode: meta.mode(), parent: before.map(|b| b.mode), entered, meta })
+    }
 }
 
 #[cfg(all(unix, test))]
@@ -3448,10 +3644,15 @@ pub fn delete_plan(paths: &[PathBuf], forever: bool, inside_archive: bool) -> De
     // is refused by the put alone and the rest still go to the bin (#978). Coxswain's own trash
     // takes all or none.
     let own = cfg!(any(target_os = "android", target_os = "illumos", target_os = "solaris"));
-    let takes = forever
-        || inside_archive
-        || crate::machine::mounts_once(|| if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) });
-    plan_delete(forever, inside_archive, takes, crate::termux::active())
+    crate::machine::mounts_once(|| {
+        // In an archive on a disk that does not answer: as any file there, a put that is refused
+        // and says why (`trash_when`, also when the disk answers by then), never a change of the
+        // archive, which would hang.
+        // All of them are in the one archive: the first tells.
+        let inside_archive = inside_archive && (forever || !paths.first().is_some_and(|p| silent_disk(p).is_some()));
+        let takes = forever || inside_archive || if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) };
+        plan_delete(forever, inside_archive, takes, crate::termux::active())
+    })
 }
 
 fn plan_delete(forever: bool, inside: bool, takes: bool, termux: bool) -> DeletePlan {
@@ -5152,7 +5353,7 @@ mod tests {
     }
 
     /// A put never goes into the bin of a far disk a listing finds silent, which that listing
-    /// leaves out: the home bin instead. Answering, it goes into the disk's own bin (#1949).
+    /// leaves out. Answering, it goes into the disk's own bin (#1949).
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_put_keeps_out_of_a_silent_disks_bin() {
@@ -5183,6 +5384,202 @@ mod tests {
         super::OFF_HOME.set(false);
         assert_eq!(into, Some(top.join(format!(".Trash-{uid}"))));
         assert_eq!(kept_out, None);
+    }
+
+    /// The silent disk a path is on is told from the mount table and the links on this machine
+    /// alone: here it is a mount point that is not there, so asking it would find nothing.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    #[test]
+    fn a_silent_disk_is_told_without_asking_it() {
+        use std::os::unix::fs::symlink;
+        let d = super::Scratch::named("silent-links");
+        let d = std::fs::canonicalize(&*d).unwrap();
+        let gone = d.join("gone");
+        std::fs::create_dir(d.join("sub")).unwrap();
+        symlink(&gone, d.join("whole")).unwrap();
+        symlink("../whole/deep", d.join("sub/relative")).unwrap();
+        symlink("ring", d.join("ring")).unwrap();
+        let row = |p: &Path, id: &str| (p.to_path_buf(), "nfs".to_string(), id.to_string());
+        let far = crate::bin::fd::Far::hung(&[&gone]);
+        let table = [row(Path::new("/"), "1"), row(&gone, "")];
+        for on in ["gone/a.txt", "gone", "whole/a.txt", "sub/relative/a.txt", "sub/../whole/x/a.txt"] {
+            assert_eq!(super::silent_on(&d.join(on), &table, far), Some(gone.clone()), "{on}");
+        }
+        // A home bin that is a link to it.
+        assert!(super::in_home_bin(&d.join("whole")).iter().all(|p| super::silent_on(p, &table, far).is_some()));
+        // A link to it as the item is a link on this disk; a name that only begins like it.
+        for off in ["a.txt", "whole", "goner/a.txt", "ring/a.txt"] {
+            assert_eq!(super::silent_on(&d.join(off), &table, far), None, "{off}");
+        }
+        // Another share mounted there since, which has not been silent.
+        let table = [row(&gone, ""), row(&gone, "2")];
+        assert_eq!(super::silent_on(&gone.join("a.txt"), &table, far), None);
+        // This machine's disk mounted later over the share's parent: a put there is as any other.
+        let (item, home) = (d.join("gone/a.txt"), d.join("data"));
+        std::fs::create_dir(&gone).unwrap();
+        std::fs::write(&item, "a").unwrap();
+        #[cfg(not(any(target_os = "illumos", target_os = "solaris")))]
+        {
+            crate::dirs::DATA.set(Some(home.clone()));
+            crate::bin::fd::FAR_LOOKS.set(Some(far));
+            crate::machine::TABLE.set(Some(vec![gone.clone()]));
+            let in_sight = super::silent_disk(&item);
+            crate::machine::TABLE.set(Some(vec![gone.clone(), d.clone()]));
+            let (hidden, put) = (super::silent_disk(&item), super::trash_named(&item));
+            crate::machine::TABLE.set(None);
+            crate::bin::fd::FAR_LOOKS.set(None);
+            crate::dirs::DATA.set(None);
+            assert_eq!((in_sight, hidden), (Some(gone.clone()), None));
+            put.unwrap();
+            assert!(home.join("Trash/files/a.txt").exists() && !item.exists());
+        }
+        #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+        let _ = (item, home);
+    }
+
+    /// F8 on a file of a disk found silent (#2026): refused at once, that file named with why,
+    /// left where it is and copied nowhere; the others go to the bin, one among them or not, and
+    /// Stop is heard after it. The question offers no delete for good.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn a_put_from_a_silent_disk_is_refused_and_leaves_the_file() {
+        use crate::undo::{Op, run};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let d = super::Scratch::named("put-silent-source");
+        let d = std::fs::canonicalize(&*d).unwrap();
+        let (home, share, gone) = (d.join("data"), d.join("share"), d.join("gone"));
+        std::fs::create_dir(&share).unwrap();
+        for f in ["one.txt", "two.txt", "share/far.txt"] {
+            std::fs::write(d.join(f), f).unwrap();
+        }
+        crate::dirs::DATA.set(Some(home.clone()));
+        crate::machine::TABLE.set(Some(vec![share.clone(), gone.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&share, &gone])));
+        // The last is on a disk that is not there: asked for anything, it would be not found.
+        let items = [d.join("one.txt"), share.join("far.txt"), gone.join("x.txt"), d.join("two.txt")];
+        let plans = [super::delete_plan(&items[1..3], false, false), super::delete_plan(&[share.join("a.zip/x")], false, true)];
+        // The home bin's own disk silent: a file of a healthy disk stays too.
+        crate::machine::TABLE.set(Some(vec![home.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&home])));
+        let no_home = super::trash_named(&items[0]);
+        // The home bin a link to a silent disk.
+        let linked = d.join("linked");
+        std::fs::create_dir(&linked).unwrap();
+        std::os::unix::fs::symlink(&gone, linked.join("Trash")).unwrap();
+        crate::dirs::DATA.set(Some(linked));
+        crate::machine::TABLE.set(Some(vec![gone.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&gone])));
+        let link_home = super::trash_named(&items[0]);
+        // Known before the home bin is asked for its device: else the answer were that bin.
+        let link_bin = super::put_bin(&items[0]);
+        // A pipe, which only a rename puts in a bin, is not offered to be deleted for good either.
+        let pipe = d.join("pipe");
+        let c = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: a NUL-ended path.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+        let (pipe_plan, pipe_put) = (super::delete_plan(std::slice::from_ref(&pipe), false, false), super::trash_named(&pipe));
+        crate::dirs::DATA.set(Some(home.clone()));
+        crate::machine::TABLE.set(Some(vec![share.clone(), gone.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&share, &gone])));
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stopped = run(Op::Trash, &items[1..], Path::new(""), None, &stop, |i| stop.store(i == 0, Ordering::Relaxed));
+        let ran = run(Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
+        let way = super::open_way(&items[1..3]);
+        crate::dirs::DATA.set(None);
+        crate::machine::TABLE.set(None);
+        crate::bin::fd::FAR_LOOKS.set(None);
+        assert!(plans.iter().all(|p| !p.forever && !p.must_confirm));
+        let said = |top: &Path| crate::t!("bin.disk_silent", "path" => top.display());
+        let failed = |r: &crate::undo::Ran| r.failed.iter().map(|(p, e)| (p.clone(), e.to_string())).collect::<Vec<_>>();
+        assert_eq!(no_home.unwrap_err().to_string(), said(&home));
+        assert_eq!(link_home.unwrap_err().to_string(), said(&gone));
+        assert_eq!(link_bin, None);
+        assert!(!pipe_plan.forever);
+        assert_eq!(pipe_put.unwrap_err().to_string(), said(&gone));
+        assert_eq!(failed(&stopped), [(items[1].clone(), said(&share))]);
+        assert!(stopped.stopped.is_some());
+        assert_eq!(failed(&ran), [(items[1].clone(), said(&share)), (items[2].clone(), said(&gone))]);
+        assert_eq!(way, None);
+        assert_eq!(std::fs::read_to_string(&items[1]).unwrap(), "share/far.txt");
+        assert_eq!(std::fs::read_dir(&share).unwrap().count(), 1, "no bin made there");
+        let mut binned: Vec<_> = std::fs::read_dir(home.join("Trash/files")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        binned.sort();
+        assert_eq!(binned, ["one.txt", "two.txt"]);
+    }
+
+    /// F8 in an archive on a silent disk is planned as a put. The disk answers before the put runs:
+    /// nothing is taken out of the archive, which the user was not told (one entry, or several at
+    /// once); told, it is.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn a_put_never_takes_out_of_an_archive_whose_disk_answers_again() {
+        use crate::undo::{Op, run};
+        let d = super::Scratch::named("put-silent-archive");
+        let d = std::fs::canonicalize(&*d).unwrap();
+        let files = ["x.txt", "y.txt", "z.txt"].map(|n| d.join(n));
+        files.iter().for_each(|f| std::fs::write(f, "in").unwrap());
+        let zip = d.join("a.zip");
+        crate::archive::create_locked(&zip, &files, None, false).unwrap();
+        let before = std::fs::read(&zip).unwrap();
+        let inside = ["x.txt", "y.txt"].map(|n| zip.join(n));
+        crate::machine::TABLE.set(Some(vec![d.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&d])));
+        crate::machine::READS.set(0);
+        let plan = super::delete_plan(&inside, false, true);
+        let reads = crate::machine::READS.get();
+        // It answers.
+        crate::bin::fd::FAR_LOOKS.set(None);
+        let told = super::delete_plan(&inside, false, true);
+        let trash = |items: &[PathBuf]| run(Op::Trash, items, Path::new(""), None, &Default::default(), |_| {});
+        let (one, both) = (trash(&inside[..1]), trash(&inside));
+        let after = std::fs::read(&zip).unwrap();
+        let forever = run(Op::Forever, &inside, Path::new(""), None, &Default::default(), |_| {});
+        crate::machine::TABLE.set(None);
+        assert!(!plan.forever && told.forever);
+        assert_eq!(reads, 1, "the mount table read once for them all");
+        for (r, n) in [(&one, 1), (&both, 2)] {
+            assert!(r.failed.iter().all(|(_, e)| e.to_string() == crate::t!("undo.no_trash")), "{:?}", r.failed);
+            assert_eq!((r.failed.len(), r.rec.is_empty()), (n, true));
+        }
+        assert!(before == after, "the archive is as it was");
+        assert!(forever.failed.is_empty(), "{:?}", forever.failed);
+        assert_eq!(crate::archive::list(&zip, usize::MAX).unwrap().0.len(), 1);
+    }
+
+    /// Its disk found silent while the put waits for the bin's lock: refused too, never copied
+    /// into the home bin.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn a_disk_gone_silent_while_a_put_waits_refuses_it() {
+        let d = super::Scratch::named("put-silent-wait");
+        let d = std::fs::canonicalize(&*d).unwrap();
+        let (home, share) = (d.join("data/Trash"), d.join("share"));
+        std::fs::create_dir(&share).unwrap();
+        std::fs::set_permissions(&share, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let item = share.join("far.txt");
+        std::fs::write(&item, "far").unwrap();
+        crate::xdg_trash::make(&home).unwrap();
+        crate::dirs::DATA.set(Some(d.join("data")));
+        crate::machine::TABLE.set(Some(vec![share.clone()]));
+        super::OFF_HOME.set(true);
+        let held = std::cell::RefCell::new(Some(crate::bin::fd::hold(&[crate::bin::fd::Bin::at(home.clone())]).unwrap()));
+        let top = share.clone();
+        crate::stop::LOOK.set(Some(Box::new(move || {
+            // The put waits: now its disk goes silent, and the lock comes free.
+            if held.take().is_some() {
+                crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&top])));
+            }
+        })));
+        let r = super::trash_named(&item);
+        crate::stop::LOOK.set(None);
+        super::OFF_HOME.set(false);
+        crate::dirs::DATA.set(None);
+        crate::machine::TABLE.set(None);
+        let waited = crate::bin::fd::FAR_LOOKS.replace(None).is_some();
+        assert!(waited, "the put waited for the lock");
+        assert_eq!(r.unwrap_err().to_string(), crate::t!("bin.disk_silent", "path" => share.display()));
+        assert_eq!(std::fs::read_to_string(&item).unwrap(), "far");
+        assert_eq!(std::fs::read_dir(home.join("files")).unwrap().count(), 0);
     }
 
     /// F8 refused for a folder on the way that others may write (#1264): a folder of the user's
@@ -5254,6 +5651,39 @@ mod tests {
             crate::t!("bin.open_way_owner", "folder" => open.display(), "owner" => owner)
         };
         assert_eq!((why, fix), (said, None));
+    }
+
+    /// The one walk from a disk's top: each folder held with its owner and mode and the mode of
+    /// the one before it, and what is no folder on the way told apart: a link, a file, nothing.
+    #[cfg(unix)]
+    #[test]
+    fn the_walk_holds_each_folder_and_says_why_it_stops() {
+        use super::{Way, Why};
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("way");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        for (name, mode) in [("a", 0o750), ("a/b", 0o777)] {
+            std::fs::create_dir(top.join(name)).unwrap();
+            std::fs::set_permissions(top.join(name), std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        std::os::unix::fs::symlink("b", top.join("a/link")).unwrap();
+        std::fs::write(top.join("a/file"), "x").unwrap();
+        let ok = |w: Result<Way, super::NoWay>| w.unwrap_or_else(|n| panic!("{:?} {}", n.why, n.error));
+        let at_top = ok(Way::top(&top));
+        assert_eq!((at_top.parent, at_top.entered), (None, None));
+        let a = ok(at_top.into_folder("a".as_ref()));
+        let mut b = ok(a.into_folder("b".as_ref()));
+        assert_eq!((b.folder.clone(), b.meta.ino()), (top.join("a/b"), std::fs::metadata(top.join("a/b")).unwrap().ino()));
+        assert_eq!(b.parent.map(|m| m & 0o777), Some(0o750));
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        assert!(a.passes(uid) && !b.passes(uid));
+        b.mode &= !0o022;
+        assert!(b.passes(uid));
+        for (name, why) in [("link", Why::Link), ("file", Why::File), ("none", Why::Error), ("..", Why::Link), ("../a", Why::Link), ("b\0", Why::Link)] {
+            let no = a.into_folder(name.as_ref()).err().unwrap();
+            assert_eq!((no.why, no.folder), (why, top.join("a").join(name)));
+        }
     }
 
     /// When a later folder cannot be closed (swapped since it was looked at), the ones closed

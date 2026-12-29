@@ -11,7 +11,7 @@
 //!   [`Next::Reply`]), drawn by their programs as the preview drew them before.
 //! - The terminal app gets blocks: the document as lines of styled text (headings, lists,
 //!   tables, code, links: `preview::html`), and a *Source* tab with its text (a Word file's
-//!   bytes). Mermaid and Graphviz show their source.
+//!   bytes). Mermaid and Graphviz show their source. `/` in either is the host's (`find`).
 //!
 //! AsciiDoc has **Build PDF** in both apps (`Action::AdocPdf`). An HTML page has **Run this
 //! page's scripts** in the desktop app where its sealed window holds (`Action::PageScripts`,
@@ -104,6 +104,7 @@ impl Text {
     }
 }
 
+/// Lower case a character at a time, as `matches` takes a line: a final Σ too.
 /// What `fetch` got ready: lines of a block.
 enum Ready {
     Nothing,
@@ -355,7 +356,6 @@ impl Preview for Document {
     }
 
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
-        let Want::Lines(r) = want else { return Err(Error::Failed("nothing to fetch".into())) };
         if revision != 0 {
             return Err(Error::Stale);
         }
@@ -364,7 +364,10 @@ impl Preview for Document {
             (SOURCE, Some(s)) => s.starts.len(),
             _ => return Err(Error::Failed("nothing to fetch".into())),
         } as u64;
-        self.got = Ready::Lines(block, r.start.min(n)..r.end.min(n).min(r.start.saturating_add(super::MAX_LINES)));
+        self.got = match want {
+            Want::Lines(r) => Ready::Lines(block, r.start.min(n)..r.end.min(n).min(r.start.saturating_add(super::MAX_LINES))),
+            _ => return Err(Error::Failed("nothing to fetch".into())),
+        };
         Ok(())
     }
 
@@ -378,7 +381,7 @@ impl Preview for Document {
                     out.line(self.lines[i].iter().map(|r| Span { text: r.text.as_str().into(), role: r.role, link: r.link.as_deref().map(Into::into) }));
                 }
                 (SOURCE, Some(s)) => {
-                    out.line([Span { text: s.line(i).into(), ..Default::default() }]);
+                    out.line([Span { text: s.line(i).into(), role: Role::default(), link: None }]);
                 }
                 _ => {}
             }
@@ -507,6 +510,24 @@ mod tests {
         std::fs::File::create(&docx).unwrap().set_len(MOST_WHOLE + 1).unwrap();
         let mut h = Host::<Session>::open(Files::path(&docx), "docx", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
         assert!(h.view(|a| matches!(a.blocks[0].block, Block::Note { .. })).unwrap());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A search marks what matches, across runs and case aside, and gives the lines with it.
+    #[test]
+    fn a_query_marks_what_matches_and_gives_its_lines() {
+        let d = folder("md-query");
+        let md = d.join("a.md");
+        std::fs::write(&md, "one\n\nA **Ze**bra, İzebra\n\nΟΔΟΣ\n").unwrap();
+        let mut h = Host::<Session>::open(Files::path(&md), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+        assert_eq!(h.event(Event::Query(Some(RENDERED), "ZEBRA"), Instant::now()).unwrap(), Next::View);
+        assert_eq!(h.fetch(RENDERED, 1, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [2]);
+        h.event(Event::Query(Some(SOURCE), "ZEBRA"), Instant::now()).unwrap();
+        assert_eq!(h.fetch(SOURCE, 1, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [2], "İzebra");
+        let got = h.fetch(RENDERED, 1, Want::Lines(2..3), Instant::now(), |a| a.spans.iter().filter(|s| s.role == Role::Hit).map(|s| a.str(&s.text).to_string()).collect::<Vec<_>>()).unwrap();
+        assert_eq!(got, ["Ze", "bra", "zebra"]);
+        h.event(Event::Query(Some(RENDERED), "ΟΔΟΣ"), Instant::now()).unwrap();
+        assert_eq!(h.fetch(RENDERED, 2, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [4]);
         std::fs::remove_dir_all(d).unwrap();
     }
 }
