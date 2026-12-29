@@ -1003,7 +1003,7 @@ impl Vcs for Hg {
                 #[cfg(not(unix))]
                 std::fs::write(&file, &target)?;
             }
-            std::fs::rename(at_out(&rel), to)
+            crate::fs::while_held(crate::fs::SHORT, || std::fs::rename(at_out(&rel), to))
         })();
         let _ = std::fs::remove_dir_all(&staging);
         r?;

@@ -131,7 +131,7 @@ pub(crate) fn export(run: &mut Run, path: &Path, to: To, name: &str) -> Result<(
             std::fs::create_dir_all(run.scratch.join("pages")).map_err(|e| e.to_string())?;
             run.go("kicad-cli", &["pcb", "export", "pdf", "--layers", LAYERS, "--common-layers", OUTLINE, "--mode-multipage", "-o", &dir, &input])?;
             let pdf = files(&run.scratch.join("pages")).into_iter().find(|p| p.extension().is_some_and(|e| e == "pdf")).ok_or_else(|| t!("convert.no_result"))?;
-            return std::fs::rename(pdf, run.scratch.join(name)).map_err(|e| e.to_string());
+            return crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&pdf, run.scratch.join(name))).map_err(|e| e.to_string());
         }
         To::Svg if sch => {
             let dir = run.out("parts");
