@@ -99,8 +99,8 @@ Each is updated by hand (Netron by changing the version and SHA-256 in `build.mj
   for each system and processor, every terminal archive, the FreeBSD and OpenBSD desktop
   archives, the bills of materials and the licence notices), every installer's and archive's
   `.sha256` against the file, and one `SHA256SUMS` naming every file. Any gap fails the run with an error naming
-  what is missing, and the draft is deleted, so no half-made release is ever published or left
-  behind. Two commits with the same version never release it twice: the draft says which run
+  what is missing, and the draft stays unpublished, seen only by those who may write to the
+  repository, until a second try completes it or the next run for that version replaces it. Two commits with the same version never release it twice: the draft says which run
   makes it, and a second run leaves it to that one.
 - **Every channel.** After publishing, crates.io, the Homebrew tap and the FreeBSD port
   are updated (WinGet once a week, with the newest release, by `winget.yml`), each step tried again on a passing fault (an HTTP 5xx or 429, a lost blob), up to

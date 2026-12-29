@@ -17,7 +17,7 @@ These rules hold for every contributor and every Claude session in this reposito
   that bumped it (later pushes test only), it runs CI and every
   system's workflow (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix) as parts of that
   run; when all pass it makes a draft, builds every platform, checks the draft against the full
-  list of files (`packaging/release-assets.sh`; a gap deletes the draft), publishes (creating the
+  list of files (`packaging/release-assets.sh`; a gap stops the run), publishes (creating the
   `vX.Y.Z` tag; a *preflight* job first checks that `CARGO_REGISTRY_TOKEN` and `TAP_TOKEN` are set and
   accepted, the tap's with write access, without writing, in the rehearsal too, or nothing is
   published) and then updates each channel, retrying passing faults; a channel that still
@@ -166,10 +166,14 @@ These rules hold for every contributor and every Claude session in this reposito
   fix what fails without being asked.**
   A failure that is GitHub's or a mirror's (a cancelled job, HTTP 5xx, a hung download) is rerun
   (`gh run rerun <id> --failed`); one of ours is fixed in a PR. A Release run that failed
-  between its draft and publishing (`boms`, a build job, `freebsd-start`, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal `freebsd-port` too) has had
-  its draft deleted, so it is
-  rerun in full (`gh run rerun <id>`, tests and all); with `--failed` it stops at its first
-  upload (`.github/draft-check.sh`), except the rehearsal's `freebsd-port`, which has none to stop at. A workflow-only PR whose checks
+  between its draft and publishing (`boms`, a build job, `freebsd-start`, `macos-sign`, `crates-pack`, `verify`, `publish`)
+  is rerun with `--failed` too: its draft stays, and the files of the jobs that passed are kept
+  for 3 days (later, rerun it in full: `gh run rerun <id>`). The next Release
+  run for that version replaces the draft; that of a version given up is deleted by hand. Once a
+  newer run for the version is started (a fix of ours), never rerun the older one: it would
+  publish the commit without the fix. A
+  rehearsal that failed after its draft (`rehearse` and `freebsd-port` too) is always rerun in
+  full: its draft and branch are deleted. A workflow-only PR whose checks
   are not required (the virtual machines, Termux, Flatpak) merges only after those checks have
   passed on it, not on auto-merge alone.
 - **A green job is not proof that a channel published.** After a release, check each channel
@@ -217,7 +221,9 @@ needs it, and into this list.
 - **Check before pushing:** `cargo test --workspace`, and for GUI changes
   `cd gui && npx svelte-check && npm test && npm run build`. For workflow changes
   `python3 tools/workflow-shell-check.py` (`bash -n` and shellcheck on every `run:` script and
-  every `bash -c '…'` or `bash -c "…"` inside one; the docs job runs it). For preview changes, build the
+  every `bash -c '…'` or `bash -c "…"` inside one) and `python3 -m unittest tools/test_release_scripts.py`
+  (`release.yml`'s own draft, verify, publish and discard scripts against a stand-in `gh`: second
+  attempts, two runs for one version, the signed macOS files); the docs job runs both. For preview changes, build the
   release and run `uv run tools/preview-check.py` (Linux, needs `broadwayd`): it opens a file of
   each kind in the real app, on a display of its own, and fails when one shows nothing.
 - **No clock in a test's proof.** The BSD and illumos VMs are 5-10 times slower than Linux. A
