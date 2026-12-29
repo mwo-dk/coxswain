@@ -249,7 +249,7 @@ finished and left it in …*. That is so:
 
 - on a network share, and on a FAT, exFAT or NTFS disk outside Windows, where the owners shown are not the real ones;
 - on a Mac disk that ignores ownership (*Ignore ownership on this volume* in Finder's Get Info, usual for external disks);
-- on Windows, for every folder: Coxswain does not look there at who else may write to it. Half-copied files are removed as elsewhere;
+- on Windows, when anyone but you, SYSTEM and Administrators may write to it, as in a folder made right under `D:\`, or where Coxswain cannot tell;
 - on ZFS or UFS on FreeBSD, NetBSD and illumos, when the folder copied into hands an ACL down;
 - after a crash of version 3.3.0 or older, which did not note which folder it made.
 

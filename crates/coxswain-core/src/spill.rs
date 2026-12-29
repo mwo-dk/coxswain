@@ -173,7 +173,6 @@ pub(crate) fn staging_in(dir: &Path) {
 /// The passing folder at `path` was made by this run, is `id`, and no one else can put anything
 /// in it (`fs::Passing`): noted before anything is written in it, so the start after a crash
 /// may take away all of it, and only it. Once per folder, after the one it is in (`staging_in`).
-#[cfg(unix)]
 pub(crate) fn made(path: &Path, id: &crate::pinned::Id) {
     let line = serde_json::to_string(&Line { path: path.to_path_buf(), id: Some(*id), made: true }).unwrap_or_default();
     in_journal(|j| {
@@ -186,7 +185,6 @@ pub(crate) fn made(path: &Path, id: &crate::pinned::Id) {
 /// The list brought to the disk within a second, for when the power goes, on a thread of its
 /// own: a copy never waits for it, and many small ones share one. (A run that crashes or is
 /// killed needs none: what was written stays with the system.)
-#[cfg(unix)]
 fn sync_soon(list: &std::fs::File) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static WAITING: AtomicBool = AtomicBool::new(false);
@@ -493,15 +491,7 @@ fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool 
 
 /// The passing folder at `path` removed, when `lines` say which one was made there and it is.
 fn remove_made(path: &Path, lines: &[Line]) -> bool {
-    #[cfg(unix)]
-    return lines.iter().filter(|l| l.made && l.path == path).filter_map(|l| l.id.as_ref()).any(|id| crate::fs::remove_noted(path, id).is_ok());
-    // shortcut: Windows notes none, as a folder there does not say who may put something in it
-    // without its ACL being read; one with something in it stays and is named.
-    #[cfg(not(unix))]
-    {
-        let _ = (path, lines);
-        false
-    }
+    lines.iter().filter(|l| l.made && l.path == path).filter_map(|l| l.id.as_ref()).any(|id| crate::fs::remove_noted(path, id).is_ok())
 }
 
 /// An unfinished copy that was left where it is, as it cannot be shown that all in it is
@@ -991,6 +981,60 @@ mod tests {
         assert!(!lists.join("4251").exists(), "all of it is known");
         mode(&at("opened").join("sub"), 0o700);
         mode(&d.join("aside/sub"), 0o700);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// On Windows a passing folder is noted while only this user, SYSTEM and Administrators may
+    /// write to it, and goes at the start after a crash with all in it; one made where others may
+    /// (`Everyone`, here), and one opened to them since, stay and are named.
+    #[test]
+    #[cfg(windows)]
+    fn on_windows_a_run_s_folder_goes_unless_others_may_write_to_it() {
+        let d = folder("dacl");
+        let (closed, open, lists) = (d.join("closed"), d.join("open"), d.join("staging"));
+        let acl = |p: &Path, args: &[&str]| assert!(std::process::Command::new("icacls").arg(p).args(args).status().unwrap().success(), "{args:?}");
+        for f in [&closed, &open] {
+            std::fs::create_dir(f).unwrap();
+            let me = format!("{}:(OI)(CI)F", std::env::var("USERNAME").unwrap());
+            acl(f, &["/inheritance:r", "/grant:r", &me, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-3-0:(OI)(CI)(IO)F", "*S-1-1-0:(OI)(CI)RX"]);
+        }
+        acl(&open, &["/grant", "*S-1-1-0:(OI)(CI)M"]);
+        let made: Vec<PathBuf> = [closed.join("gone"), closed.join("opened"), open.join("kept")]
+            .iter()
+            .map(|to| {
+                let p = crate::fs::passing_dir(to, true).unwrap().path;
+                std::fs::create_dir(p.join("sub")).unwrap();
+                std::fs::write(p.join("sub/x"), "x").unwrap();
+                p
+            })
+            .collect();
+        let mut read_only = std::fs::metadata(made[0].join("sub/x")).unwrap().permissions();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(made[0].join("sub/x"), read_only).unwrap();
+        let mut text = String::new();
+        {
+            let mut j = JOURNAL.lock().unwrap();
+            let f = &mut j.as_mut().unwrap().file;
+            f.seek(std::io::SeekFrom::Start(0)).unwrap();
+            f.read_to_string(&mut text).unwrap();
+        }
+        let noted: Vec<_> = text.lines().filter_map(|l| read_line(l.as_bytes())).filter(|l| l.made && l.path.starts_with(&d)).map(|l| l.path).collect();
+        assert_eq!(noted, made[..2], "{text}");
+        // The run ends there, and the next start finds its list under another run's name.
+        acl(&made[1], &["/grant", "*S-1-1-0:(OI)(CI)M"]);
+        let lines: String = text.lines().filter(|l| read_line(l.as_bytes()).is_some_and(|l| l.path.starts_with(&d))).map(|l| l.replace(run(), "4253") + "\n").collect();
+        let made: Vec<PathBuf> = made
+            .iter()
+            .map(|p| {
+                let to = p.with_file_name(p.file_name().unwrap().to_string_lossy().replace(run(), "4253"));
+                std::fs::rename(p, &to).unwrap();
+                to
+            })
+            .collect();
+        sweep_lines(&lists, "4253", &lines);
+        assert_eq!(made.iter().map(|p| p.join("sub/x").exists()).collect::<Vec<_>>(), [false, true, true]);
+        assert!(!made[0].exists());
+        assert_eq!(lefts(&lists).into_iter().map(|(_, l)| l.path).collect::<Vec<_>>(), made[1..]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

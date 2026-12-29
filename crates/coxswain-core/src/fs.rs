@@ -6,7 +6,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-#[cfg(unix)]
 use crate::pinned::dir::Dir;
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -1316,8 +1315,16 @@ impl Passing {
             };
             found.map_err(|e| left_behind(e, &path, &crate::pinned::changed()))
         }
-        #[cfg(not(unix))]
-        Ok(Passing { path })
+        // On Windows it is only noted, when it can be told to be this user's alone; else the start
+        // after a crash leaves it and names it.
+        #[cfg(windows)]
+        {
+            let id = Dir::own(&path).and_then(|d| Ok((d.names()?.is_empty() && d.only_mine()).then_some(d.stat()?.id)));
+            if let Ok(Some(id)) = id {
+                crate::spill::made(&path, &id);
+            }
+            Ok(Passing { path })
+        }
     }
 
     /// It has its own name now: on macOS it gets the entries it was made with.
@@ -1422,15 +1429,17 @@ impl Passing {
 
 /// The folder `was`, noted at `path` by a run that ended (`spill::made`), taken away with what is
 /// in it: only while it is that very folder and still this user's alone.
-#[cfg(unix)]
 pub(crate) fn remove_noted(path: &Path, was: &crate::pinned::Id) -> io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let dir = Dir::of(fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(path)?);
+    #[cfg(unix)]
+    let dir = Dir::of(std::os::unix::fs::OpenOptionsExt::custom_flags(fs::OpenOptions::new().read(true), libc::O_NOFOLLOW | libc::O_DIRECTORY).open(path)?);
+    #[cfg(windows)]
+    let (dir, only_mine) = (Dir::own(path)?, Dir::only_mine);
     let now = dir.stat()?.id;
     if !now.same_after_restart(was) || !only_mine(&dir) {
         return Err(crate::pinned::changed());
     }
     take_out(&dir, now.dev)?;
+    drop(dir);
     fs::remove_dir(path)
 }
 
@@ -1501,15 +1510,16 @@ fn lets_none_in(s: &crate::pinned::Stat, f: &fs::File) -> bool {
 
 /// All in the folder `dir`, which is this user's alone (`only_mine`), removed, through handles all
 /// the way. What is on another disk than `dev` (one mounted there) stops it.
-#[cfg(unix)]
 fn take_out(dir: &Dir, dev: u64) -> io::Result<()> {
     use crate::pinned::{Kind, changed};
-    use std::os::unix::fs::PermissionsExt;
     // A folder that has its original's mode already may be read-only; an entry may forbid it too.
-    let f = dir.file()?;
-    let _ = f.set_permissions(fs::Permissions::from_mode(0o700));
-    #[cfg(target_vendor = "apple")]
-    let _ = MacAcl::clear(&f);
+    #[cfg(unix)]
+    {
+        let f = dir.file()?;
+        let _ = f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        #[cfg(target_vendor = "apple")]
+        let _ = MacAcl::clear(&f);
+    }
     for name in dir.names()? {
         let s = dir.stat_at(&name)?;
         if s.id.dev != dev {
