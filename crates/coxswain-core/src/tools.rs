@@ -1049,29 +1049,34 @@ pub fn kill_tree(child: &mut Child) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    end(child, true);
+    #[cfg(unix)]
+    // SAFETY: takes a plain number; not reaped yet, so the pid is still this child's.
+    let leads = unsafe { libc::getpgid(child.id() as libc::pid_t) } == child.id() as libc::pid_t;
+    #[cfg(not(unix))]
+    let leads = false;
+    end(child, leads);
 }
 
-/// `child` ended and reaped, on Unix with its group when `group` and it leads one. Killed again
-/// till it is gone: NetBSD loses a SIGKILL that comes while a program is being started (one in a
-/// hundred sent at once), and a wait would then last as long as the program.
-fn end(child: &mut Child, group: bool) {
+/// `child`, not reaped yet, ended and reaped, with its group when it `leads` one (Unix). Killed
+/// again till it is gone: NetBSD loses a SIGKILL that comes while a program is being started (one
+/// in a hundred sent at once), and a wait would then last as long as the program. There the group
+/// is killed a few times more before `child` is reaped, for what it had just started: after that
+/// its id may be another's.
+// shortcut: on NetBSD what it started is missed when its start takes longer than those 30 ms.
+fn end(child: &mut Child, leads: bool) {
+    let mut again = if leads && cfg!(target_os = "netbsd") { 5 } else { 0 };
     let mut nap = Duration::from_millis(1);
     loop {
         #[cfg(unix)]
-        if group {
-            // Not reaped yet, so the pid is still this child's and its group ours.
-            let pid = child.id() as libc::pid_t;
-            if unsafe { libc::getpgid(pid) } == pid {
-                unsafe { libc::kill(-pid, libc::SIGKILL) };
-            }
+        if leads {
+            // SAFETY: a signal to the group the child leads; its id is taken until it is reaped.
+            unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
         }
-        #[cfg(not(unix))]
-        let _ = group;
         let _ = child.kill();
-        if !matches!(child.try_wait(), Ok(None)) {
+        if again == 0 && !matches!(child.try_wait(), Ok(None)) {
             return;
         }
+        again = again.max(1) - 1;
         std::thread::sleep(nap);
         nap = (nap * 2).min(Duration::from_millis(100));
     }

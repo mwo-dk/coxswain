@@ -274,13 +274,11 @@ impl<'a> Run<'a> {
 
     /// `child`, which has not been reaped, and what it started, ended, and its container.
     fn end(&self, child: &mut Child) {
-        // `kill_tree` asks for the group first, which the BSDs and macOS do not tell of a program
-        // that has ended and is not reaped.
+        // Its group was made for it at the start. `kill_tree` would ask, which the BSDs and macOS do
+        // not answer for a program that has ended and is not reaped.
         #[cfg(unix)]
-        // SAFETY: a signal to the group made for it at the start; its id is taken until it is reaped.
-        unsafe {
-            libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL)
-        };
+        super::end(child, true);
+        #[cfg(not(unix))]
         super::kill_tree(child);
         self.stop_container();
     }
