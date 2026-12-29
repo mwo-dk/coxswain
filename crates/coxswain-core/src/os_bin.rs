@@ -113,13 +113,20 @@ fn finder_text(path: &Path) -> io::Result<&str> {
 #[cfg(unix)]
 pub(crate) const LIST: usize = 200;
 
+/// Whether Finder did not answer in time (AppleScript's `errAETimeout`): it may still be at what it
+/// was asked, or wait for an answer itself, so nothing more is asked of it.
+#[cfg(unix)]
+pub(crate) fn timed_out(e: &io::Error) -> bool {
+    e.to_string().trim_end().ends_with("(-1712)")
+}
+
 /// `paths` put in the bin by one call (`list`, given their places), each with its own result. An
 /// item the call left where it was, as Finder refused it or another of the list, is put alone
 /// (`one`, given its path as asked), which says why when it is the one refused; so is one that
 /// cannot be in a list. What has gone from its place is in the bin and never put again. Another
 /// file at its name is never put: after a call that failed nothing tells whether the item went, so
-/// it is said to have changed. Nor is any put alone after a call that timed out, which Finder may
-/// still be working through. Stop ends the puts one by one; those not tried say so.
+/// it is said to have changed. Nor is any put alone after a call that timed out (`timed_out`), the
+/// list's or one item's, which Finder may still be working through: each says so. Stop ends the puts one by one; those not tried say so.
 #[cfg(unix)]
 pub(crate) fn put_many(paths: &[PathBuf], list: impl FnOnce(&[PathBuf]) -> io::Result<()>, mut one: impl FnMut(&Path) -> io::Result<()>) -> Vec<io::Result<()>> {
     use std::os::unix::fs::MetadataExt;
@@ -136,8 +143,8 @@ pub(crate) fn put_many(paths: &[PathBuf], list: impl FnOnce(&[PathBuf]) -> io::R
     let places: Vec<PathBuf> = was.iter().flatten().map(|(at, _)| at.clone()).collect();
     // One alone is put as ever, below.
     let all = (places.len() > 1).then(|| list(&places));
-    let late = match &all {
-        Some(Err(e)) if e.to_string().trim_end().ends_with("(-1712)") => Some(e.to_string()),
+    let mut late = match &all {
+        Some(Err(e)) if timed_out(e) => Some(e.to_string()),
         _ => None,
     };
     let all = matches!(all, Some(Ok(())));
@@ -155,12 +162,12 @@ pub(crate) fn put_many(paths: &[PathBuf], list: impl FnOnce(&[PathBuf]) -> io::R
                     Err(e) if e.kind() == io::ErrorKind::NotFound && at.parent().and_then(|d| id(d).ok()).is_some_and(|d| d.0 == which.0) => return Ok(()),
                     Err(e) => return Err(e),
                 }
-                if let Some(late) = &late {
-                    return Err(io::Error::other(late.clone()));
-                }
+            }
+            if let Some(late) = &late {
+                return Err(io::Error::other(late.clone()));
             }
             crate::stop::check()?;
-            one(p)
+            one(p).inspect_err(|e| late = timed_out(e).then(|| e.to_string()))
         })
         .collect()
 }
@@ -714,6 +721,14 @@ mod tests {
         fill();
         let r = put_many(&paths, |l| take(&l[0]).and(Err(io::Error::other("Finder got an error: AppleEvent timed out. (-1712)"))), one);
         assert!(r[0].is_ok() && r[1..].iter().all(Result::is_err) && alone.take().is_empty());
+        // One put alone timed out: those after it are not tried, and say so.
+        fill();
+        let r = put_many(&paths, |_| Err(io::Error::other("no")), |p| {
+            alone.borrow_mut().push(p.file_name().unwrap().to_string_lossy().into_owned());
+            if p.ends_with("b") { Err(io::Error::other("AppleEvent timed out. (-1712)")) } else { take(p) }
+        });
+        assert_eq!(alone.take(), ["a", "b"]);
+        assert!(r[0].is_ok() && r[1..].iter().all(|r| timed_out(r.as_ref().unwrap_err())) && paths[1..].iter().all(|p| p.exists()));
         // The folder gone with the items (a disk taken out): not in the bin.
         let sub = d.join("disk");
         std::fs::create_dir(&sub).unwrap();

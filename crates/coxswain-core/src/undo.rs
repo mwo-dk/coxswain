@@ -1339,11 +1339,18 @@ fn one_by_one(
 
 /// `items` put in the bin a list at a time (`put`, which gives a result for each), `at` before
 /// each list: what failed, and the line for one that was stopped. Stop ends it between the lists,
-/// and inside one where `put` looks at it.
+/// and inside one where `put` looks at it. A list that Finder did not answer in time ends it too: the
+/// items of the lists after it are not sent, and each is said to have failed for that.
 #[cfg(any(target_os = "macos", all(unix, test)))]
 fn put_lists(items: &[PathBuf], mut at: impl FnMut(usize), mut put: impl FnMut(&[PathBuf]) -> Vec<io::Result<()>>) -> (Vec<(PathBuf, io::Error)>, Option<String>) {
     let (mut failed, mut done, mut tried) = (vec![], 0, 0);
+    let mut late = None;
     for list in items.chunks(crate::os_bin::LIST) {
+        if let Some(late) = &late {
+            tried += list.len();
+            failed.extend(list.iter().map(|p| (p.clone(), io::Error::other(String::clone(late)))));
+            continue;
+        }
         if crate::stop::asked() {
             break;
         }
@@ -1354,7 +1361,12 @@ fn put_lists(items: &[PathBuf], mut at: impl FnMut(usize), mut put: impl FnMut(&
                 Ok(()) => done += 1,
                 // Not tried.
                 Err(e) if crate::stop::is(&e) => tried -= 1,
-                Err(e) => failed.push((p.clone(), e)),
+                Err(e) => {
+                    if crate::os_bin::timed_out(&e) {
+                        late = Some(e.to_string());
+                    }
+                    failed.push((p.clone(), e));
+                }
             }
         }
     }
@@ -2035,6 +2047,16 @@ mod tests {
         assert_eq!(starts, [0, n, 2 * n]);
         assert_eq!(failed.iter().map(|(p, _)| p.to_str().unwrap()).collect::<Vec<_>>(), ["5", "401"]);
         assert_eq!(stopped, None);
+        // Finder did not answer the second list in time: the third is not sent, and all that is
+        // not in the bin is named with why.
+        let mut lists = 0;
+        let (failed, stopped) = put_lists(&items, |_| {}, |l| {
+            lists += 1;
+            l.iter().map(|_| if lists == 2 { Err(io::Error::other("Finder got an error: AppleEvent timed out. (-1712)")) } else { Ok(()) }).collect()
+        });
+        assert_eq!((lists, stopped), (2, None));
+        assert_eq!(failed.iter().map(|(p, _)| p).collect::<Vec<_>>(), items[n..].iter().collect::<Vec<_>>());
+        assert!(failed.iter().all(|(_, e)| crate::os_bin::timed_out(e)));
         for inside in [false, true] {
             let stop = Arc::new(AtomicBool::new(false));
             let mut lists = 0;
