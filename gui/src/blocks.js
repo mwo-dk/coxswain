@@ -21,6 +21,32 @@ export function chunksFor(first, last, count, asked) {
   return out;
 }
 
+/** How many screens of rows either side of those drawn a block keeps; chunks further away are
+ *  dropped and fetched again when scrolled back to, so a multi-GB log scrolled through holds a
+ *  few screens, as the terminal app's one window a block does (#1823). */
+export const SCREENS_KEPT = 3;
+
+/** Whether rows `a..z` are near rows `first..last`: within `SCREENS_KEPT` screens, and never
+ *  less than two chunks, so the screen `chunksFor` fetches around the rows is always kept. */
+export function nearRows(a, z, first, last) {
+  const margin = Math.max(2 * CHUNK, (last - first) * SCREENS_KEPT);
+  return z > first - margin && a < last + margin;
+}
+
+/** Drops the chunks of store `s` (`asked` by their start, `items` and `numbers` by row) that are
+ *  not near rows `first..last`, and that they were asked, so they come again when needed. The
+ *  chunk of row `keep` (the cursor's, which Enter reads) stays wherever it is. */
+export function keepNearRows(s, first, last, keep = -1) {
+  for (const [a, z] of [...s.asked]) {
+    if (typeof a !== "number" || nearRows(a, z, first, last) || (a <= keep && keep < z)) continue;
+    s.asked.delete(a);
+    for (let i = a; i < z; i++) {
+      s.items.delete(i);
+      s.numbers?.delete(i);
+    }
+  }
+}
+
 /** A text block that wraps (a game's move text) is drawn whole, its lines wrapped, up to this
  *  many lines; a longer one is drawn as rows like any text, each row cut at the edge. */
 export const WRAP_MOST = 2000;
