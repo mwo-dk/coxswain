@@ -219,7 +219,9 @@ Restore, delete for good and Empty act on the bins their question counted, so Em
 deletes from a share that came back after you were asked, and an undo puts back only out of
 the bins it could lock when it began; an item in a share's bin that did not answer then
 stays in the bin, the undo says the disk did not answer, and **Ctrl+Z** tries it again later
-(for a sync whose folder set aside is in that bin, the whole undo waits).
+(for a sync whose folder set aside is in that bin, the whole undo waits). An undo may wait up to 20
+seconds for a slow share; **Esc** (desktop app: *Stop*) ends the wait, nothing is put back, and
+**Ctrl+Z** tries again.
 
 An NFS share answers some looks from its cache for a while after its server goes. The look
 reads one note in each of its bins, which NFS asks the server for, so a share that is gone is
@@ -235,6 +237,10 @@ bin* all follow it. The folder must be yours, no other user may be able to chang
 the way to it or a link between them, and it may not lie in another disk's own bin (`.Trash-1000`).
 Through a link that does not pass, nothing is listed or emptied, and **F8** moves nothing there: it
 names the link and says so ([Delete](delete.md#why-does-f8-say-that-the-bin-does-not-follow-a-link)).
+A notice says the same once when the bin is looked at (terminal app: the status line; desktop app:
+*Settings → What's new*), so files deleted before through a link that is not followed are not lost
+without a word: they are where the link leads, and listed again when the link is put right.
+**Ctrl+Z** of such a delete says the same and stays in the history until then.
 
 `files` alone is never followed: *Empty the bin* could reach through it to a file you saved in the
 folder it leads to. For the same reason *Empty the bin*, when the whole bin is a link, deletes only

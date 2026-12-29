@@ -2739,6 +2739,17 @@ pub(crate) fn silent_home() -> Option<PathBuf> {
     None
 }
 
+/// The one of these disks' `tops` that the home bin is on, told without asking it.
+pub(crate) fn home_on(tops: &[&PathBuf]) -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return in_home_bin(&crate::xdg_trash::dir()?).iter().find_map(|p| on_one_of(p, tops));
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    {
+        let _ = tops;
+        None
+    }
+}
+
 /// Refused, naming the link, when the home bin leads where no list and no undo looks
 /// (`fd::leads_away`), before anything is made or moved there.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
@@ -2796,17 +2807,23 @@ pub fn silent_disk(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it. The links on the
-/// way are followed one at a time from `/`, each only once the part before it is known to be on no
-/// silent disk: resolving `path` whole would ask the disk a link leads to.
+/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 fn silent_on(path: &Path, table: &[(PathBuf, String, String)], far: &crate::bin::fd::Far) -> Option<PathBuf> {
-    use std::path::Component;
     // Each top's mount in sight (the last there), as the listing looks at it (`split_far`).
     let silent: Vec<&PathBuf> = (table.iter().enumerate())
         .filter(|(i, t)| far.silent(&(t.0.clone(), t.2.clone())) && !table[i + 1..].iter().any(|l| l.0 == t.0))
         .map(|(_, t)| &t.0)
         .collect();
+    on_one_of(path, &silent)
+}
+
+/// The one of the disks' tops `silent` that `path` is on. The links on the way are followed one at a
+/// time from `/`, each only once the part before it is known to be on no silent disk: resolving
+/// `path` whole would ask the disk a link leads to.
+#[cfg(unix)]
+pub(crate) fn on_one_of(path: &Path, silent: &[&PathBuf]) -> Option<PathBuf> {
+    use std::path::Component;
     if silent.is_empty() {
         return None;
     }
