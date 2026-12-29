@@ -2648,7 +2648,8 @@ mod tests {
                 send(&mut out, &Reply::Piece { text: "is Kestrel.".into() }).unwrap();
                 send(&mut out, &Reply::Answered { error: None }).unwrap();
             }
-            out.shutdown();
+            // Closed by going out of scope, as the system closes an ended process's handles.
+            // Not `shutdown`: on Windows it takes back what the app has not read yet.
         });
         request
     }
@@ -3752,6 +3753,37 @@ mod tests {
         assert_eq!(c.vectors_kept(), None);
         assert!(asks(None).again);
         drop(c);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// What one end sent before it closed is all there for the other to read afterwards, so an
+    /// answer's end survives a helper that leaves right after sending it. Closing alone does
+    /// that on Windows; `shutdown` there discards what is unread, so no line that was answered
+    /// may end with it.
+    #[test]
+    fn what_was_sent_before_the_end_closed_is_still_read() {
+        let d = tree("closed");
+        let answer = |out: &mut Stream| {
+            send(out, &Reply::Piece { text: "Kestrel. ".repeat(100) }).unwrap();
+            send(out, &Reply::Answered { error: None }).unwrap();
+        };
+        let read = |from: Stream| {
+            let lines: Vec<String> = BufReader::new(from).lines().map(Result::unwrap).collect();
+            lines.iter().map(|l| serde_json::from_str(l).unwrap()).collect::<Vec<Reply>>()
+        };
+        let (app, helper) = pair(&d.join("cache"));
+        // Both copies a connection's thread holds; nothing is read before they are gone.
+        let mut out = helper.try_clone().unwrap();
+        answer(&mut out);
+        drop((out, helper));
+        assert!(matches!(&read(app)[..], [Reply::Piece { text }, Reply::Answered { error: None }] if text.len() == 900));
+        #[cfg(windows)]
+        {
+            let (app, mut helper) = pair(&d.join("cache"));
+            answer(&mut helper);
+            helper.shutdown();
+            assert!(read(app).is_empty(), "DisconnectNamedPipe discards what is unread");
+        }
         let _ = std::fs::remove_dir_all(d);
     }
 
