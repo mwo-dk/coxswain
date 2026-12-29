@@ -39,7 +39,16 @@ mod fake {
     pub fn preference_dir() -> Option<PathBuf> {
         under(".config")
     }
+    #[cfg(test)]
+    thread_local! {
+        /// A test's own data folder, on its thread.
+        pub(crate) static DATA: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    }
     pub fn data_dir() -> Option<PathBuf> {
+        #[cfg(test)]
+        if let Some(d) = DATA.with_borrow(Clone::clone) {
+            return Some(d);
+        }
         under(".local/share")
     }
     pub fn data_local_dir() -> Option<PathBuf> {

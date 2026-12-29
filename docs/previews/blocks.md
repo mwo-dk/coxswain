@@ -68,7 +68,7 @@ with `--features plugins`.
 | **Enter** | Pick, open the link on the cursor's line, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
 | **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
 | **S** | In a table or tree: sort by the next column; again the other way |
-| **/** | In a table that filters, or a text: filter, type, then **Enter**. A text then goes to the first line that matches |
+| **/** | In a table that filters, or a text: filter, type, then **Enter**. A text then goes to the first line that matches, in every built-in preview: a *Source* tab, a file inside an archive, a game's moves and a BOM's details too |
 | **N** / **Shift+N** | In a table that filters, or a text: the next or the previous row or line that matches |
 | **G** | In text: go to a line. Type its number, then **Enter**: on the line above the key line in the terminal app, in a box above the lines in the desktop app; **Esc** drops it. A number past the last line goes to the last; one past the lines read so far, while the file is still read, says *Not found yet: the file is still being read*, and text that is no number says *Not found* on the status line. In the desktop app a text the preview wraps itself (a game's moves) scrolls to the line |
 | **L** | In text: line numbers on or off. In the terminal app for every text of the preview, in the desktop app for the text with the focus |
@@ -276,6 +276,8 @@ picture is, not its detail. The desktop app shows the picture itself.
 Give the text the focus (**Tab**, or a click in the desktop app), then press **→** to scroll the
 lines sideways, eight columns a press, and **←** to go back; the key line says so while a line
 on screen is cut at the edge. Or press **W** to wrap long lines, and **W** again to unwrap them.
+In the terminal app a wrapped line taller than the part (a long paragraph) is read with **↓** and
+**↑**, a row a press, or **PgDn** and **PgUp**; past its last row they go on to the next line.
 The terminal app wraps a text of any length. In the desktop app the scroll bar under the lines
 and the wheel turned sideways (or with **Shift**) scroll them too; it wraps a text of up to 2,000
 lines and not a log in columns, and **W** says so on the status line otherwise.

@@ -117,6 +117,20 @@ leading to `/mnt/big`) counts as that disk: **F8** there moves the file into tha
 at once when it has one, as if you had gone to `/mnt/big`. A link you delete is itself moved,
 as a link, never what it points at.
 
+#### Why does F8 say that the disk did not answer?
+
+The file is on a disk that answers from another machine (NFS, SMB, or a FUSE disk such as sshfs
+or rclone) whose server did not answer when Coxswain last looked for its bin
+([The bin](bin.md#why-is-a-network-shares-bin-not-listed)). Moving the file would wait for that
+server, also into the bin in your home folder, so on FreeBSD, the other BSDs, illumos and Linux
+**F8** does not start: the failure dialog names the file and the disk, *The disk … did not answer
+in time (a network share whose server is gone?): left as it was. Try again once the disk
+answers.*, and nothing is moved, copied or deleted. Files on other disks marked with it go to the
+bin. The same when your home folder is on such a disk, as its bin is there. (In the Flatpak and in
+Termux Coxswain does not look at other disks' bins, so **F8** there waits.) Press **F8** again once the server is back. A server that goes after that look, or while a
+file is being moved, is not known yet: that move waits for it, and **Esc** or *Stop* takes effect
+when the disk answers or gives an error.
+
 #### Why did F8 on a shared disk put my files in the home bin?
 
 On FreeBSD, the other BSDs and Linux, **F8** uses a disk's own bin only when no other user of
@@ -209,7 +223,10 @@ backups or recovery tools can help.
 
 The trash holds files that are on disk. A file inside a zip is only an entry in the zip, so
 taking it out means writing the zip anew without it. Coxswain asks first, and says so in the
-question.
+question. When the archive is on a network disk that did not answer as you pressed **F8**, the
+question is the one for the bin, and nothing is taken out, also when the disk answers before you
+confirm: the failure says *cannot go to the bin from here, so it is left as it is*. Press **F8**
+again to take it out.
 
 #### Does deleting a symbolic link delete what it points at?
 

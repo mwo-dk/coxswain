@@ -1050,7 +1050,7 @@ pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, ne
     // Written last, by a rename: a folder without it is an unfinished download.
     let part = dir.join(format!("{RECORD}.part"));
     std::fs::write(&part, serde_json::to_vec_pretty(&record).map_err(io::Error::other)?)?;
-    std::fs::rename(part, dir.join(RECORD))?;
+    crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, dir.join(RECORD)))?;
     Ok(dir)
 }
 
