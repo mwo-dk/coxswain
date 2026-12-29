@@ -937,7 +937,7 @@ fn ollama_listed(url: &str) -> Tags {
 }
 
 /// What the server at `base` lists of its models: `Unknown` when it does not answer in `wait`.
-fn ask_ollama_tags(base: &str, wait: std::time::Duration) -> Tags {
+pub(crate) fn ask_ollama_tags(base: &str, wait: std::time::Duration) -> Tags {
     // Straight to the server here: no proxy, no redirect elsewhere.
     let agent = crate::meaning::agent(|b| b.timeout_global(Some(wait)).http_status_as_error(false).max_redirects(0).proxy(None));
     let Ok(mut res) = agent.get(&format!("{base}/api/tags")).call() else { return Tags::Unknown };

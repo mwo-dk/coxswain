@@ -575,13 +575,14 @@ mod tests {
             use std::io::{Read, Write};
             let (mut c, _) = server.accept().unwrap();
             let _ = c.read(&mut [0u8; 4096]);
-            let body = r#"{"models":[{"name":"gemma4:cloud","remote_host":"https://ollama.com:443"},{"name":"own:latest"}]}"#;
+            let body = r#"{"models":[{"name":"mine:latest","remote_host":"https://ollama.com:443"},{"name":"own:latest"}]}"#;
             let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         });
-        let cloud = before("gemma4:cloud", &here);
-        assert!(cloud.contains("ollama.com") && !cloud.contains("127.0.0.1"), "{cloud}");
-        // Noted, so the rest does not hang on how fast the stand-in answered.
-        crate::settings::note_ollama_tags(&here, crate::settings::Tags::Models(vec![("own:latest".into(), None)]));
+        // Its list asked for as the app does, and noted: in tests no server is asked by itself.
+        let listed = crate::settings::ask_ollama_tags(&here, crate::test_limit(std::time::Duration::from_secs(5)));
+        crate::settings::note_ollama_tags(&here, listed);
+        let cloud = before("mine", &here);
+        assert!(cloud.contains("ollama.com") && !cloud.contains("127.0.0.1") && cloud != format!("{} {}", goes("mine"), t!("settings.ask_remote_maybe")), "{cloud}");
         assert_eq!(before("own", &here), goes("own"), "nothing leaves: no warning");
         assert_eq!(before("new", &here), format!("{} {}", goes("new"), t!("settings.ask_remote_maybe")));
         let off = SearchConfig { ask_model: String::new(), ..cfg.clone() };

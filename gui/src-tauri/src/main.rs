@@ -1659,7 +1659,11 @@ async fn models_action(what: String, id: String, said: Option<String>, app: taur
             if let Some(why) = e.ask_first(said.as_deref().unwrap_or_default()) {
                 return Err(why);
             }
-            let instead = models::instead(&cfg, &e);
+            let instead = blocking({
+                let (cfg, e) = (cfg.clone(), e.clone());
+                move || Ok(models::instead(&cfg, &e))
+            })
+            .await?;
             if let Some(i) = &instead {
                 save_settings(i.changes.clone(), app.clone()).await?;
                 let _ = app.emit("config-changed", ());
