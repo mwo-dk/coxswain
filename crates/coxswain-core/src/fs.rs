@@ -3184,7 +3184,7 @@ pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
             }
             left.extend(parts(&fs::read_link(&at).ok()?));
             at.pop();
-        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(m.uid())) || only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at))) {
+        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(m.uid()) && m.mode() & 0o002 == 0) || only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at))) {
             return None;
         }
     }

@@ -2253,6 +2253,7 @@ mod tests {
             let binned = bin.join("files/first.txt").exists();
             hang.store(gone, SeqCst);
             let u = ran.rec.undo_until(&Default::default(), |_| {});
+            assert!(gone || far.started(&top) == 3, "found by the look asked for again");
             crate::machine::TABLE.set(None);
             crate::machine::TABLE_FAR.set(false);
             cfs::OFF_HOME.set(false);
@@ -2285,6 +2286,9 @@ mod tests {
                 fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
             }
             std::os::unix::fs::symlink(&other, if part.is_empty() { home.clone() } else { home.join(part) }).unwrap();
+            if !part.is_empty() {
+                fs::set_permissions(&home, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+            }
             let mine = [other.join("mine.txt"), other.join("files/mine.txt")];
             for m in &mine {
                 fs::write(m, "never in a bin").unwrap();
