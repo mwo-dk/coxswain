@@ -296,7 +296,7 @@ test("a change of the vectors' model is made at once only when it costs nothing"
 });
 
 test("the setup guide asks before it changes the vectors' model, with search by meaning off too", () => {
-  const guide = readFileSync(new URL("./SetupSearch.svelte", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("./SetupSearch.svelte", import.meta.url), "utf8").replaceAll("\r\n", "\n");
   for (const name of ["useEmbed", "useBuiltin"]) {
     const body = guide.split(`function ${name}()`)[1].split("\n  }\n")[0];
     assert.match(body, /return choose\(/, name);
