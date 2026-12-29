@@ -248,6 +248,29 @@ test("applyTheme: the icon fonts in order, the user's own first and the one the 
   }
 });
 
+test("inTurn starts a call only once the one before it has ended, also when that failed", async () => {
+  const { inTurn } = await pick("inTurn");
+  const log = [];
+  const ends = [];
+  const save = inTurn((n) => {
+    log.push(`start ${n}`);
+    return new Promise((ok, no) => ends.push({ ok, no }));
+  });
+  const [one, two, three] = [save(1), save(2), save(3)];
+  await new Promise(setImmediate);
+  assert.deepEqual(log, ["start 1"]);
+  ends[0].no(new Error("held"));
+  await assert.rejects(one, /held/);
+  await new Promise(setImmediate);
+  assert.deepEqual(log, ["start 1", "start 2"]);
+  ends[1].ok("b");
+  assert.equal(await two, "b");
+  await new Promise(setImmediate);
+  ends[2].ok("c");
+  assert.equal(await three, "c");
+  assert.deepEqual(log, ["start 1", "start 2", "start 3"]);
+});
+
 test("ageStyle: the accent fading with age, letters readable on every chip, a theme's own colours win", async () => {
   const { ageStyle, contrast } = await pick("H", "D", "rgb", "lin", "lum", "contrast", "mix", "isHex", "ageStyle");
   const now = Date.now() / 1000;
@@ -272,27 +295,4 @@ test("ageStyle: the accent fading with age, letters readable on every chip, a th
       const css = ageStyle(now - days * 86400, { panel: { bg: "#202020" }, accent: { bg: hex } });
       assert.ok(contrast(bgOf(css), fgOf(css)) >= 4.5, css);
     }
-});
-
-test("inTurn starts a call only once the one before it has ended, also when that failed", async () => {
-  const { inTurn } = await pick("inTurn");
-  const log = [];
-  const ends = [];
-  const save = inTurn((n) => {
-    log.push(`start ${n}`);
-    return new Promise((ok, no) => ends.push({ ok, no }));
-  });
-  const [one, two, three] = [save(1), save(2), save(3)];
-  await new Promise(setImmediate);
-  assert.deepEqual(log, ["start 1"]);
-  ends[0].no(new Error("held"));
-  await assert.rejects(one, /held/);
-  await new Promise(setImmediate);
-  assert.deepEqual(log, ["start 1", "start 2"]);
-  ends[1].ok("b");
-  assert.equal(await two, "b");
-  await new Promise(setImmediate);
-  ends[2].ok("c");
-  assert.equal(await three, "c");
-  assert.deepEqual(log, ["start 1", "start 2", "start 3"]);
 });
