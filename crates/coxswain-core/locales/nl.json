@@ -4294,7 +4294,7 @@
  "usermenu.run": "Uitvoeren",
  "usermenu.enlarge": "Enter voert nog niets uit: maak het venster groter om de hele opdracht te zien.",
  "usermenu.unfollowed": "{placeholder} staat waar Coxswain niet kan zien hoe de shell het leest (binnen '…', na \\, in een here-document of tussen aanhalingstekens die niet sluiten), dus dit item wordt niet uitgevoerd. Geef de naam als argument aan een programma (vim %f).",
- "usermenu.bad_name": "Niet uitgevoerd: een naam hier is geen geldige tekst (UTF-8), dus Coxswain kan hem niet ongewijzigd doorgeven.",
+ "usermenu.bad_name": "Niet uitgevoerd: een naam hier is geen geldige tekst, dus Coxswain kan hem niet ongewijzigd doorgeven.",
  "usermenu.scripts_folder": "Scriptmap openen",
  "usermenu.sha256": "SHA-256 van het bestand",
  "usermenu.terminal": "Hier een terminal openen",

@@ -1559,10 +1559,8 @@ impl App {
                 let Some(p) = i.paths.iter().find(|p| p.exists()).or(i.paths.first()).cloned() else { return self.dialog = Some(Dialog::Settings(s)) };
                 let dir = if p.is_dir() { p.clone() } else { p.parent().map(PathBuf::from).unwrap_or_default() };
                 self.cd(self.active, dir);
-                if !p.is_dir()
-                    && let Some(n) = p.file_name()
-                {
-                    self.panel_mut().select_name(&n.to_string_lossy());
+                if !p.is_dir() {
+                    self.panel_mut().select(&p);
                 }
                 return;
             }
