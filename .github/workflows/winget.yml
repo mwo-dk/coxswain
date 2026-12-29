@@ -59,13 +59,21 @@ jobs:
           # since the fork's last sync, GitHub refuses that CreateRef to a token without the
           # `workflow` scope (2.38.0, 30 Nov). Syncing the fork first, server side, avoids it.
           GH_TOKEN="$WINGET_TOKEN" packaging/retry.sh gh api -X POST "repos/$me/winget-pkgs/merge-upstream" -f branch=master --silent || exit 1
-          # The number of our open or merged pull request for $id $v, from winget-pkgs' search. Only
-          # ours: anyone can open one with the same title.
+          # The number of our open or merged pull request for $id $v. Only ours: anyone can open one
+          # with the same title. From the search, and from the account's last hundred: those have a
+          # new one at once, where the search may take minutes.
+          export me
           pr_of() {
-            gh pr list -R microsoft/winget-pkgs --state all --author "$me" --search "$1 version $2 in:title" --json number,title,state \
-              -q '.[] | select(.state != "CLOSED") | "\(.number)\t\(.title)"' |
-              awk -F '\t' -v t="$1 version $2" '$2 ~ /^(New|Add|Update) version: / && substr($2, index($2, ": ") + 2) == t { print $1; exit }'
+            {
+              gh pr list -R microsoft/winget-pkgs --state all --author "$me" --search "$1 version $2 in:title" --json number,title,state \
+                -q '.[] | select(.state != "CLOSED") | "\(.number)\t\(.title)"' &&
+              gh api graphql -f login="$me" -f query='query($login: String!) { user(login: $login) { pullRequests(first: 100,
+                states: [OPEN, MERGED], orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number title repository { nameWithOwner } } } } }' \
+                -q '.data.user.pullRequests.nodes[] | select(.repository.nameWithOwner == "microsoft/winget-pkgs") | "\(.number)\t\(.title)"'
+            } |
+              awk -F '\t' -v t="$1 version $2" '$2 ~ /^(New|Add|Update) version: / && substr($2, index($2, ": ") + 2) == t && !n { n = $1 } END { print n }'
           }
+          export -f pr_of
           # Not on WinGet yet: our open New-Package pull request for $id moves to $v in place. Its
           # manifests are the old version's with the version, the installers' SHA-256, the
           # release date and the release notes (none; the URL to the new ones) changed (komac
@@ -138,7 +146,6 @@ jobs:
           }
           update() {
             id="$1"; shift
-            rm -f komac.log
             # Listed: winget-pkgs has a manifest folder for one of its versions.
             listed=0; packaging/winget-listed.sh "$id" || listed=$?
             case $listed in
@@ -151,31 +158,27 @@ jobs:
               echo "$id $v is on WinGet already"; return 0
             fi
             grep -q 'HTTP 404' <<<"$out" || { echo "::error::could not tell whether $id $v is on WinGet: $out"; return 1; }
-            has=0; packaging/winget-listed.sh "$id" "$v" "$me" || has=$?
-            # shellcheck disable=SC2016 # expanded by the inner shell
-            case $has in
-              0) echo "$id $v has its pull request already" ;;
+            n=$(pr_of "$id" "$v") || return 1
+            if [ -n "$n" ]; then
+              echo "$id $v has its pull request already"
+            else
               # --skip-pr-check: anyone's open pull request for the version stops Komac otherwise,
-              # which then files nothing and still ends well (3.3.0, 28 Dec: a bot's). Ours is
-              # looked for above and before each try, so a try that failed after filing is not
-              # followed by a second one (once GitHub's search has it).
-              1) packaging/retry.sh bash -c 'id=$1 v=$2 me=$3 notes=$4; shift 4
-                  has=0; packaging/winget-listed.sh "$id" "$v" "$me" || has=$?
-                  [ $has = 1 ] || exit $has
-                  exec ./komac update "$id" --version "$v" --urls "$@" --release-notes-url "$notes" --submit --skip-pr-check --token "$WINGET_TOKEN"' \
-                  komac "$id" "$v" "$me" "$notes" "$@" | tee komac.log || return 1 ;;
-              *) return 1 ;;
-            esac
-            # The new pull request's number: from Komac's output, or from the search once it has it.
-            n=$(grep -oE 'github\.com/microsoft/winget-pkgs/pull/[0-9]+' komac.log 2>/dev/null | head -1 | sed 's,.*/,,') || true
+              # which then files nothing and still ends well (28 Dec: a bot's). Ours is looked for
+              # before each try, so one that failed after filing is not followed by a second.
+              # shellcheck disable=SC2016 # expanded by the inner shell
+              packaging/retry.sh bash -c 'set -o pipefail; id=$1 v=$2 notes=$3; shift 3
+                n=$(pr_of "$id" "$v") || exit 1
+                [ -z "$n" ] || exit 0
+                exec ./komac update "$id" --version "$v" --urls "$@" --release-notes-url "$notes" --submit --skip-pr-check --token "$WINGET_TOKEN"' \
+                komac "$id" "$v" "$notes" "$@" || return 1
+            fi
+            # Never from Komac's output, which may name another account's (28 Dec): from our list.
             for _ in $(seq 20); do
               [ -n "$n" ] && break
-              n=$(pr_of "$id" "$v"); [ -n "$n" ] || sleep 30
+              n=$(pr_of "$id" "$v") || true
+              [ -n "$n" ] || sleep 30
             done
-            [ -n "$n" ] || { echo "::error::no pull request found for $id $v"; return 1; }
-            # Only a pull request of ours counts: once another account's was taken for it (28 Dec).
-            by=$(packaging/retry.sh gh api "repos/microsoft/winget-pkgs/pulls/$n" -q .user.login | tail -1) || return 1
-            [ "$by" = "$me" ] || { echo "::error::microsoft/winget-pkgs#$n for $id $v is $by's, not $me's: nothing of ours was filed"; return 1; }
+            [ -n "$n" ] || { echo "::error::no pull request of ours found for $id $v: nothing was filed"; return 1; }
             echo "$id $v: microsoft/winget-pkgs#$n"
             # Ours, still open, for an older version of this package: superseded.
             gh pr list -R microsoft/winget-pkgs --state open --author "$me" --search "$id version in:title" --limit 100 \

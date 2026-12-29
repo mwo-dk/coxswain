@@ -20,13 +20,13 @@ import tempfile
 # On every Windows 10 and 11 as installed, x64 and ARM (the UCRT, api-ms-win-crt-*, too). Before a
 # name goes in here, see that it is in System32 of a Windows with nothing installed on it: not the
 # Visual C++ runtime (vcruntime140, msvcp140, concrt140, vcomp140), nor Media Foundation (mf*.dll),
-# which the N editions lack.
+# which the N editions lack. Nor an API set (api-ms-win-core-*) Windows 10 has only in later versions.
 ON_WINDOWS = set(
-    """advapi32 bcrypt bcryptprimitives cabinet combase comctl32 comdlg32 crypt32 d3d12 dwmapi dxgi
+    """advapi32 api-ms-win-core-synch-l1-2-0 api-ms-win-core-winrt-error-l1-1-0 bcrypt bcryptprimitives cabinet combase comctl32 comdlg32 crypt32 d3d12 dwmapi dxgi
     gdi32 imm32 iphlpapi kernel32 msi msimg32 ntdll ole32 oleaut32 propsys rstrtmgr shell32 shlwapi
     user32 userenv version windowscodecs ws2_32 wsock32""".split()
 )
-API_SETS = ("api-ms-win-core-", "api-ms-win-crt-")
+UCRT = "api-ms-win-crt-"
 
 
 def imports(data):
@@ -67,7 +67,7 @@ def imports(data):
 
 def missing(names):
     """Those of `names` that a clean Windows does not have."""
-    known = lambda n: n.removesuffix(".dll") in ON_WINDOWS or n.startswith(API_SETS)
+    known = lambda n: n.removesuffix(".dll") in ON_WINDOWS or n.startswith(UCRT)
     return sorted(n for n in names if not known(n.lower()))
 
 

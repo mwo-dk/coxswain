@@ -51,6 +51,7 @@ class Imports(unittest.TestCase):
     def test_what_windows_has_passes(self):
         names = {"kernel32.dll", "WS2_32.dll", "api-ms-win-crt-heap-l1-1-0.dll", "api-ms-win-core-synch-l1-2-0.dll"}
         self.assertEqual(check.missing(names), [])
+        self.assertEqual(check.missing({"api-ms-win-core-new-l9-1-0.dll"}), ["api-ms-win-core-new-l9-1-0.dll"])
 
     def test_a_file_that_is_no_program(self):
         self.assertIsNone(check.imports(b"MZ, a text"))
