@@ -1330,6 +1330,12 @@ mod tests {
         let page = h.fetch(SLIDES, 0, Want::Page(1), Instant::now(), |a| a.blocks[0].id).unwrap();
         let text = h.fetch(page, 0, Want::Lines(0..10), Instant::now(), |a| a.lines.iter().map(|l| a.spans[l.start as usize].text.clone()).map(|t| a.str(&t).to_string()).collect::<Vec<_>>()).unwrap();
         assert!(text.iter().any(|l| l.contains("Landing")), "{text:?}");
+        // `/` in a page's text: the pager is new, so the page is fetched anew.
+        assert_eq!(h.event(Event::Query(Some(page), "LAND"), Instant::now()).unwrap(), Next::View);
+        assert!(matches!(h.fetch(SLIDES, 0, Want::Page(1), Instant::now(), |_| ()), Err(Error::Stale)));
+        let (same, rev) = h.fetch(SLIDES, 1, Want::Page(1), Instant::now(), |a| (a.blocks[0].id, a.blocks[0].revision)).unwrap();
+        assert_eq!((same, rev), (page, 1));
+        assert_eq!(h.fetch(page, rev, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [0]);
         let Some(Session::Converted(c)) = h.session_mut() else { panic!() };
         let file = c.add(&pdf);
         c.revision += 1;

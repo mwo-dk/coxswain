@@ -18,11 +18,16 @@ struct Query {
 
 /// The searches of one preview's blocks.
 #[derive(Default)]
-pub(super) struct Find(Vec<Query>);
+pub(super) struct Find {
+    queries: Vec<Query>,
+    /// The text blocks of the pages fetched, which the view does not have: the block, its
+    /// pager, its lines.
+    pages: Vec<(u32, u32, u64)>,
+}
 
 impl Find {
     fn of(&self, block: u32) -> Option<&Query> {
-        self.0.iter().find(|q| q.block == block)
+        self.queries.iter().find(|q| q.block == block)
     }
 
     /// Whether the host searches this block.
@@ -33,13 +38,35 @@ impl Find {
     /// Takes a query for a text block; whether that changed anything.
     pub(super) fn set(&mut self, block: u32, text: &str) -> bool {
         let text = lower(text);
-        match self.0.iter_mut().find(|q| q.block == block) {
+        match self.queries.iter_mut().find(|q| q.block == block) {
             Some(q) if q.text == text => return false,
             Some(q) => (q.text, q.bump) = (text, q.bump.wrapping_add(1)),
             None if text.is_empty() => return false,
-            None => self.0.push(Query { block, text, bump: 1 }),
+            None => self.queries.push(Query { block, text, bump: 1 }),
+        }
+        // The apps keep a page until its pager has a new revision.
+        if let Some(&(_, pager, _)) = self.pages.iter().find(|p| p.0 == block) {
+            match self.queries.iter_mut().find(|q| q.block == pager) {
+                Some(q) => q.bump = q.bump.wrapping_add(1),
+                None => self.queries.push(Query { block: pager, text: String::new(), bump: 1 }),
+            }
         }
         true
+    }
+
+    /// Takes note of the text blocks of a page of `pager`.
+    pub(super) fn page(&mut self, pager: u32, out: &Arena<'_>) {
+        for p in &out.blocks {
+            if let Block::Text { lines, .. } = p.block {
+                self.pages.retain(|q| q.0 != p.id);
+                self.pages.push((p.id, pager, lines.get()));
+            }
+        }
+    }
+
+    /// How many lines a page's text block has.
+    pub(super) fn page_lines(&self, block: u32) -> Option<u64> {
+        self.pages.iter().find(|p| p.0 == block).map(|p| p.2)
     }
 
     /// The view's revisions, as the apps see them.
@@ -103,6 +130,11 @@ impl Find {
             match out.marks.iter_mut().find(|m| m.0 == row) {
                 Some(m) => m.1 = Marks(m.1.0 | Marks::HIT.0),
                 None => out.marks.push((row, Marks::HIT)),
+            }
+            // A line with parts to pick (a game's moves) keeps its spans: the parts are found
+            // by their place, and `Role::Match` there is the move shown. The row is marked.
+            if out.marks.iter().any(|m| matches!(m.0, Target::Span(r, _) if r == first + i as u64)) {
+                continue;
             }
             let start = out.spans.len() as u32;
             split(out, line, &found);

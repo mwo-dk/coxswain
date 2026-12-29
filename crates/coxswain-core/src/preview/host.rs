@@ -164,7 +164,7 @@ impl<P: Preview> Host<P> {
         let reopened = self.live()?;
         if let Event::Query(Some(block), text) = event
             && self.session.as_ref().is_some_and(P::searched_by_host)
-            && self.view(|a| find::text_lines(a, block)).flatten().is_some()
+            && (self.view(|a| find::text_lines(a, block)).flatten().is_some() || self.find.page_lines(block).is_some())
         {
             return Ok(if self.find.set(block, text) || reopened { Next::View } else { Next::Same });
         }
@@ -243,7 +243,7 @@ impl<P: Preview> Host<P> {
         let revision = self.find.session_revision(block, revision);
         // The view is made only for the hits of a block searched here: a fetch makes no other work.
         let count = match want {
-            Want::Hits(_) if self.find.searches(block) => self.view(|a| find::text_lines(a, block)).flatten(),
+            Want::Hits(_) if self.find.searches(block) => self.view(|a| find::text_lines(a, block)).flatten().or_else(|| self.find.page_lines(block)),
             _ => None,
         };
         if let (Some(count), Some(session)) = (count, self.session.as_mut())
@@ -261,6 +261,7 @@ impl<P: Preview> Host<P> {
             Want::Lines(ref r) => r.start,
             _ => 0,
         };
+        let page = matches!(want, Want::Page(_));
         let r = self
             .session
             .as_mut()
@@ -271,6 +272,10 @@ impl<P: Preview> Host<P> {
         };
         let mut out = std::mem::take(&mut self.arena).recycle();
         session.chunk(&mut out);
+        if page && session.searched_by_host() {
+            self.find.page(block, &out);
+            self.find.revise(&mut out);
+        }
         self.find.mark(block, first, &mut out);
         let r = draw(&out);
         self.arena = out.recycle();

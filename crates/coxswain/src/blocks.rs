@@ -1747,7 +1747,10 @@ impl Viewer {
         }
         let Some(id) = self.search_wanted.take() else { return };
         // A PDF page's text is there once the draw has fetched its new page (`draw_pager`).
-        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else { return self.search_wanted = Some(id) };
+        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else {
+            let coming = self.view.blocks.iter().any(|p| matches!(p.block, B::Pager { current, .. } if self.states.get(&p.id).is_none_or(|s| s.page_shown.as_ref().is_none_or(|(n, _)| *n != current))));
+            return self.search_wanted = coming.then_some(id);
+        };
         let c = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
             Ok(c) => c,
             // Still on its way: asked again when it has come.
@@ -3038,7 +3041,8 @@ fn text_key(s: &mut State, code: KeyCode, n: u64) {
         _ => {
             let from = s.cursor;
             rows_key(s, code, n);
-            if s.cursor != from {
+            s.to_match = false;
+            if s.cursor != from || matches!(code, KeyCode::Home | KeyCode::End) {
                 // The draw keeps it within the line's rows.
                 s.within = if matches!(code, KeyCode::Up | KeyCode::PageUp | KeyCode::End) { usize::MAX } else { 0 };
                 (s.within_of, s.tall) = (s.cursor, 0);

@@ -1558,5 +1558,14 @@ fn a_games_move_text_is_searched() {
         assert!(std::time::Instant::now() < limit, "the board never came");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
+    // The parts to pick are found by their place in the line: a search does not cut the line.
+    let parts = |h: &mut crate::preview::Host<Session>, rev| {
+        h.fetch(moves::TREE_TEXT, rev, Want::Lines(0..1), std::time::Instant::now(), |a| a.spans.iter().map(|s| a.str(&s.text).to_string()).collect::<Vec<_>>()).unwrap()
+    };
+    let rev = |h: &mut crate::preview::Host<Session>| h.view(|a| a.blocks.iter().find(|b| b.id == moves::TREE_TEXT).unwrap().revision).unwrap();
+    let r = rev(&mut h);
+    let before = parts(&mut h, r);
     assert!(!crate::preview::host::searched(&mut h).is_empty());
+    let r = rev(&mut h);
+    assert_eq!(parts(&mut h, r), before);
 }
