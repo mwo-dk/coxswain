@@ -165,7 +165,7 @@ pub(crate) fn staging_in(dir: &Path) {
     }
     in_journal(|j| {
         if j.seen.insert(dir.to_path_buf()) {
-            let _ = writeln!(j.file, "{}", line_of(dir));
+            let _ = j.file.write_all(format!("{}\n", line_of(dir)).as_bytes());
         }
     });
 }
