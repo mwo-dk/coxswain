@@ -62,12 +62,13 @@ fn zstr(r: &mut impl BufRead) -> io::Result<Vec<u8>> {
     Ok(v)
 }
 
+// Of a header read whole into a buffer of its size, so always there.
 fn le16(b: &[u8], i: usize) -> u16 {
-    u16::from_le_bytes([b[i], b[i + 1]])
+    crate::bytes::le16(b, i).expect("read whole")
 }
 
 fn le32(b: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
+    crate::bytes::le32(b, i).expect("read whole")
 }
 
 /// `room`: how many more files the set may hold; a cabinet that says more is refused before
