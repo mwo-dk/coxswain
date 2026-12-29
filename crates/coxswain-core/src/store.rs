@@ -5159,7 +5159,7 @@ fn settle_model(store: &Store, engine: &crate::meaning::Engine) -> rusqlite::Res
             (None, _) if same && other.as_ref().is_some_and(|o| !o.is_empty()) => other.as_deref(),
             // Another name or another server, perhaps the same weights: while it does not say, the
             // vectors neither go nor count as this model's (`similar_with`); the next scan asks again.
-            (None, Some(_)) if !same || (made.is_some() && moved) => Some(""),
+            (None, _) if (!same && unsaid.is_some()) || (same && made.is_some() && moved) => Some(""),
             _ => None,
         };
         if let Some(other) = hold {
@@ -9965,6 +9965,11 @@ mod tests {
         let elsewhere = SearchConfig { meaning_url: fake_ollama_server(Arc::default()), ..cfg("renamed") };
         store.set_engine(crate::meaning::Engine::from_config(&elsewhere));
         scan(&store, &elsewhere, &AtomicBool::new(false)).unwrap();
+        assert_eq!((store.meaning_counts(), store.held()), ((0, 2), Some(Held::Unsaid)));
+        // Nor does a list that does not name the model say anything.
+        let unlisted = SearchConfig { meaning_url: fake_ollama_server(Arc::new(Mutex::new(Some(r#"{"models":[]}"#.into())))), ..cfg("renamed") };
+        store.set_engine(crate::meaning::Engine::from_config(&unlisted));
+        scan(&store, &unlisted, &AtomicBool::new(false)).unwrap();
         assert_eq!((store.meaning_counts(), store.held()), ((0, 2), Some(Held::Unsaid)));
         drop(store);
         let store = open("renamed");

@@ -507,16 +507,15 @@ pub fn run(
         found.off.push(Off::MeaningOff);
         vec![]
     };
-    if meaning.is_empty() && let Some(crate::store::Held::Changed(_)) = store.held() {
-        found.off.push(Off::MeaningChanged(store.engine_id().unwrap_or_default(), store.meaning_counts().1));
-    } else if let Some(why) = store
-        .meaning_error
-        .lock()
-        .unwrap()
-        .clone()
-        .filter(|_| meaning.is_empty() && !found.off.contains(&Off::MeaningOff))
-    {
-        found.off.push(Off::MeaningError(why));
+    if meaning.is_empty() && !found.off.contains(&Off::MeaningOff) {
+        let read = || store.meaning_counts().1;
+        let why = store.meaning_error.lock().unwrap().clone();
+        found.off.extend(match store.held() {
+            Some(crate::store::Held::Changed(_)) => Some(Off::MeaningChanged(store.engine_id().unwrap_or_default(), read())),
+            // Known from the store before a new helper has asked the server.
+            Some(crate::store::Held::Unsaid) => Some(Off::MeaningError(why.unwrap_or_else(|| crate::meaning::unsaid_text(read())))),
+            None => why.map(Off::MeaningError),
+        });
     }
     let commits_found = words
         .hits

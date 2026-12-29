@@ -303,7 +303,7 @@ impl Status {
     pub fn held_text(&self) -> Option<String> {
         Some(match self.meaning_held.as_ref().filter(|_| self.meaning)? {
             crate::store::Held::Changed(_) => crate::meaning::changed_text(&self.meaning_engine, self.meaning_done),
-            crate::store::Held::Unsaid => crate::t!("search.meaning_unsaid", "n" => crate::settings::count(self.meaning_done), "button" => crate::t!("settings.step.read_again")),
+            crate::store::Held::Unsaid => crate::meaning::unsaid_text(self.meaning_done),
         })
     }
 }

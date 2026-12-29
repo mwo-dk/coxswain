@@ -1238,6 +1238,11 @@ pub fn changed_text(engine: &str, n: usize) -> String {
     crate::t!("search.meaning_changed", "model" => model, "n" => crate::settings::count(n), "button" => crate::t!("settings.step.read_again"))
 }
 
+/// The server does not say whether the model is the one the `n` files were read with (`store::Held`).
+pub fn unsaid_text(n: usize) -> String {
+    crate::t!("search.meaning_unsaid", "n" => crate::settings::count(n), "button" => crate::t!("settings.step.read_again"))
+}
+
 /// What a change of the vectors' model or server means, for the user to confirm before it is
 /// saved: what is read again (`reread_notice`), and where the text of the files is sent when that
 /// leaves this machine: also when nothing is read again but it goes elsewhere than before, or
