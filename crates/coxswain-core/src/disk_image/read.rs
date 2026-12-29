@@ -734,7 +734,7 @@ pub(crate) fn read_file(
     let got = out.tally;
     drop(out);
     if wrote.is_err() {
-        let _ = child.kill();
+        crate::tools::end(&mut child, false);
     }
     let status = child.wait()?;
     let said = said.join().unwrap_or_default();

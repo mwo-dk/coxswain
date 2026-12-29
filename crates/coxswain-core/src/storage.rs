@@ -799,15 +799,7 @@ impl Endpoint {
 /// RFC 3986 percent-encoding as both APIs sign it: letters, digits and `-._~` stay, `/` too when
 /// `slash`.
 fn encode(s: &str, slash: bool) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) || slash && b == b'/' {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+    crate::fs::percent_encode(s.as_bytes(), |b| b.is_ascii_alphanumeric() || b"-._~".contains(&b) || slash && b == b'/')
 }
 
 /// `s` with each `%XX` and `+` (a space) decoded, as S3 sends keys with `encoding-type=url`.

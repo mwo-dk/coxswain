@@ -65,6 +65,8 @@ const MOST_ALIGNMENT: i128 = 1 << 16;
 #[derive(Debug, PartialEq)]
 pub(crate) enum Unsafe {
     Short,
+    NotGguf,
+    /// Any other fault, in English, for a bug report.
     Bad(String),
 }
 
@@ -72,8 +74,9 @@ impl Unsafe {
     /// What is wrong with `file`'s header, in words.
     pub(crate) fn said(self, file: &str) -> String {
         let why = match self {
-            Unsafe::Short => format!("the header goes on past {} MB or past the end", HEAD_MOST >> 20),
-            Unsafe::Bad(why) => why,
+            Unsafe::Short => t!("ask.gguf_short", "size" => HEAD_MOST >> 20),
+            Unsafe::NotGguf => t!("ask.gguf_not"),
+            Unsafe::Bad(detail) => t!("ask.gguf_bad", "detail" => detail),
         };
         t!("ask.hub_unreadable", "file" => file, "why" => why)
     }
@@ -205,7 +208,7 @@ pub(crate) fn header_bounded<R: Read + Seek>(r: &mut R, within: u64) -> Result<(
     let mut w = Walk { r, end, wide: true, items: 0 };
     let magic = w.u32()?;
     if magic != 0x4655_4747 {
-        return bad(format!("not a GGUF file (magic 0x{magic:08x})"));
+        return Err(Unsafe::NotGguf);
     }
     w.wide = match w.u32()? {
         1 => false,
@@ -984,7 +987,7 @@ fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Opt
         Ok(_) => Ok(None),
         Err(own) => {
             let said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
-            let why: Vec<String> = why.into_iter().chain([format!("its own: {own}")]).collect();
+            let why: Vec<String> = why.into_iter().chain([t!("ask.gguf_bad", "detail" => own)]).collect();
             Err(format!("{said} ({})", why.join("; ")))
         }
     }
@@ -1345,7 +1348,7 @@ pub(crate) mod tests {
             Err(Unsafe::Bad(why)) => assert!(why.contains(says), "{why}"),
             other => panic!("{says}: {other:?}"),
         };
-        bad(b"GGML\x03\0\0\0".to_vec(), "not a GGUF");
+        assert_eq!(check(b"GGML\x03\0\0\0"), Err(Unsafe::NotGguf));
         bad(crafted(u64::MAX, 1, &[]), "tensors");
         bad(crafted(0, 1 << 40, &[]), "entries");
         bad(crafted(0, 1, &entry(8, &(1u64 << 31).to_le_bytes())), "text of");
@@ -1651,7 +1654,7 @@ pub(crate) mod tests {
         let (gguf, _) = tiny_model_with("qwen3", CHATML, vec![("tokenizer.ggml.model".into(), Value::String("llama".into()))]);
         let (url, _) = hub(vec![("org/bad-GGUF", "aaaaaaaa11", vec![("bad-Q8_0.gguf", gguf, true)])]);
         let err = download_from(&url, &models, "org/bad-GGUF", "bad-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
-        assert!(err.contains("tokenizer.json") && err.contains("its own:"), "{err}");
+        assert!(err.contains("tokenizer.json") && err.contains("detail: "), "{err}");
         let _ = std::fs::remove_dir_all(&models);
     }
 

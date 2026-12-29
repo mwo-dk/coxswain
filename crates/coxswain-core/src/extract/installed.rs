@@ -316,15 +316,8 @@ fn profile_in(cache: &Path, name: &str) -> Result<String, String> {
 /// A folder as a `file:` URL: a space, `#`, `%` or a letter beyond ASCII in it percent-encoded,
 /// as in `C:\Users\John Doe`, which LibreOffice would not take as it is.
 pub(crate) fn file_url(path: &str) -> String {
-    let mut url = String::from("file:///");
-    for b in path.replace('\\', "/").trim_start_matches('/').bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.~/:".contains(&b) {
-            url.push(b as char);
-        } else {
-            url.push_str(&format!("%{b:02X}"));
-        }
-    }
-    url
+    let path = path.replace('\\', "/");
+    format!("file:///{}", crate::fs::percent_encode(path.trim_start_matches('/').as_bytes(), |b| b.is_ascii_alphanumeric() || b"-_.~/:".contains(&b)))
 }
 
 /// Puts `LIBREOFFICE_SETTINGS` into the profile at `profile`. LibreOffice rewrites the file as

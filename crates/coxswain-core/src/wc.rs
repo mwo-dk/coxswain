@@ -196,15 +196,7 @@ fn svn_db(db: &Path) -> Option<rusqlite::Connection> {
 fn file_uri(path: &Path) -> Option<String> {
     let p = path.to_str()?.replace('\\', "/");
     let p = if p.starts_with('/') { p } else { format!("/{p}") };
-    let mut out = String::from("file:");
-    for b in p.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) || (cfg!(windows) && b == b':') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    Some(out)
+    Some(format!("file:{}", crate::fs::percent_encode(p.as_bytes(), |b| b.is_ascii_alphanumeric() || b"-._~/".contains(&b) || (cfg!(windows) && b == b':'))))
 }
 
 /// A path as `wc.db` holds it: `/`-separated, relative, nothing that climbs out or names a
@@ -625,7 +617,9 @@ fn run_server(mut c: std::process::Command, out: &mut dyn io::Write, max: usize)
             Ok(true) => false,
             Err(_) => true,
         };
-        let _ = child.kill();
+        // Itself only, in no group of its own: the ssh it may start can still ask for a password
+        // on the terminal, and ends when its pipe closes.
+        crate::tools::end(&mut child, false);
         (late, child.wait())
     });
     let copied = io::copy(&mut (&mut stdout).take(max as u64), out);
@@ -800,9 +794,7 @@ fn not_in(inner: &str, rev: &str) -> io::Error {
 
 /// A path for a URL: every byte but letters, digits and `-._~/` percent-encoded.
 fn uri_path(p: &str) -> String {
-    p.bytes()
-        .map(|b| if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
-        .collect()
+    crate::fs::percent_encode(p.as_bytes(), |b| b.is_ascii_alphanumeric() || b"-._~/".contains(&b))
 }
 
 /// A name a listing may show: one path part, no control characters.

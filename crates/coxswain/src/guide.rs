@@ -22,6 +22,8 @@ pub struct Guide {
     pub cursor: usize,
     /// What the last change did: saved, copied, or why not.
     said: Option<(String, bool)>,
+    /// A level that sends the files' text to a server: the question, and what a yes saves.
+    ask: Option<(String, Map<String, Value>)>,
 }
 
 /// What a row of a step changes.
@@ -78,6 +80,15 @@ impl App {
         let plan = cg::plan(&self.cfg);
         let rows = rows(plan[g.step.min(plan.len() - 1)]);
         g.said = None;
+        if let Some((_, changes)) = g.ask.take_if(|_| esc || key.code == KeyCode::Enter) {
+            if !esc {
+                self.guide_save(&mut g, &changes);
+            }
+            return self.dialog = Some(Dialog::Guide(g));
+        }
+        if g.ask.is_some() {
+            return self.dialog = Some(Dialog::Guide(g));
+        }
         match key.code {
             _ if esc => return self.guide_close(),
             KeyCode::Enter if g.step + 1 >= plan.len() => return self.guide_close(),
@@ -108,7 +119,18 @@ impl App {
         let set = |name: &str, v: Value| Map::from_iter([(name.to_string(), v)]);
         let changes = match row {
             Row::Level(l) => match cs::level_changes(l, &self.cfg.search, coxswain_core::meaning::installed_for(&self.cfg.search)) {
-                Some(c) => c,
+                Some(c) => {
+                    use coxswain_core::meaning;
+                    let old = &self.cfg.search;
+                    let on = |k: &str, was| c.get(k).and_then(Value::as_bool).unwrap_or(was);
+                    let new = coxswain_core::config::SearchConfig { text: on("search_text", old.text), meaning: on("search_meaning", old.meaning), ..old.clone() };
+                    // Never read again here: the model stays.
+                    if let Some(q) = meaning::may_ask(old, &new).then(|| meaning::change_notice(old, &new, Some(Default::default()))).flatten() {
+                        g.ask = Some((q.why, c));
+                        return self.dialog = Some(Dialog::Guide(g));
+                    }
+                    c
+                }
                 // A model to choose first: the search setup guide, then back here.
                 None => {
                     self.setup_guide();
@@ -132,10 +154,14 @@ impl App {
                 return self.dialog = Some(Dialog::Guide(g));
             }
         };
-        if let Some(path) = Config::path() {
-            g.said = self.save_options(&path, &changes).err().map(|e| (e, true));
-        }
+        self.guide_save(&mut g, &changes);
         self.dialog = Some(Dialog::Guide(g));
+    }
+
+    fn guide_save(&mut self, g: &mut Guide, changes: &Map<String, Value>) {
+        if let Some(path) = Config::path() {
+            g.said = self.save_options(&path, changes).err().map(|e| (e, true));
+        }
     }
 }
 
@@ -145,6 +171,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let Some(Dialog::Guide(g)) = &app.dialog else { return };
     let plan = cg::plan(&app.cfg);
     let (step, cursor, said) = (g.step.min(plan.len() - 1), g.cursor, g.said.clone());
+    let ask = g.ask.as_ref().map(|(why, _)| format!("{why} Enter: {} · Esc: {}", t!("common.apply"), t!("common.cancel")));
     let inner = frame(f, app, f.area(), &cg::title(&plan, step));
     if inner.height < 6 || inner.width < 30 {
         return;
@@ -184,7 +211,10 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 lines.push(Line::from(Span::styled(fit(&format!("      {}", t!(&format!("settings.level.{}.hint", l.id()))), w), dim)));
             }
             lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled(t!("guide.find_setup"), dim)));
+            lines.push(match ask {
+                Some(ask) => Line::from(Span::styled(ask, red)),
+                None => Line::from(Span::styled(t!("guide.find_setup"), dim)),
+            });
         }
         3 => {
             lines.push(para(t!("guide.looks_intro")));
@@ -280,6 +310,18 @@ mod tests {
         assert!(matches!(&app.dialog, Some(Dialog::Guide(g)) if g.step == steps - 2));
         key(&mut app, KeyCode::Esc);
         assert!(app.dialog.is_none(), "Esc skips the rest");
+        // A level that starts sending the files' text to a server set already is asked about.
+        (app.cfg.search.text, app.cfg.search.meaning) = (true, false);
+        (app.cfg.search.meaning_engine, app.cfg.search.meaning_url, app.cfg.search.meaning_model) = ("openai".into(), "http://box:8080/v1".into(), "m".into());
+        app.dialog = Some(Dialog::Guide(Box::new(Guide { step: 1, cursor: Level::ALL.iter().position(|l| *l == Level::Meaning).unwrap(), ..Guide::default() })));
+        key(&mut app, KeyCode::Char(' '));
+        let scr = screen(&mut app);
+        assert!(scr.contains("box:8080") && scr.contains("Apply"), "{scr}");
+        key(&mut app, KeyCode::Char(' '));
+        assert!(matches!(&app.dialog, Some(Dialog::Guide(g)) if g.ask.is_some()), "only Enter is a yes");
+        key(&mut app, KeyCode::Esc);
+        assert!(matches!(&app.dialog, Some(Dialog::Guide(g)) if g.ask.is_none() && g.step == 1), "Esc keeps the level, not the guide's end");
+        assert!(!app.cfg.search.meaning);
         assert_eq!(next(&THEMES, "nc", false), "midnight");
         assert_eq!(next(&THEMES, "cyber", true), "nord");
     }

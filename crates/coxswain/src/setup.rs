@@ -16,7 +16,8 @@ fn line() -> String {
     s.trim().to_string()
 }
 
-fn yes(question: &str) -> bool {
+/// A question with `[y/N]`: only a yes is one.
+pub(crate) fn yes(question: &str) -> bool {
     print!("{question} [y/N] ");
     let _ = std::io::stdout().flush();
     matches!(line().as_str(), "y" | "Y" | "j" | "J")
@@ -84,6 +85,14 @@ fn heading(text: String) {
     println!("\n\x1b[1m{text}\x1b[0m");
 }
 
+/// What a change means for the vectors, asked when it means something: whether to make it.
+fn confirm(change: &dyn Fn(&mut SearchConfig)) -> bool {
+    let old = search();
+    let mut new = old.clone();
+    change(&mut new);
+    !meaning::may_ask(&old, &new) || meaning::change_notice(&old, &new, coxswain_core::helper::vectors_kept()).is_none_or(|c| yes(&c.why))
+}
+
 pub fn run() {
     heading(t!("setup.title"));
     println!("{}", t!("setup.intro"));
@@ -95,7 +104,7 @@ pub fn run() {
     println!("{}", t!("setup.text_hint"));
     if search().text {
         println!("{}", t!("setup.on"));
-    } else if yes(&t!("setup.turn_on")) {
+    } else if yes(&t!("setup.turn_on")) && confirm(&|c| c.text = true) {
         turn_on("text");
     }
 
@@ -155,16 +164,6 @@ pub fn run() {
 
     // 3. The model for the vectors.
     heading(t!("setup.step_embed"));
-    let confirm = |change: &dyn Fn(&mut SearchConfig)| {
-        let old = search();
-        let mut new = old.clone();
-        change(&mut new);
-        let st = Client::start(&old).status_now();
-        match meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
-            Some(why) => yes(&why),
-            None => true,
-        }
-    };
     if builtin {
         println!("{}", t!("setup.builtin_hint"));
         if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed_for(&search()) || yes(&t!("setup.download_builtin", "host" => meaning::hub_host_of(&search()), "size" => format!("{} MB", builtin_size >> 20)))) {
@@ -193,7 +192,7 @@ pub fn run() {
         let default = models.iter().position(|m| m.starts_with(&suggest)).unwrap_or(0);
         if let Some(i) = choose(&models, default) {
             let model = models[i].clone();
-            if confirm(&|c| (c.meaning_engine, c.meaning_url, c.meaning_model) = (f.engine.clone(), f.url.clone(), model.clone())) {
+            if confirm(&|c| (c.text, c.meaning, c.meaning_engine, c.meaning_url, c.meaning_model) = (true, true, f.engine.clone(), f.url.clone(), model.clone())) {
                 save("meaning_engine", f.engine.as_str());
                 save("meaning_url", f.url.as_str());
                 save("meaning_model", model.as_str());

@@ -69,15 +69,16 @@ pub fn budget(cfg: &SearchConfig, earlier: &[Turn], question: &str) -> usize {
 /// (looked up with the question before it, which a follow-up often leans on), below `scope`
 /// when given; for a question about the folder as a whole, an overview of `scope` or, without
 /// one, of `here` (the panel's folder) first. `passages` is `Client::passages`. The error says
-/// nothing was close. With each source, how many similar files (near copies) it stands for.
+/// nothing was close, or why the files could not be looked at. With each source, how many similar files (near copies) it stands for, and why the
+/// files could not be looked at when the overview stands alone.
 pub fn sources(
-    passages: impl FnOnce(&str, Option<&Path>, usize) -> Vec<(PathBuf, String, usize)>,
+    passages: impl FnOnce(&str, Option<&Path>, usize) -> Result<Vec<(PathBuf, String, usize)>, String>,
     cfg: &SearchConfig,
     earlier: &[Turn],
     question: &str,
     scope: Option<&Path>,
     here: &Path,
-) -> Result<(Vec<(PathBuf, String)>, Vec<usize>), String> {
+) -> Result<(Vec<(PathBuf, String)>, Vec<usize>, Option<String>), String> {
     let lookup = earlier
         .last()
         .map_or(question.to_string(), |(q, _)| format!("{q} {question}"));
@@ -100,7 +101,10 @@ pub fn sources(
         .sum();
     // A question about code gets no map unless it is about the whole project: measured, the
     // excerpts it pushes out said more (docs/reference/performance.md, "Code questions").
-    let found = passages(&lookup, scope, budget.saturating_sub(used));
+    let (found, failed) = match passages(&lookup, scope, budget.saturating_sub(used)) {
+        Ok(found) => (found, None),
+        Err(why) => (vec![], Some(why)),
+    };
     let mut similar = vec![0; out.len()];
     for (path, text, alike) in found {
         match out.iter_mut().position(|(p, _)| *p == path) {
@@ -126,6 +130,10 @@ pub fn sources(
         similar = vec![0; out.len()];
     }
     if out.is_empty() {
+        // The files were not looked at.
+        if let Some(why) = failed {
+            return Err(why);
+        }
         return Err(match scope {
             Some(dir) => {
                 t!("find.ask_nothing_in", "folder" => dir.file_name().unwrap_or_default().to_string_lossy())
@@ -133,7 +141,7 @@ pub fn sources(
             None => t!("search.ask_nothing"),
         });
     }
-    Ok((out, similar))
+    Ok((out, similar, failed))
 }
 
 /// A table of an app's translated strings (`locales/de.json`, `messages.po`, `Strings.resx`):
@@ -170,8 +178,9 @@ pub fn string_table(path: &Path) -> bool {
     })
 }
 
-/// The line over the sources: how much was read, "12 excerpts from 7 files, about 6,000 words".
-pub fn read(sources: &[(PathBuf, String)]) -> String {
+/// The line over the sources: how much was read, "12 excerpts from 7 files, about 6,000 words",
+/// and why no more was, as `sources` says.
+pub fn read(sources: &[(PathBuf, String)], failed: Option<&str>) -> String {
     let excerpts: usize = sources
         .iter()
         .map(|(_, t)| t.matches(GAP).count() + 1)
@@ -186,10 +195,10 @@ pub fn read(sources: &[(PathBuf, String)]) -> String {
     let round = if words >= 1000 { 100 } else { 10 };
     let words = (words + round / 2) / round * round;
     let read = t!("ask.read", "excerpts" => crate::tn!("ask.excerpts", excerpts), "files" => crate::tn!("preview.files", files.len()), "words" => crate::tn!("ask.words", words.max(1)));
-    if about_code(sources) {
-        t!("ask.read_code", "read" => read)
-    } else {
-        read
+    let read = if about_code(sources) { t!("ask.read_code", "read" => read) } else { read };
+    match failed {
+        Some(why) => format!("{read} · {why}"),
+        None => read,
     }
 }
 
@@ -977,16 +986,16 @@ mod tests {
         };
         let readme = d.join("README.md");
         let found = |_: &str, _: Option<&Path>, _: usize| {
-            vec![
+            Ok(vec![
                 (
                     readme.clone(),
                     format!("A rocket planner.{GAP}## Fuel budget"),
                     2,
                 ),
                 (d.join("src/fuel.rs"), "fn fuel()".to_string(), 0),
-            ]
+            ])
         };
-        let (s, similar) = sources(found, &cfg, &[], "What is this project about?", None, &d).unwrap();
+        let (s, similar, _) = sources(found, &cfg, &[], "What is this project about?", None, &d).unwrap();
         assert_eq!(similar, [2, 0, 0], "the README stands for its copies");
         let names: Vec<_> = s
             .iter()
@@ -1007,10 +1016,10 @@ mod tests {
             "{:?}",
             s[0].1
         );
-        let (s, _) = sources(found, &cfg, &[], "How much fuel?", None, &d).unwrap();
+        let (s, ..) = sources(found, &cfg, &[], "How much fuel?", None, &d).unwrap();
         assert_eq!(s.len(), 2, "a specific question: the excerpts alone");
         // Nothing close, but the question is about the folder.
-        let none = |_: &str, _: Option<&Path>, _: usize| vec![];
+        let none = |_: &str, _: Option<&Path>, _: usize| Ok(vec![]);
         assert_eq!(
             sources(none, &cfg, &[], "how is the code laid out", None, &d)
                 .unwrap()
@@ -1018,7 +1027,12 @@ mod tests {
                 .len(),
             2
         );
-        assert!(sources(none, &cfg, &[], "how much fuel", None, &d).is_err());
+        assert_eq!(sources(none, &cfg, &[], "how much fuel", None, &d).unwrap_err(), t!("search.ask_nothing"));
+        let failed = |_: &str, _: Option<&Path>, _: usize| Err("no helper".to_string());
+        assert_eq!(sources(failed, &cfg, &[], "how much fuel", None, &d).unwrap_err(), "no helper");
+        // The overview alone answers: the line over the sources says why.
+        let (s, _, why) = sources(failed, &cfg, &[], "how is the code laid out", None, &d).unwrap();
+        assert!(s.len() == 2 && read(&s, why.as_deref()).ends_with(" · no helper"));
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -1062,7 +1076,7 @@ mod tests {
             ])),
             "project and configuration files are no code"
         );
-        assert!(read(&s(&["/r/src/a.rs"])).starts_with("Code question: "));
+        assert!(read(&s(&["/r/src/a.rs"]), None).starts_with("Code question: "));
     }
 
     #[test]
@@ -1074,7 +1088,7 @@ mod tests {
             ),
             (PathBuf::from("/b"), "w ".repeat(2000)),
         ];
-        let line = read(&sources);
+        let line = read(&sources, None);
         assert_eq!(line, "3 excerpts from 2 files, about 6000 words");
     }
 }

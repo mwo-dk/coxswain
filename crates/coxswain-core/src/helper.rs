@@ -35,6 +35,8 @@ use socket::Stream;
 pub const ARG: &str = "--index-helper";
 /// How long the helper stays after the last app has gone.
 const LINGER: Duration = Duration::from_secs(600);
+/// How often the helper looks whether an update replaced its program or its socket was removed.
+const LOOK: Duration = Duration::from_secs(5);
 /// A helper of an older version steps down for ours; one of a newer version serves us while
 /// it speaks our `PROTOCOL`.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -96,6 +98,8 @@ enum Request {
     },
     /// Read the backlog without rests.
     IndexNow,
+    /// Read every file's meaning again with the model in use (`Store::read_again`).
+    ReadAgain,
     /// Empty the store; it fills again.
     Forget,
     /// Go, so that a helper with the new settings comes.
@@ -109,6 +113,14 @@ enum Request {
         earlier: Vec<crate::meaning::Turn>,
         question: String,
         sources: Vec<(PathBuf, String)>,
+    },
+    /// The built-in chat model does `system`'s task on `user`'s text (the guide translated):
+    /// the result comes in pieces, as an answer does.
+    Instruct {
+        model: String,
+        cpu: bool,
+        system: String,
+        user: String,
     },
     /// Let the built-in chat model go now, freeing its memory.
     Unload,
@@ -172,6 +184,9 @@ enum Reply {
     /// Each source with how many similar files it stands for.
     Passages {
         found: Vec<(PathBuf, String, usize)>,
+        /// Why nothing was found, when the files could not be looked at.
+        #[serde(default)]
+        off: Option<crate::find::Off>,
     },
     Status(Status),
     /// With the time the walk they come from began.
@@ -246,6 +261,9 @@ pub struct Status {
     pub meaning_engine: String,
     #[serde(default)]
     pub meaning_error: Option<String>,
+    /// Why what was read is kept and not searched, until the user decides.
+    #[serde(default)]
+    pub meaning_held: Option<crate::store::Held>,
     /// Where the built-in model runs: the GPU or the CPU, and why the CPU on a Mac.
     #[serde(default)]
     pub meaning_runs: Option<crate::meaning::Runs>,
@@ -302,9 +320,29 @@ pub struct Status {
     pub changes_freed: Option<(u64, u64)>,
 }
 
+impl Status {
+    /// What was read for its meaning is kept and not searched: why, and the way out.
+    pub fn held_text(&self) -> Option<String> {
+        Some(match self.meaning_held.as_ref().filter(|_| self.meaning)? {
+            crate::store::Held::Changed(_) => crate::meaning::changed_text(&self.meaning_engine, self.meaning_done),
+            crate::store::Held::Unsaid => crate::meaning::unsaid_text(self.meaning_done),
+        })
+    }
+}
+
 /// Where the helper's address and lock live: the cache folder, which is the user's own.
 pub fn folder() -> Option<PathBuf> {
     Some(crate::dirs::cache_dir()?.join("coxswain"))
+}
+
+/// The files that have vectors and their passages, in this user's store (`store::vectors_kept`).
+pub fn vectors_kept() -> Option<crate::store::Kept> {
+    vectors_in(folder().as_deref())
+}
+
+/// `vectors_kept` of the store in `dir`; without a cache folder nothing is kept.
+fn vectors_in(dir: Option<&Path>) -> Option<crate::store::Kept> {
+    dir.map_or_else(|| Some(Default::default()), |d| crate::store::vectors_kept(&d.join("search.db")))
 }
 
 /// Whether a helper runs now: it holds `index.lock` for as long as it does.
@@ -472,6 +510,8 @@ pub fn serve() -> io::Result<()> {
     // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
     // `[search]` the one kept even when the rest is refused.
     let loaded = Config::load();
+    // Its answers and faults are shown in the apps (a built-in chat model that cannot be read).
+    crate::i18n::set_language(crate::i18n::resolve(loaded.as_ref().map_or("", |c| c.language.as_str())));
     SERVING.store(true, Ordering::Relaxed);
     PROGRAM.get_or_init(|| std::env::current_exe().ok().and_then(|p| Some((program(&p)?, p))));
     // Not one that grows without end, when a helper fails again and again.
@@ -544,9 +584,9 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
     let config = Config { search: search.clone(), ..loaded.unwrap_or_default() };
     // First, or the store cannot be made on a machine that has no cache folder yet.
     std::fs::create_dir_all(&dir)?;
-    // Starting, for as long as this function runs: an app waits for this helper while it opens
-    // its store, rather than walking the disks by itself. Another helper starting holds it
-    // already, which says the same.
+    // Starting, until it serves (`serve_in`): an app waits for this helper while it opens its
+    // store, rather than walking the disks by itself. Another helper starting holds it already,
+    // which says the same.
     let starting = std::fs::File::create(dir.join("starting.lock"))?;
     let _ = starting.try_lock();
     // A store locked for a moment (a helper still leaving, a compaction) is waited for, up to
@@ -584,6 +624,7 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
         } else {
             None
         });
+        *s.meaning_error.lock().unwrap() = crate::meaning::unloadable(&search).filter(|_| s.engine_id().is_none());
     }
     // Its backlog gives way to the machine's other programs, as the settings ask.
     let gate = store.as_ref().map(|s| s.gate.clone()).unwrap_or_default();
@@ -591,7 +632,10 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
     // Apache Tika's image, when it is turned on and not pulled yet: once there, the files it
     // reads are read at once.
     if let Some(s) = store.clone() {
-        crate::extract::tika::prepare(move || s.rescan.store(true, Ordering::Relaxed));
+        crate::extract::tika::prepare(move || {
+            s.rescan.store(true, Ordering::Relaxed);
+            s.gate.bell.ring();
+        });
     }
     // calibre, when it can run: the books it reads are read.
     crate::ebook::prepare();
@@ -612,16 +656,19 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
         linger,
         move || Service::start(&search, crate::index::Index::cache_path()),
         store.map(|s| (s, cfg)),
+        &starting,
     )
 }
 
-/// `serve` with its version, folder, patience and index given, for tests.
+/// `serve` with its version, folder, patience and index given, for tests. `starting`, its hold
+/// on `starting.lock`, is let go once connections are answered.
 fn serve_in(
     ours: Ours,
     dir: &Path,
     linger: Duration,
     index: impl FnOnce() -> Arc<Service>,
     texts: Option<(Arc<Store>, SearchConfig)>,
+    starting: &std::fs::File,
 ) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -631,6 +678,8 @@ fn serve_in(
     // A helper that was asked to go may take a moment to let go.
     let wait = Instant::now();
     while lock.try_lock().is_err() {
+        // The one that has it says whether it is starting.
+        let _ = starting.unlock();
         if wait.elapsed() > Duration::from_secs(3) {
             note(format_args!("another helper runs: this one leaves"));
             return Ok(());
@@ -640,6 +689,14 @@ fn serve_in(
     let addr = dir.join("index.addr");
     // A helper that ended without tidying left its address: no app dials it from now on.
     let _ = std::fs::remove_file(&addr);
+    // Taken again, as another one starting may have it until it sees `index.lock` taken: waited
+    // for a moment only, for it may be stuck. Let go first: a lock this handle has already is
+    // refused on Windows.
+    let _ = starting.unlock();
+    let wait = Instant::now();
+    while starting.try_lock().is_err() && wait.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let (listener, endpoint) = socket::bind(dir)?;
     let (token, proof) = (token(), token());
     // Readable by this user alone; on Windows the cache folder is in the user's profile, which
@@ -654,6 +711,7 @@ fn serve_in(
         .map(|(_, cfg)| store::roots(cfg))
         .unwrap_or_default()
         .into();
+    let gate = texts.as_ref().map(|(store, _)| store.gate.clone());
     let store = texts.map(|(store, cfg)| {
         let (s, stop) = (store.clone(), stop.clone());
         let changes = index.changes();
@@ -665,11 +723,14 @@ fn serve_in(
         Arc::new(AtomicBool::new(false)),
         Arc::new(Mutex::new(Instant::now())),
     );
+    // Rung when an app has gone, or asked the helper to go.
+    let left = Arc::new(Left::default());
     let counted = Arc::new(Counted::default());
     {
-        let (clients, quit, last, text_roots) = (
+        let (clients, quit, left, last, text_roots) = (
             clients.clone(),
             quit.clone(),
+            left.clone(),
             last.clone(),
             text_roots.clone(),
         );
@@ -691,7 +752,7 @@ fn serve_in(
                     std::thread::sleep(Duration::from_millis(100));
                     continue;
                 };
-                let (index, store, roots, token, proof, clients, quit, last, counted) = (
+                let (index, store, roots, token, proof, clients, quit, left, last, counted) = (
                     index.clone(),
                     store.clone(),
                     text_roots.clone(),
@@ -699,6 +760,7 @@ fn serve_in(
                     proof.clone(),
                     clients.clone(),
                     quit.clone(),
+                    left.clone(),
                     last.clone(),
                     counted.clone(),
                 );
@@ -714,6 +776,7 @@ fn serve_in(
                         &token,
                         &proof,
                         &quit,
+                        &left,
                         &counted,
                         &mut || {
                             waiting = None;
@@ -723,6 +786,7 @@ fn serve_in(
                     if waiting.is_none() {
                         clients.fetch_sub(1, Ordering::SeqCst);
                         *last.lock().unwrap() = Instant::now();
+                        left.bell.ring();
                     }
                 });
                 // No thread to be had: the connection is closed, and its count goes with it.
@@ -733,25 +797,39 @@ fn serve_in(
             }
         });
     }
-    let mut turns = 0u32;
-    while !quit.load(Ordering::SeqCst)
+    let _ = starting.unlock();
+    let mut looked = Instant::now();
+    while !left.go.load(Ordering::SeqCst)
         && (clients.load(Ordering::SeqCst) > 0 || last.lock().unwrap().elapsed() < linger)
     {
-        std::thread::sleep(linger.min(Duration::from_millis(200)));
-        turns = turns.wrapping_add(1);
-        // About every 5 seconds: an update replaced the program it runs.
-        if turns % 25 == 0 && PROGRAM.get().and_then(Option::as_ref).is_some_and(|(was, at)| replaced(was, at)) {
+        let heard = left.bell.heard();
+        let mut most = LOOK.saturating_sub(looked.elapsed());
+        if clients.load(Ordering::SeqCst) == 0 {
+            most = most.min(linger.saturating_sub(last.lock().unwrap().elapsed()));
+        }
+        if !left.go.load(Ordering::SeqCst) {
+            left.bell.wait(heard, most);
+        }
+        if looked.elapsed() < LOOK {
+            continue;
+        }
+        looked = Instant::now();
+        // An update replaced the program it runs.
+        if PROGRAM.get().and_then(Option::as_ref).is_some_and(|(was, at)| replaced(was, at)) {
             REPLACED.store(true, Ordering::SeqCst);
             break;
         }
         // Its socket removed (a cleaner of the temporary folder): it leaves, and the next app
         // starts one that can be reached.
-        if turns % 25 == 0 && socket::gone(dir, &endpoint) {
+        if socket::gone(dir, &endpoint) {
             note(format_args!("helper leaves: its socket was removed"));
             break;
         }
     }
     stop.store(true, Ordering::SeqCst);
+    if let Some(gate) = gate {
+        gate.bell.ring();
+    }
     let _ = std::fs::remove_file(addr);
     socket::unbind(dir, &endpoint);
     note(format_args!(
@@ -765,6 +843,15 @@ fn serve_in(
         }
     ));
     Ok(())
+}
+
+/// What the helper's main thread waits for.
+#[derive(Default)]
+struct Left {
+    /// An app asked the helper to go, and has its answer.
+    go: AtomicBool,
+    /// Rung with `go`, and when an app has gone.
+    bell: crate::gentle::Bell,
 }
 
 /// What a helper of `ours` does when an app of `version`, speaking `protocol`, says hello.
@@ -878,6 +965,7 @@ fn answer(
     token: &str,
     proof: &str,
     quit: &AtomicBool,
+    left: &Left,
     counted: &Counted,
     greeted: &mut dyn FnMut(),
 ) -> io::Result<()> {
@@ -978,7 +1066,7 @@ fn answer(
                 let (roots, exclude) = index.cover();
                 // An app that gave up waiting closed the line: the rest of the Find is dropped.
                 let gone = || out.closed();
-                let found = crate::find::run(
+                let mut found = crate::find::run(
                     |q, max| index.search(q, scope.as_deref(), max),
                     store.ok_or(crate::find::Off::TextOff),
                     text_roots,
@@ -990,6 +1078,7 @@ fn answer(
                     away,
                     &gone,
                 );
+                found.off = found.off.into_iter().map(|o| o.for_app(&app_version)).collect();
                 Reply::Found(found)
             }
             Request::Passages {
@@ -997,11 +1086,14 @@ fn answer(
                 scope,
                 bytes,
                 away,
-            } => Reply::Passages {
-                found: store
-                    .map(|s| s.passages_with(&query, scope.as_deref(), bytes, away))
-                    .unwrap_or_default(),
-            },
+            } => {
+                let (found, why) = match store.map(|s| s.passages_with(&query, scope.as_deref(), bytes, away)) {
+                    Some(Err(e)) => (vec![], Some(e)),
+                    found => (found.and_then(Result::ok).unwrap_or_default(), None),
+                };
+                let off = store.filter(|_| found.is_empty()).and_then(|s| crate::find::nothing_close(s, scope.as_deref(), why));
+                Reply::Passages { found, off: off.map(|o| o.for_app(&app_version)) }
+            }
             Request::Positions { hash, max } => Reply::Games {
                 games: store.and_then(|s| s.games_at(hash, max).ok()),
             },
@@ -1043,6 +1135,13 @@ fn answer(
                         s.gate.read_now();
                     }
                 });
+                *counted.lock().unwrap() = None;
+                Reply::Done
+            }
+            Request::ReadAgain => {
+                store.map(Store::read_again).transpose().map_err(io::Error::other)?;
+                // At once and at full speed; a pause by hand ends when the app hears it is taken.
+                store.inspect(|s| s.gate.read_now());
                 *counted.lock().unwrap() = None;
                 Reply::Done
             }
@@ -1090,6 +1189,20 @@ fn answer(
                 }
                 Reply::Answered { error: done.err() }
             }
+            Request::Instruct { model, cpu, system, user } => {
+                let mut gone = false;
+                let done = match crate::chat::of(&model) {
+                    Some(m) => crate::chat::instruct(&m, cpu, &system, &user, |text| {
+                        gone = send(&mut out, &Reply::Piece { text: text.into() }).is_err();
+                        !gone
+                    }),
+                    None => Err(format!("no built-in model {model}")),
+                };
+                if gone {
+                    return Ok(());
+                }
+                Reply::Answered { error: done.err() }
+            }
             Request::Status => Reply::Status({
                 let Costly {
                     texts,
@@ -1117,6 +1230,7 @@ fn answer(
                         .map_or(0, |s| s.ms_per_passage.load(Ordering::Relaxed)),
                     meaning_engine: store.and_then(Store::engine_id).unwrap_or_default(),
                     meaning_error: store.and_then(|s| s.meaning_error.lock().unwrap().clone()),
+                    meaning_held: store.and_then(Store::vectors_held),
                     meaning_runs: store.and_then(Store::engine_runs),
                     chat_loaded: crate::chat::loaded().map(|(id, metal)| (id.to_string(), metal)),
                     error: store.map_or_else(
@@ -1140,7 +1254,13 @@ fn answer(
                 }
             }),
         };
-        send(&mut out, &reply)?;
+        let sent = send(&mut out, &reply);
+        // Only now, so the helper does not go before its answer has.
+        if quit.load(Ordering::SeqCst) {
+            left.go.store(true, Ordering::SeqCst);
+            left.bell.ring();
+        }
+        sent?;
     }
 }
 
@@ -1166,6 +1286,8 @@ pub struct Client {
     ours: Ours,
     /// A newer helper this app cannot talk to answered: its version.
     outdated: OnceLock<String>,
+    /// The last dial found a helper of before 3.3.0 that an older app keeps bringing back.
+    older_stays: AtomicBool,
     line: Mutex<Option<Line>>,
     /// The last status and when it was asked: the terminal app asks with every frame.
     status: Mutex<Option<(Instant, Status)>>,
@@ -1272,6 +1394,7 @@ impl Client {
             search: search.clone(),
             ours,
             outdated: OnceLock::new(),
+            older_stays: AtomicBool::new(false),
             line: Mutex::default(),
             status: Mutex::default(),
             own: Mutex::default(),
@@ -1338,22 +1461,26 @@ impl Client {
     }
 
     /// Ask: excerpts of the files closest to `question`, `bytes` in all, below `scope` when
-    /// given (`Store::passages`). Nothing without the helper, or while search by meaning is off.
+    /// given (`Store::passages`). Nothing while search by meaning is off; without the helper,
+    /// or when it cannot look (busy, its model gone or changed), why not.
     pub fn passages(
         &self,
         question: &str,
         scope: Option<&Path>,
         bytes: usize,
         away: bool,
-    ) -> Vec<(PathBuf, String, usize)> {
-        match self.ask(&Request::Passages {
+    ) -> Result<Vec<(PathBuf, String, usize)>, String> {
+        match self.asked(&Request::Passages {
             query: question.into(),
             scope: scope.map(Path::to_path_buf),
             bytes,
             away,
         }) {
-            Some(Reply::Passages { found }) => found,
-            _ => vec![],
+            Asked::Reply(Reply::Passages { found, off }) => off.map_or(Ok(found), |o| Err(o.text())),
+            Asked::Reply(_) => Err(crate::t!("ask.helper_odd_reply")),
+            Asked::Busy => Err(crate::t!("find.off_busy")),
+            _ if crate::chat::of(&self.search.ask_model).is_some() => Err(self.no_helper()),
+            _ => Err(crate::t!("find.off_no_helper")),
         }
     }
 
@@ -1366,10 +1493,10 @@ impl Client {
         }
     }
 
-    /// Ask's answer, piece by piece to `piece` (false stops it). The built-in model answers in
-    /// the helper, on a line of its own, so that every app shares one copy of it in memory and
-    /// the app's other questions go on meanwhile; here when there is no helper. A server's
-    /// model is asked from here.
+    /// Ask's answer, piece by piece to `piece` (false stops it). The built-in model answers only
+    /// in the helper, on a line of its own, so that every app shares one copy of it in memory,
+    /// the app's other questions go on meanwhile, and a model file that brings its process down
+    /// takes the helper with it, never the app (#1872). A server's model is asked from here.
     pub fn answer(
         &self,
         cfg: &SearchConfig,
@@ -1380,35 +1507,98 @@ impl Client {
     ) -> Result<(), String> {
         // Both apps show what the model says as it is: never an escape a terminal obeys.
         let mut piece = |text: &str| piece(&crate::meaning::printable(text));
-        let line = (crate::chat::of(&cfg.ask_model).is_some() && !self.on_own())
-            .then(|| self.connect())
-            .flatten();
-        let Some((mut from, mut to)) = line else {
+        // A question about code goes to the model for code, when one is set.
+        let model = crate::ask::code_model(cfg, question, sources).unwrap_or_else(|| cfg.ask_model.clone());
+        if crate::chat::of(&model).is_none() {
             return crate::meaning::ask(cfg, earlier, question, sources, piece);
-        };
+        }
         let ask = Request::Ask {
-            model: cfg.ask_model.clone(),
+            model,
             cpu: cfg.meaning_device == "cpu",
             think: cfg.ask_think,
             earlier: earlier.to_vec(),
             question: question.into(),
             sources: sources.to_vec(),
         };
-        let mut text = serde_json::to_string(&ask).map_err(|e| e.to_string())?;
+        self.in_helper(&ask, &mut piece)
+    }
+
+    /// `system`'s task done on `user`'s text by Ask's chat model, piece by piece to `piece`
+    /// (false stops it): the built-in one in the helper alone, as `answer`; a server's from here.
+    pub fn instruct(
+        &self,
+        cfg: &SearchConfig,
+        system: &str,
+        user: &str,
+        mut piece: impl FnMut(&str) -> bool,
+    ) -> Result<(), String> {
+        if crate::chat::of(&cfg.ask_model).is_none() {
+            return crate::meaning::instruct(cfg, system, user, piece);
+        }
+        let instruct = Request::Instruct {
+            model: cfg.ask_model.clone(),
+            cpu: cfg.meaning_device == "cpu",
+            system: system.into(),
+            user: user.into(),
+        };
+        self.in_helper(&instruct, &mut piece)
+    }
+
+    /// Why the built-in chat model cannot be asked: no helper came.
+    fn no_helper(&self) -> String {
+        match self.outdated.get() {
+            // A newer helper this app cannot talk to: only a restart brings one it can.
+            Some(v) => crate::t!("ask.helper_outdated", "version" => v.as_str()),
+            None if self.older_stays.load(Ordering::Relaxed) => crate::t!("ask.helper_older"),
+            None => crate::t!("ask.helper_none"),
+        }
+    }
+
+    /// `request` to the built-in chat model in the helper, on a line of its own, its pieces to
+    /// `piece`. With no helper to be had, or one that stops half-way, the user is told so; the
+    /// next question dials again, which starts a helper when none runs (`connect`). Never in
+    /// this app's process.
+    fn in_helper(&self, request: &Request, piece: &mut dyn FnMut(&str) -> bool) -> Result<(), String> {
+        let mut line = self.connect();
+        // A restart still wanted goes first, or it would end the helper in the middle of the answer.
+        if let Some(l) = line.as_mut()
+            && self.restart_wanted.swap(false, Ordering::SeqCst)
+        {
+            let _ = exchange(l, &Request::Restart);
+            // The app's own line leads to the helper that leaves: its status would count as the
+            // new one's. Not waited for: whoever holds it finds it broken.
+            if let Ok(mut l) = self.line.try_lock() {
+                *l = None;
+            }
+            self.restarted();
+            line = self.connect();
+        }
+        let Some((mut from, mut to)) = line else {
+            return Err(self.no_helper());
+        };
+        let mut text = serde_json::to_string(request).map_err(|e| e.to_string())?;
         text.push('\n');
+        // A helper silent past the read's time limit is there but busy (another window's long
+        // answer holds the model): said as such, not as one that stopped.
+        let stopped = |e: io::Error| match e.kind() {
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => crate::t!("ask.helper_slow"),
+            _ => crate::t!("ask.helper_stopped"),
+        };
         // Pieces come at least between parts of the prompt, seconds apart on a slow CPU.
         to.set_read_timeout(Some(Duration::from_secs(600)))
-            .map_err(|e| e.to_string())?;
-        to.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+            .map_err(stopped)?;
+        to.write_all(text.as_bytes()).map_err(stopped)?;
         loop {
             let mut line = String::new();
-            if from.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+            if from.read_line(&mut line).map_err(stopped)? == 0 {
                 return Err(crate::t!("ask.helper_stopped"));
             }
-            match serde_json::from_str(&line).map_err(|e| e.to_string())? {
-                Reply::Piece { text } if piece(&text) => {}
-                Reply::Piece { .. } => return Ok(()),
-                Reply::Answered { error } => return error.map_or(Ok(()), Err),
+            match serde_json::from_str(&line) {
+                Ok(Reply::Piece { text }) if piece(&text) => {}
+                Ok(Reply::Piece { .. }) => return Ok(()),
+                Ok(Reply::Answered { error }) => return error.map_or(Ok(()), Err),
+                // A line cut short by the helper's end reads as no reply at all.
+                Err(_) if !line.ends_with('\n') => return Err(crate::t!("ask.helper_stopped")),
                 _ => return Err(crate::t!("ask.helper_odd_reply")),
             }
         }
@@ -1442,6 +1632,13 @@ impl Client {
             Some(Reply::LongFiles { cost }) => cost,
             _ => None,
         }
+    }
+
+    /// The files that have vectors and their passages, for `meaning::change_notice`: read from
+    /// the store itself, so a helper not answered yet, or none, hides no vectors. Not from the
+    /// screen's thread: a large store takes a while to count.
+    pub fn vectors_kept(&self) -> Option<crate::store::Kept> {
+        vectors_in(self.dir.as_deref())
     }
 
     /// Read the backlog of the files' text at full speed.
@@ -1507,24 +1704,34 @@ impl Client {
         }
     }
 
+    /// *Read every file again*, when what was read is kept and not searched
+    /// (`Status::meaning_held`), which ends a pause by hand; or why not, the pause then as it
+    /// was: no helper took it. Not from the screen's thread.
+    pub fn read_again(&self) -> Result<(), String> {
+        // Late: a large store takes a while to let its vectors go, and the helper is at it.
+        if !matches!(self.asked(&Request::ReadAgain), Asked::Reply(Reply::Done) | Asked::Busy) {
+            return Err(crate::t!("settings.status.text_no_helper"));
+        }
+        self.ask_anew();
+        self.pause_reading(None).map_err(|e| e.to_string())
+    }
+
     /// Empty the search store; the helper fills it again.
     pub fn forget(&self) {
         self.ask(&Request::Forget);
     }
 
-    /// The built-in chat model is let go, in the helper and in this app.
+    /// The built-in chat model is let go in the helper, the one place it runs.
     pub fn unload(&self) {
-        crate::chat::unload();
         // Waited for: a model's folder is deleted next (`models::delete`).
         self.ask(&Request::Unload);
     }
 
-    /// What is loaded of the built-in models: in the helper, else in this app.
+    /// What is loaded of the built-in models, in the helper.
     pub fn loaded(&self) -> crate::models::Loaded {
         let st = self.status();
-        let mine = crate::chat::loaded().map(|(id, metal)| (id.to_string(), metal));
         crate::models::Loaded {
-            chat: st.chat_loaded.or(mine),
+            chat: st.chat_loaded,
             meaning: st.meaning_runs,
         }
     }
@@ -1693,8 +1900,11 @@ impl Client {
 
     /// The status asked on `line`, held; `dial`: connecting when it is not open.
     fn status_on(&self, line: &mut Option<Line>, dial: bool) -> Status {
-        let known = self.status.lock().unwrap().clone();
-        let now = match (self.ask_on(line, &Request::Status, dial), known) {
+        let before = self.status.lock().unwrap().clone();
+        let asked = self.ask_on(line, &Request::Status, dial);
+        // As a restart sent or asked for meanwhile left it (`restarted`).
+        let known = self.status.lock().unwrap().clone().or(before);
+        let now = match (asked, known) {
             (Asked::Reply(Reply::Status(s)), _) => Status { by_hand: self.by_hand(), ..s },
             // A helper that is there but did not answer in time: the status from before.
             (_, Some((_, known))) if self.reachable.load(Ordering::Relaxed) => {
@@ -1703,15 +1913,22 @@ impl Client {
                 *self.status.lock().unwrap() = Some((Instant::now(), known.clone()));
                 return known;
             }
-            _ => Status {
+            (_, known) => Status {
                 state: self.fallback().map_or(State::Building, |own| own.state()),
                 len: self.fallback().map_or(0, |own| own.len()),
                 outdated: self.outdated.get().cloned(),
+                // No helper to ask, but the store is as it was.
+                meaning_done: known.as_ref().map_or(0, |(_, s)| s.meaning_done),
+                meaning_passages: known.as_ref().map_or(0, |(_, s)| s.meaning_passages),
                 by_hand: self.by_hand(),
                 ..Status::default()
             },
         };
         *self.status.lock().unwrap() = Some((Instant::now(), now.clone()));
+        // The answer of the helper that is to leave says nothing of the next one.
+        if self.restart_wanted.load(Ordering::SeqCst) {
+            self.restarted();
+        }
         now
     }
 
@@ -1820,10 +2037,7 @@ impl Client {
     fn hello(&self, dir: &Path) -> Hi {
         let (mut line, token, proof) = match dial(dir) {
             Some(Dialled::Line(line, token, proof)) => (line, token, proof),
-            Some(Dialled::OnTcp(port, token)) => {
-                self.ask_tcp_helper_to_leave(dir, port, &token);
-                return Hi::Again;
-            }
+            Some(Dialled::OnTcp(port, token)) => return Hi::OnTcp(port, token),
             None => return Hi::Nobody,
         };
         // Whatever listens there is heard out only for a hello's length before its proof counts.
@@ -1880,34 +2094,50 @@ impl Client {
     /// length and the hello's time, so it has read the hello before the next dial.
     /// A helper on TCP of the very same version (a build of master before the next bump) stays,
     /// and the app indexes by itself.
+    /// Only while this app is about to start its own (`connect`), each helper once and
+    /// `TCP_ASKS` in all: an app of before that is still open starts its helper again, which
+    /// then reads everything from the start. `false` once they are used up: that helper stays,
+    /// and this app indexes by itself.
     /// shortcut: remove once no helper of before 3.3.0 can still run (#1905).
-    fn ask_tcp_helper_to_leave(&self, dir: &Path, port: u16, token: &str) {
+    fn ask_tcp_helper_to_leave(&self, dir: &Path, port: u16, token: String) -> bool {
+        // By folder and token, for the whole process: a command connects more than once.
+        static ASKED: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+        let mut asked = ASKED.lock().unwrap();
+        if asked.iter().any(|(d, t)| d == dir && *t == token) {
+            return true;
+        }
+        if asked.iter().filter(|(d, _)| d == dir).count() >= TCP_ASKS {
+            app_note(dir, format_args!("an older search helper keeps coming back on TCP port {port}, for an older app that is still open: it stays, and this app indexes by itself"));
+            return false;
+        }
         static TOLD: AtomicBool = AtomicBool::new(false);
         if !TOLD.swap(true, Ordering::Relaxed) {
             app_note(dir, format_args!("an older search helper listens on TCP port {port}: asking it to leave for this version's"));
         }
         let Ok(stream) = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(300)) else {
-            return;
+            return true;
         };
-        let hello = Request::Hello { token: token.into(), version: self.ours.0.into(), protocol: self.ours.1 };
-        let Ok(mut text) = serde_json::to_string(&hello) else { return };
+        let hello = Request::Hello { token: token.clone(), version: self.ours.0.into(), protocol: self.ours.1 };
+        let Ok(mut text) = serde_json::to_string(&hello) else { return true };
         text.push('\n');
         if (&stream).write_all(text.as_bytes()).is_err() {
-            return;
+            return true;
         }
+        asked.push((dir.to_path_buf(), token));
         // A deadline for the whole answer, not a wait for each read.
         let until = Instant::now() + Duration::from_secs(2);
         let (mut buf, mut got) = ([0u8; HELLO_MAX as usize], 0);
         while got < buf.len() && !buf[..got].contains(&b'\n') {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
-                return;
+                return true;
             }
             match (&stream).read(&mut buf[got..]) {
-                Ok(0) | Err(_) => return,
+                Ok(0) | Err(_) => return true,
                 Ok(n) => got += n,
             }
         }
+        true
     }
 
     fn connect(&self) -> Option<Line> {
@@ -1919,27 +2149,42 @@ impl Client {
         // A test's helper on a slow machine may take longer to come than a real one.
         #[cfg(test)]
         let patience = crate::test_limit(patience);
-        // A helper that is starting (opening its store, loading its index) or holds the lock and
-        // has not said hello yet: waited for longer, so the app does not walk the disks by
-        // itself meanwhile.
-        let starting = STARTING.max(patience);
         loop {
             match self.hello(dir) {
-                Hi::Served(line) => return Some(line),
+                Hi::Served(line) => {
+                    self.older_stays.store(false, Ordering::Relaxed);
+                    return Some(line);
+                }
                 Hi::Outdated => return None,
                 Hi::Again => {}
+                Hi::OnTcp(port, token) => {
+                    if !self.ask_tcp_helper_to_leave(dir, port, token) {
+                        self.older_stays.store(true, Ordering::Relaxed);
+                        return None;
+                    }
+                }
                 Hi::Nobody if STEPS.get(tries).is_some_and(|&at| wait.elapsed() >= at) => {
                     (self.spawn)(tries);
                     tries += 1;
                 }
                 Hi::Nobody => {}
             }
-            if wait.elapsed() > patience && (wait.elapsed() > starting || !(runs_in(dir) || starts_in(dir))) {
+            // It is gone, or leaves.
+            self.older_stays.store(false, Ordering::Relaxed);
+            if given_up(dir, wait.elapsed(), patience) {
                 return None;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
+
+/// Whether an app that found no helper for `waited` goes on by itself. One that is starting
+/// (opening its store) is waited for longer than `patience`, so the app does not walk the disks
+/// meanwhile; not one that only holds `index.lock`: another user's or another machine's, on a
+/// home they share, never answers here.
+fn given_up(dir: &Path, waited: Duration, patience: Duration) -> bool {
+    waited > patience && (waited > STARTING.max(patience) || !starts_in(dir))
 }
 
 /// What one dial of the helper found.
@@ -1949,6 +2194,8 @@ enum Hi {
     Outdated,
     /// Something answered that does not serve us (yet): an older helper leaving for ours.
     Again,
+    /// A helper of before #1850, on loopback TCP: its port and token.
+    OnTcp(u16, String),
     /// No helper holds the lock, or it has no address yet.
     Nobody,
 }
@@ -1957,8 +2204,11 @@ enum Hi {
 /// is stuck.
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
-/// How long an app waits for a helper that holds the lock and is still starting.
+/// How long an app waits for a helper that is still starting.
 const STARTING: Duration = Duration::from_secs(60);
+
+/// How many helpers on TCP an app asks to leave, at most, for as long as it runs.
+const TCP_ASKS: usize = 3;
 
 /// How often an app on its own index looks for a helper again.
 const REDIAL: Duration = Duration::from_secs(30);
@@ -2258,6 +2508,8 @@ mod tests {
         move || {
             let (dir, search) = (dir.clone(), search.clone());
             std::thread::spawn(move || {
+                let starting = std::fs::File::create(dir.join("starting.lock")).unwrap();
+                let _ = starting.try_lock();
                 let store = Arc::new(Store::open(&dir.join("search.db")).unwrap());
                 serve_in(
                     ours,
@@ -2268,6 +2520,7 @@ mod tests {
                         move || Service::start(&s, Some(cache.clone()))
                     },
                     Some((store, search)),
+                    &starting,
                 )
                 .unwrap()
             });
@@ -2337,6 +2590,7 @@ mod tests {
                     move || Service::start(&s, Some(cache.clone()))
                 },
                 Some((store, s)),
+                &std::fs::File::create(dir.join("starting.lock")).unwrap(),
             )
             .unwrap()
         });
@@ -2345,7 +2599,7 @@ mod tests {
         let mut sources = vec![];
         while sources.len() < 2 && wait.elapsed() < Duration::from_secs(120) {
             std::thread::sleep(Duration::from_millis(500));
-            sources = c.passages(question, None, 10, true).into_iter().map(|(p, t, _)| (p, t)).collect();
+            sources = c.passages(question, None, 10, true).unwrap_or_default().into_iter().map(|(p, t, _)| (p, t)).collect();
         }
         assert!(!sources.is_empty(), "no passages");
         let (mut answer, mut pieces, start) = (String::new(), 0, Instant::now());
@@ -2357,6 +2611,158 @@ mod tests {
         .unwrap();
         eprintln!("{answer}\n-- {pieces} pieces in {:.1?}", start.elapsed());
         assert!(answer.contains("40") && pieces > 3, "{answer}");
+    }
+
+    /// A helper as `serve_in` is to an app, for one app's line: it holds the lock, says hello
+    /// and takes one built-in question. `die`: it sends a piece of the answer and ends, as a
+    /// helper that candle brought down; else it answers in full. No model is loaded.
+    fn questioned_helper(dir: &Path, die: bool) -> std::sync::mpsc::Receiver<Request> {
+        let (seen, request) = std::sync::mpsc::channel();
+        let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
+        lock.try_lock().unwrap();
+        let (listener, endpoint) = socket::bind(dir).unwrap();
+        let (token, proof) = (token(), token());
+        let (dir, addr) = (dir.to_path_buf(), dir.join("index.addr"));
+        std::fs::write(&addr, format!("{endpoint}\n{token}\n{proof}\n")).unwrap();
+        std::thread::spawn(move || {
+            let stream = listener.accept().unwrap();
+            let mut out = stream.try_clone().unwrap();
+            let mut from = BufReader::new(stream);
+            let mut line = String::new();
+            from.read_line(&mut line).unwrap();
+            assert!(matches!(serde_json::from_str(&line).unwrap(), Request::Hello { .. }), "{line}");
+            send(&mut out, &Reply::Hello { same: true, newer: None, proof: Some(proof) }).unwrap();
+            line.clear();
+            from.read_line(&mut line).unwrap();
+            let asked: Request = serde_json::from_str(&line).unwrap();
+            assert!(matches!(asked, Request::Ask { .. } | Request::Instruct { .. }), "{line}");
+            let _ = seen.send(asked);
+            send(&mut out, &Reply::Piece { text: "The rocket ".into() }).unwrap();
+            // Gone as a process that ended is: its address, its lock and its line, the line last,
+            // so an app that sees it end (or has its answer) finds the lock free.
+            let _ = std::fs::remove_file(&addr);
+            drop(listener);
+            socket::unbind(&dir, &endpoint);
+            drop(lock);
+            if !die {
+                send(&mut out, &Reply::Piece { text: "is Kestrel.".into() }).unwrap();
+                send(&mut out, &Reply::Answered { error: None }).unwrap();
+            }
+            // Closed by going out of scope, as the system closes an ended process's handles.
+            // Not `shutdown`: on Windows it takes back what the app has not read yet.
+        });
+        request
+    }
+
+    /// The built-in chat model is never asked in the app (#1872): a helper that ends half-way
+    /// through an answer is reported, the next question starts a helper again and is
+    /// answered, and with no helper to be had Ask says so instead of loading the model here.
+    #[test]
+    fn a_helper_that_dies_in_an_answer_is_reported_and_started_again() {
+        let d = tree("dies");
+        let dir = d.join("cache");
+        let search = SearchConfig { ask_model: crate::chat::MODELS[0].key(), ..config(&d) };
+        let sources = [(PathBuf::from("plan.md"), "The rocket is called Kestrel.".to_string())];
+        let starts = Arc::new(AtomicUsize::new(0));
+        let c = {
+            let (starts, dir) = (starts.clone(), dir.clone());
+            // The first helper dies in its answer; the one started after it answers.
+            Client::with(Some(dir.clone()), &search, move |n| {
+                if n == 0 {
+                    let died = starts.fetch_add(1, Ordering::SeqCst) == 0;
+                    questioned_helper(&dir, died);
+                }
+            })
+        };
+        let ask = |c: &Client| {
+            let mut said = String::new();
+            let done = c.answer(&search, &[], "What is the rocket called?", &sources, |t| {
+                said.push_str(t);
+                true
+            });
+            (done, said)
+        };
+        let (done, said) = ask(&c);
+        assert_eq!(done, Err(crate::t!("ask.helper_stopped")), "{said}");
+        assert_eq!(said, "The rocket ");
+        // The dead helper's lock goes with it; the next question starts another.
+        let (done, said) = ask(&c);
+        assert_eq!(done, Ok(()));
+        assert_eq!(said, "The rocket is Kestrel.");
+        assert_eq!(starts.load(Ordering::SeqCst), 2);
+        assert_eq!(crate::chat::loaded(), None, "the model loaded in the app");
+
+        // No helper to be had: said, and nothing runs here.
+        let none = Client::with(None, &search, |_| {});
+        let (done, _) = ask(&none);
+        assert_eq!(done, Err(crate::t!("ask.helper_none")));
+        assert_eq!(crate::chat::loaded(), None, "the model loaded in the app");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A question about code goes to the built-in model for code, in the helper, even with a
+    /// server as Ask's model; the guide's translation with a built-in model goes there as
+    /// `Instruct` (#1872).
+    #[test]
+    fn code_questions_and_the_guide_go_to_the_helper_with_their_model() {
+        let d = tree("instruct");
+        let dir = d.join("cache");
+        let code = crate::chat::MODELS[1].key();
+        let search = SearchConfig { ask_model: "qwen3:8b".into(), ask_code_model: code.clone(), ..config(&d) };
+        let seen = Arc::new(Mutex::new(vec![]));
+        let c = {
+            let (seen, dir) = (seen.clone(), dir.clone());
+            Client::with(Some(dir.clone()), &search, move |n| {
+                if n == 0 {
+                    seen.lock().unwrap().push(questioned_helper(&dir, false));
+                }
+            })
+        };
+        let asked = || seen.lock().unwrap().remove(0).recv_timeout(crate::test_limit(Duration::from_secs(10))).unwrap();
+        let sources = [(PathBuf::from("src/main.rs"), "fn main() { launch(); }".to_string())];
+        let mut said = String::new();
+        c.answer(&search, &[], "What does main do?", &sources, |t| {
+            said.push_str(t);
+            true
+        })
+        .unwrap();
+        assert_eq!(said, "The rocket is Kestrel.");
+        assert!(matches!(asked(), Request::Ask { model, .. } if model == code));
+        let builtin = SearchConfig { ask_model: crate::chat::MODELS[0].key(), ..search.clone() };
+        said.clear();
+        c.instruct(&builtin, "Translate", "Hello", |t| {
+            said.push_str(t);
+            true
+        })
+        .unwrap();
+        assert_eq!(said, "The rocket is Kestrel.");
+        assert!(matches!(asked(), Request::Instruct { model, system, user, .. } if model == builtin.ask_model && system == "Translate" && user == "Hello"));
+        assert_eq!(crate::chat::loaded(), None, "the model loaded in the app");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The helper takes a question to the built-in chat model and answers while the backlog waits
+    /// for an idle machine and reading is paused by hand, and ends neither. The model named is
+    /// none, so nothing is loaded: what `chat` does with one is not tried here.
+    #[test]
+    fn a_question_is_answered_while_reading_waits() {
+        let d = tree("ask-waits");
+        let (dir, search) = (d.join("cache"), config(&d));
+        let store = Arc::new(Store::open(&dir.join("search.db")).unwrap());
+        store.gate.set(true);
+        store.gate.pause(true);
+        let (at, cfg, kept) = (dir.clone(), search.clone(), store.clone());
+        std::thread::spawn(move || {
+            let starting = std::fs::File::create(at.join("starting.lock")).unwrap();
+            let names = cfg.clone();
+            serve_in(OURS, &at, crate::test_limit(Duration::from_secs(2)), move || Service::start(&names, None), Some((kept, cfg)), &starting).unwrap()
+        });
+        let c = Client::with(Some(dir), &search, |_| {});
+        let ask = Request::Ask { model: "none".into(), cpu: true, think: false, earlier: vec![], question: "Which rocket?".into(), sources: vec![] };
+        assert_eq!(c.in_helper(&ask, &mut |_| true), Err("no built-in model none".into()));
+        assert!(store.gate.waits() && store.gate.by_hand(), "still waiting");
+        drop(c);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// The program the helper runs, written again or put in its place by an update, or gone, is
@@ -3004,31 +3410,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
-    /// A helper of before #1850 listens on loopback TCP: a new app says hello to it once as a
-    /// newer version, so it leaves for this version's helper, and dials again (#1905).
+    /// A helper of before #1850 listens on loopback TCP: a new app says hello to it as a newer
+    /// version, so it leaves for this version's helper (#1905). An app of before that is still
+    /// open starts it again each time; it is asked a few times, then never: this app goes on by
+    /// itself, and the older helper is not made to read everything again and again.
+    /// Proved by the requests it is sent, not by a time.
     #[test]
-    fn a_helper_on_tcp_is_asked_to_leave() {
+    fn a_helper_on_tcp_is_asked_to_leave_a_few_times_only() {
         let d = tree("on-tcp");
         let dir = d.join("cache");
         let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
         lock.try_lock().unwrap();
         let older = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = older.local_addr().unwrap().port();
-        std::fs::write(dir.join("index.addr"), format!("{port}\nfeed\n")).unwrap();
-        let heard = std::thread::spawn(move || {
-            let (s, _) = older.accept().unwrap();
-            let mut hello = String::new();
-            BufReader::new(&s).read_line(&mut hello).unwrap();
-            (&s).write_all(b"{\"re\":\"hello\",\"same\":false}\n").unwrap();
-            hello
+        std::fs::write(dir.join("index.addr"), format!("{port}\ntoken0\n")).unwrap();
+        let hellos = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let (heard, at) = (hellos.clone(), dir.clone());
+        std::thread::spawn(move || {
+            for s in older.incoming().map_while(Result::ok) {
+                let mut hello = String::new();
+                BufReader::new(&s).read_line(&mut hello).unwrap();
+                let mut heard = heard.lock().unwrap();
+                heard.push(serde_json::from_str(&hello).unwrap());
+                // Gone, and started again at once by the older app: a new token.
+                crate::fs::replace(&at.join("index.addr"), format!("{port}\ntoken{}\n", heard.len()).as_bytes(), true).unwrap();
+                drop(heard);
+                (&s).write_all(b"{\"re\":\"hello\",\"same\":false}\n").unwrap();
+            }
         });
+        // Looks for a helper again at every turn.
+        let c = Client::waiting(OURS, Some(dir.clone()), &config(&d), |_| {}, (Duration::ZERO, ANSWER_WAIT));
+        assert!(c.connect().is_none());
+        let sent = |i: usize| hellos.lock().unwrap()[i].clone();
+        for i in 0..TCP_ASKS {
+            assert_eq!(sent(i)["op"], "hello");
+            assert_eq!(sent(i)["token"], format!("token{i}"), "each helper once");
+            assert_eq!(sent(i)["version"], VERSION, "as a newer app, which it leaves for");
+        }
+        let _own = c.own();
+        for _ in 0..50 {
+            assert!(!c.back(&mut None), "looks, and does not ask");
+        }
+        // Another client of this process counts with it.
+        let next = Client::with(Some(dir.clone()), &config(&d), |_| {});
+        assert!(next.connect().is_none());
+        // Ask names the older app, for asking again would not help.
+        assert_eq!(next.in_helper(&Request::Unload, &mut |_| true), Err(crate::t!("ask.helper_older")));
+        assert_eq!(hellos.lock().unwrap().len(), TCP_ASKS, "none more");
+        drop((c, lock));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Only a helper that is starting is waited for longer: not one that holds `index.lock` and
+    /// cannot be reached (another machine's, on a home on the network), nor one that serves.
+    #[test]
+    fn only_a_helper_that_is_starting_is_waited_for_longer() {
+        let d = tree("unreachable");
+        let dir = d.join("cache");
+        let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
+        lock.try_lock().unwrap();
+        std::fs::write(dir.join("index.addr"), "nowhere\nfeed\nbeef\n").unwrap();
+        let (patience, more) = (Duration::from_secs(5), Duration::from_secs(6));
+        assert!(!given_up(&dir, patience, patience));
+        assert!(given_up(&dir, more, patience), "holds the lock only");
+        let starting = std::fs::File::create(dir.join("starting.lock")).unwrap();
+        starting.try_lock().unwrap();
+        assert!(!given_up(&dir, more, patience), "starting");
+        assert!(given_up(&dir, STARTING + more, patience), "stuck at it");
+        drop((lock, starting));
+        // One that serves holds it no more.
+        helper(&d, Duration::from_secs(5))();
         let c = Client::with(Some(dir.clone()), &config(&d), |_| {});
-        assert!(matches!(c.hello(&dir), Hi::Again));
-        let hello: serde_json::Value = serde_json::from_str(&heard.join().unwrap()).unwrap();
-        assert_eq!(hello["op"], "hello");
-        assert_eq!(hello["token"], "feed");
-        assert_eq!(hello["version"], VERSION, "as a newer app, which it leaves for");
-        drop(lock);
+        up(&d);
+        ready(&c);
+        let wait = Instant::now();
+        while starts_in(&dir) {
+            assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(5)), "still starting");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(runs_in(&dir));
+        drop(c);
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -3121,6 +3582,12 @@ mod tests {
     /// A stand-in helper in `dir`: it says hello on every line, counts the Finds it is sent and
     /// never answers one (as a helper loading its model), and answers a search with nothing.
     fn silent_on_find(dir: &Path) -> (std::fs::File, Arc<AtomicUsize>) {
+        silent(dir, || None)
+    }
+
+    /// `silent_on_find`, with `status` for its status; None closes the line.
+    fn silent(dir: &Path, status: impl Fn() -> Option<Status> + Send + Sync + 'static) -> (std::fs::File, Arc<AtomicUsize>) {
+        let status = Arc::new(status);
         let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
         lock.try_lock().unwrap();
         let (listener, endpoint) = socket::bind(dir).unwrap();
@@ -3129,7 +3596,7 @@ mod tests {
         let counted = finds.clone();
         std::thread::spawn(move || {
             while let Ok(s) = listener.accept() {
-                let counted = counted.clone();
+                let (counted, status) = (counted.clone(), status.clone());
                 std::thread::spawn(move || {
                     let mut from = BufReader::new(s.try_clone().unwrap());
                     let mut out = s;
@@ -3144,15 +3611,58 @@ mod tests {
                                 let _ = from.read_line(&mut String::new());
                                 return;
                             }
+                            Request::Status => match status() {
+                                Some(s) => Reply::Status(s),
+                                None => return,
+                            },
                             _ => return,
                         };
-                        send(&mut out, &reply).unwrap();
+                        // The app may have stopped waiting.
+                        let _ = send(&mut out, &reply);
                         line.clear();
                     }
                 });
             }
         });
         (lock, finds)
+    }
+
+    /// *Read every file again* ends a pause by hand only once a helper has taken it.
+    #[test]
+    fn a_pause_stays_when_no_helper_takes_read_again() {
+        let d = tree("again-pause");
+        let dir = d.join("cache");
+        // A stand-in that hangs up on all but a few requests: nobody takes this one.
+        let other = d.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let _held = silent_on_find(&other);
+        let gone = Client::with(Some(other), &config(&d), |_| {});
+        gone.pause_reading(Some(0)).unwrap();
+        assert_eq!(gone.read_again(), Err(crate::t!("settings.status.text_no_helper")));
+        // Nor is Ask told that no file is close to the question, when none was looked at.
+        let ask = |c: &Client| c.passages("fuel", None, 1000, false);
+        assert_eq!(ask(&gone), Err(crate::t!("find.off_no_helper")));
+        assert_eq!(gone.by_hand(), Some(0), "still paused");
+        let store = Arc::new(Store::open(&dir.join("search.db")).unwrap());
+        // Held still, so nothing is done with the demand before it is looked at.
+        store.gate.pause(true);
+        let (at, cfg, kept) = (dir.clone(), config(&d), store.clone());
+        std::thread::spawn(move || {
+            let starting = std::fs::File::create(at.join("starting.lock")).unwrap();
+            let names = cfg.clone();
+            serve_in(OURS, &at, crate::test_limit(Duration::from_secs(2)), move || Service::start(&names, None), Some((kept, cfg)), &starting).unwrap()
+        });
+        let c = Client::with(Some(dir), &config(&d), |_| {});
+        c.pause_reading(Some(0)).unwrap();
+        assert_eq!(c.read_again(), Ok(()));
+        assert_eq!(c.by_hand(), None);
+        assert_eq!(ask(&c), Ok(vec![]), "looked at, and nothing close");
+        store.meaning.store(true, Ordering::Relaxed);
+        *store.meaning_error.lock().unwrap() = Some("the server is down".into());
+        assert_eq!(ask(&c), Err(crate::find::Off::MeaningError("the server is down".into()).text()));
+        assert!(store.gate.hurry.load(Ordering::Relaxed), "at full speed, as Read now");
+        drop(c);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// A Find the helper takes longer to answer than the app waits is sent once, never again on
@@ -3171,6 +3681,109 @@ mod tests {
         let found = c.find("orbit", None, Kind::All, 10, false);
         assert_eq!((finds.load(Ordering::SeqCst), found.off), (2, vec![crate::find::Off::Busy]), "one more for one more Find");
         drop((c, lock));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A restart asked for while the helper is asked for its status: neither its answer nor the
+    /// lack of one brings the state from before back.
+    #[test]
+    fn an_answer_from_before_a_restart_does_not_undo_it() {
+        for answers in [true, false] {
+            let d = tree(if answers { "stale" } else { "stale-late" });
+            let dir = d.join("cache");
+            let ((asked, was_asked), (go, wait)) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+            let wait = Mutex::new(wait);
+            let ready = || Status { state: State::Ready, meaning_done: 7, ..Status::default() };
+            let (lock, _) = silent(&dir, move || {
+                let _ = asked.send(());
+                let _ = wait.lock().unwrap().recv();
+                Some(ready())
+            });
+            let patience = if answers { crate::test_limit(Duration::from_secs(20)) } else { Duration::from_millis(200) };
+            let c = Client::waiting(OURS, Some(dir.clone()), &config(&d), |_| panic!("a helper runs"), (REDIAL, patience));
+            *c.status.lock().unwrap() = Some((Instant::now(), ready()));
+            std::thread::scope(|s| {
+                let asking = s.spawn(|| c.status_now());
+                was_asked.recv_timeout(crate::test_limit(Duration::from_secs(20))).unwrap();
+                // What `restart` does at once; its new line comes after this answer.
+                c.restart_wanted.store(true, Ordering::SeqCst);
+                c.restarted();
+                if answers {
+                    go.send(()).unwrap();
+                }
+                asking.join().unwrap();
+            });
+            let known = c.status.lock().unwrap().clone().unwrap().1;
+            assert_eq!((known.state, known.meaning_done), (State::Building, 7), "answers: {answers}");
+            c.restart_wanted.store(false, Ordering::SeqCst);
+            drop((go, c, lock));
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// With no helper to reach after a restart, the app's own index knows of no file read for
+    /// its meaning; the question before another model counts them in the store, and asks without
+    /// a number when that cannot be read. Both apps count so, the guide and the flags the same.
+    #[test]
+    fn another_model_asks_with_no_helper_to_reach() {
+        let d = tree("unreached");
+        let db = d.join("cache/search.db");
+        drop(Store::open(&db).unwrap());
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO files(id, path, size, modified, embedded) VALUES (1, 'a', 1, 1, 1), (2, 'b', 1, 1, 1);
+                 INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (2, 0, x'00');
+                 INSERT INTO meta(key, value) VALUES ('meaning_model', 'ollama:old');",
+            )
+            .unwrap();
+        let c = Client::waiting(OURS, Some(d.join("cache")), &config(&d), |_| {}, (Duration::from_secs(3600), ANSWER_WAIT));
+        let _own = c.own();
+        assert_eq!(c.status_now().meaning_done, 0, "nobody to ask");
+        let old = SearchConfig { text: true, meaning: true, meaning_engine: "ollama".into(), meaning_url: "http://127.0.0.1:9".into(), meaning_model: "old".into(), ..config(&d) };
+        let new = SearchConfig { meaning_model: "new".into(), ..old.clone() };
+        let asks = |kept| crate::meaning::change_notice(&old, &new, kept).unwrap();
+        let q = asks(c.vectors_kept());
+        assert_eq!((q.again, q.why), (true, crate::t!("search.meaning_change_untimed", "n" => 2)));
+        assert_eq!(vectors_in(Some(&d.join("cache"))), c.vectors_kept(), "the command line's and the guide's count");
+        for f in ["search.db-wal", "search.db-shm"] {
+            let _ = std::fs::remove_file(d.join("cache").join(f));
+        }
+        std::fs::write(&db, "something is there, but it cannot be read".repeat(40)).unwrap();
+        assert_eq!(c.vectors_kept(), None);
+        assert!(asks(None).again);
+        drop(c);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// What one end sent before it closed is all there for the other to read afterwards, so an
+    /// answer's end survives a helper that leaves right after sending it. Closing alone does
+    /// that on Windows; `shutdown` there discards what is unread, so no line that was answered
+    /// may end with it.
+    #[test]
+    fn what_was_sent_before_the_end_closed_is_still_read() {
+        let d = tree("closed");
+        let answer = |out: &mut Stream| {
+            send(out, &Reply::Piece { text: "Kestrel. ".repeat(100) }).unwrap();
+            send(out, &Reply::Answered { error: None }).unwrap();
+        };
+        let read = |from: Stream| {
+            let lines: Vec<String> = BufReader::new(from).lines().map(Result::unwrap).collect();
+            lines.iter().map(|l| serde_json::from_str(l).unwrap()).collect::<Vec<Reply>>()
+        };
+        let (app, helper) = pair(&d.join("cache"));
+        // Both copies a connection's thread holds; nothing is read before they are gone.
+        let mut out = helper.try_clone().unwrap();
+        answer(&mut out);
+        drop((out, helper));
+        assert!(matches!(&read(app)[..], [Reply::Piece { text }, Reply::Answered { error: None }] if text.len() == 900));
+        #[cfg(windows)]
+        {
+            let (app, mut helper) = pair(&d.join("cache"));
+            answer(&mut helper);
+            helper.shutdown();
+            assert!(read(app).is_empty(), "DisconnectNamedPipe discards what is unread");
+        }
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -3249,6 +3862,11 @@ mod tests {
         // As after a connect that found nobody in time.
         let own = c.own();
         assert!(!c.shared());
+        // What was stored stays counted with no helper to ask: not known is never written as none.
+        *c.status.lock().unwrap() = Some((Instant::now(), Status { meaning_done: 7, meaning_passages: 9, ..Status::default() }));
+        c.ask_anew();
+        let st = c.status();
+        assert_eq!((st.meaning_done, st.meaning_passages), (7, 9));
         helper(&d, Duration::from_secs(5))();
         up(&d);
         let wait = Instant::now();

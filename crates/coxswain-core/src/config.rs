@@ -1659,6 +1659,22 @@ impl UserCommand {
     }
 }
 
+/// `s` as one word for a POSIX `sh`, on any system: as it is when it holds only safe
+/// characters, else in single quotes (a `'` in it as `'\''`).
+pub fn quote_sh(s: &str) -> String {
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./+,:@=".contains(c)) {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+/// `quote_sh`, but `None` when `s` holds a control character (C0, DEL, C1): a pasted newline or
+/// ^C would cut a line the user runs, so none is offered.
+pub fn quote_sh_strict(s: &str) -> Option<String> {
+    (!s.chars().any(char::is_control)).then(|| quote_sh(s))
+}
+
 /// Quote a word for the platform shell.
 pub fn quote(s: &str) -> String {
     if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./+,:@".contains(c)) {

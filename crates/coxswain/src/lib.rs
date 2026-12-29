@@ -2742,10 +2742,10 @@ impl App {
         self.translate_sure = None;
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
-        let (cfg, p, l, halt) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone());
+        let (cfg, p, l, halt, index) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone(), self.index.clone());
         std::thread::spawn(move || {
             let send = tx.clone();
-            let done = manual::translate(&cfg, &p, &l, |i, so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(i, so_far.to_string())).is_ok()));
+            let done = manual::translate(&cfg, &index, &p, &l, |i, so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(i, so_far.to_string())).is_ok()));
             let _ = tx.send(Translated::Done(done));
         });
         v.say(t!("manual.translating", "model" => model));
@@ -5334,6 +5334,7 @@ impl App {
                 self.search_now();
             }
             Off::Busy => self.search_now(),
+            Off::MeaningChanged(..) => self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, "search_meaning")))),
             Off::NotRead(dir) => match find::save_read_too(&self.cfg.search, &dir) {
                 Ok(cfg) => {
                     self.cfg.search = cfg.search;
@@ -5362,6 +5363,11 @@ impl App {
         if poor.button.is_none() {
             let at = if poor.ask { "ask_model" } else { "meaning_engine" };
             return self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, at))));
+        }
+        // Another model for the vectors is asked about, in Settings.
+        if !poor.ask {
+            let s = settings::Settings::open(self, "meaning_engine");
+            return self.settings_change(Box::new(s), poor.changes.clone());
         }
         let Some(path) = Config::path() else { return self.status = Some(t!("err.no_config_folder")) };
         self.status = Some(match self.save_options(&path, &poor.changes) {
@@ -5394,10 +5400,10 @@ impl App {
                 Err(e) => Err(e),
                 // Stopped while searching: the model is not asked.
                 Ok(_) if stop.load(Ordering::SeqCst) => Ok(()),
-                Ok((sources, similar)) => {
+                Ok((sources, similar, failed)) => {
                     let paths: Vec<PathBuf> = sources.iter().map(|(p, _)| p.clone()).collect();
                     let away = index.away(&paths);
-                    let _ = tx.send(AskMsg::Sources(paths, similar, coxswain_core::ask::read(&sources), away));
+                    let _ = tx.send(AskMsg::Sources(paths, similar, coxswain_core::ask::read(&sources, failed.as_deref()), away));
                     index.answer(&cfg, &earlier, &question, &sources, |text| !stop.load(Ordering::SeqCst) && (text.is_empty() || tx.send(AskMsg::Piece(text.to_string())).is_ok()))
                 }
             };
@@ -6841,6 +6847,8 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
                            file's vectors are then made again, which is asked first
   --meaning cpu|auto       the built-in model on the CPU only, or on the Mac's GPU (Metal)
                            when it has one (auto, the default)
+  --meaning again          read every file again, when what was read is kept but not searched:
+                           the model changed under its name, or its server does not say
   --meaning bench [URL MODEL]  time the model on 64 passages and say what the files to go take;
                            with a server and model named, that server is tried instead
   --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
@@ -7147,9 +7155,8 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         let old = Config::load_search();
         let mut new = old.clone();
         change(&mut new);
-        let st = Client::start(&old).status_now();
-        if let Some(why) = meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
-            eprint!("{why} {} ", t!("tui.meaning_change_ask"));
+        if let Some(c) = meaning::change_notice(&old, &new, coxswain_core::helper::vectors_kept()) {
+            eprint!("{} {} ", c.why, t!("tui.meaning_change_ask"));
             let mut answer = String::new();
             let _ = std::io::stdin().read_line(&mut answer);
             if !matches!(answer.trim(), "y" | "Y") {
@@ -7161,7 +7168,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         // Ollama on this machine makes the vectors; the model is pulled when it is not there.
         Some("ollama") => {
             let model = rest.first().map_or("bge-m3", String::as_str);
-            confirm(&|c| (c.meaning_engine, c.meaning_url, c.meaning_model) = ("ollama".into(), String::new(), model.into()));
+            confirm(&|c| (c.meaning, c.meaning_engine, c.meaning_url, c.meaning_model) = (true, "ollama".into(), String::new(), model.into()));
             let have = meaning::server_models(false, "", None).unwrap_or_else(|e| fail(e));
             if !have.iter().any(|m| m == model || m.split(':').next() == Some(model)) {
                 eprintln!("{}", t!("tui.meaning_pulling", "model" => model));
@@ -7175,7 +7182,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         // Any server with the OpenAI API: `--meaning server http://my-server:8000/api/v1 <model>`.
         Some("server") => {
             let (Some(url), Some(model)) = (rest.first(), rest.get(1)) else { fail(t!("tui.meaning_server_usage")) };
-            confirm(&|c| (c.meaning_engine, c.meaning_url, c.meaning_model) = ("openai".into(), url.clone(), model.clone()));
+            confirm(&|c| (c.meaning, c.meaning_engine, c.meaning_url, c.meaning_model) = (true, "openai".into(), url.clone(), model.clone()));
             let key = meaning::key_of(&Config::load_search());
             meaning::server_models(true, url, key.as_deref()).unwrap_or_else(|e| fail(e));
             save("meaning_engine", "openai");
@@ -7204,6 +7211,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         }
         // The model is downloaded for the built-in engine; a server needs none.
         Some("on") => {
+            confirm(&|c| c.meaning = true);
             let cfg = Config::load_search();
             if cfg.meaning_engine == "builtin" && !meaning::installed_for(&cfg) {
                 download(&|p| meaning::download_for(&cfg, p)).unwrap_or_else(|e| fail(e.to_string()));
@@ -7222,9 +7230,30 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let status = Client::start(&saved).status_now();
             println!("{}", meaning::bench_report(&cfg, Some(&status)).unwrap_or_else(|e| fail(e)));
         }
+        // What was read is kept and not searched: every file read again with the model in use.
+        Some("again") => {
+            let client = Client::start(&Config::load_search());
+            let held = client.status_now().meaning_held.is_some();
+            if held {
+                client.read_again().unwrap_or_else(|e| fail(e));
+            }
+            return println!("{}", if held { t!("tui.meaning_again") } else { t!("tui.meaning_again_none") });
+        }
+        // As `--models delete` has it: what follows is said first when it is in use.
         Some("delete") => {
-            Config::save_value(&["search", "meaning"], false.into()).unwrap_or_else(|e| fail(e));
-            meaning::remove_for(&Config::load_search()).unwrap_or_else(|e| fail(e.to_string()));
+            let cfg = Config::load_search();
+            let folder = meaning::folder_for(&cfg);
+            // Not there, or a part of a download: nothing works with it, so nothing to ask.
+            if !meaning::installed_for(&cfg) {
+                if cfg.meaning_engine == "builtin" {
+                    Config::save_value(&["search", "meaning"], false.into()).unwrap_or_else(|e| fail(e));
+                }
+                if !folder.as_deref().is_some_and(Path::exists) {
+                    return Client::start(&Config::load_search()).restart_now();
+                }
+            }
+            let id = folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            return models(&["delete".to_string(), id]);
         }
         // Ask: a built-in chat model, or one on the server (Ollama on this machine when the
         // vectors are built in).
@@ -7235,12 +7264,20 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             }
             // The built-in chat models go from the disk, and Ask with them if it used one.
             if model == "delete" {
-                if coxswain_core::chat::of(&Config::load().map(|c| c.search.ask_model).unwrap_or_default()).is_some() {
-                    save("ask_model", "");
+                let cfg = Config::load_search();
+                let instead = coxswain_core::models::instead_of_chat(&cfg);
+                if let Some(i) = &instead {
+                    if !setup::yes(&format!("{} {}", t!("models.confirm_chat"), i.before)) {
+                        return;
+                    }
+                    coxswain_core::settings::save(&i.changes).unwrap_or_else(|e| fail(e));
                 }
-                let helper = Client::start(&Config::load_search());
+                let helper = Client::start(&cfg);
                 for m in coxswain_core::chat::MODELS.iter().cloned().chain(coxswain_core::chat::named()) {
                     m.remove(&helper).unwrap_or_else(|e| fail(e.to_string()));
+                }
+                if instead.is_some() {
+                    helper.restart_now();
                 }
                 return;
             }
@@ -7284,9 +7321,14 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let search = Config::load_search();
             let on = search.meaning && (search.meaning_engine != "builtin" || meaning::installed_for(&search));
             println!("{}", if on { "on" } else { "off" });
-            // The built-in model: on the GPU (Metal) or on the CPU, and why.
-            if let Some(runs) = Client::start(&search).status_now().meaning_runs.filter(|_| on) {
+            // The built-in model: on the GPU (Metal) or on the CPU, and why. What was read, when it
+            // is kept and not searched.
+            let status = Client::start(&search).status_now();
+            if let Some(runs) = status.meaning_runs.as_ref().filter(|_| on) {
                 println!("{}", t!("settings.meaning_runs", "where" => runs.text()));
+            }
+            if let Some(held) = status.held_text().filter(|_| on) {
+                println!("{held}\n{}: coxswain --meaning again", t!("settings.step.read_again"));
             }
             return;
         }
@@ -7325,7 +7367,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--index-service", &["on", "off"]),
     ("--reading", &["pause", "resume"]),
     ("--setup-search", &[]),
-    ("--meaning", &["on", "off", "delete", "ollama", "server", "builtin", "cpu", "auto", "ask", "bench"]),
+    ("--meaning", &["on", "off", "delete", "ollama", "server", "builtin", "cpu", "auto", "again", "ask", "bench"]),
     ("--models", &["delete", "update"]),
     ("--disk", &["clear"]),
     ("--settings", &[]),
@@ -7423,23 +7465,18 @@ fn models(rest: &[String]) {
         }
         (Some("delete"), Some(name)) => {
             let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
-            let instead = models::instead(&cfg.search, e, coxswain_core::setup::look(true).as_deref());
-            if instead.is_some() {
-                print!("{} [y/N] ", t!("models.confirm", "model" => e.name.as_str()));
-                let _ = std::io::stdout().flush();
-                let mut answer = String::new();
-                let _ = std::io::stdin().read_line(&mut answer);
-                if !matches!(answer.trim(), "y" | "Y" | "j" | "J") {
-                    return;
-                }
+            // What follows is said before anything is deleted or saved.
+            if e.ask_first("").is_some_and(|why| !setup::yes(&why)) {
+                return;
             }
-            if let Some((changes, _)) = &instead {
-                coxswain_core::settings::save(changes).unwrap_or_else(|err| fail(err, 1));
+            let instead = models::instead(&cfg.search, e);
+            if let Some(i) = &instead {
+                coxswain_core::settings::save(&i.changes).unwrap_or_else(|err| fail(err, 1));
             }
             models::delete(e, &client).unwrap_or_else(|err| fail(format!("{}: {err}", e.folder.display()), 1));
             println!("{}", t!("models.deleted", "model" => e.name.as_str(), "size" => human(e.bytes)));
-            if let Some((_, said)) = instead {
-                println!("{said}");
+            if let Some(i) = instead {
+                println!("{}", i.after);
                 client.restart_now();
             }
         }
