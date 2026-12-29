@@ -6,6 +6,7 @@
 //! and `diff`), only reading. Update and commit go to a terminal (`handoff`).
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -1088,43 +1089,53 @@ pub fn cvs_root(dir: &Path) -> Option<PathBuf> {
 }
 
 /// One line of `CVS/Entries`: a file (`/name/rev/time/options/tag`) or a folder (`D/name////`).
+/// A name is the bytes the file holds (`fs::os_of_bytes`): one in another encoding than UTF-8
+/// still names its file on the disk.
 enum Entry {
-    File { name: String, rev: String, time: String },
-    Dir(String),
+    File { name: OsString, rev: String, time: String },
+    Dir(OsString),
+}
+
+/// The lines of a CVS file, as bytes: `\n` or `\r\n` after each, as `str::lines` splits them
+/// (an empty line more at the end, which names nothing).
+fn byte_lines(b: &[u8]) -> impl Iterator<Item = &[u8]> {
+    b.split(|&c| c == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l))
 }
 
 fn cvs_entries(dir: &Path) -> Vec<Entry> {
     let mut out = vec![];
-    let mut removed: HashSet<String> = HashSet::new();
-    let lines = crate::fs::read_small(&dir.join("CVS/Entries"), CVS_ENTRIES_BYTES).unwrap_or_default();
+    let mut removed: HashSet<&[u8]> = HashSet::new();
+    // Read as bytes: a name in another encoding takes no other entry with it (#1892).
+    let lines = crate::fs::read_small_bytes(&dir.join("CVS/Entries"), CVS_ENTRIES_BYTES).unwrap_or_default();
     // `Entries.Log` holds what was added (`A …`) and taken out (`R …`) since.
-    let log = crate::fs::read_small(&dir.join("CVS/Entries.Log"), CVS_ENTRIES_BYTES).unwrap_or_default();
-    let mut all: Vec<String> = lines.lines().map(String::from).collect();
-    for l in log.lines() {
-        if let Some(a) = l.strip_prefix("A ") {
-            all.push(a.to_string());
-        } else if let Some(r) = l.strip_prefix("R ") {
-            removed.insert(r.to_string());
+    let log = crate::fs::read_small_bytes(&dir.join("CVS/Entries.Log"), CVS_ENTRIES_BYTES).unwrap_or_default();
+    let mut all: Vec<&[u8]> = byte_lines(&lines).collect();
+    for l in byte_lines(&log) {
+        if let Some(a) = l.strip_prefix(b"A ") {
+            all.push(a);
+        } else if let Some(r) = l.strip_prefix(b"R ") {
+            removed.insert(r);
         }
     }
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     for l in all.into_iter().filter(|l| !removed.contains(l)) {
-        let (dir_entry, rest) = match l.strip_prefix("D/") {
+        let (dir_entry, rest) = match l.strip_prefix(b"D/") {
             Some(r) => (true, r),
-            None => match l.strip_prefix('/') {
+            None => match l.strip_prefix(b"/") {
                 Some(r) => (false, r),
                 None => continue,
             },
         };
-        let f: Vec<&str> = rest.split('/').collect();
+        let f: Vec<&[u8]> = rest.split(|&c| c == b'/').collect();
         if dir_entry {
             if let Some(n) = f.first().filter(|n| !n.is_empty()) {
-                out.push(Entry::Dir(n.to_string()));
+                out.push(Entry::Dir(crate::fs::os_of_bytes(n)));
             }
         } else if let [name, rev, time, ..] = f[..] {
             out.push(Entry::File {
-                name: name.to_string(),
-                rev: rev.to_string(),
-                time: time.to_string(),
+                name: crate::fs::os_of_bytes(name),
+                rev: text(rev),
+                time: text(time),
             });
         }
     }
@@ -1165,7 +1176,9 @@ const CVS_IGNORE_BYTES: u64 = 1 << 20;
 const CVS_MAX_PATTERNS: usize = 256;
 
 /// A name in `CVS/Entries` that is one plain name in its folder.
-fn cvs_name_ok(n: &str) -> bool {
+fn cvs_name_ok(n: &OsStr) -> bool {
+    // Every character looked for is ASCII, which the lossy text keeps as it is.
+    let n = n.to_string_lossy();
     !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\', '\0']) && !(cfg!(windows) && n.contains(':'))
 }
 
@@ -1176,7 +1189,7 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
         ..Default::default()
     };
     let home_ignores = crate::dirs::home_dir()
-        .and_then(|h| crate::fs::read_small(&h.join(".cvsignore"), CVS_IGNORE_BYTES).ok())
+        .and_then(|h| crate::fs::read_small_lossy(&h.join(".cvsignore"), CVS_IGNORE_BYTES).ok())
         .unwrap_or_default();
     // Split once, not again in every folder of the walk.
     let home_ignores: Vec<&str> = home_ignores.split_whitespace().collect();
@@ -1197,7 +1210,7 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
             .take(budget)
             .collect();
         budget -= entries.len();
-        let mut known: HashSet<String> = HashSet::from(["CVS".to_string()]);
+        let mut known: HashSet<OsString> = HashSet::from([OsString::from("CVS")]);
         for e in &entries {
             match e {
                 Entry::Dir(n) => {
@@ -1234,7 +1247,8 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
             }
         }
         let mut patterns: Vec<String> = CVS_IGNORES.iter().map(|s| s.to_string()).collect();
-        let own = crate::fs::read_small(&dir.join(".cvsignore"), CVS_IGNORE_BYTES).unwrap_or_default();
+        // A pattern in another encoding than UTF-8 keeps the others (U+FFFD for its bytes).
+        let own = crate::fs::read_small_lossy(&dir.join(".cvsignore"), CVS_IGNORE_BYTES).unwrap_or_default();
         // CVS's own list, then at most `CVS_MAX_PATTERNS` from the files.
         let mut room = CVS_MAX_PATTERNS;
         for p in home_ignores.iter().copied().chain(own.split_whitespace()) {
@@ -1249,10 +1263,11 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
         let Ok(read) = std::fs::read_dir(&dir) else { continue };
         // ponytail: 100k unknown entries a folder at most; enough for any working copy one browses.
         for e in read.flatten().take(100_000) {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if known.contains(&name) {
+            let file_name = e.file_name();
+            if known.contains(&file_name) {
                 continue;
             }
+            let name = file_name.to_string_lossy().into_owned();
             let kind = if ignored(&name, &patterns) { Kind::Ignored } else { Kind::Untracked };
             mark(&mut st, e.path(), kind);
         }
@@ -1260,7 +1275,7 @@ pub fn cvs_status(root: &Path) -> Option<Status> {
     let s = &mut st.summary;
     s.system = "cvs";
     // `CVS/Tag`: `T` a branch, `N` a tag, `D` a date the working copy is held at.
-    s.branch = crate::fs::read_small(&root.join("CVS/Tag"), 4096)
+    s.branch = crate::fs::read_small_lossy(&root.join("CVS/Tag"), 4096)
         .ok()
         .and_then(|t| t.lines().next().map(|l| l.get(1..).unwrap_or_default().to_string()))
         .filter(|t| !t.is_empty())
@@ -1715,6 +1730,51 @@ mod tests {
         d
     }
 
+    /// CVS's files with a Latin-1 line among plain ones: every other entry, pattern and the tag
+    /// are still read, and a Latin-1 name names its file where names are bytes (#1892).
+    #[test]
+    fn wc_cvs_files_in_another_encoding_are_read() {
+        let d = top("cvs-latin1");
+        let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_792_576_800);
+        let t = "Wed Oct 21 10:00:00 2026";
+        std::fs::create_dir_all(d.join("CVS")).unwrap();
+        // `Jörg.txt` in Latin-1 between two plain lines.
+        let mut entries = format!("/plain.txt/1.1/{t}//\n/J").into_bytes();
+        entries.push(0xf6);
+        entries.extend_from_slice(format!("rg.txt/1.1/{t}//\n/other.txt/0/dummy timestamp//\n").as_bytes());
+        std::fs::write(d.join("CVS/Entries"), &entries).unwrap();
+        std::fs::write(d.join("CVS/Entries.Log"), b"A /added\xe9.txt/0/dummy timestamp//\nA /log.txt/0/dummy timestamp//\n").unwrap();
+        std::fs::write(d.join(".cvsignore"), b"*.o\ncaf\xe9\n*.tmp\n").unwrap();
+        std::fs::write(d.join("CVS/Tag"), b"Tr\xe9lease\n").unwrap();
+        let file = |p: &Path| {
+            std::fs::write(p, "x").unwrap();
+            std::fs::File::options().write(true).open(p).unwrap().set_modified(when).unwrap();
+        };
+        for n in ["plain.txt", "other.txt", "log.txt", "build.o", "x.tmp"] {
+            file(&d.join(n));
+        }
+        #[cfg(unix)]
+        let latin = Some(d.join(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"J\xf6rg.txt")))
+            .filter(|p| std::fs::write(p, "x").is_ok());
+        #[cfg(not(unix))]
+        let latin: Option<PathBuf> = None;
+        if let Some(p) = &latin {
+            file(p);
+        }
+        let st = cvs_status(&d).unwrap();
+        let k = |p: &str| st.get(&d.join(p)).map(|f| f.kind);
+        assert_eq!(k("plain.txt"), None);
+        assert_eq!(k("other.txt"), Some(Kind::Added));
+        assert_eq!(k("log.txt"), Some(Kind::Added), "Entries.Log's plain line");
+        assert_eq!(k("build.o"), Some(Kind::Ignored));
+        assert_eq!(k("x.tmp"), Some(Kind::Ignored), "the pattern after the Latin-1 one");
+        if let Some(p) = &latin {
+            assert_eq!(st.get(p).map(|f| f.kind), None, "the Latin-1 name is its file, unchanged");
+        }
+        assert_eq!(st.summary.branch, "r\u{fffd}lease");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// A CVS working copy as CVS leaves it: the files' states from `CVS/Entries` and the disk.
     #[test]
     fn wc_cvs_working_copy() {
@@ -2148,7 +2208,8 @@ more</msg></logentry>
         }
         let st = cvs_status(&d).expect("status");
         assert!(st.files.keys().all(|p| p.starts_with(&d) && !p.components().any(|c| c == std::path::Component::ParentDir)), "{:?}", st.files);
-        assert!(!cvs_name_ok("..") && !cvs_name_ok("a/b") && !cvs_name_ok("") && cvs_name_ok("main.c"));
+        let ok = |n: &str| cvs_name_ok(OsStr::new(n));
+        assert!(!ok("..") && !ok("a/b") && !ok("") && ok("main.c"));
         std::fs::remove_dir_all(d).unwrap();
     }
 

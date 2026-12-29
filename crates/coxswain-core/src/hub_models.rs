@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::chat_hub::{self, Fetched, HubFile, RECORD};
+use crate::chat_hub::{self, Fetched, HubFile};
 use crate::meaning::{Pinned, Progress};
 use crate::t;
 
@@ -117,8 +117,7 @@ impl Record {
 /// The record of the download in `dir`, when it is whole: its record read, its files there at
 /// their lengths.
 pub fn whole(dir: &Path) -> Option<Record> {
-    let bytes = std::fs::read(dir.join(RECORD)).ok().filter(|b| b.len() <= 1 << 20)?;
-    let r: Record = serde_json::from_slice(&bytes).ok()?;
+    let r: Record = chat_hub::read_record(dir)?;
     let sane = r.revision.len() >= 8 && r.revision.is_char_boundary(8) && !r.files.is_empty();
     (sane && r.files.iter().all(|f| std::fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.len() == f.len))).then_some(r)
 }
@@ -664,9 +663,7 @@ fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted
     }
     record.files = wanted.iter().zip(shas).map(|(f, sha256)| Fetched { repo: record.repo.clone(), revision: record.revision.clone(), name: f.name.clone(), sha256, len: f.size }).collect();
     record.downloaded = now();
-    let part = dir.join(format!("{RECORD}.part"));
-    std::fs::write(&part, serde_json::to_vec_pretty(&record).map_err(io::Error::other)?)?;
-    crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, dir.join(RECORD)))?;
+    chat_hub::write_record(&dir, &record)?;
     Ok((dir, record))
 }
 
