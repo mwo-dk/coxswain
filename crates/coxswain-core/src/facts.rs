@@ -392,4 +392,18 @@ mod tests {
         assert!(of(&d.join("notes.txt")).is_none());
         std::fs::remove_dir_all(d).unwrap();
     }
+
+    #[cfg(feature = "media")]
+    #[test]
+    fn a_photos_facts_as_they_are_shown() {
+        let d = crate::pictures::tests::folder("photo-facts");
+        let f = d.join("harbour.tif");
+        let bytes = crate::photo_exif::tests::tiff_of(false);
+        std::fs::write(&f, &bytes).unwrap();
+        let from_file = of(&f).unwrap();
+        assert_eq!(from_file.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["Canon R5", "2026-12-29 09:00:00", "1/250 s", "f/2.8", "400", "50 mm", "55.67500, -12.50000"]);
+        // From inside an archive.
+        assert_eq!(inside(Path::new("a/harbour.tif"), || Some(std::sync::Arc::new(bytes))), from_file);
+        std::fs::remove_dir_all(d).unwrap();
+    }
 }

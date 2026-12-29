@@ -110,8 +110,10 @@ pub mod pictures;
 pub mod pinned;
 #[cfg(feature = "plugins")]
 pub mod plugins;
+// Public for the fuzz target alone, which `facts` would hide a panic from.
 #[cfg(feature = "media")]
-mod photo_exif;
+#[doc(hidden)]
+pub mod photo_exif;
 #[cfg(any(target_os = "illumos", target_os = "solaris"))]
 mod ports;
 pub mod preview;
