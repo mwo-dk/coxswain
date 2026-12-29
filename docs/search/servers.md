@@ -180,8 +180,9 @@ Picking `bge-m3:latest` from the list for `bge-m3` is not a switch: Ollama's mis
 `ollama pull` can bring other weights under the name you have, and another server's `bge-m3` need
 not be yours. Vectors of the two cannot be compared, so a search with the new weights would find the
 wrong files among the old vectors. Coxswain asks Ollama for the digest of the weights at each pass
-and every ten minutes, also while reading is paused or waits for an idle machine. When it is another
-than the one your files were read with:
+and every ten minutes, also while reading is paused or waits for an idle machine. An Ollama that
+started after Coxswain is asked with the first search it answers. When it is another than the one
+your files were read with:
 
 - the vectors are kept as they are, but not searched, and no new ones are made. Search by words goes
   on, and nothing is read again by itself;
@@ -196,6 +197,8 @@ than the one your files were read with:
   stays;
 - when the server has the old weights again, or you go back to the server that has them, the
   vectors are searched again and nothing is made anew.
+
+![Settings, Finding files, in the desktop app: the Meaning line says in red that the model bge-m3 is no longer the one the files were read with, beside the button Read every file again](../screenshots/search-model-changed.png)
 
 A server with the OpenAI API gives no digest, so there a model that changed under its name is not
 noticed: after changing it yourself, use *Delete what was read* in Settings, which has every file read again.
