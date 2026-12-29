@@ -50,9 +50,10 @@ Markdown file links: the app's own content security policy allows only the app a
 
 All paths: [Where things are kept](where-things-are-kept.md).
 
-The apps talk to the [search helper](../search/helper.md) over a loopback connection on your own
-machine. Its port and a random token are in `index.addr`, a file only you can read, so other
-users of the machine cannot ask it anything.
+The apps talk to the [search helper](../search/helper.md) over a Unix socket in your cache folder
+(a named pipe on Windows), which the system lets only you open, and a random token in
+`index.addr`, a file only you can read, is checked on top, so other users of the machine cannot
+ask it anything.
 
 Reading your documents for search is done by Coxswain itself, with no network. Installed
 programs it may use (tesseract, pdftoppm, LibreOffice, and calibre for e-books, installed or in a

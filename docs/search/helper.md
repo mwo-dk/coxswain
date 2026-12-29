@@ -67,17 +67,32 @@ Nothing of its own while it works. Signs of it:
   [name index](names.md), reads [text](text.md), makes [vectors](meaning.md), and keeps
   [folder sizes](../panels/folder-sizes.md) and the hashes for [Duplicates](../files/duplicates.md),
   and [transcribes](transcripts.md) the recordings you choose.
-- **Private.** The apps talk to it over a local connection (a loopback TCP port). Its port and
-  two random tokens are in a file only you can read (`index.addr` in the cache folder): a
-  connection without the first token is dropped, and the helper answers with the second, so an
-  app never takes another program on that port for its helper. A connection has 5 seconds in
-  all to bring the token, and at most 16 may wait at once without it: for one more, the one
-  waiting longest is closed. An app brings the token at once, so another program can neither use
-  up the helper's files nor keep an app out by holding connections open. An app dials only while a helper
-  holds `index.lock` beside it, and a helper removes the `index.addr` a helper that was killed left
-  behind as it starts.
-- **Versions.** A helper steps down only for a newer app. An older app, still open after an
-  update, uses the newer helper when both speak the same protocol (a number in the hello that
+- **Private.** The apps talk to it over a Unix socket, `index.sock` in the cache folder, which
+  only you can open; each side asks the system for the other's user and hangs up on any other.
+  On Windows it is a named pipe whose access list lets in your user alone, and no other machine.
+  When the cache folder cannot hold a socket (a path too long for one, or a disk such as exFAT or
+  a network share), the socket goes in a folder of yours alone in the session's runtime folder
+  (`$XDG_RUNTIME_DIR/coxswain`) or the temporary folder (`coxswain-<your user id>`), and
+  `helper.log` says where (and why a place was refused: such a folder that another user made
+  first, or that others may enter, is never used). A helper whose socket is removed there (by a
+  cleaner of the temporary folder) leaves within seconds, and the next app starts one. On top of
+  that, two random tokens are in a file only you can read
+  (`index.addr` beside it, with the socket's or pipe's name): a connection without the first
+  token is dropped, and the helper answers with the second, so an app never takes another
+  program for its helper. A connection has 5 seconds in all to bring the token, and at most 16
+  may wait at once without it: for one more, the one waiting longest is closed. An app brings
+  the token at once, and gives up on an answer to its hello that has not come whole within
+  2 seconds. An app dials only while a helper holds `index.lock` beside it, and a helper removes
+  the `index.addr` and `index.sock` a helper that was killed left behind as it starts. Before
+  3.3.0 the helper listened on a loopback TCP port, which every user of the machine could reach.
+- **Mixed versions across that change.** A 3.3.0 app that finds a helper of before 3.3.0 still
+  running (on TCP) asks it to leave, and starts its own. An app of before 3.3.0 cannot reach a
+  newer helper: it searches names by itself, as with no helper, until it is restarted on the new
+  version. Meanwhile it may try to start a helper (each leaves at once, with a line in
+  `helper.log`), and with *Start with my session* on it may say the system did not start the
+  helper, which is not so: restart that app.
+- **Versions.** A helper steps down only for a newer app. An older app (from 3.3.0 on), still
+  open after an update, uses the newer helper when both speak the same protocol (a number in the hello that
   changes only when the requests and replies do). When they do not, the old app leaves the helper
   alone, starts none, searches names by itself, and a notice says once *Coxswain was updated to
   2.7.3: restart it to use background search*. Each of these decisions is a line in `helper.log`.
@@ -169,14 +184,19 @@ window is open. Otherwise reading happens only while an app runs and ten minutes
 
 #### Can another user on the machine search my files through it?
 
-No. The port is on loopback only, and a connection must bring the token, which is in a file only
-you can read. A program that connects without it is dropped after 5 seconds at most, and when
-16 such connections wait, the oldest is closed for a new one, so none can use up the helper's
-files, keep it running, or keep your apps out by holding connections open. The helper cannot tell which user a loopback
-connection comes from; the token is what keeps other users out. The other way round, a program of theirs that listens on the port cannot pose as
-your helper: an app dials only while your helper runs, and takes only an answer that brings the
-second token from that file. Before 2.37.1 an app dialled the port of an address a killed helper
-had left behind, whatever listened there.
+No. The helper listens on a Unix socket in your cache folder, which no other user can open, and
+it asks the system which user each connection comes from and hangs up on any other; on Windows
+its named pipe lets in your user alone and no other machine. A connection must also bring the
+token, which is in a file only you can read. A program of yours that connects without it is
+dropped after 5 seconds at most, and when 16 such connections wait, the oldest is closed for a
+new one, so none can use up the helper's files, keep it running, or keep your apps out by
+holding connections open. The other way round, a program of theirs cannot pose as your helper:
+an app dials only while your helper runs, only the socket in your folder (checking that it runs
+as you) or, on Windows, the pipe named in your file, and takes only an answer that brings the
+second token from that file. Before 3.3.0 the helper listened on a loopback TCP port: any user
+could connect, and only the token kept them out. For the same reason an app run as another user
+(`sudo coxswain` with your home folder, say) does not use your helper, nor yours its: it
+searches names by itself.
 
 #### Two windows are open. Are my files read twice?
 
