@@ -348,7 +348,7 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
         builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
         start: ctx.start.each_ref().map(|p| names::path(p)),
         duplicates: ctx.duplicates.as_ref().map(|d| d.iter().map(|p| names::path(p)).collect()),
-        pick: ctx.pick.clone(),
+        pick: ctx.pick.clone().map(|r| coxswain_core::pick::Request { start: r.start.as_deref().map(names::path), out: r.out.as_deref().map(names::path), ..r }),
         pick_key: coxswain_core::pick::SHOW_ALL_KEY,
         pick_refused: Action::ALL.iter().filter(|a| coxswain_core::pick::changes_files(**a)).map(|a| a.name()).collect(),
         open_settings: ctx.open_settings.clone(),
@@ -357,9 +357,9 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
         options: coxswain_core::settings::OPTIONS,
         sections: coxswain_core::settings::sections(),
         update_host: coxswain_core::update::host(),
-        paths: Config::paths(),
-        config_path: Config::path(),
-        home: coxswain_core::dirs::home_dir().unwrap_or_default(),
+        paths: Config::paths().into_iter().map(|(what, p)| (what, p.map(|p| names::path(&p)))).collect(),
+        config_path: Config::path().map(|p| names::path(&p)),
+        home: names::path(&coxswain_core::dirs::home_dir().unwrap_or_default()),
         sep: std::path::MAIN_SEPARATOR,
         version: coxswain_core::update::VERSION,
         media_missing: coxswain_core::tools::media_missing(),
@@ -2202,7 +2202,7 @@ async fn ask(question: String, earlier: Vec<(String, String)>, scope: Option<Pat
         let (sources, similar) = coxswain_core::ask::sources(|q, s, b| index.passages(q, s, b, away), &cfg, &earlier, &question, scope.as_deref(), &here)?;
         let paths: Vec<PathBuf> = sources.iter().map(|(p, _)| p.clone()).collect();
         let away = index.away(&paths).into_iter().map(|a| a.map(|a| { let mark = a.mark(); (a, mark) })).collect();
-        let _ = on_event.send(AskEvent::Sources { paths, similar, read: coxswain_core::ask::read(&sources), away });
+        let _ = on_event.send(AskEvent::Sources { paths: paths.iter().map(|p| names::path(p)).collect(), similar, read: coxswain_core::ask::read(&sources), away });
         // Stopped while searching: the model is not asked (a request it would work on alone).
         if asking.load(Ordering::SeqCst) != me {
             return Ok(());
