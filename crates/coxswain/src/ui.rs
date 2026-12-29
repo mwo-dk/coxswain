@@ -674,7 +674,7 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
             right = format!(" {}", t!("zfs.used_referenced", "used" => size(e.size), "referenced" => size(e.referenced)));
         }
         // The last commit that changed it, when git has said.
-        match p.last.as_ref().and_then(|l| l.get(&e.name)) {
+        match p.last.as_ref().and_then(|l| coxswain_core::history::last_of(l, &e)) {
             Some(Some(c)) => right = format!(" {} {} {}{right}", c.hash, date(c.time), c.author),
             Some(None) => right = format!(" {}{right}", t!("history.older")),
             None => {}

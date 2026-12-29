@@ -1,7 +1,7 @@
 //! Settings → Plugins (#1200): the installed plugins, Install from file, Remove, and which
 //! plugin shows which type of file. A build with the `plugins` feature only (#863).
 
-use crate::{Ctx, Res, UiConfig};
+use crate::{blocking, with_ctx, Ctx, Res, UiConfig};
 use coxswain_core::config::Config;
 use coxswain_core::plugins::install::{self, Package};
 use coxswain_core::plugins::registry::{self, FileType, Listed};
@@ -73,19 +73,26 @@ fn let_go() -> Res<()> {
 
 /// Settings closed: a package shown and not installed is let go, and the search helper starts
 /// again when a plugin changed meanwhile.
-#[tauri::command(async)]
-pub fn plugins_done(ctx: tauri::State<Ctx>) {
-    let _ = let_go();
-    if CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed) {
-        ctx.index.restart();
-    }
+#[tauri::command]
+pub async fn plugins_done(app: tauri::AppHandle) -> Res<()> {
+    with_ctx(app, move |ctx| {
+        let _ = let_go();
+        if CHANGED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            ctx.index.restart();
+        }
+        Ok(())
+    })
+    .await
 }
 
-#[tauri::command(async)]
-pub fn plugins_list() -> Plugins {
-    let cfg = registry::now();
-    let (plugins, errors) = registry::list(&cfg);
-    Plugins { plugins, errors, types: registry::file_types(&cfg), folder: install::folder() }
+#[tauri::command]
+pub async fn plugins_list() -> Res<Plugins> {
+    blocking(move || {
+        let cfg = registry::now();
+        let (plugins, errors) = registry::list(&cfg);
+        Ok(Plugins { plugins, errors, types: registry::file_types(&cfg), folder: install::folder() })
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -105,31 +112,42 @@ pub struct Shown {
 /// *Install from file*: the package at `path` (its folder or its plugin.toml; `~` and a path
 /// relative to `base`, the active pane's folder, as typed) read, checked and loaded, its
 /// manifest to show. Nothing is installed yet.
-#[tauri::command(async)]
-pub fn plugin_show(path: String, base: PathBuf) -> Res<Shown> {
-    let_go()?;
-    let pkg = Package::read(&install::resolve(&path, &base))?;
-    pkg.load()?;
-    let install::Asked { old, fields, warnings } = pkg.asked(&registry::now());
-    let program = pkg.manifest.kind == coxswain_core::plugins::manifest::Kind::Program;
-    let (token, older) = SHOWN.lock().map_err(|e| e.to_string())?.put(pkg);
-    drop(older);
-    Ok(Shown { token, fields, warnings, program, old })
+#[tauri::command]
+pub async fn plugin_show(path: String, base: PathBuf) -> Res<Shown> {
+    blocking(move || {
+        let_go()?;
+        let pkg = Package::read(&install::resolve(&path, &base))?;
+        pkg.load()?;
+        let install::Asked { old, fields, warnings } = pkg.asked(&registry::now());
+        let program = pkg.manifest.kind == coxswain_core::plugins::manifest::Kind::Program;
+        let (token, older) = SHOWN.lock().map_err(|e| e.to_string())?.put(pkg);
+        drop(older);
+        Ok(Shown { token, fields, warnings, program, old })
+    })
+    .await
 }
 
 /// *Install* (or *Replace*) of the package `plugin_show` gave `token` for: where it was put.
-#[tauri::command(async)]
-pub fn plugin_install(token: u64, replace: bool) -> Res<PathBuf> {
-    let pkg = SHOWN.lock().map_err(|e| e.to_string())?.take(token).ok_or_else(|| coxswain_core::t!("plugin.cancelled"))?;
-    let at = pkg.install(replace, Some(&config_path()?))?;
-    changed();
-    Ok(at)
+#[tauri::command]
+pub async fn plugin_install(token: u64, replace: bool) -> Res<PathBuf> {
+    blocking(move || {
+        let pkg = SHOWN.lock().map_err(|e| e.to_string())?.take(token).ok_or_else(|| coxswain_core::t!("plugin.cancelled"))?;
+        let at = pkg.install(replace, Some(&config_path()?))?;
+        changed();
+        Ok(at)
+    })
+    .await
 }
 
 /// *Cancel* after *Show what it is*: nothing waits to be installed.
-#[tauri::command(async)]
-pub fn plugin_cancel() {
-    let _ = let_go();
+#[tauri::command]
+pub async fn plugin_cancel() -> Res<()> {
+    // Letting the package go forgets its compiled code unless installed: the plugins folder.
+    blocking(|| {
+        let _ = let_go();
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -141,18 +159,21 @@ pub struct Removed {
 
 /// *Remove*: the plugin's own folder and everything in it, nothing else; then its choices
 /// (`registry::forget`), so none comes back for another plugin installed under that id.
-#[tauri::command(async)]
-pub fn plugin_remove(id: String, ctx: tauri::State<Ctx>) -> Res<Removed> {
-    install::remove(&id)?;
-    changed();
-    let warning = match config_path().and_then(|p| registry::forget(&p, &id)) {
-        Ok(cfg) => {
-            used(cfg, &ctx.cfg)?;
-            None
-        }
-        Err(e) => Some(e),
-    };
-    Ok(Removed { cfg: crate::get_config(ctx)?, warning })
+#[tauri::command]
+pub async fn plugin_remove(id: String, app: tauri::AppHandle) -> Res<Removed> {
+    with_ctx(app, move |ctx| {
+        install::remove(&id)?;
+        changed();
+        let warning = match config_path().and_then(|p| registry::forget(&p, &id)) {
+            Ok(cfg) => {
+                used(cfg, &ctx.cfg)?;
+                None
+            }
+            Err(e) => Some(e),
+        };
+        Ok(Removed { cfg: crate::ui_config(ctx)?, warning })
+    })
+    .await
 }
 
 /// The config just saved, used from now on: the plugins' choices as they were saved, since
@@ -163,10 +184,10 @@ fn used(cfg: Config, held: &RwLock<Config>) -> Res<()> {
     Ok(())
 }
 
-fn saved(cfg: Config, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
+fn saved(cfg: Config, ctx: &Ctx) -> Res<UiConfig> {
     used(cfg, &ctx.cfg)?;
     changed();
-    crate::get_config(ctx)
+    crate::ui_config(ctx)
 }
 
 fn config_path() -> Res<PathBuf> {
@@ -174,37 +195,36 @@ fn config_path() -> Res<PathBuf> {
 }
 
 /// File types: `ext` shown by `value` (`id/read`, `coxswain`, or "" for no choice).
-#[tauri::command(async)]
-pub fn plugin_choose(ext: String, value: String, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    saved(registry::set_choice(&config_path()?, &ext, &value)?, ctx)
+#[tauri::command]
+pub async fn plugin_choose(ext: String, value: String, app: tauri::AppHandle) -> Res<UiConfig> {
+    with_ctx(app, move |ctx| saved(registry::set_choice(&config_path()?, &ext, &value)?, ctx)).await
 }
 
 /// Whether a part of a plugin (`id/read`) also takes files that are text.
-#[tauri::command(async)]
-pub fn plugin_text(part: String, on: bool, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    saved(registry::set_text(&config_path()?, &part, on)?, ctx)
+#[tauri::command]
+pub async fn plugin_text(part: String, on: bool, app: tauri::AppHandle) -> Res<UiConfig> {
+    with_ctx(app, move |ctx| saved(registry::set_text(&config_path()?, &part, on)?, ctx)).await
 }
 
 /// Whether the program plugin `id` is trusted to run without a sandbox, with the user's rights
 /// (the app asked first when `on`).
-#[tauri::command(async)]
-pub fn plugin_trust(id: String, on: bool, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    saved(registry::set_trust(&config_path()?, &id, on)?, ctx)
+#[tauri::command]
+pub async fn plugin_trust(id: String, on: bool, app: tauri::AppHandle) -> Res<UiConfig> {
+    with_ctx(app, move |ctx| saved(registry::set_trust(&config_path()?, &id, on)?, ctx)).await
 }
 
 /// A part of a plugin (`id/read`) turned on or off.
-#[tauri::command(async)]
-pub fn plugin_part(part: String, on: bool, ctx: tauri::State<Ctx>) -> Res<UiConfig> {
-    saved(registry::set_part(&config_path()?, &part, on)?, ctx)
+#[tauri::command]
+pub async fn plugin_part(part: String, on: bool, app: tauri::AppHandle) -> Res<UiConfig> {
+    with_ctx(app, move |ctx| saved(registry::set_part(&config_path()?, &part, on)?, ctx)).await
 }
 
 
 /// The plugin that shows the file at `path`, if one does (#1199): the preview asks it of every
 /// file the cursor comes to, so it reads the file's first bytes only when a plugin may take it.
-#[tauri::command(async)]
-pub fn plugin_claims(path: PathBuf) -> Option<String> {
-    crate::here(&path).ok()?;
-    registry::claim(&path).map(|c| c.manifest.name)
+#[tauri::command]
+pub async fn plugin_claims(path: PathBuf) -> Res<Option<String>> {
+    blocking(move || Ok(crate::here(&path).ok().and_then(|()| registry::claim(&path)).map(|c| c.manifest.name))).await
 }
 
 #[cfg(test)]

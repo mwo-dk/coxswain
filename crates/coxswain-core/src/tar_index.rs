@@ -650,24 +650,10 @@ impl<R: io::BufRead> Read for Gz<R> {
     }
 }
 
-/// A reader that counts what it gives.
-struct Counted<R> {
-    r: R,
-    n: u64,
-}
-
-impl<R: Read> Read for Counted<R> {
-    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        let n = self.r.read(b)?;
-        self.n += n as u64;
-        Ok(n)
-    }
-}
-
 /// A zstd of one frame or more (skippable frames passed over) unpacked as it is read, noting
 /// where each frame starts when asked.
 pub(crate) struct Zst<R> {
-    src: Counted<R>,
+    src: crate::work::Counted<R, u64>,
     dec: ruzstd::decoding::FrameDecoder,
     open: bool,
     out: u64,
@@ -677,7 +663,7 @@ pub(crate) struct Zst<R> {
 impl<R: io::BufRead> Zst<R> {
     pub(crate) fn new(src: R, note: Option<Points>) -> Self {
         Zst {
-            src: Counted { r: src, n: 0 },
+            src: crate::work::Counted::new(src),
             dec: ruzstd::decoding::FrameDecoder::new(),
             open: false,
             out: 0,
@@ -688,7 +674,7 @@ impl<R: io::BufRead> Zst<R> {
     /// Unpacked from the frame at `p` on, `src` read from `p.file` on.
     pub(crate) fn from(src: R, p: &Point) -> Self {
         let mut z = Zst::new(src, None);
-        (z.src.n, z.out) = (p.file, p.out);
+        (z.src.tally, z.out) = (p.file, p.out);
         z
     }
 }
@@ -711,10 +697,10 @@ impl<R: io::BufRead> Read for Zst<R> {
                 }
                 self.open = false;
             }
-            if self.src.r.fill_buf()?.is_empty() {
+            if self.src.get_mut().fill_buf()?.is_empty() {
                 return Ok(0);
             }
-            let (file, out) = (self.src.n, self.out);
+            let (file, out) = (self.src.tally, self.out);
             match self.dec.reset(&mut self.src) {
                 Ok(()) => {
                     self.open = true;
@@ -1183,15 +1169,21 @@ fn kept_from(path: &Path, pack: crate::archive::Pack, at: u64) -> io::Result<Opt
     let mut f = File::open(path)?;
     f.seek(SeekFrom::Start(p.file))?;
     let src = io::BufReader::new(crate::stop::Reader(f));
-    let r: Box<dyn Read> = match pack {
-        crate::archive::Pack::Gz => Box::new(Gz::from(src, &p)),
-        crate::archive::Pack::Bz2 => match BzFrom::new(src, &p) {
-            Some(b) => Box::new(bzip2::read::MultiBzDecoder::new(b)),
-            None => return Ok(None),
-        },
-        _ => Box::new(Zst::from(src, &p)),
-    };
-    Ok(Some((r, at - p.out)))
+    Ok(resume(pack, src, &p).map(|r| (r, at - p.out)))
+}
+
+/// `src`, read from `p.file` on, unpacked from the restart point `p` on: the way back into
+/// a stream `Pack::unpack` started. `None` for an xz, whose blocks are found
+/// otherwise (`xz_from`), or a bzip2 block `p` does not start.
+pub(crate) fn resume<'a, R: io::BufRead + 'a>(pack: crate::archive::Pack, src: R, p: &Point) -> Option<Box<dyn Read + 'a>> {
+    use crate::archive::Pack;
+    Some(match pack {
+        Pack::None => Box::new(src),
+        Pack::Gz => Box::new(Gz::from(src, p)),
+        Pack::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(BzFrom::new(src, p)?)),
+        Pack::Xz => return None,
+        Pack::Zst => Box::new(Zst::from(src, p)),
+    })
 }
 
 /// The restart points kept of `path` as it is now (`save_points`), read once by a reader that
