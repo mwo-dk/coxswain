@@ -83,15 +83,70 @@ pub(crate) fn kept_file(archive: &Path, part: &str) -> Option<PathBuf> {
     Some(folder()?.join(format!("{}.json", &h.finalize().to_hex()[..32])))
 }
 
+/// The last kept file read (a list, or points), by its path, size and modified time, and what
+/// it held: one file out of a compressed tar after another parsed the whole list (up to
+/// `KEPT_NAMES`) and inflated every window of its points for each (#1821).
+struct Last<T> {
+    at: Option<(PathBuf, u64, std::time::SystemTime)>,
+    held: Option<std::sync::Arc<T>>,
+}
+
+#[cfg(not(test))]
+static LAST_LIST: std::sync::Mutex<Last<Vec<Listed>>> = std::sync::Mutex::new(Last { at: None, held: None });
+#[cfg(not(test))]
+static LAST_POINTS: std::sync::Mutex<Last<Vec<Point>>> = std::sync::Mutex::new(Last { at: None, held: None });
+
+// A test's own, so tests on other threads never take its place.
+#[cfg(test)]
+thread_local! {
+    static LAST_LIST: std::sync::Mutex<Last<Vec<Listed>>> = const { std::sync::Mutex::new(Last { at: None, held: None }) };
+    static LAST_POINTS: std::sync::Mutex<Last<Vec<Point>>> = const { std::sync::Mutex::new(Last { at: None, held: None }) };
+}
+
+/// `held` in the slot `last` names.
+#[cfg(not(test))]
+fn in_slot<S, R>(last: &'static S, f: impl FnOnce(&S) -> R) -> R {
+    f(last)
+}
+
+#[cfg(test)]
+fn in_slot<S: 'static, R>(last: &'static std::thread::LocalKey<S>, f: impl FnOnce(&S) -> R) -> R {
+    last.with(f)
+}
+
+/// Bytes of a kept list held in memory at most (its file's size; a huge list is read each time,
+/// as before, rather than held for the rest of the run).
+const HELD_LIST: u64 = 16 << 20;
+/// Bytes of a points file held at most: its windows are kept packed, and unpacked when read.
+const HELD_POINTS: u64 = 4 << 20;
+
+/// What the kept file `file` holds, read by `read` unless it is the last one read and has not
+/// changed since; `read`'s bytes counted in `work`. Held only when the file has `most` bytes
+/// or fewer.
+fn held<T>(last: &std::sync::Mutex<Last<T>>, file: &Path, most: u64, work: &crate::work::Work, read: impl FnOnce(&Path) -> Option<T>) -> Option<std::sync::Arc<T>> {
+    let m = std::fs::metadata(file).ok()?;
+    let at = (file.to_path_buf(), m.len(), m.modified().ok()?);
+    {
+        let l = last.lock().unwrap_or_else(|e| e.into_inner());
+        if l.at.as_ref() == Some(&at) {
+            return l.held.clone();
+        }
+    }
+    let all = std::sync::Arc::new(read(file)?);
+    work.read(m.len());
+    let mut l = last.lock().unwrap_or_else(|e| e.into_inner());
+    // Too large to hold: the one held before goes too, so nothing large stays for the run.
+    (l.at, l.held) = if m.len() <= most { (Some(at), Some(all.clone())) } else { (None, None) };
+    Some(all)
+}
+
 /// The kept list of `archive`, if it has not changed since it was made and can be read.
-/// The bytes of the kept list are counted in `work` as read.
-pub(crate) fn load(archive: &Path, work: &crate::work::Work) -> Option<Vec<Listed>> {
+/// The bytes of the kept list are counted in `work` as read, when they are read.
+pub(crate) fn load(archive: &Path, work: &crate::work::Work) -> Option<std::sync::Arc<Vec<Listed>>> {
     // Only of an archive that can be read now: what a user may no longer read is not told.
     File::open(archive).ok()?;
     let file = file_for(archive)?;
-    let all = load_json(&file)?;
-    work.read(std::fs::metadata(&file).map_or(0, |m| m.len()));
-    Some(all)
+    in_slot(&LAST_LIST, |l| held(l, &file, HELD_LIST, work, load_json))
 }
 
 /// What a write cut short (`.tmp`, `.seek-tmp`) left in `dir`, a day old: removed, so the count
@@ -595,24 +650,10 @@ impl<R: io::BufRead> Read for Gz<R> {
     }
 }
 
-/// A reader that counts what it gives.
-struct Counted<R> {
-    r: R,
-    n: u64,
-}
-
-impl<R: Read> Read for Counted<R> {
-    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
-        let n = self.r.read(b)?;
-        self.n += n as u64;
-        Ok(n)
-    }
-}
-
 /// A zstd of one frame or more (skippable frames passed over) unpacked as it is read, noting
 /// where each frame starts when asked.
 pub(crate) struct Zst<R> {
-    src: Counted<R>,
+    src: crate::work::Counted<R, u64>,
     dec: ruzstd::decoding::FrameDecoder,
     open: bool,
     out: u64,
@@ -622,7 +663,7 @@ pub(crate) struct Zst<R> {
 impl<R: io::BufRead> Zst<R> {
     pub(crate) fn new(src: R, note: Option<Points>) -> Self {
         Zst {
-            src: Counted { r: src, n: 0 },
+            src: crate::work::Counted::new(src),
             dec: ruzstd::decoding::FrameDecoder::new(),
             open: false,
             out: 0,
@@ -633,7 +674,7 @@ impl<R: io::BufRead> Zst<R> {
     /// Unpacked from the frame at `p` on, `src` read from `p.file` on.
     pub(crate) fn from(src: R, p: &Point) -> Self {
         let mut z = Zst::new(src, None);
-        (z.src.n, z.out) = (p.file, p.out);
+        (z.src.tally, z.out) = (p.file, p.out);
         z
     }
 }
@@ -656,10 +697,10 @@ impl<R: io::BufRead> Read for Zst<R> {
                 }
                 self.open = false;
             }
-            if self.src.r.fill_buf()?.is_empty() {
+            if self.src.get_mut().fill_buf()?.is_empty() {
                 return Ok(0);
             }
-            let (file, out) = (self.src.n, self.out);
+            let (file, out) = (self.src.tally, self.out);
             match self.dec.reset(&mut self.src) {
                 Ok(()) => {
                     self.open = true;
@@ -1080,8 +1121,9 @@ pub(crate) fn save_points_to(to: &Path, all: &[Point]) {
 }
 
 /// The kept restart points of `archive`, in order, if they can be read whole.
-fn load_points(archive: &Path) -> Option<Vec<Point>> {
-    load_points_from(&points_file(archive)?)
+fn load_points(archive: &Path) -> Option<std::sync::Arc<Vec<Point>>> {
+    let file = points_file(archive)?;
+    in_slot(&LAST_POINTS, |l| held(l, &file, HELD_POINTS, &crate::work::Work::default(), load_points_from))
 }
 
 /// The restart points kept at `from` (a `.seek` file), in order, if they can be read whole.
@@ -1118,27 +1160,33 @@ pub(crate) fn load_points_from(from: &Path) -> Option<Vec<Point>> {
 /// The unpacked tar `path` (a gzip or zstd) from a kept restart point at or before `at` on, and
 /// how many unpacked bytes of it come before `at`. `None` when none is kept before `at`.
 fn kept_from(path: &Path, pack: crate::archive::Pack, at: u64) -> io::Result<Option<(Box<dyn Read>, u64)>> {
-    let Some(p) = load_points(path).and_then(|all| all.into_iter().rev().find(|p| p.out <= at && p.out > 0)) else {
+    let Some(p) = load_points(path).and_then(|all| all.iter().rev().find(|p| p.out <= at && p.out > 0).cloned()) else {
         return Ok(None);
     };
     let mut f = File::open(path)?;
     f.seek(SeekFrom::Start(p.file))?;
     let src = io::BufReader::new(crate::stop::Reader(f));
-    let r: Box<dyn Read> = match pack {
-        crate::archive::Pack::Gz => Box::new(Gz::from(src, &p)),
-        crate::archive::Pack::Bz2 => match BzFrom::new(src, &p) {
-            Some(b) => Box::new(bzip2::read::MultiBzDecoder::new(b)),
-            None => return Ok(None),
-        },
-        _ => Box::new(Zst::from(src, &p)),
-    };
-    Ok(Some((r, at - p.out)))
+    Ok(resume(pack, src, &p).map(|r| (r, at - p.out)))
+}
+
+/// `src`, read from `p.file` on, unpacked from the restart point `p` on: the way back into
+/// a stream `Pack::unpack` started. `None` for an xz, whose blocks are found
+/// otherwise (`xz_from`), or a bzip2 block `p` does not start.
+pub(crate) fn resume<'a, R: io::BufRead + 'a>(pack: crate::archive::Pack, src: R, p: &Point) -> Option<Box<dyn Read + 'a>> {
+    use crate::archive::Pack;
+    Some(match pack {
+        Pack::None => Box::new(src),
+        Pack::Gz => Box::new(Gz::from(src, p)),
+        Pack::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(BzFrom::new(src, p)?)),
+        Pack::Xz => return None,
+        Pack::Zst => Box::new(Zst::from(src, p)),
+    })
 }
 
 /// The restart points kept of `path` as it is now (`save_points`), read once by a reader that
 /// goes to many places in it (a game file's games).
 pub(crate) fn points_of(path: &Path) -> Option<Vec<Point>> {
-    load_points(path)
+    load_points(path).map(|all| all.to_vec())
 }
 
 /// `path` (a gzip or a zstd) unpacked from `p` on, one of `points_of`'s.
@@ -1186,7 +1234,7 @@ pub(crate) fn entry_from(archive: &Path, pack: crate::archive::Pack, name: &str,
         let Some((size, Some(data))) = found else { return Ok(None) };
         (0, size, Some(data))
     } else {
-        let Some(l) = load(archive, &crate::work::Work::default()).and_then(|all| all.into_iter().rfind(|l| l.name == name && l.file)) else { return Ok(None) };
+        let Some(l) = load(archive, &crate::work::Work::default()).and_then(|all| all.iter().rfind(|l| l.name == name && l.file).cloned()) else { return Ok(None) };
         (l.at, l.size, None)
     };
     if offset == 0 || offset >= size {
@@ -1591,11 +1639,16 @@ mod tests {
         for archive in [&gz, &zst, &bz2] {
             let (listed, more) = crate::archive::list(archive, 1000).unwrap();
             assert!(!more && listed.len() == files.len());
-            assert!(load(archive, &crate::work::Work::default()).is_some());
+            // Read once, then held while it is as it was: a file out after another parses the
+            // list no more (#1821).
+            LAST_LIST.with(|l| l.lock().unwrap().at = None);
+            let (first, again) = (crate::work::Work::new(), crate::work::Work::new());
+            assert!(load(archive, &first).is_some() && load(archive, &again).is_some());
+            assert!(first.bytes() > 0 && again.bytes() == 0, "{}: {} then {} bytes", archive.display(), first.bytes(), again.bytes());
             let points = load_points(archive).expect("points kept");
             assert!(points.iter().filter(|p| p.out > 0).count() >= 2, "{}", archive.display());
             for (i, (name, body)) in files.iter().enumerate() {
-                let at = load(archive, &crate::work::Work::default()).unwrap().into_iter().find(|l| &l.name == name).unwrap().at;
+                let at = load(archive, &crate::work::Work::default()).unwrap().iter().find(|l| &l.name == name).unwrap().at;
                 assert_eq!(
                     kept_from(archive, pack(archive), at)
                         .unwrap()

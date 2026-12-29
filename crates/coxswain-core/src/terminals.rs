@@ -373,6 +373,25 @@ mod tests {
 
     const X: &[(&str, &str)] = &[("DISPLAY", ":0")];
 
+    /// F2's *Open a terminal here* runs at once for every terminal Coxswain knows: the folder
+    /// is the only name in it, where the terminal takes a folder (#1871).
+    #[test]
+    fn every_terminal_line_runs_at_once() {
+        let mut lines = 0;
+        for (os, list) in [("freebsd", UNIX), ("linux", UNIX), ("macos", MAC), ("windows", WINDOWS)] {
+            for t in list {
+                let programs: Vec<&str> = t.bin.into_iter().collect();
+                let apps: Vec<&str> = t.app.into_iter().collect();
+                let (_, l) = on(os, &programs, X, &apps, None, t.name, &[]);
+                if let Some(l) = l {
+                    assert!(crate::menu_rule::at_once_on(&l, os == "windows"), "{os} {}: {l}", t.name);
+                    lines += 1;
+                }
+            }
+        }
+        assert!(lines > 20, "{lines}");
+    }
+
     #[test]
     fn terminals_on_a_mac() {
         let (o, l) = on("macos", &[], &[], &[], None, "", &[]);

@@ -15,7 +15,6 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -521,6 +520,17 @@ fn inner_name(path: &Path) -> String {
     if e.is_empty() { "in".into() } else { format!("in.{e}") }
 }
 
+/// The arguments of an installed ffmpeg for `op`, `path` and `out` in them byte for byte.
+fn ffmpeg_args(op: &Op, path: &Path, out: &Path) -> Vec<std::ffi::OsString> {
+    let (input, output) = ("file:in", "file:out");
+    let real = |a: String| match a.as_str() {
+        "file:in" => crate::tools::with_path("file:", path),
+        "file:out" => crate::tools::with_path("file:", out),
+        _ => a.into(),
+    };
+    args(Program::Ffmpeg, op, input, output, path).into_iter().map(real).collect()
+}
+
 /// The arguments of `op`, reading `input` and writing `output` (both already safe: `file:…`
 /// for ffmpeg, `in.<ending>` for ImageMagick).
 fn args(program: Program, op: &Op, input: &str, output: &str, src: &Path) -> Vec<String> {
@@ -638,55 +648,38 @@ fn watch(
     said: &mut dyn FnMut(Said),
     keep: u64,
 ) -> Result<Vec<u8>, String> {
-    let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let lines = crate::searchable::follow(&mut child);
-    let mut so = child.stdout.take().ok_or("stdout")?;
-    let reader = std::thread::spawn(move || {
-        let mut b = vec![];
-        let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut so, keep), &mut b);
-        // What is past `keep` is read and dropped, so the program is never held up writing it.
-        let _ = std::io::copy(&mut so, &mut std::io::sink());
-        b
-    });
-    let (mut last, start) = (Vec::<String>::new(), Instant::now());
-    let note = |l: String, said: &mut dyn FnMut(Said), last: &mut Vec<String>| {
-        // ffmpeg's `-progress` lines are `key=value`; the rest is what it has to say.
-        if let Some(us) = l.strip_prefix("out_time_us=").and_then(|v| v.parse::<f64>().ok()) {
-            if let Some(total) = seconds.filter(|s| *s > 0.0) {
-                said(Said::Percent((us / 1e6 / total * 100.0).clamp(0.0, 99.0) as u8));
-            }
-        } else if !(l.contains('=') && !l.contains(' ')) {
-            said(Said::Line(&l));
-            last.push(l);
-            if last.len() > 12 {
-                last.remove(0);
-            }
-        }
-    };
-    let status = loop {
-        while let Ok(l) = lines.try_recv() {
-            note(l, said, &mut last);
-        }
-        let late = timeout.is_some_and(|t| start.elapsed() > t);
-        if stop.load(Ordering::Relaxed) || late {
-            crate::tools::kill_tree(&mut child);
-            if let Some((rt, name)) = &kill {
-                crate::images::stop(rt, name);
-            }
-            return Err(if late { t!("convert.timed_out", "seconds" => timeout.unwrap_or_default().as_secs()) } else { t!("media.stopped") });
-        }
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break s;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    while let Ok(l) = lines.try_recv() {
-        note(l, said, &mut last);
+    let mut run = crate::tools::Run::hosted(c).keep(keep).err_lines().stop(stop);
+    if let Some(t) = timeout {
+        run = run.within(t);
     }
-    let out = reader.join().unwrap_or_default();
+    if let Some((rt, name)) = &kill {
+        run = run.container(rt, name);
+    }
+    let mut last = Vec::<String>::new();
+    let f = run
+        .run_lines(|l| {
+            let l = &*String::from_utf8_lossy(l);
+            // ffmpeg's `-progress` lines are `key=value`; the rest is what it has to say.
+            if let Some(us) = l.strip_prefix("out_time_us=").and_then(|v| v.parse::<f64>().ok()) {
+                if let Some(total) = seconds.filter(|s| *s > 0.0) {
+                    said(Said::Percent((us / 1e6 / total * 100.0).clamp(0.0, 99.0) as u8));
+                }
+            } else if !(l.contains('=') && !l.contains(' ')) {
+                said(Said::Line(l));
+                last.push(l.to_string());
+                if last.len() > 12 {
+                    last.remove(0);
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let status = match f.end {
+        crate::tools::End::Exited(s) => s,
+        crate::tools::End::Stopped => return Err(t!("media.stopped")),
+        _ => return Err(t!("convert.timed_out", "seconds" => timeout.unwrap_or_default().as_secs())),
+    };
     if status.success() {
-        return Ok(out);
+        return Ok(f.out);
     }
     let tail = last.iter().rev().take(6).rev().cloned().collect::<Vec<_>>().join("\n");
     Err(if tail.is_empty() { t!("convert.failed", "status" => status) } else { tail })
@@ -736,9 +729,9 @@ fn make(
     let mut kill = None;
     let c = match how {
         How::Local { program: Program::Ffmpeg, path: program } => {
+            let abs = std::path::absolute(path).map_err(|e| e.to_string())?;
             let mut c = crate::tools::low(program);
-            let input = format!("file:{}", std::path::absolute(path).map_err(|e| e.to_string())?.display());
-            c.args(args(Program::Ffmpeg, op, &input, &format!("file:{}", out.display()), path));
+            c.args(ffmpeg_args(op, &abs, &out));
             c
         }
         How::Local { path: program, .. } => {
@@ -763,7 +756,7 @@ fn make(
                 }
                 _ => {
                     // The same policy as for an installed one, read-only beside the file.
-                    c.arg("--mount").arg(crate::images::bind(&policy_dir()?, "/policy", true));
+                    c.arg("--mount").arg(crate::images::bind(&policy_dir()?, "/policy", true)?);
                     c.args(["-e", "MAGICK_CONFIGURE_PATH=/policy", "-w", "/out", "--entrypoint", "magick", image.as_str()]);
                     c.args(args(Program::Magick, op, &at, &format!("/out/{out_name}"), path));
                 }
@@ -841,13 +834,13 @@ pub(crate) fn in_folder<R>(
     // The folder only for the kinds made of files side by side; the others see their one file,
     // under a name of letters, digits, `.`, `_` and `-` that starts with none of the signs.
     let whole = matches!(abs.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(), Some("shp" | "scad" | "kicad_sch" | "kicad_pcb"));
-    // ponytail: a name that is no UTF-8 reaches the container changed, and is not found there.
     let file = abs.file_name().ok_or_else(|| t!("err.no_file_name"))?.to_string_lossy().into_owned();
     let alone: String = file.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
     // A plain name stays as it is (GeoJSON names its layer after it); any other gets an `f`.
     let alone = if alone == file && !file.starts_with('-') { format!("/src/{alone}") } else { format!("/src/f{alone}") };
     let (input, out) = match how {
-        How::Local { .. } => (abs.display().to_string(), scratch.display().to_string()),
+        // The steps put `out` before names of their own: it must be the same as text.
+        How::Local { .. } => (abs.display().to_string(), scratch.to_str().ok_or_else(|| format!("{}: {}", scratch.display(), t!("err.odd_path")))?.to_string()),
         How::Container { .. } if whole => (format!("/src/{file}"), "/out".to_string()),
         How::Container { .. } => (alone.clone(), "/out".to_string()),
     };
@@ -856,6 +849,7 @@ pub(crate) fn in_folder<R>(
     // kicad-cli's cache, when this run makes it, is Coxswain's doing: Disk use lists it.
     let kicad = matches!(how, How::Local { program: Program::Kicad, .. });
     let mut absent = if kicad { crate::disk::absent(&crate::disk::KICAD) } else { vec![] };
+    let shown = input.clone();
     let mut exec = |program: &str, args: &[String]| -> Result<Vec<u8>, String> {
         let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
         if left.is_some_and(|l| l.is_zero()) {
@@ -865,12 +859,14 @@ pub(crate) fn in_folder<R>(
             How::Local { .. } => {
                 let p = crate::tools::which(program).ok_or_else(|| t!("convert.not_installed", "program" => program))?;
                 let mut c = crate::tools::low(&p);
-                c.args(args).envs(env.iter().copied());
+                // The file is an argument of its own in every step: given byte for byte.
+                c.args(args.iter().map(|a| if *a == shown { abs.as_os_str() } else { a.as_ref() })).envs(env.iter().copied());
                 (c, None)
             }
             How::Container { rt, path: rt_path, image, .. } => {
                 let name = container_name();
                 let mut c = if whole {
+                    crate::images::exact(&abs)?;
                     crate::images::sealed(rt, rt_path, &name, &dir, Some(scratch))?
                 } else {
                     crate::images::sealed_file(rt, rt_path, &name, &abs, &alone, Some(scratch))?
@@ -1045,7 +1041,7 @@ pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
     let (c, kill) = match local {
         Some(p) => {
             let mut c = crate::tools::command(p);
-            c.args(base).arg(format!("file:{}", std::path::absolute(path).ok()?.display()));
+            c.args(base).arg(crate::tools::with_path("file:", &std::path::absolute(path).ok()?));
             (c, None)
         }
         None => {
@@ -1062,22 +1058,17 @@ pub fn probe_file(cfg: &PreviewConfig, path: &Path) -> Option<Probe> {
             (c, Some((rt_path, name)))
         }
     };
-    let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut so = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = std::io::Read::read_to_string(&mut std::io::Read::take(&mut so, 4 << 20), &mut s);
-        s
-    });
-    let status = crate::tools::wait(&mut child, Duration::from_secs(20));
-    if status.is_err()
-        && let Some((rt, name)) = kill
-    {
-        crate::images::stop(&rt, &name);
+    // What is past 4 MiB is read and dropped: a long output never holds the program up.
+    let mut run = crate::tools::Run::hosted(c).keep(4 << 20).within(Duration::from_secs(20));
+    if let Some((rt_path, name)) = &kill {
+        run = run.container(rt_path, name);
     }
-    let json = reader.join().ok()?;
-    status.ok()?.success().then(|| parse_probe(&json)).flatten()
+    let f = run.run().ok()?;
+    if matches!(f.end, crate::tools::End::TimedOut) {
+        crate::tools::note_too_long();
+    }
+    let ok = f.status()?.success();
+    ok.then(|| parse_probe(std::str::from_utf8(&f.out).ok()?)).flatten()
 }
 
 /// "1:02:03" or "4:05".
@@ -1158,6 +1149,33 @@ pub fn facts(cfg: &PreviewConfig, path: &Path) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file whose name is no valid text, beside one whose name is what a lossy conversion
+    /// makes of it: an installed program gets the first, in an argument of its own (GDAL,
+    /// OpenSCAD, KiCad) and behind `file:` (ffmpeg). Where it cannot be exact it is refused.
+    #[test]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn media_installed_programs_get_the_very_file() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = crate::searchable::Scratch::named("odd-names").unwrap();
+        let odd = d.0.join(std::ffi::OsStr::from_bytes(b"caf\xe9.gpkg"));
+        std::fs::write(&odd, "this one").unwrap();
+        std::fs::write(d.0.join("caf\u{fffd}.gpkg"), "another").unwrap();
+        let how = How::Local { program: Program::Gdal, path: "/nonexistent/ogrinfo".into() };
+        let read = |scratch: &Path| {
+            in_folder(&how, &odd, scratch, &AtomicBool::new(false), None, &mut |_| {}, &[], |run| {
+                let input = run.input.clone();
+                run.go("cat", &[&input])
+            })
+        };
+        assert_eq!(read(&d.0).unwrap(), b"this one");
+        let e = read(&d.0.join(std::ffi::OsStr::from_bytes(b"out\xe9"))).unwrap_err();
+        assert!(e.contains(&t!("err.odd_path")), "a folder that stands inside a longer text: {e}");
+        let a = ffmpeg_args(&Op::Mp3, &odd, &d.0.join("out.mp3"));
+        let given = a.iter().position(|a| a == "-i").map(|i| a[i + 1].as_bytes()[5..].to_vec()).unwrap();
+        assert_eq!(std::fs::read(std::ffi::OsStr::from_bytes(&given)).unwrap(), b"this one");
+        assert_eq!(a.last().unwrap().as_os_str(), crate::tools::with_path("file:", &d.0.join("out.mp3")));
+    }
 
     /// A result that is a link (to a secret, say) is never put next to the file: neither as a
     /// hard link of the link nor as a copy of what it points at.

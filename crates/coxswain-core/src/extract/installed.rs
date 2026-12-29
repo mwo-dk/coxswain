@@ -220,10 +220,14 @@ pub fn scanned_pdf(path: &Path) -> Option<String> {
 pub fn office(path: &Path, max: u64) -> Option<String> {
     let soffice = program("soffice")?;
     let scratch = crate::fs::Scratch::new().ok()?;
+    // LibreOffice reads a path as text: one that is none would open another file.
+    for p in [path, &scratch] {
+        crate::images::text(p).ok()?;
+    }
     // A profile of its own, so neither a running LibreOffice nor a preview being made holds it.
     let url = format!(
         "-env:UserInstallation={}",
-        libreoffice_profile("libreoffice-index-profile")?
+        libreoffice_profile("libreoffice-index-profile").ok()?
     );
     let args = [
         OsStr::new(&url),
@@ -262,11 +266,17 @@ const LIBREOFFICE_SETTINGS: [&str; 8] = [
 ];
 
 /// A LibreOffice profile folder named `name` in the cache, as the `file:` URL its
-/// `-env:UserInstallation` wants, with `LIBREOFFICE_SETTINGS` in place.
-pub fn libreoffice_profile(name: &str) -> Option<String> {
-    let profile = crate::dirs::cache_dir()?.join("coxswain").join(name);
-    lock_profile(&profile)?;
-    Some(file_url(&profile.to_string_lossy()))
+/// `-env:UserInstallation` wants, with `LIBREOFFICE_SETTINGS` in place. Refused where the
+/// cache's path is no valid text: LibreOffice would make a new profile elsewhere, without them.
+pub fn libreoffice_profile(name: &str) -> Result<String, String> {
+    profile_in(&crate::dirs::cache_dir().ok_or_else(|| crate::t!("err.no_cache_folder"))?, name)
+}
+
+fn profile_in(cache: &Path, name: &str) -> Result<String, String> {
+    let profile = cache.join("coxswain").join(name);
+    let url = file_url(crate::images::text(&profile)?);
+    lock_profile(&profile).ok_or_else(|| crate::t!("err.no_cache_folder"))?;
+    Ok(url)
 }
 
 /// A folder as a `file:` URL: a space, `#`, `%` or a letter beyond ASCII in it percent-encoded,
@@ -352,6 +362,15 @@ fn has_make(tiff: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A cache whose path is no valid text gets no profile: LibreOffice would use another one,
+    /// without the lock on macros and links (#2000).
+    #[cfg(unix)]
+    #[test]
+    fn no_libreoffice_profile_in_a_look_alike_cache() {
+        let cache = Path::new("/c").join(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xff"));
+        assert!(profile_in(&cache, "p").is_err_and(|e| e.ends_with(&crate::t!("err.odd_path"))));
+    }
 
     /// A converting LibreOffice runs no macro and fetches no link, also once a profile it
     /// rewrote lost the settings, or with a setting turned back on.

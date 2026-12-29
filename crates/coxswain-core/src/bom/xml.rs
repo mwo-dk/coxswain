@@ -104,7 +104,8 @@ fn parse(xml: &str) -> Result<Option<Element>, Error> {
     loop {
         let event = reader
             .read_event()
-            .map_err(|e| invalid(reader.error_position(), e.to_string()))?;
+            // The crate names only the kind of fault; its source says what is wrong.
+            .map_err(|e| invalid(reader.error_position(), std::error::Error::source(&e).map_or_else(|| e.to_string(), |s| s.to_string())))?;
         match event {
             Event::Start(_) | Event::Empty(_) if stack.len() >= MAX_DEPTH || root.is_some() => {
                 let why = if root.is_some() {

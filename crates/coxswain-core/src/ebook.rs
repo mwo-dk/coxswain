@@ -239,7 +239,7 @@ fn make(how: &How, path: &Path, want: Want, out: &Path, stop: &AtomicBool, timeo
                 && let Some(meta) = meta
             {
                 let mut c = crate::tools::low(meta);
-                c.arg(&path).arg(format!("--get-cover={}", out.join("cover.jpg").display()));
+                c.arg(&path).arg(crate::tools::with_path("--get-cover=", &out.join("cover.jpg")));
                 if let Ok(o) = crate::tools::capture(c, Duration::from_secs(60), 64 << 10) {
                     let _ = std::fs::write(out.join("meta.txt"), o.stdout);
                 }
@@ -280,7 +280,7 @@ fn go(
         })
     });
     let reader = child.stdout.take().zip(untar.map(Path::to_path_buf)).map(|(stdout, dir)| std::thread::spawn(move || unpack(stdout, &dir)));
-    let lines = crate::searchable::follow(&mut child);
+    let lines = crate::tools::shown_lines(child.stderr.take().expect("piped"));
     let (began, mut last) = (Instant::now(), Vec::<String>::new());
     let end = |child: &mut std::process::Child| {
         crate::tools::kill_tree(child);

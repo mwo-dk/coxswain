@@ -8,11 +8,8 @@
 //! gets no network and sees the PDF's folder read-only. Its image is pulled only once the user
 //! has said yes to a first run that says it pulls.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc;
 use std::time::Duration;
 
 use crate::config::PreviewConfig;
@@ -189,39 +186,29 @@ fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) ->
             How::Container { rt, path, image } => {
                 crate::images::pull_with_progress(path, image, stop, |line| said(Said::Pulling(line)))?;
                 let container = crate::images::name("ocr");
+                crate::images::exact(pdf)?;
                 let mut c = crate::images::sealed(rt, path, &container, dir, Some(&scratch.0))?;
                 // The image's entry point is ocrmypdf.
                 c.args(["-w", "/src", image.as_str(), "--skip-text", "-l", &langs, &format!("/src/{name}"), "/out/out.pdf"]);
                 (c, Some((path.clone(), container)))
             }
         };
-        let mut c = crate::tools::hosted(c);
-        let mut child = crate::tools::own_group(&mut c).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-        let lines = follow(&mut child);
+        let mut run = crate::tools::Run::hosted(c).err_lines().stop(stop);
+        if let Some((rt, name)) = &kill {
+            run = run.container(rt, name);
+        }
         let mut last = vec![];
-        let status = loop {
-            while let Ok(l) = lines.try_recv() {
-                said(Said::Line(&l));
-                last.push(l);
+        let f = run
+            .run_lines(|l| {
+                let l = &*String::from_utf8_lossy(l);
+                said(Said::Line(l));
+                last.push(l.to_string());
                 if last.len() > 12 {
                     last.remove(0);
                 }
-            }
-            if stop.load(Ordering::Relaxed) {
-                crate::tools::kill_tree(&mut child);
-                if let Some((rt, name)) = &kill {
-                    crate::images::stop(rt, name);
-                }
-                return Err(t!("searchable.stopped"));
-            }
-            if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-                break s;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        };
-        while let Ok(l) = lines.try_recv() {
-            last.push(l);
-        }
+            })
+            .map_err(|e| e.to_string())?;
+        let Some(status) = f.status() else { return Err(t!("searchable.stopped")) };
         if !status.success() || !out.is_file() {
             let tail = last.iter().rev().take(6).rev().cloned().collect::<Vec<_>>().join("\n");
             return Err(if tail.is_empty() { t!("convert.failed", "status" => status) } else { tail });
@@ -244,34 +231,6 @@ fn run(how: &How, pdf: &Path, stop: &AtomicBool, said: &mut impl FnMut(Said)) ->
 }
 
 static N: AtomicUsize = AtomicUsize::new(0);
-
-/// The lines `child` writes to its standard error, as they come; progress bars that redraw
-/// with `\r` count as lines.
-pub(crate) fn follow(child: &mut Child) -> mpsc::Receiver<String> {
-    let (tx, rx) = mpsc::channel();
-    if let Some(mut err) = child.stderr.take() {
-        std::thread::spawn(move || {
-            let (mut buf, mut acc) = ([0u8; 4096], String::new());
-            while let Ok(n) = err.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                acc.push_str(&String::from_utf8_lossy(&buf[..n]));
-                while let Some(i) = acc.find(['\n', '\r']) {
-                    let line = acc[..i].trim().to_string();
-                    acc.drain(..=i);
-                    if !line.is_empty() && tx.send(line).is_err() {
-                        return;
-                    }
-                }
-            }
-            if !acc.trim().is_empty() {
-                let _ = tx.send(acc.trim().to_string());
-            }
-        });
-    }
-    rx
-}
 
 /// A folder of its own in the cache for one run, removed when dropped.
 pub(crate) struct Scratch(pub(crate) PathBuf);
