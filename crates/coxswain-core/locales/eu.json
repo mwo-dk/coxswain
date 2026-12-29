@@ -3139,6 +3139,8 @@
  "models.confirm_tui": "Enter-ek ezabatzen du, Esc-ek gordetzen du",
  "models.delete_ask_now": "Ondoren Galdetu-k {next} erabiltzen du.",
  "models.delete_ask_off": "Ondoren Galdetu desaktibatuta dago beste eredu bat aukeratu arte.",
+ "models.delete_code_now": "Ondoren kodeari buruzko galderak {next}-(e)ra doaz.",
+ "models.delete_code_server": "Ondoren kodeari buruzko galderak, erantzuten dien kodearekin batera, {host} zerbitzariko {next}-(e)ra doaz.",
  "models.delete_meaning_off": "Ondoren esanahiaren araberako bilaketa, eta harekin Galdetu, desaktibatuta dago eredu bat aukeratu arte. Irakurritakoa gorde egiten da: eredu berarekin hortik jarraitzen du, beste batekin fitxategi guztiak berriro irakurtzen dira.",
  "models.delete_whisper_off": "Ondoren Transkribatu hizketa desaktibatuta dago.",
  "models.delete_unused": "Ezabatu erabili gabeko guztiak ({size})",

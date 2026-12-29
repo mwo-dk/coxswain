@@ -3089,6 +3089,8 @@
  "models.confirm_tui": "Enter 刪除，Esc 保留",
  "models.delete_ask_now": "之後提問使用 {next}。",
  "models.delete_ask_off": "之後在你另選模型前，提問會關閉。",
+ "models.delete_code_now": "之後有關程式碼的問題會交給 {next}。",
+ "models.delete_code_server": "之後有關程式碼的問題連同用來回答的程式碼會傳送給 {host} 上的 {next}。",
  "models.delete_meaning_off": "之後在你選擇模型前，語意搜尋和提問都會關閉。已讀取的內容會保留：用同一模型會從那裡繼續，用其他模型會重新讀取所有檔案。",
  "models.delete_whisper_off": "之後「轉錄語音」會關閉。",
  "models.delete_unused": "刪除所有未使用的（{size}）",

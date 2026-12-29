@@ -5794,9 +5794,8 @@ pub struct Kept {
     /// Files that have them.
     pub files: usize,
     pub passages: usize,
-    /// The model they were made with, as `meaning::config_id` names it, and its weights' digest.
+    /// The model they were made with, as `meaning::config_id` names it.
     pub model: String,
-    pub digest: Option<String>,
 }
 
 /// The vectors in the store at `path`, read without writing anything and without a helper: what
@@ -5816,8 +5815,8 @@ pub fn vectors_kept(path: &Path) -> Option<Kept> {
             return Ok(Kept::default());
         }
         // The model first: its vectors may go while they are counted, never come.
-        let (model, digest) = (meta_value(&db, "meaning_model").unwrap_or_default(), meta_value(&db, "meaning_digest"));
-        Ok(Kept { files: count(WITH_VECTORS)?, passages: count(PASSAGES)?, model, digest })
+        let model = meta_value(&db, "meaning_model").unwrap_or_default();
+        Ok(Kept { files: count(WITH_VECTORS)?, passages: count(PASSAGES)?, model })
     };
     read().ok()
 }
@@ -9195,10 +9194,10 @@ mod tests {
             .execute_batch(
                 "INSERT INTO files(id, path, size, modified, embedded) VALUES (1, 'a', 1, 1, 1), (2, 'b', 1, 1, 1), (3, 'c', 1, 1, NULL);
                  INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (1, 1, x'00'), (2, 0, x'00'), (-3, 0, x'00');
-                 INSERT INTO meta(key, value) VALUES ('meaning_model', 'ollama:m'), ('meaning_digest', 'd');",
+                 INSERT INTO meta(key, value) VALUES ('meaning_model', 'ollama:m');",
             )
             .unwrap();
-        assert_eq!(vectors_kept(&path), Some(Kept { files: 2, passages: 3, model: "ollama:m".into(), digest: Some("d".into()) }), "with no helper and nothing open");
+        assert_eq!(vectors_kept(&path), Some(Kept { files: 2, passages: 3, model: "ollama:m".into() }), "with no helper and nothing open");
         for f in ["search.db-wal", "search.db-shm"] {
             let _ = std::fs::remove_file(d.join(f));
         }

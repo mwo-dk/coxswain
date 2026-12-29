@@ -3189,6 +3189,8 @@
  "models.confirm_tui": "Enter el suprimeix, Esc el conserva",
  "models.delete_ask_now": "Després Pregunta fa servir {next}.",
  "models.delete_ask_off": "Després Pregunta queda desactivat fins que trieu un altre model.",
+ "models.delete_code_now": "Després les preguntes sobre codi van a {next}.",
+ "models.delete_code_server": "Després les preguntes sobre codi, amb el codi que les respon, van a {next} a {host}.",
  "models.delete_meaning_off": "Després la cerca pel significat, i amb ella Pregunta, queda desactivada fins que trieu un model. El que s'ha llegit es conserva: amb el mateix model continua des d'allà, amb un altre es tornen a llegir tots els fitxers.",
  "models.delete_whisper_off": "Després Transcriu la parla queda desactivat.",
  "models.delete_unused": "Suprimeix tots els que no són en ús ({size})",

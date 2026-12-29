@@ -3089,6 +3089,8 @@
  "models.confirm_tui": "Enter で削除、Esc でそのまま",
  "models.delete_ask_now": "その後、質問は {next} を使います。",
  "models.delete_ask_off": "その後、別のモデルを選ぶまで質問はオフになります。",
+ "models.delete_code_now": "その後、コードの質問は {next} に送られます。",
+ "models.delete_code_server": "その後、コードの質問は、答えとなるコードとともに {host} の {next} に送られます。",
  "models.delete_meaning_off": "その後、モデルを選ぶまで意味で検索と質問はオフになります。読み取った内容は残ります: 同じモデルなら続きから、別のモデルならすべてのファイルを読み直します。",
  "models.delete_whisper_off": "その後、音声を文字にする はオフになります。",
  "models.delete_unused": "未使用をすべて削除 ({size})",

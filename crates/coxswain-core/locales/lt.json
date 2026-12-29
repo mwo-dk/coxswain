@@ -3189,6 +3189,8 @@
  "models.confirm_tui": "Enter jį pašalina, Esc palieka",
  "models.delete_ask_now": "Tada Klausti naudoja {next}.",
  "models.delete_ask_off": "Tada Klausti išjungta, kol pasirinksite kitą modelį.",
+ "models.delete_code_now": "Tada klausimai apie kodą siunčiami {next}.",
+ "models.delete_code_server": "Tada klausimai apie kodą kartu su į juos atsakančiu kodu siunčiami {next} serveryje {host}.",
  "models.delete_meaning_off": "Tada paieška pagal prasmę, o kartu ir Klausti, išjungta, kol pasirinksite modelį. Kas perskaityta, išsaugoma: su tuo pačiu modeliu tęsiama nuo ten, su kitu visi failai skaitomi iš naujo.",
  "models.delete_whisper_off": "Tada kalbos užrašymas išjungtas.",
  "models.delete_unused": "Šalinti visus nenaudojamus ({size})",

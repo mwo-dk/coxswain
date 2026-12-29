@@ -3139,6 +3139,8 @@
  "models.confirm_tui": "Enter kustutab selle, Esc jätab alles",
  "models.delete_ask_now": "Küsi kasutab seejärel mudelit {next}.",
  "models.delete_ask_off": "Küsi on seejärel väljas, kuni valid teise mudeli.",
+ "models.delete_code_now": "Koodiküsimused lähevad seejärel mudelile {next}.",
+ "models.delete_code_server": "Koodiküsimused koos neile vastava koodiga lähevad seejärel mudelile {next} serveris {host}.",
  "models.delete_meaning_off": "Otsing tähenduse järgi ja koos sellega Küsi on seejärel väljas, kuni valid mudeli. Loetu jääb alles: sama mudeliga jätkub see sealt, teisega loetakse kõik failid uuesti.",
  "models.delete_whisper_off": "Kõne ülestähendamine on seejärel väljas.",
  "models.delete_unused": "Kustuta kõik kasutamata ({size})",

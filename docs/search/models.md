@@ -64,7 +64,7 @@ question it reads. A chat model is let go by itself five minutes after its last 
 |---|---|---|---|
 | Show its folder | **Show in panel** | **Enter** on its row | Settings closes; the active panel opens the folder |
 | Unload now | **Unload now** | **U** on its row | The helper lets the chat model go at once: *Qwen3 14B is unloaded: its memory is free.* The next question loads it again. The embedding model stays loaded while search by meaning uses it: *It stays loaded while search by meaning uses it.* |
-| Delete | **Delete** (the one in use says what follows and takes a second click: *Click again to delete Qwen3 14B*) | **Delete** on its row (the one in use asks: *Qwen3 14B is in use. Delete it anyway? Ask then uses Qwen3 4B. Enter deletes it, Esc keeps it*) | The folder goes: *Deleted Qwen3 14B: 8.4 GB freed.* A chat model is unloaded first |
+| Delete | **Delete** (the one in use says what follows and takes a second click: *Click again to delete Qwen3 14B*) | **Delete** on its row (the one in use asks: *Qwen3 14B is in use. Delete it anyway? Ask then uses Qwen3 4B, built in. Enter deletes it, Esc keeps it*) | The folder goes: *Deleted Qwen3 14B: 8.4 GB freed.* A chat model is unloaded first |
 | Download a newer version (a model you named from Hugging Face) | **Download a newer version** | **N** on its row (it runs `coxswain --models update` on the plain terminal) | Asks the Hub for the file's newest revision. A newer file goes into a folder of its own and is used from then on: *A newer version of … is downloaded and used; the older one stays under Built-in models until you delete it.* The older one is listed as *an older version*. A model for the vectors is the exception: its newer version is downloaded beside the one in use and **not** used, since using another model makes every file's vectors again; you choose it in Settings, which asks first (*A newer version of … is downloaded beside the one in use. Nothing is read again: …*) The same file: *… is the newest version already: nothing was downloaded.* Nothing is ever checked by itself ([Any model from Hugging Face](ask-builtin.md#any-model-from-hugging-face)) |
 | Delete all not in use | **Delete all not in use (size)** | **Enter** on **[ Delete all not in use (size) ]** | Every model not in use goes, leftovers included: *Deleted 2 not in use: 9.4 GB freed.* |
 
@@ -77,7 +77,8 @@ choose one in Settings:
 
 | Deleted | What follows | The question says |
 |---|---|---|
-| Ask's built-in chat model | Ask takes another built-in chat model that is downloaded, else Ask is off | *Ask then uses Qwen3 4B.* or *Ask is then off until you choose another model.* |
+| Ask's built-in chat model | Ask takes another built-in chat model that is downloaded, else Ask is off | *Ask then uses Qwen3 4B, built in.* or *Ask is then off until you choose another model.* |
+| The built-in model for code questions, when Ask has another | Ask's own model answers them. When that is a server's, the question names the server, since it is then sent the code | *Questions about code then go to Qwen3 4B, built in.* or *Questions about code, with the code that answers them, then go to qwen3:8b on localhost:11434.* |
 | *Whisper*, while transcribing is on | *Transcribe speech with Whisper* (`[search] whisper`) is turned off; the transcripts made stay | *Transcribe speech is then off.* |
 | The embedding model, while search by meaning uses it | Search by meaning is off, and Ask with it, until you choose a model; the vectors made so far are kept | *Search by meaning, and Ask with it, is then off until you choose a model. What was read is kept: with the same model it goes on from there, with another every file is read again.* |
 
@@ -92,8 +93,8 @@ coxswain --models update NAME         # a newer version of a model named from Hu
 
 `coxswain --models` prints each model's folder name, its name, its line and its folder, then
 *Delete all not in use (8.4 GB): coxswain --models delete unused* when there is something to
-free. Deleting the one in use asks *Qwen3 14B is in use. Delete it anyway? Ask then uses Qwen3 4B.
-[y/N]*; anything but **y** leaves the model and the settings as they were. A name that matches nothing: *No built-in model is called …: coxswain --models
+free. Deleting the one in use asks *Qwen3 14B is in use. Delete it anyway? Ask then uses Qwen3 4B, built in.
+[y/N]*; anything but yes (**y**) leaves the model and the settings as they were. A name that matches nothing: *No built-in model is called …: coxswain --models
 lists them.*, with exit status 1. It works in the desktop app's package too, as `coxswain` is the
 terminal app.
 

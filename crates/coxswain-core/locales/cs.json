@@ -3189,6 +3189,8 @@
  "models.confirm_tui": "Enter ho odstraní, Esc ho ponechá",
  "models.delete_ask_now": "Dotaz pak používá {next}.",
  "models.delete_ask_off": "Dotaz je pak vypnutý, dokud nezvolíte jiný model.",
+ "models.delete_code_now": "Otázky na kód pak jdou na {next}.",
+ "models.delete_code_server": "Otázky na kód, spolu s kódem, který na ně odpovídá, pak jdou na {next} na {host}.",
  "models.delete_meaning_off": "Hledání podle významu, a s ním i Dotaz, je pak vypnuté, dokud nezvolíte model. Co bylo načteno, zůstává: se stejným modelem se pokračuje odtud, s jiným se všechny soubory načtou znovu.",
  "models.delete_whisper_off": "Přepis řeči je pak vypnutý.",
  "models.delete_unused": "Odstranit všechny nepoužívané ({size})",

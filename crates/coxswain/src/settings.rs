@@ -1629,6 +1629,9 @@ impl App {
             Err(err) => (format!("{}: {err}", e.folder.display()), true),
         });
         s.models = None;
+        if !s.disk.is_empty() {
+            s.load_disk(self);
+        }
         self.dialog = Some(Dialog::Settings(s));
     }
 
@@ -1645,10 +1648,7 @@ impl App {
             });
         } else if let Some(i) = s.disk.iter().find(|i| i.id == id).cloned() {
             if i.kind == disk::Kind::Model {
-                self.model_delete(s, id, &i.cost);
-                let Some(Dialog::Settings(mut s)) = self.dialog.take() else { return };
-                s.load_disk(self);
-                return self.dialog = Some(Dialog::Settings(s));
+                return self.model_delete(s, id, &i.cost);
             }
             s.said = Some(match disk::clear(&i, &self.cfg, &self.index) {
                 Ok(n) => (disk::cleared(&i.name, n), false),

@@ -1229,11 +1229,8 @@ pub fn change_notice(
     if kept.as_ref().is_some_and(|k| k.files == 0 || same_model(&k.model, &id)) || same_model(&config_id(old), &id) {
         return None;
     }
-    // As `Store::model_is` keeps them.
     let digest = |cfg| Engine::from_config(cfg).and_then(|e| e.digest());
-    if let Some(d) = digest(new)
-        && (kept.as_ref().is_some_and(|k| k.digest.as_ref() == Some(&d)) || digest(old) == Some(d))
-    {
+    if matches!((digest(old), digest(new)), (Some(a), Some(b)) if a == b) {
         return None;
     }
     let Some(crate::store::Kept { files: done, passages, .. }) = kept else {
@@ -3097,7 +3094,7 @@ mod tests {
 
     /// Vectors of a model no test names.
     fn kept(files: usize, passages: usize) -> Option<crate::store::Kept> {
-        Some(crate::store::Kept { files, passages, model: "another".into(), digest: None })
+        Some(crate::store::Kept { files, passages, model: "another".into() })
     }
 
     /// A model named from Hugging Face is its repository and revision, whatever else is

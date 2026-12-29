@@ -330,9 +330,17 @@ pub fn instead(cfg: &SearchConfig, entry: &Entry) -> Option<Instead> {
             let key = entry_key(entry);
             if key.is_some() && key == model_key(&cfg.ask_code_model) {
                 changes.insert("ask_code_model".into(), String::new().into());
+                if cfg.ask_model.is_empty() {
+                    return Some(Instead { changes, before: t!("models.delete_ask_off"), after: t!("models.deleted_ask_off", "model" => model) });
+                }
                 if key != model_key(&cfg.ask_model) {
-                    let (before, after) = now(&cfg.ask_model);
-                    return Some(Instead { changes, before, after });
+                    let next = crate::chat::shown(&cfg.ask_model);
+                    // Ask's own may be a server's, which the code was not sent to so far: said.
+                    let before = match crate::chat::of(&cfg.ask_model) {
+                        Some(_) => t!("models.delete_code_now", "next" => next),
+                        None => t!("models.delete_code_server", "next" => next, "host" => crate::settings::host(&crate::settings::ask_server_url(cfg))),
+                    };
+                    return Some(Instead { changes, after: before.clone(), before });
                 }
             }
             // The recommended one, if it is at hand, else another built-in one downloaded.
@@ -548,7 +556,13 @@ mod tests {
         assert_eq!(unused_bytes(&all), 0);
         let Instead { changes, after: said, .. } = instead(&cfg, e).unwrap();
         assert_eq!(changes.get("ask_code_model").and_then(|v| v.as_str()), Some(""));
-        assert!(!changes.contains_key("ask_model") && said.contains(e.name.as_str()), "{changes:?} {said}");
+        assert!(!changes.contains_key("ask_model"), "{changes:?}");
+        assert_eq!(said, t!("models.delete_code_now", "next" => crate::chat::shown(&cfg.ask_model)));
+        // Ask's own is a server's: that the code goes there is said before.
+        let on = SearchConfig { ask_model: "m".into(), ask_url: "http://box:8080/v1".into(), ..cfg.clone() };
+        assert_eq!(instead(&on, e).unwrap().before, t!("models.delete_code_server", "next" => "m", "host" => "box:8080"));
+        let off = SearchConfig { ask_model: String::new(), ..cfg.clone() };
+        assert_eq!(instead(&off, e).unwrap().before, t!("models.delete_ask_off"));
         // Neither setting names it: not in use.
         let cfg = SearchConfig { ask_model: other.key(), ..SearchConfig::default() };
         assert!(!list_in(&dir, &cfg, &Loaded::default()).iter().any(|e| e.in_use));
