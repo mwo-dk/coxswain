@@ -1132,6 +1132,7 @@ jobs:
           run: |
             set -e
             freebsd-version
+            export LD_BIND_NOW=1 # every function looked up at the start, so none missing goes unseen
             t="$TAG-x86_64-unknown-freebsd"
             for a in terminal desktop; do tar xzf "built/coxswain-$a-$t.tar.gz"; done
             term="coxswain-terminal-$t/coxswain" desk="coxswain-desktop-$t/coxswain-gui"
