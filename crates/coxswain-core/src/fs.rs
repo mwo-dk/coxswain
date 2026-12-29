@@ -1135,6 +1135,8 @@ pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<Passing> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     // Noted first: a crash before the rename leaves it for the next start to remove.
     crate::spill::staging_in(to.parent().unwrap_or(Path::new(".")));
+    #[cfg(unix)]
+    let above = Above::of(to.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")));
     let mut tries = 0;
     loop {
         let nanos = std::time::SystemTime::now()
@@ -1158,7 +1160,12 @@ pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<Passing> {
                 if let Some(meanwhile) = PASSING_MADE.take() {
                     meanwhile(&tmp);
                 }
-                return Passing::shut(tmp, within);
+                return Passing::shut(
+                    tmp,
+                    within,
+                    #[cfg(unix)]
+                    &above,
+                );
             }
         }
     }
@@ -1166,61 +1173,95 @@ pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<Passing> {
 
 /// A folder under a passing name (`passing_dir`). What is in it is only ever taken away, by this
 /// run or by the start after a crash, while no one else can have put anything there: it is the
-/// folder made, still this user's alone (`only_mine`). Only a disk that cannot tell whose a folder
-/// is (`vouches`: a share, FAT) has it taken away by its name.
+/// folder made, still this user's alone (`only_mine`). Only on a disk that cannot tell whose a
+/// folder is (`Made::Untold`) is it taken away by its name.
 pub(crate) struct Passing {
     pub(crate) path: PathBuf,
-    /// The folder made, held open: this user's, and empty when it was opened. `None` only on a disk
-    /// that cannot tell (`vouches`).
     #[cfg(unix)]
-    dir: Option<Dir>,
+    held: Made,
     /// The entries it got from the folder it is in, set aside while it is filled.
     #[cfg(target_vendor = "apple")]
     acl: Option<MacAcl>,
+}
+
+/// The folder made, held open, by what its disk can tell; the folder it was made in says which,
+/// asked before it was made (`Above`), so no other folder put at its name can.
+#[cfg(unix)]
+enum Made {
+    /// The disk tells whose a folder is (`vouches`): found this user's, and empty.
+    Told(Dir),
+    /// It cannot tell (a share, FAT): the folder that was at the name, when it could be opened.
+    Untold(Option<Dir>),
+}
+
+/// The folder a passing one is made in, as it was before.
+#[cfg(unix)]
+struct Above {
+    dev: Option<u64>,
+    /// Its disk tells whose a folder is, or it cannot be asked: not knowing is never taken for
+    /// "cannot tell".
+    tells: bool,
+}
+
+#[cfg(unix)]
+impl Above {
+    fn of(dir: &Path) -> Above {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        // One that may be written but not read can still be asked on Linux.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let flags = libc::O_DIRECTORY | libc::O_PATH;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let flags = libc::O_DIRECTORY;
+        match fs::OpenOptions::new().read(true).custom_flags(flags).open(dir) {
+            Ok(f) => Above { dev: f.metadata().ok().map(|m| m.dev()), tells: vouches(&f) },
+            Err(_) => Above { dev: fs::metadata(dir).ok().map(|m| m.dev()), tells: true },
+        }
+    }
 }
 
 impl Passing {
     /// The folder just made at `path`, found again through a handle as this user's and empty, shut
     /// where it needs it, and noted for the start after a crash (`spill::made`) once it is this
     /// user's alone. Another folder there, or one with something in it, is an error, and left as it is.
-    fn shut(path: PathBuf, within: bool) -> io::Result<Passing> {
+    fn shut(path: PathBuf, within: bool, #[cfg(unix)] above: &Above) -> io::Result<Passing> {
         #[cfg(not(target_vendor = "apple"))]
         let _ = within;
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            let open = |p: &Path| fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(p);
-            let made = open(&path);
-            // One that cannot be opened (a share may refuse it) is on the disk of the folder it is in.
-            let disk = match &made {
-                Ok(f) => vouches(f),
-                Err(_) => path.parent().is_none_or(|p| fs::File::open(p).is_ok_and(|f| vouches(&f))),
-            };
-            if !disk {
-                return Ok(Passing {
-                    path,
-                    dir: None,
+            let made = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(&path);
+            let found = match made {
+                // A link, or no folder, put at the name: an error on any disk.
+                Err(e) if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) => Err(e),
+                // A share may refuse to have it read.
+                made if !above.tells => Ok(Passing {
+                    path: path.clone(),
+                    held: Made::Untold(made.ok().map(Dir::of)),
                     #[cfg(target_vendor = "apple")]
                     acl: None,
-                });
-            }
-            let found = made.map(Dir::of).and_then(|dir| {
-                // SAFETY: geteuid cannot fail.
-                if dir.stat()?.uid != unsafe { libc::geteuid() } || !dir.names()?.is_empty() {
-                    return Err(crate::pinned::changed());
-                }
-                #[cfg(target_vendor = "apple")]
-                let acl = hand_down_only(&dir, &path, within)?;
-                if only_mine(&dir) {
-                    crate::spill::made(&path, &dir.stat()?.id);
-                }
-                Ok(Passing {
-                    path: path.clone(),
-                    dir: Some(dir),
+                }),
+                made => made.map(Dir::of).and_then(|dir| {
+                    let s = dir.stat()?;
+                    // A folder is made on the disk of the one it is in (a Btrfs subvolume or a ZFS
+                    // dataset is one of its own, and the folder in it has its number).
+                    // SAFETY: geteuid cannot fail.
+                    let ours = Some(s.id.dev) == above.dev && s.uid == unsafe { libc::geteuid() } && vouches(&dir.file()?);
+                    if !ours || !dir.names()?.is_empty() {
+                        return Err(crate::pinned::changed());
+                    }
                     #[cfg(target_vendor = "apple")]
-                    acl,
-                })
-            });
+                    let acl = hand_down_only(&dir, &path, within)?;
+                    if only_mine(&dir) {
+                        crate::spill::made(&path, &s.id);
+                    }
+                    Ok(Passing {
+                        path: path.clone(),
+                        held: Made::Told(dir),
+                        #[cfg(target_vendor = "apple")]
+                        acl,
+                    })
+                }),
+            };
             found.map_err(|e| left_behind(e, &path, &crate::pinned::changed()))
         }
         #[cfg(not(unix))]
@@ -1230,7 +1271,7 @@ impl Passing {
     /// It has its own name now: on macOS it gets the entries it was made with.
     fn opened(&self) {
         #[cfg(target_vendor = "apple")]
-        if let (Some(dir), Some(acl)) = (&self.dir, &self.acl) {
+        if let (Made::Told(dir), Some(acl)) = (&self.held, &self.acl) {
             // One the disk refuses leaves it without them, its mode alone.
             let _ = dir.file().and_then(|f| acl.give(&f));
         }
@@ -1281,18 +1322,29 @@ impl Passing {
             return Ok(());
         }
         #[cfg(unix)]
-        if let Some(dir) = &self.dir {
+        {
             use std::os::unix::fs::MetadataExt;
-            let (here, held) = (fs::symlink_metadata(&self.path)?, dir.stat()?);
-            if (here.dev(), u128::from(here.ino())) != (held.id.dev, held.id.ino) {
-                return Err(crate::pinned::changed());
+            // The very folder made is still at its name; a disk that numbers none (0) cannot say.
+            let still = |dir: &Dir| {
+                let (here, held) = (fs::symlink_metadata(&self.path)?, dir.stat()?.id);
+                if held.ino == 0 || (here.dev(), u128::from(here.ino())) == (held.dev, held.ino) { Ok(held.dev) } else { Err(crate::pinned::changed()) }
+            };
+            match &self.held {
+                Made::Told(dir) => {
+                    let dev = still(dir)?;
+                    if !only_mine(dir) {
+                        return Err(io::Error::other(crate::t!("err.not_only_ours")));
+                    }
+                    take_out(dir, dev)?;
+                    fs::remove_dir(&self.path)
+                }
+                Made::Untold(dir) => {
+                    dir.as_ref().map(still).transpose()?;
+                    fs::remove_dir_all(&self.path)
+                }
             }
-            if !only_mine(dir) {
-                return Err(io::Error::other(crate::t!("err.not_only_ours")));
-            }
-            take_out(dir, held.id.dev)?;
-            return fs::remove_dir(&self.path);
         }
+        #[cfg(not(unix))]
         fs::remove_dir_all(&self.path)
     }
 }
@@ -1390,7 +1442,7 @@ fn take_out(dir: &Dir, dev: u64) -> io::Result<()> {
 #[cfg(target_vendor = "apple")]
 fn hand_down_only(dir: &Dir, path: &Path, within: bool) -> io::Result<Option<MacAcl>> {
     let f = dir.file()?;
-    let parent = path.parent().filter(|p| within && !p.as_os_str().is_empty());
+    let parent = path.parent().filter(|_| within).map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p });
     let above = parent.and_then(|p| MacAcl::of(&fs::File::open(p).ok()?).ok().flatten());
     let (acl, own) = (MacAcl::of(&f)?, MacAcl::of(&f)?);
     let Some(gives) = above.or(own) else { return Ok(None) };
@@ -5627,12 +5679,36 @@ mod tests {
         let at = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().path()).find(|p| p.join("theirs").exists()).unwrap();
         assert!(e.contains(&*at.to_string_lossy()), "{e}");
 
+        // A link put at its name: refused, and what it leads to stays as it is.
+        std::fs::create_dir(d.join("elsewhere")).unwrap();
+        super::PASSING_MADE.set(Some(|p| {
+            std::fs::rename(p, p.with_file_name("moved")).unwrap();
+            std::os::unix::fs::symlink(p.with_file_name("elsewhere"), p).unwrap();
+        }));
+        super::copy(&from, &d.join("no")).unwrap_err();
+        assert!(super::PASSING_MADE.take().is_none() && !d.join("no").exists());
+        assert!(std::fs::read_dir(d.join("elsewhere")).unwrap().next().is_none());
+
+        // The disk is told by the folder it is made in, also one that cannot be read and one that
+        // a relative path leaves out: neither is ever taken for a disk that cannot tell.
+        let tells = |p: &Path| super::vouches(&std::fs::File::open(p).unwrap());
+        let closed = d.join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o300)).unwrap();
+        for (to, tells) in [(closed.join("a"), tells(&d)), (PathBuf::from(format!("coxswain-relative-{}", std::process::id())), tells(Path::new(".")))] {
+            let passing = super::passing_dir(&to, true).unwrap();
+            assert_eq!(matches!(passing.held, super::Made::Told(_)), tells, "{}", to.display());
+            std::fs::write(passing.path.join("x"), "x").unwrap();
+            passing.remove().unwrap();
+            assert!(!passing.path.exists());
+        }
+
         // Opened to others meanwhile: nothing of it goes.
         let passing = super::passing_dir(&d.join("a"), true).unwrap();
         std::fs::write(passing.path.join("x"), "x").unwrap();
         std::fs::set_permissions(&passing.path, std::fs::Permissions::from_mode(0o770)).unwrap();
-        assert_eq!(passing.remove().is_err(), super::vouches(&std::fs::File::open(&*d).unwrap()));
-        assert_eq!(passing.path.join("x").exists(), super::vouches(&std::fs::File::open(&*d).unwrap()));
+        assert_eq!(passing.remove().is_err(), tells(&d));
+        assert_eq!(passing.path.join("x").exists(), tells(&d));
 
         for swapped in [false, true] {
             let passing = super::passing_dir(&d.join("a"), true).unwrap();
