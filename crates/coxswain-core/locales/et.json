@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "vali kaust…",
  "dupes.clear_marks": "Tühista märgistus",
  "dupes.close": "Sulge (Esc)",
+ "dupes.confirm_check": "Iga koopia loetakse enne tervikuna läbi ja võrreldakse koopiaga, mis jääb alles. Erinev jäetakse puutumata.",
  "dupes.confirm_ok": "Teisalda prügikasti",
  "dupes.confirm_text": {
   "one": "Kas teisaldada {n} koopia ({size}) prügikasti? Igast failist jääb alles vähemalt üks koopia.",
@@ -1023,6 +1024,7 @@
   "one": "{n} koopia",
   "other": "{n} koopiat"
  },
+ "dupes.differs": "Pole (enam) sama mis koopia, mis jääb alles.",
  "dupes.each": "{size} tükk",
  "dupes.each_files": {
   "one": "{size} tükk, {n} fail",
@@ -1040,10 +1042,13 @@
   "one": "{n} identne kaust",
   "other": "{n} identset kausta"
  },
+ "dupes.in_bin": "Teisaldatud prügikasti, kuid alles jäävat koopiat ei leitud pärast muutmata kujul: taasta see prügikastist. {why}",
  "dupes.keep_newest": "Märgi kõik peale uusima",
  "dupes.keep_oldest": "Märgi kõik peale vanima",
  "dupes.keep_one": "Igas rühmas jääb alles vähemalt üks koopia.",
  "dupes.keep_under": "Märgi kõik peale selle, mis asub kaustas",
+ "dupes.kept_unsure": "Koopia, mis jääb alles, {path}: {why}",
+ "dupes.left": "Puutumata jäetud: {n}",
  "dupes.look_in": "Otsi asukohast",
  "dupes.mark_tip": "Märgi prügikasti teisaldamiseks",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done}/{total} · leitud {n} fail · loetud {size}",
   "other": "{phase} · {done}/{total} · leitud {n} faili · loetud {size}"
  },
+ "dupes.same_file": "Sama fail mis alles jääv koopia, ainult teise tee kaudu: mitte teine koopia.",
  "dupes.scan": "Skanni",
  "dupes.scan_again": "Skanni uuesti",
  "dupes.scanned": {
@@ -2780,6 +2786,7 @@
  "find.off_ask_meaning": "Esita failidele küsimus · vajab esmalt otsingut tähenduse järgi",
  "find.off_ask_model": "Esita failidele küsimus · vali vestlusmudel",
  "find.off_meaning": "Leia ka faile sinu sõnade teemal, mis tahes keeles, isegi ilma nende sõnadeta.",
+ "find.off_busy": "Failide sõnad ei jõudnud õigel ajal: taustal lugemine on veel hõivatud. Proovige hetke pärast uuesti.",
  "find.off_no_helper": "Failide sõnu ei saa praegu otsida: taustal lugemine ei tööta.",
  "find.off_not_read": "{folder} ei ole loetavate kaustade hulgas, seega selle sõnu ei otsita.",
  "find.off_text": "Otsing oskab otsida ka sõnu sinu failide sees.",
@@ -5222,6 +5229,7 @@
  "sidebar.bin_tip": "Avab prügikasti paneelina; paremklõps tühjendab",
  "bin.empty": "Tühi",
  "bin.ask_restore": "Panna {what} ({size}) tagasi sinna, kus see oli? Võta tagasi seda ei tühista.",
+ "bin.asked_gone": "{path}: seda prügikasti pole enam või seda ei saa enam kasutada; selles midagi ei puudutatud.",
  "bin.ask_delete": "Kustutada {what} ({size}) jäädavalt? Seda ei saa tagasi võtta.",
  "bin.ask_empty": "Tühjenda prügikast: kustutada {what} ({size}) jäädavalt? Seda ei saa tagasi võtta.",
  "bin.taken": "Koha {what} jaoks on nüüd võtnud teine fail. Taastada see kõrvale vaba nimega, nt „nimi (2)”?",
@@ -5256,6 +5264,7 @@
  "notice.bin_mac": "macOS: Coxswain loetleb prügikasti ainult täieliku kettajuurdepääsuga (Süsteemiseaded → Privaatsus ja turvalisus → Täielik kettajuurdepääs); ilma selleta avaneb prügikast Finderis. Coxswainist ei saa faile tagasi panna, ainult jäädavalt kustutada.",
  "notice.bin_flatpak": "Flatpakis näeb Coxswain ainult oma prügikasti, mitte süsteemi oma: mida teised rakendused ja Coxswaini Kustuta prügikasti panevad, seal ei näidata.",
  "notice.bin_shadowed": "Kodukaustas olev päris kaust nimega @bin ({path}) varjab prügikasti: Prügikast avab selle asemel selle kausta. Nimeta see ümber või teisalda, et prügikasti jälle näha.",
+ "notice.bin_silent": "Ketas {path} ei vastanud õigel ajal (võrguketas, mille server on kadunud?): selle prügikasti ei näidata, sealt ei taastata ega seda ei tühjendata, kuni see jälle vastab.",
  "notice.bin_untrusted": "Prügikast {path} ei ole ainult sinu: teine kasutaja võib selle olla teinud või seda muuta. Selle üksusi ei näidata, ei taastata ega tühjendata. Kontrolli, kellele kuuluvad see ning selle kaustad files ja info.",
  "notice.plugin_cache": "Kompileeritud pistikprogramme ei saa hoida kaustas {path}: {why}. Kuni see on parandamata, kompileeritakse iga pistikprogramm Coxswaini igal käivitamisel uuesti ja suurt ei laadita.",
  "hint.bin": "{key}: taasta kursori all olev, kustuta see jäädavalt või tühjenda prügikast",

@@ -49,10 +49,10 @@ pub fn takes(path: &Path) -> bool {
     dir().is_some_and(|t| same_fs(&t, path))
 }
 
-/// Move `path` into the trash; the name it has there.
-pub fn put(path: &Path) -> io::Result<String> {
+/// Move `path` into the trash; the name it has there. `ready` as in `put_in_bin_when`.
+pub fn put(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io::Result<String> {
     let trash = dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
-    put_in(&trash, path, same_fs)
+    put_at(&trash, None, path, same_fs, ready)
 }
 
 /// Move `path` into the bin `bin` (the home bin, or a disk's `.Trash-<uid>`), from any disk:
@@ -61,6 +61,11 @@ pub fn put(path: &Path) -> io::Result<String> {
 /// A disk's bin takes only what a restore can put back: every folder on the way from the top
 /// passes the restore's walk (`fd::way_back`), else it stays where it is, refused with why.
 pub fn put_in_bin(bin: &Path, path: &Path) -> io::Result<String> {
+    put_in_bin_when(bin, path, &|| Ok(()))
+}
+
+/// `put_in_bin`; `ready` is asked right before the move, and its error leaves `path` where it is.
+pub fn put_in_bin_when(bin: &Path, path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io::Result<String> {
     let b = crate::bin::fd::Bin::at(bin.to_path_buf());
     let top = (Some(bin) != dir().as_deref()).then_some(b.top.clone()).flatten();
     if top.is_some() {
@@ -72,7 +77,7 @@ pub fn put_in_bin(bin: &Path, path: &Path) -> io::Result<String> {
             _ => e,
         })?;
     }
-    put_at(bin, top.as_deref(), path, |_, _| true)
+    put_at(bin, top.as_deref(), path, |_, _| true, ready)
 }
 
 /// The same device as `path` itself (a link is where it sits) and the trash, or the nearest
@@ -86,13 +91,16 @@ fn same_fs(trash: &Path, path: &Path) -> bool {
     t.is_some() && t == fs::symlink_metadata(path).ok().map(dev)
 }
 
-/// Move `path` into `trash` and give its name there; `same` says whether a rename can reach it.
+/// `put_at` into a home bin.
+#[cfg(test)]
 fn put_in(trash: &Path, path: &Path, same: fn(&Path, &Path) -> bool) -> io::Result<String> {
-    put_at(trash, None, path, same)
+    put_at(trash, None, path, same, &|| Ok(()))
 }
 
-/// `put_in`; `top`: the disk's top folder, which `Path=` is written relative to.
-fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) -> bool) -> io::Result<String> {
+/// Move `path` into `trash` and give its name there; `same` says whether a rename can reach it.
+/// `top`: the disk's top folder, which `Path=` is written relative to. `ready`: asked right
+/// before the move.
+fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) -> bool, ready: &dyn Fn() -> io::Result<()>) -> io::Result<String> {
     let path = std::path::absolute(path)?;
     fs::symlink_metadata(&path)?;
     // A folder that holds the bin: moved across, it would walk into its own copy.
@@ -136,6 +144,7 @@ fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) 
         let mut left = false;
         let moved = f
             .write_all(body.as_bytes())
+            .and_then(|_| ready())
             .and_then(|_| crate::fs::bin_move(&path, &files.join(&n), &mut left));
         return match moved {
             Ok(()) => Ok(n),
@@ -434,7 +443,7 @@ mod tests {
         assert!(d.join("held").is_dir());
         // A disk's bin names it relative to the disk's top.
         fs::write(d.join("note.txt"), "n").unwrap();
-        let n = put_at(&d.join(".Trash-1000"), Some(&d), &d.join("note.txt"), |_, _| true).unwrap();
+        let n = put_at(&d.join(".Trash-1000"), Some(&d), &d.join("note.txt"), |_, _| true, &|| Ok(())).unwrap();
         assert!(info(&d.join(".Trash-1000"), &n).contains("Path=note.txt\n"));
     }
 

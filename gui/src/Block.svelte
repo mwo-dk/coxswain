@@ -10,7 +10,7 @@
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { innerHeight } from "svelte/reactivity/window";
   import { load } from "./grammars.js";
@@ -543,7 +543,7 @@
    *  link itself where Tab reaches it: a note, a wrapped text). */
   const linkKeys = $derived(b?.type === "text" || b?.type === "note");
   const linkTip = (l) => {
-    const to = (isWeb(l) ? webLink(l)?.href : l) || l;
+    const to = isWeb(l) ? shownLink(l) : l;
     return linkKeys ? `${to} · Enter` : to;
   };
 

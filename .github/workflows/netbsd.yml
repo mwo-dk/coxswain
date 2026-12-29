@@ -33,7 +33,7 @@ jobs:
     # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
     if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04 # the VM's memory: GitHub's runner, never ours (above)
-    timeout-minutes: 150 # 113 min with SQL (DuckDB) built (#1563), +30%
+    timeout-minutes: 200 # a green run of 28 Dec took 118 min, and one of 26 Dec was stopped at 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,7 +89,7 @@ jobs:
           mem: 12288
           custom-shell-name: vmsh
           prepare: |
-            /usr/sbin/pkg_add pkgin || true
+            sh packaging/netbsd/get-pkgin.sh || exit 1
             # The image has no X: the base system's X sets (libraries, headers and .pc files, Xvfb and its fonts),
             # checked against the release's SHA512, before pkgsrc's GTK and WebKitGTK, which link to them.
             sh packaging/pkg-retry.sh sh -c 'u=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-$(uname -r)/amd64/binary/sets && cd /var/tmp && ftp -V -o SHA512 "$u/SHA512" && for s in xbase xcomp xfont xserver; do ftp -V -o $s.tar.xz "$u/$s.tar.xz" &&
