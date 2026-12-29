@@ -1539,31 +1539,28 @@ mod tests {
     fn parquet_gives_rows_across_row_groups() {
         use parquet::data_type::{ByteArray, ByteArrayType, Int64Type};
         use parquet::file::writer::SerializedFileWriter;
-        // Zstandard too: read with ruzstd, in the workspace's copy of parquet.
-        for compression in [parquet::basic::Compression::SNAPPY, parquet::basic::Compression::ZSTD(Default::default())] {
-            let p = temp("a.parquet");
-            let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; required binary city (UTF8); }").unwrap());
-            let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(compression).build());
-            let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
-            for g in 0..3i64 {
-                let mut rg = w.next_row_group().unwrap();
-                let mut c = rg.next_column().unwrap().unwrap();
-                c.typed::<Int64Type>().write_batch(&[g * 2, g * 2 + 1], None, None).unwrap();
-                c.close().unwrap();
-                let mut c = rg.next_column().unwrap().unwrap();
-                c.typed::<ByteArrayType>().write_batch(&[ByteArray::from("Aarhus"), ByteArray::from("Odense")], None, None).unwrap();
-                c.close().unwrap();
-                rg.close().unwrap();
-            }
-            w.close().unwrap();
-            let mut s = open(&p, "parquet");
-            let (names, tables) = labels(&mut s);
-            assert_eq!((names.len(), tables[0].1), (2 + usize::from(crate::sql::BUILT), Count::Exact(6)), "the table and its schema, and SQL");
-            assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
-            s.event(Event::Sort(1, 0, true)).unwrap();
-            assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
-            std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        let p = temp("a.parquet");
+        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; required binary city (UTF8); }").unwrap());
+        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(parquet::basic::Compression::SNAPPY).build());
+        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
+        for g in 0..3i64 {
+            let mut rg = w.next_row_group().unwrap();
+            let mut c = rg.next_column().unwrap().unwrap();
+            c.typed::<Int64Type>().write_batch(&[g * 2, g * 2 + 1], None, None).unwrap();
+            c.close().unwrap();
+            let mut c = rg.next_column().unwrap().unwrap();
+            c.typed::<ByteArrayType>().write_batch(&[ByteArray::from("Aarhus"), ByteArray::from("Odense")], None, None).unwrap();
+            c.close().unwrap();
+            rg.close().unwrap();
         }
+        w.close().unwrap();
+        let mut s = open(&p, "parquet");
+        let (names, tables) = labels(&mut s);
+        assert_eq!((names.len(), tables[0].1), (2 + usize::from(crate::sql::BUILT), Count::Exact(6)), "the table and its schema, and SQL");
+        assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
+        s.event(Event::Sort(1, 0, true)).unwrap();
+        assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
     /// A file as others write it: by C zstd, not by the ruzstd that reads it here.
@@ -1582,23 +1579,12 @@ mod tests {
     /// A zstd page that unpacks to more than it says is refused, read no further than that.
     #[test]
     fn a_zstd_parquet_page_larger_than_it_says_is_not_unpacked_whole() {
-        use parquet::data_type::Int64Type;
-        use parquet::file::writer::SerializedFileWriter;
         let p = temp("bomb.parquet");
-        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; }").unwrap());
-        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(parquet::basic::Compression::ZSTD(Default::default())).set_dictionary_enabled(false).set_data_page_row_count_limit(usize::MAX).set_data_page_size_limit(4 << 20).build());
-        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
-        let mut rg = w.next_row_group().unwrap();
-        let mut c = rg.next_column().unwrap().unwrap();
-        c.typed::<Int64Type>().write_batch(&[0; 200_000], None, None).unwrap();
-        c.close().unwrap();
-        rg.close().unwrap();
-        w.close().unwrap();
-        let mut file = std::fs::read(&p).unwrap();
-        // The first page's header after `PAR1`: its type (a data page), then its unpacked size
-        // as a varint of four bytes (over a megabyte). Made to say 100 bytes.
-        assert!(file[4..7] == [0x15, 0x00, 0x15] && file[7..10].iter().all(|b| b & 0x80 != 0) && file[10] & 0x80 == 0);
-        file[7..11].copy_from_slice(&[0xc8, 0x81, 0x80, 0x00]);
+        let mut file = include_bytes!("testdata/zstd.parquet").to_vec();
+        // The first page's header after `PAR1`: its type (a dictionary, of 100 numbers), then its
+        // unpacked size, 800 bytes, as a varint. Made to say 100.
+        assert_eq!(file[4..9], [0x15, 0x04, 0x15, 0xc0, 0x0c]);
+        file[7..9].copy_from_slice(&[0xc8, 0x01]);
         std::fs::write(&p, file).unwrap();
         let s = open(&p, "parquet");
         let Data::Parquet(all, file) = &s.data else { panic!("not Parquet") };
