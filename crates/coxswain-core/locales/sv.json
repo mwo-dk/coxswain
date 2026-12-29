@@ -5989,6 +5989,7 @@
  "sql.stop_tip": "Stoppar frågan som körs; Esc gör samma sak",
  "sql.running": "Kör frågan … Esc stoppar den",
  "sql.done": "Frågan gav {rows} rader: de finns på fliken SQL",
+ "sql.mixed_ends": "filens rader slutar med både LF och CRLF, så Coxswain läste den, inte DuckDB",
  "sql.above": "rader ovanför tabellen utelämnade: {lines}",
  "sql.cut": "Frågan gav fler rader än som sparas: de första {rows} finns på fliken SQL",
  "sql.hint": "Tryck på SQL… för att köra en fråga på den här filen. Filen är tabellen {table}: SELECT * FROM {table} LIMIT 100. Svaret visas här.",

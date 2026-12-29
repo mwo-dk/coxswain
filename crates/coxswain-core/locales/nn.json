@@ -5989,6 +5989,7 @@
  "sql.stop_tip": "Stoppar spørjinga som køyrer; Esc gjer det same",
  "sql.running": "Køyrer spørjinga … Esc stoppar ho",
  "sql.done": "Spørjinga gav {rows} rader: dei står i fana SQL",
+ "sql.mixed_ends": "linjene i fila sluttar både med LF og CRLF, så Coxswain las ho, ikkje DuckDB",
  "sql.above": "linjer over tabellen utelatne: {lines}",
  "sql.cut": "Spørjinga gav fleire rader enn det som vert tekne vare på: dei første {rows} står i fana SQL",
  "sql.hint": "Trykk på SQL… for å køyre ei spørjing på denne fila. Fila er tabellen {table}: SELECT * FROM {table} LIMIT 100. Svaret vert vist her.",

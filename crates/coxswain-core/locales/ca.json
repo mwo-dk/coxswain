@@ -6083,6 +6083,7 @@
  "sql.stop_tip": "Atura la consulta en curs; Esc fa el mateix",
  "sql.running": "S'està executant la consulta… Esc l'atura",
  "sql.done": "La consulta ha donat {rows} files: són a la pestanya SQL",
+ "sql.mixed_ends": "les línies del fitxer acaben tant en LF com en CRLF, i l'ha llegit Coxswain, no DuckDB",
  "sql.above": "línies de sobre la taula deixades fora: {lines}",
  "sql.cut": "La consulta ha donat més files de les que es guarden: les primeres {rows} són a la pestanya SQL",
  "sql.hint": "Premeu SQL… per executar una consulta sobre aquest fitxer. El fitxer és la taula {table}: SELECT * FROM {table} LIMIT 100. La resposta apareix aquí.",

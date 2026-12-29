@@ -6083,6 +6083,7 @@
  "sql.stop_tip": "Detiene la consulta en curso; Esc hace lo mismo",
  "sql.running": "Ejecutando la consulta… Esc la detiene",
  "sql.done": "La consulta dio {rows} filas: están en la pestaña SQL",
+ "sql.mixed_ends": "las líneas del archivo terminan tanto en LF como en CRLF, así que lo leyó Coxswain, no DuckDB",
  "sql.above": "líneas sobre la tabla omitidas: {lines}",
  "sql.cut": "La consulta dio más filas de las que se guardan: las primeras {rows} están en la pestaña SQL",
  "sql.hint": "Presioná SQL… para ejecutar una consulta sobre este archivo. El archivo es la tabla {table}: SELECT * FROM {table} LIMIT 100. La respuesta aparece acá.",

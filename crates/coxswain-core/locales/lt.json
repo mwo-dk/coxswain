@@ -6083,6 +6083,7 @@
  "sql.stop_tip": "Sustabdo vykdomą užklausą; Esc daro tą patį",
  "sql.running": "Užklausa vykdoma… Esc ją sustabdo",
  "sql.done": "Užklausa grąžino eilučių: {rows}; jos skirtuke SQL",
+ "sql.mixed_ends": "failo eilutės baigiasi ir LF, ir CRLF, todėl jį perskaitė Coxswain, o ne DuckDB",
  "sql.above": "praleista eilučių virš lentelės: {lines}",
  "sql.cut": "Užklausa grąžino daugiau eilučių, nei saugoma: pirmosios {rows} yra skirtuke SQL",
  "sql.hint": "Paspauskite SQL…, kad įvykdytumėte užklausą šiam failui. Failas yra lentelė {table}: SELECT * FROM {table} LIMIT 100. Atsakymas rodomas čia.",

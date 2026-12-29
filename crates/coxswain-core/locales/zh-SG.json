@@ -5906,6 +5906,7 @@
  "sql.stop_tip": "停止正在运行的查询；Esc 也一样",
  "sql.running": "查询运行中… 按 Esc 停止",
  "sql.done": "查询得到 {rows} 行：在 SQL 标签页中",
+ "sql.mixed_ends": "文件的行尾混用了 LF 和 CRLF，因此由 Coxswain 而非 DuckDB 读取",
  "sql.above": "已略去表格上方的行数：{lines}",
  "sql.cut": "查询得到的行数超过保留的上限：前 {rows} 行在 SQL 标签页中",
  "sql.hint": "按 SQL… 对此文件运行查询。文件就是数据表 {table}：SELECT * FROM {table} LIMIT 100。答案会显示在这里。",
