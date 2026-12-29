@@ -1045,7 +1045,7 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y rust pkgconf webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
           run: |
             set -e
-            # DuckDB's C++ library goes into the files, and none of its names out of them: 15.1's libc++.so.1 lacks a function that 14.5's headers call, and WebKitGTK loads the system's own beside it (#2016).
+            # DuckDB's C++ library goes into the files, and none of its names out of them: 15.1's libc++.so.1 lacks a function that 14.5's headers call, and WebKitGTK loads the system's own (and its SQLite) beside ours (#2016).
             CXXSTDLIB_STATIC=1 RUSTFLAGS="-C link-arg=-Wl,--exclude-libs,ALL" cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out
             cp target/release/coxswain target/release/coxswain-gui out/
@@ -1119,6 +1119,10 @@ jobs:
         with:
           name: files-freebsd
           path: built
+      - name: The files the freebsd job made
+        env:
+          SUMS: ${{ needs.freebsd.outputs.sums }}
+        run: cd built && sha256sum --strict -c - <<<"$SUMS"
       - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         env:
           TAG: ${{ needs.draft.outputs.tag }}
@@ -1135,9 +1139,9 @@ jobs:
             t="$TAG-x86_64-unknown-freebsd"
             for a in terminal desktop; do tar xzf "built/coxswain-$a-$t.tar.gz"; done
             term="coxswain-terminal-$t/coxswain" desk="coxswain-desktop-$t/coxswain-gui"
-            test "$("$term" --version)" = "coxswain ${TAG#v}"
+            test "$("$term" --version)" = "coxswain ${TAG#v}" || { echo "::error::coxswain does not start on FreeBSD ${{ matrix.release }}"; exit 1; }
             "$term" --help >/dev/null
-            test "$("$desk" --version)" = "coxswain-gui ${TAG#v}"
+            test "$("$desk" --version)" = "coxswain-gui ${TAG#v}" || { echo "::error::coxswain-gui does not start on FreeBSD ${{ matrix.release }}"; exit 1; }
             # DuckDB answers, and its errors (C++ exceptions) are caught, asked as the previews ask it
             # (crates/coxswain-core/src/sql.rs): the query's length and text, the input then left open.
             printf 'a,b\n40,2\n' > t.csv
