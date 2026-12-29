@@ -1961,8 +1961,12 @@ pub(crate) fn properties(p: &coxswain_core::fs::Props, snapshots_key: &str, disk
     if let Some(f) = &p.flags {
         add("props.flags", if f.set.is_empty() { t!("props.flags_none") } else { f.set.join(", ") });
     }
-    for (k, val) in p.disk_image.iter().chain(&p.facts).flatten() {
+    for (k, val) in p.disk_image.iter().flatten() {
         v.push((k.clone(), val.clone()));
+    }
+    // One line each: a song's title may hold a newline, which would read as a line of ours.
+    for (k, val) in p.facts.iter().flatten() {
+        v.push((k.clone(), printable(val).into_owned()));
     }
     let w = v.iter().map(|(k, _)| k.width()).max().unwrap_or(0);
     let mut out: Vec<String> = v.iter().map(|(k, val)| format!("{k}{} {val}", " ".repeat(w - k.width()))).collect();
