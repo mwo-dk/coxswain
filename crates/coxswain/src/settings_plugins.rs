@@ -161,7 +161,7 @@ pub fn explain_mode(s: &Settings) -> Option<String> {
             let p = s.plugins.plugins.iter().find(|p| p.id == *id)?;
             Some(format!("{} {}", t!("plugins.trust_confirm", "name" => p.name), t!("plugins.tui_trust_confirm")))
         }
-        Mode::PluginReading(_) => Some(t!("common.loading")),
+        Mode::PluginReading(_) | Mode::PluginInstalling(_) => Some(t!("common.loading")),
         Mode::PluginPath(_) => Some(t!("plugins.install_hint")),
         _ => None,
     }
@@ -195,6 +195,27 @@ pub fn poll(s: &mut Settings) {
 }
 
 impl App {
+    /// The install of the package shown has ended on its thread.
+    pub(crate) fn plugin_poll(&mut self) {
+        let Some(Dialog::Settings(s)) = &mut self.dialog else { return };
+        let Mode::PluginInstalling(rx) = &s.mode else { return };
+        let got = match rx.try_recv() {
+            Ok(got) => got,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err(t!("plugin.cancelled")),
+        };
+        s.mode = Mode::Browse;
+        s.said = Some(match got {
+            Ok(at) => {
+                // Find and Ask read its types of file, once Settings closes.
+                self.plugins_changed = true;
+                (t!("plugin.installed", "path" => at.display()), false)
+            }
+            Err(e) => (e, true),
+        });
+        s.plugins = load(s.path.as_deref());
+    }
+
     /// Settings left with a plugin changed, by whatever way (Esc, F1, the guide, setup): the
     /// search helper starts again, once. Its manifest in the viewer, Settings behind it, is
     /// still Settings.
@@ -322,15 +343,11 @@ impl App {
                 // Not Enter, which started it: one Enter too many would install it unread. A
                 // function key, so it is the same on every keyboard.
                 KeyCode::F(2) => {
-                    s.said = Some(match p.0.install(p.1.old.is_some(), s.path.as_deref()) {
-                        Ok(at) => {
-                            // Find and Ask read its types of file, once Settings closes.
-                            self.plugins_changed = true;
-                            (t!("plugin.installed", "path" => at.display()), false)
-                        }
-                        Err(e) => (e, true),
-                    });
-                    s.plugins = load(s.path.as_deref());
+                    // On a thread: it waits for another install, and on Windows for a scanner.
+                    let (tx, rx) = mpsc::channel();
+                    let config = s.path.clone();
+                    std::thread::spawn(move || tx.send(p.0.install(p.1.old.is_some(), config.as_deref())));
+                    s.mode = Mode::PluginInstalling(rx);
                 }
                 _ => s.mode = Mode::PluginShown(p),
             },

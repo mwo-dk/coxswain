@@ -41,7 +41,7 @@ pub(crate) fn read_record<T: serde::de::DeserializeOwned>(dir: &Path) -> Option<
 pub(crate) fn write_record<T: Serialize>(dir: &Path, record: &T) -> io::Result<()> {
     let part = dir.join(format!("{RECORD}.part"));
     std::fs::write(&part, serde_json::to_vec_pretty(record).map_err(io::Error::other)?)?;
-    std::fs::rename(part, dir.join(RECORD))
+    crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, dir.join(RECORD)))
 }
 
 /// The start of every such folder's name.

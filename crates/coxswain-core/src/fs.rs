@@ -1451,6 +1451,8 @@ thread_local! {
     /// A test's other program: called with the name a rename is about to give, after every look
     /// at it.
     pub(crate) static MEANWHILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// A test's other program, which lets go: called at the first wait for it (`again_while`).
+    pub(crate) static ON_HELD: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
@@ -1735,9 +1737,8 @@ fn short(to: &Path) -> String {
 
 /// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
 /// link, which fails when anything is at `to`, then its passing name taken away; a folder, and a
-/// file where no hard link is made, by a rename that replaces nothing (`rename_new`, #1332). On
-/// Windows a rename refused because a scanner or an indexer holds what was just written is tried
-/// again for a second.
+/// file where no hard link is made, by a rename that replaces nothing (`rename_new`, #1332), tried
+/// again on Windows for just under a second (`while_held`).
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     meanwhile(to);
@@ -1770,16 +1771,7 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     if CAME.get() {
         fs::write(to, "theirs")?;
     }
-    #[cfg(unix)]
-    {
-        rename_new(tmp, to)
-    }
-    #[cfg(not(unix))]
-    {
-        // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION: what an open file in it gives.
-        let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
-        while_held(held, std::time::Duration::from_millis(100), || rename_new(tmp, to))
-    }
+    while_held(SHORT, || rename_new(tmp, to))
 }
 
 /// `from` renamed to `to`, a name that is free: never over what another program made there since
@@ -1833,12 +1825,34 @@ fn meanwhile(to: &Path) {
     }
 }
 
-/// `f`, tried up to ten times, `pause` between them, while its error is one `held` takes.
-#[cfg(any(test, not(unix)))]
-fn while_held(held: impl Fn(&io::Error) -> bool, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
-    for _ in 1..10 {
+/// How often `while_held` tries again, every 20 ms: for just under a second in a file operation,
+/// whose Stop is answered within one, and in what the terminal app's editor waits for (`put`).
+pub(crate) const SHORT: u32 = 45;
+/// For two seconds: work of its own thread, with nothing on the screen waiting.
+pub(crate) const LONG: u32 = 100;
+
+/// `rename`, tried again on Windows, up to `tries` times (`SHORT`, `LONG`), while another program holds what it
+/// moves or replaces: a folder with any open file in it cannot be renamed there, nor a file
+/// replaced that is open without letting it be deleted, and a virus scanner reads what was just
+/// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. Stop
+/// is not looked at in between.
+pub(crate) fn while_held(tries: u32, rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
+    let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
+    again_while(held, tries, std::time::Duration::from_millis(20), rename)
+}
+
+/// `f`, tried again up to `tries` times, `pause` between them, while its error is one `held` takes.
+pub(crate) fn again_while(held: impl Fn(&io::Error) -> bool, tries: u32, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    for _ in 0..tries {
         match f() {
-            Err(e) if held(&e) => std::thread::sleep(pause),
+            Err(e) if held(&e) => {
+                #[cfg(test)]
+                if let Some(f) = ON_HELD.take() {
+                    f();
+                }
+                std::thread::sleep(pause);
+            }
             r => return r,
         }
     }
@@ -6077,7 +6091,7 @@ mod tests {
         let tried = |free_at: usize, kind: io::ErrorKind| {
             let mut n = 0;
             let held = |e: &io::Error| e.kind() == io::ErrorKind::PermissionDenied;
-            let r = super::while_held(held, std::time::Duration::ZERO, || {
+            let r = super::again_while(held, 9, std::time::Duration::ZERO, || {
                 n += 1;
                 if n < free_at { Err(kind.into()) } else { Ok(()) }
             });
@@ -6087,6 +6101,39 @@ mod tests {
         assert_eq!(tried(4, io::ErrorKind::PermissionDenied), (4, Ok(())));
         assert_eq!(tried(99, io::ErrorKind::PermissionDenied), (10, Err(io::ErrorKind::PermissionDenied)));
         assert_eq!(tried(4, io::ErrorKind::AlreadyExists), (1, Err(io::ErrorKind::AlreadyExists)));
+    }
+
+    /// A folder just written, one of its files still read by another program (a virus scanner):
+    /// Windows refuses to rename it, and it gets its name once the reader lets go (#2022). Onto a
+    /// name that is taken it is refused, and both stay.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_with_an_open_file_gets_its_name_once_it_is_let_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = Scratch::named("folder-held");
+        let (new, to, taken) = (d.join("new"), d.join("to"), d.join("taken"));
+        fs::create_dir_all(new.join("sub")).unwrap();
+        fs::write(new.join("sub/a.txt"), "ours").unwrap();
+        fs::create_dir(&taken).unwrap();
+        fs::write(taken.join("b.txt"), "theirs").unwrap();
+        // Read alone shared (FILE_SHARE_READ), as a program that knows nothing of us has it.
+        let open = |at: &Path| fs::OpenOptions::new().read(true).share_mode(1).open(at.join("sub/a.txt")).unwrap();
+        let held = open(&new);
+        let refused = super::rename_new(&new, &to).unwrap_err();
+        assert!(matches!(refused.raw_os_error(), Some(5 | 32)), "{refused:?}");
+        super::ON_HELD.set(Some(Box::new(move || drop(held))));
+        super::put(&new, &to).unwrap();
+        assert!(super::ON_HELD.take().is_none(), "it waited");
+        assert_eq!(fs::read_to_string(to.join("sub/a.txt")).unwrap(), "ours");
+        // The plain rename, with the same wait.
+        let held = open(&to);
+        super::ON_HELD.set(Some(Box::new(move || drop(held))));
+        super::while_held(super::LONG, || fs::rename(&to, &new)).unwrap();
+        assert!(super::ON_HELD.take().is_none(), "it waited");
+        assert!(new.join("sub/a.txt").exists() && !to.exists());
+        assert_eq!(super::put(&new, &taken).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(taken.join("b.txt")).unwrap(), "theirs");
+        assert!(new.join("sub/a.txt").exists());
     }
 
     /// F6: what another program makes at the new name after the look at it is never replaced
