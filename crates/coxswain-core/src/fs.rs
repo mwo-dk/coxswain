@@ -1272,7 +1272,13 @@ impl MadeDir {
         let Ok((f, m)) = self.open() else { return Ok(()) };
         let cut = keep_on(&self.meta, from, Onto::Handle(&f));
         match (self.give(&f, &m, Some(0o7777), cut), from) {
-            (Ok(()), Some(from)) => carry_acl(src, from, &f, cut),
+            (Ok(()), Some(from)) => {
+                carry_acl(src, from, &f, cut)?;
+                if cut == Cut::Carry {
+                    owner_bits(&f, &self.meta);
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -2326,6 +2332,21 @@ fn carry_acl(src: &Path, from: &fs::File, onto: &fs::File, cut: Cut) -> io::Resu
     // Nothing is set where either cannot be read: a disk without such ACLs.
     let (Ok(new), Ok(had)) = (HeldAcl::read(from), HeldAcl::read(onto)) else { return Ok(()) };
     if swap_acl(onto, &new, &had, || HeldAcl::read(onto), |a| a.set(onto)) { Ok(()) } else { Err(lost()) }
+}
+
+/// The owner's bits of `onto` as its original's, `meta`, were before the move: an ACL read from a
+/// folder opened for the move (`555`, with only a default ACL, on UFS) brings the owner the right to write.
+/// Not on ZFS, where a change of mode may drop the ACL: a folder with one there is never opened
+/// (`chmod_changes_acl`), so these are the same.
+#[cfg(unix)]
+fn owner_bits(onto: &fs::File, meta: &fs::Metadata) {
+    use std::os::unix::fs::PermissionsExt;
+    let own = meta.permissions().mode() & 0o700;
+    if let Ok(now) = onto.metadata().map(|m| m.permissions().mode() & 0o7777)
+        && now & 0o700 != own
+    {
+        let _ = onto.set_permissions(fs::Permissions::from_mode(now & !0o700 | own));
+    }
 }
 
 /// The ACL `new` set on `onto` with `set` and read again with `get`; when it is not there whole,
@@ -5627,6 +5648,36 @@ mod tests {
             assert_eq!((mode(at), text(at)), was);
             let _ = std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755));
         }
+        // One with only a default ACL (UFS) is opened for the move, and is `555` again after it.
+        let (only, there) = (d.join("only-default"), into.join("only-default"));
+        std::fs::create_dir(&only).unwrap();
+        std::os::unix::fs::chown(&only, None, Some(mine)).unwrap();
+        std::fs::write(only.join("a.txt"), "a").unwrap();
+        let given = !solaris && std::process::Command::new("setfacl").args(["-d", "-m", "u::rwx,g::r-x,o::r-x,u:4242:r-x"]).arg(&only).status().is_ok_and(|s| s.success());
+        if given {
+            std::fs::set_permissions(&only, std::fs::Permissions::from_mode(0o555)).unwrap();
+            super::move_across(&only, &there, &mut super::Moved::default()).unwrap();
+            assert_eq!(mode(&there), 0o555);
+            let _ = std::fs::set_permissions(&there, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    /// A folder whose ACL gave its owner back the right to write, as it was opened for the move,
+    /// gets its owner's bits as they were, and keeps the rest.
+    #[cfg(unix)]
+    #[test]
+    fn a_moved_folder_has_its_owners_bits_as_they_were() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("owner-bits");
+        let shut = d.join("shut");
+        std::fs::create_dir(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let was = std::fs::metadata(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o1755)).unwrap();
+        let f = std::fs::File::open(&shut).unwrap();
+        super::owner_bits(&f, &was);
+        assert_eq!(f.metadata().unwrap().permissions().mode() & 0o7777, 0o1555);
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// A link a move made is reached through a handle on the link itself, never what it leads
