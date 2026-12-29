@@ -5281,6 +5281,7 @@
  "notice.bin_mac": "macOS: Coxswain loetleb prügikasti ainult täieliku kettajuurdepääsuga (Süsteemiseaded → Privaatsus ja turvalisus → Täielik kettajuurdepääs); ilma selleta avaneb prügikast Finderis. Coxswainist ei saa faile tagasi panna, ainult jäädavalt kustutada.",
  "notice.bin_flatpak": "Flatpakis näeb Coxswain ainult oma prügikasti, mitte süsteemi oma: mida teised rakendused ja Coxswaini Kustuta prügikasti panevad, seal ei näidata.",
  "notice.bin_shadowed": "Kodukaustas olev päris kaust nimega @bin ({path}) varjab prügikasti: Prügikast avab selle asemel selle kausta. Nimeta see ümber või teisalda, et prügikasti jälle näha.",
+ "bin.disk_silent": "Ketas {path} ei vastanud õigel ajal (võrguketas, mille server on kadunud?): jäeti puutumata. Proovige uuesti, kui ketas vastab.",
  "notice.bin_silent": "Ketas {path} ei vastanud õigel ajal (võrguketas, mille server on kadunud?): selle prügikasti ei näidata, sealt ei taastata ega seda ei tühjendata, kuni see jälle vastab.",
  "notice.bin_untrusted": "Prügikast {path} ei ole ainult sinu: teine kasutaja võib selle olla teinud või seda muuta. Selle üksusi ei näidata, ei taastata ega tühjendata. Kontrolli, kellele kuuluvad see ning selle kaustad files ja info.",
  "notice.plugin_cache": "Kompileeritud pistikprogramme ei saa hoida kaustas {path}: {why}. Kuni see on parandamata, kompileeritakse iga pistikprogramm Coxswaini igal käivitamisel uuesti ja suurt ei laadita.",

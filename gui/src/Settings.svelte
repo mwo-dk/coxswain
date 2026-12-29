@@ -4,8 +4,8 @@
   // its label and one-line explanation are `setting.<name>` texts), written to config.toml at
   // once (comments and layout kept) and applied without a restart.
   import { tick, untrack } from "svelte";
-  import { ui, withChanges, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item, pauseReading } from "./app.svelte.js";
-  import { invoke, size, parent, without, setModulesOff, vectorsQuestion } from "./lib.js";
+  import { ui, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item, pauseReading, withChanges } from "./app.svelte.js";
+  import { invoke, newestOnly, size, parent, without, setModulesOff, vectorsQuestion } from "./lib.js";
   import { t, tn, setLanguage } from "./i18n.svelte.js";
   import CopyLine from "./CopyLine.svelte";
   import derafsh from "../../docs/flags/derafsh.svg?url";
@@ -114,10 +114,12 @@
   /** A program plugin's id waiting for the yes that trusts it (#1203). */
   let pluginTrusting = $state("");
   let pluginBusy = $state(false);
+  // The list hashes the trusted programs, so an older one may come after a newer.
+  const listed = newestOnly();
   const loadPlugins = () => {
     // The file under the cursor is offered first: a plugin's folder or its plugin.toml.
     if (!pluginPath) pluginPath = item()?.name === ".." ? "" : (item()?.path ?? "");
-    invoke("plugins_list").then((v) => (plugins = v), (e) => (pluginError = String(e)));
+    listed(invoke("plugins_list"), (v) => (plugins = v), (e) => (pluginError = String(e)));
   };
   async function pluginShow() {
     if (pluginBusy) return;

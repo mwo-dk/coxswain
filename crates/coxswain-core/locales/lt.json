@@ -5372,6 +5372,7 @@
  "notice.bin_mac": "macOS: Coxswain išvardija šiukšlinę tik turėdama visą disko prieigą (Sistemos nustatymai → Privatumas ir sauga → Visa disko prieiga); be jos šiukšlinė atsiveria „Finder“. Iš Coxswain failų grąžinti negalima, tik galutinai ištrinti.",
  "notice.bin_flatpak": "„Flatpak“ aplinkoje Coxswain mato tik savo šiukšlinę, ne sistemos: tai, ką ten deda kitos programos ir Coxswain „Ištrinti“, ten nerodoma.",
  "notice.bin_shadowed": "Tikras aplankas @bin namų aplanke ({path}) užstoja šiukšlinę: Šiukšlinė vietoj jos atveria tą aplanką. Pervardykite arba perkelkite jį, kad vėl matytumėte šiukšlinę.",
+ "bin.disk_silent": "Diskas {path} laiku neatsakė (tinklo bendrinys, kurio serverio nebėra?): palikta, kaip buvo. Bandykite dar kartą, kai diskas atsakys.",
  "notice.bin_silent": "Diskas {path} laiku neatsakė (tinklo bendrinys, kurio serverio nebėra?): jo šiukšlinė nerodoma, iš jos neatkuriama ir ji neišvaloma, kol jis vėl atsakys.",
  "notice.bin_untrusted": "Šiukšlinė {path} nėra tik jūsų: kitas naudotojas galėjo ją sukurti arba gali ją pakeisti. Jos elementai nerodomi, negrąžinami ir neištuštinami. Patikrinkite, kam priklauso ji ir jos aplankai files ir info.",
  "notice.plugin_cache": "Sukompiliuotų papildinių negalima laikyti {path}: {why}. Kol tai nepataisyta, kiekvienas papildinys kompiliuojamas iš naujo kaskart paleidus „Coxswain“, o didelis neįkeliamas.",

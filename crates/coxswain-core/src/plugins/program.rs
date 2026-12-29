@@ -22,7 +22,7 @@ use super::{Error, Limits, Usage};
 use crate::preview::Files;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::{ChildStdout, Command, Stdio};
@@ -119,8 +119,8 @@ impl Program {
     }
 
     /// The program of an installed plugin, when it may run: the very copy the user trusted (its
-    /// entry and manifest hashed now, from the file that will run), unsandboxed; any other in the
-    /// system's sandbox. Otherwise why not, for the preview to say: this system has no sandbox,
+    /// files hashed now, the entry from the file that will run), unsandboxed; any other in the
+    /// system's sandbox, hashed only when some copy of it is trusted. Otherwise why not, for the preview to say: this system has no sandbox,
     /// or it cannot be set up here.
     pub fn of(c: &super::registry::Claim) -> Result<Program, String> {
         Program::of_in(c, crate::config::Config::path().as_deref())
@@ -140,10 +140,10 @@ impl Program {
         }
         match super::sandbox::ready() {
             Ok(()) => {
-                // As a trusted one: a plain entry, with nothing unhashed beside it, which the
-                // program would load from its own folder.
+                // As a trusted one: a plain entry in a plain folder. Not hashed: no answer here
+                // can lead out of the sandbox.
                 let p = Program::new(&c.manifest, &c.dir)?;
-                super::registry::fingerprint(&c.manifest, &c.dir, &p.file).map_err(|e| format!("{}: {e}", c.manifest.name))?;
+                super::registry::plain(&c.manifest, &c.dir).map_err(|e| format!("{}: {e}", c.manifest.name))?;
                 Ok(Program { sandboxed: true, ..p })
             }
             Err(why) if super::sandbox::HAS => Err(crate::t!("plugins.no_sandbox_here", "name" => c.manifest.name, "why" => why)),
@@ -223,8 +223,7 @@ impl Program {
             _runs: runs,
             stdin,
             stdout: BufReader::new(stdout),
-            files,
-            open: Vec::new(),
+            handed: super::handed::Handed::new(files),
             watch,
             dog: Some(dog),
             err,
@@ -275,7 +274,7 @@ impl Program {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
                 // First: its fallback reads the handle limit, which `limit_self` lowers.
                 close_others();
-                limit_self(sandboxed);
+                limit_self(sandboxed)?;
                 // Stopped when Coxswain ends, however it ends: on Linux when the thread that
                 // started it ends, which is why every program is started from one that lives as
                 // long as Coxswain (`spawn`); FreeBSD's is the process's.
@@ -395,9 +394,8 @@ unsafe extern "C" {
 /// The program's footprint as the watchdog holds it to `MEMORY`: on macOS its physical
 /// footprint; on Linux its anonymous and shared memory, resident (`RssAnon`, `RssShmem`) or
 /// swapped out (`VmSwap`), and its page tables (`VmPTE`), which count what `RLIMIT_DATA` does
-/// not: a shared map's, a stack's, a million maps' tables. None once it is gone, or when `/proc`
-/// cannot be read: the watch then fails open, as `RLIMIT_DATA` is Linux's limit and this its
-/// second (macOS's watch fails open as it did, #1934).
+/// not: a shared map's, a stack's, a million maps' tables. None once it is gone, or when it
+/// cannot be read (`large`).
 #[cfg(target_os = "macos")]
 fn footprint(pid: u32) -> Option<u64> {
     super::sandbox::footprint(pid)
@@ -409,6 +407,36 @@ fn footprint(pid: u32) -> Option<u64> {
     let kib = |key: &str| s.lines().find_map(|l| l.strip_prefix(key)?.trim().strip_suffix("kB")?.trim().parse::<u64>().ok());
     let more = ["RssShmem:", "VmSwap:", "VmPTE:"].iter().map(|k| kib(k).unwrap_or(0));
     Some(more.fold(kib("RssAnon:")?, u64::saturating_add).saturating_mul(1024))
+}
+
+/// What the watchdog makes of a program's footprint.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+#[derive(Debug, PartialEq)]
+enum Held {
+    Within,
+    Past,
+    Gone,
+}
+
+/// Whether a program of `footprint` is within `MEMORY`. One that cannot be read and has not
+/// `ended` counts as past where this watch is the only limit (`only`: macOS); on Linux
+/// `RLIMIT_DATA` holds without it, and the watch fails open.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+fn held(footprint: Option<u64>, only: bool, mut ended: impl FnMut() -> bool) -> Held {
+    if footprint.is_some() {
+        return if crate::process_limits::past(footprint, MEMORY) { Held::Past } else { Held::Within };
+    }
+    // One that is just ending has no footprint a moment before it can be waited for: it is given
+    // that moment, so it keeps its own status.
+    for _ in 0..if only { 100 } else { 1 } {
+        if ended() {
+            return Held::Gone;
+        }
+        if only {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    if only { Held::Past } else { Held::Within }
 }
 
 /// The calls of `preview.wit`'s session, as the program reads them: the function's name in
@@ -459,12 +487,22 @@ impl Watch {
     /// Stops the program, by its own PID, when a call's deadline passes (or, on Linux and macOS,
     /// when its footprint passes `MEMORY`, between calls too), until the process is dropped.
     fn run(&self, child: &Mutex<Child>, _pid: u32) {
+        // It ended: its PID may be another's by now, so its footprint is not read again.
+        #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+        let mut gone = false;
         let mut w = self.m.lock().unwrap_or_else(|e| e.into_inner());
         while !w.done {
             #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
-            if footprint(_pid).is_some_and(|r| r > MEMORY) {
-                w.large = true;
-                let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+            if !gone {
+                let ended = || child.lock().unwrap_or_else(|e| e.into_inner()).try_wait().is_ok_and(|s| s.is_some());
+                match held(footprint(_pid), cfg!(target_os = "macos"), ended) {
+                    Held::Within => {}
+                    Held::Gone => gone = true,
+                    Held::Past => {
+                        w.large = true;
+                        let _ = child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+                    }
+                }
             }
             let now = Instant::now();
             let stopped = w.until.is_some() && self.stops.iter().any(|s| s.load(Ordering::Relaxed));
@@ -501,9 +539,8 @@ pub(super) struct Process {
     _runs: crate::gentle::Run,
     stdin: In,
     stdout: BufReader<Out>,
-    files: Files,
-    /// The files it asked for, each opened at its first `size` or `read`, with its size then.
-    open: Vec<Option<(crate::preview::Reader, u64)>>,
+    /// The files it asked for, as the engines hand them (`handed`).
+    handed: super::handed::Handed,
     watch: Arc<Watch>,
     dog: Option<std::thread::JoinHandle<()>>,
     err: Arc<Mutex<(Vec<u8>, u64)>>,
@@ -669,23 +706,14 @@ impl Process {
                 Said::Ok(v) => return Ok(Ok(v)),
                 Said::Error(m) => return Ok(Err(m)),
                 Said::Size(f) => {
-                    let size = self.file(f).map(|f| f.1);
+                    let size = self.handed.size(f);
                     self.reply(&serde_json::json!({ "size": size }), &[])?;
                 }
                 Said::Read(f, offset, length) => {
                     if length > super::limits::MAX_READ {
                         return Err(format!("read of {length} bytes asked for, at most {}", super::limits::MAX_READ));
                     }
-                    let bytes = match self.file(f) {
-                        Some((r, size)) if offset <= *size => {
-                            // Never past the size the program was told, even when the file grows.
-                            let take = u64::from(length).min(*size - offset);
-                            let mut buf = Vec::new();
-                            r.seek(SeekFrom::Start(offset)).and_then(|_| r.take(take).read_to_end(&mut buf)).map_err(|e| e.to_string())?;
-                            Some(buf)
-                        }
-                        _ => None,
-                    };
+                    let bytes = self.handed.read(f, offset, length).map_err(|e| e.to_string())?;
                     self.reply(&serde_json::json!({ "read": bytes.as_ref().map(Vec::len) }), bytes.as_deref().unwrap_or_default())?;
                 }
             }
@@ -697,23 +725,6 @@ impl Process {
         line.push(b'\n');
         line.extend_from_slice(bytes);
         self.stdin.send(line)
-    }
-
-    /// File `n`, opened at its first use as the apps open it, a plain file only.
-    fn file(&mut self, n: u32) -> Option<&mut (crate::preview::Reader, u64)> {
-        let i = n as usize;
-        if n >= self.files.len() {
-            return None;
-        }
-        if i >= self.open.len() {
-            self.open.resize_with(i + 1, || None);
-        }
-        if self.open[i].is_none() {
-            let f = self.files.open(n).ok()?;
-            let meta = f.metadata().ok().filter(|m| m.is_file())?;
-            self.open[i] = Some((f, meta.len()));
-        }
-        self.open[i].as_mut()
     }
 }
 
@@ -979,24 +990,25 @@ fn drain(mut e: impl Read, into: &Mutex<(Vec<u8>, u64)>) {
 }
 
 /// In the child before exec: no core file, `MEMORY`, on Linux `STACK`, and in the sandbox
-/// `HANDLES`. Each a hard limit too, so the program cannot raise it again.
+/// `HANDLES`. Each a hard limit too, so the program cannot raise it again. An error, and no
+/// program, when its memory cannot be limited.
 #[cfg(unix)]
-fn limit_self(sandboxed: bool) {
+fn limit_self(sandboxed: bool) -> std::io::Result<()> {
+    // Lowering a limit fails only where the hard one is lower still, which then holds.
     let set = |what, n: u64| {
         let r = libc::rlimit { rlim_cur: n as libc::rlim_t, rlim_max: n as libc::rlim_t };
         // SAFETY: setrlimit reads the struct it is given.
         unsafe { libc::setrlimit(what, &r) };
     };
-    set(libc::RLIMIT_CORE, 0);
     if sandboxed {
         set(libc::RLIMIT_NOFILE, HANDLES);
     }
     #[cfg(any(target_os = "linux", target_os = "android"))]
     set(libc::RLIMIT_STACK, STACK);
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "openbsd"))]
-    set(libc::RLIMIT_DATA, MEMORY);
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "openbsd")))]
-    set(libc::RLIMIT_AS, MEMORY);
+    if !crate::process_limits::limit_private(MEMORY, MEMORY) {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// In the child before exec: every handle from 3 up closes at exec, so the program gets the
@@ -1138,6 +1150,24 @@ mod tests {
             Err(PE::Capped(m)) => assert_eq!(m, Error::TimedOut.to_string()),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    #[test]
+    fn a_footprint_that_cannot_be_read_stops_a_program_only_where_nothing_else_limits_it() {
+        for only in [true, false] {
+            assert_eq!(held(Some(MEMORY + 1), only, || false), Held::Past);
+            assert_eq!(held(Some(MEMORY), only, || false), Held::Within);
+            assert_eq!(held(None, only, || true), Held::Gone, "it ended by itself: its own status is kept");
+        }
+        assert_eq!(held(None, true, || false), Held::Past, "macOS: the watch is the limit");
+        assert_eq!(held(None, false, || false), Held::Within, "Linux: RLIMIT_DATA holds");
+        let mut asked = 0;
+        let ending = || {
+            asked += 1;
+            asked > 3
+        };
+        assert_eq!(held(None, true, ending), Held::Gone, "just ending");
     }
 
     /// #1826: on Linux shared memory is not private, so `RLIMIT_DATA` lets a program touch 1.5
@@ -1626,7 +1656,9 @@ mod tests {
     }
 
     fn copy(name: &str) -> (Copy, registry::Claim, PathBuf) {
-        let root = std::env::temp_dir().join(format!("coxswain-program-trust-{}-{name}", std::process::id()));
+        // Beside the build, not in the temporary folder: on a tmpfs a write through a mapping moves
+        // no time at all, on a disk's file system it does at some point.
+        let root = sample().dir.join(format!("trust-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
@@ -1708,6 +1740,174 @@ mod tests {
         std::fs::write(&toml, [&manifest_was[..], b"# changed\n"].concat()).unwrap();
         assert!(!trusted_runs(&c, &config));
         assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+        std::fs::write(&toml, &manifest_was).unwrap();
+        assert!(trusted_runs(&c, &config));
+        // Changed in place right after it ran, one byte, its length and its time put back: no
+        // answer kept a moment ago stands for it (#1933).
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(&entry).unwrap();
+        let time = f.metadata().unwrap().modified().unwrap();
+        let mut other = was.clone();
+        *other.last_mut().unwrap() ^= 1;
+        std::io::Write::write_all(&mut &f, &other).unwrap();
+        f.set_modified(time).unwrap();
+        drop(f);
+        assert!(!trusted_runs(&c, &config));
+        assert!(!registry::trusts(&trusted(), &c.manifest, &c.dir));
+    }
+
+    /// #1933: a write through a shared mapping moves a file's change time only at a page's first
+    /// write since it was written back. Changed through a mapping written to before it was hashed,
+    /// a program is not trusted all the same.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn a_program_changed_through_a_mapping_is_not_trusted() {
+        use std::os::fd::AsRawFd as _;
+        let (_root, c, config) = copy("mapped");
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(c.dir.join(&c.manifest.entry)).unwrap();
+        let len = f.metadata().unwrap().len() as usize;
+        // SAFETY: a shared mapping of a whole file of the test's own, used only within `len`.
+        let at = unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, f.as_raw_fd(), 0) };
+        assert_ne!(at, libc::MAP_FAILED);
+        // SAFETY: the file's last byte.
+        let last = unsafe { at.cast::<u8>().add(len - 1) };
+        // SAFETY: as above; the page is made dirty and nothing in it changes.
+        let was = unsafe { last.read_volatile() };
+        unsafe { last.write_volatile(was) };
+        trust(&c, &config, "");
+        assert!(trusted_runs(&c, &config));
+        // SAFETY: as above.
+        unsafe { last.write_volatile(was ^ 1) };
+        assert!(!trusted_runs(&c, &config));
+        // SAFETY: the mapping made above, not used after.
+        unsafe { libc::munmap(at, len) };
+        assert!(!trusted_runs(&c, &config));
+    }
+
+    /// A program someone holds open for writing: the bytes hashed are the old ones, the rest of the
+    /// write is still to come. It does not start as it was hashed, and the next start, the write
+    /// done, hashes the new bytes. On Windows it is not even opened.
+    /// illumos starts such a file, and of macOS it is not known.
+    #[cfg(any(windows, target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    #[test]
+    fn a_program_being_written_as_it_is_hashed_does_not_start_as_it_was() {
+        let (_root, c, config) = copy("writing");
+        trust(&c, &config, "");
+        let entry = c.dir.join(&c.manifest.entry);
+        let was = std::fs::read(&entry).unwrap();
+        let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&entry).unwrap();
+        let time = f.metadata().unwrap().modified().unwrap();
+        // The write has begun, and its first bytes are what they were.
+        std::io::Write::write_all(&mut f, &was[..was.len() / 2]).unwrap();
+        #[cfg(windows)]
+        {
+            const ERROR_SHARING_VIOLATION: i32 = 32;
+            let e = Program::open(entry.clone(), c.dir.clone(), false).unwrap_err();
+            assert_eq!(e.raw_os_error(), Some(ERROR_SHARING_VIOLATION));
+            assert!(!trusted_runs(&c, &config));
+        }
+        #[cfg(not(windows))]
+        {
+            let p = Program::of_in(&c, Some(&config)).unwrap();
+            assert!(!p.sandboxed(), "hashed as it still is");
+            let e = p.spawn().map(|(mut child, ..)| {
+                let _ = child.kill();
+                child.wait()
+            });
+            assert_eq!(e.unwrap_err().raw_os_error(), Some(libc::ETXTBSY));
+        }
+        let mut rest = was[was.len() / 2..].to_vec();
+        *rest.last_mut().unwrap() ^= 1;
+        std::io::Write::write_all(&mut f, &rest).unwrap();
+        f.set_modified(time).unwrap();
+        drop(f);
+        assert!(!trusted_runs(&c, &config));
+    }
+
+    /// A program nobody trusted is not hashed, and only a hash taken at this start leads out of the
+    /// sandbox, whatever else is missing, unreadable or wrong.
+    #[test]
+    fn a_program_is_hashed_only_when_trusted_and_unsandboxed_only_when_hashed() {
+        let (_root, c, config) = copy("unhashed");
+        let of = |config: Option<&Path>| {
+            let before = registry::HASHED.with(|n| n.get());
+            let unsandboxed = Program::of_in(&c, config).is_ok_and(|p| !p.sandboxed());
+            let hashed = registry::HASHED.with(|n| n.get()) - before;
+            assert!(!unsandboxed || hashed > 0, "unsandboxed, and not hashed");
+            (unsandboxed, hashed > 0)
+        };
+        // No config.toml, an empty one, another program's trust: not hashed.
+        assert_eq!(of(None), (false, false));
+        assert_eq!(of(Some(&config)), (false, false));
+        std::fs::write(&config, "").unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        trust(&c, &config, "");
+        let ok = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(&config, ok.replace(&c.manifest.id, "another-program")).unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        // Trusted: hashed at each start.
+        std::fs::write(&config, &ok).unwrap();
+        assert_eq!(of(Some(&config)), (true, true));
+        assert_eq!(of(Some(&config)), (true, true));
+        // Each of its hashes wrong or empty, or a mistake in the file: never unsandboxed.
+        let t = crate::config::Config::lenient(&ok).plugins.trusted.remove(0);
+        for h in [&t.program, &t.manifest, &t.web] {
+            for wrong in ["", "0"] {
+                std::fs::write(&config, ok.replacen(h.as_str(), wrong, 1)).unwrap();
+                assert!(!of(Some(&config)).0, "{h} as {wrong:?}");
+            }
+        }
+        std::fs::write(&config, format!("{ok}\nno such line")).unwrap();
+        assert_eq!(of(Some(&config)), (false, false));
+        // Its manifest, then its entry, gone: neither trusted nor run.
+        std::fs::write(&config, &ok).unwrap();
+        for f in ["plugin.toml", c.manifest.entry.as_str()] {
+            std::fs::remove_file(c.dir.join(f)).unwrap();
+            assert!(Program::of_in(&c, Some(&config)).is_err(), "{f}");
+        }
+    }
+
+    /// What a start costs by the program's size: `cargo test --release -p coxswain-core --features
+    /// plugins --lib measure_a_start -- --ignored --nocapture`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "a measurement"]
+    fn measure_a_start() {
+        use std::os::fd::AsRawFd as _;
+        for size in [0, 5_000_000, 100_000_000u64] {
+            let (_root, c, config) = copy("measure");
+            let entry = c.dir.join(&c.manifest.entry);
+            let f = std::fs::OpenOptions::new().append(true).open(&entry).unwrap();
+            // Bytes no file system packs or shares; an ELF file may be followed by any.
+            let mut x = 0x9E37_79B9_7F4A_7C15u64;
+            let more = size.saturating_sub(f.metadata().unwrap().len()) / 8;
+            let pad: Vec<u8> = (0..more).flat_map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x.to_le_bytes() }).collect();
+            std::io::Write::write_all(&mut &f, &pad).unwrap();
+            f.sync_all().unwrap();
+            drop(f);
+            trust(&c, &config, "");
+            for cold in [true, false] {
+                let mut took: Vec<[Duration; 2]> = (0..15)
+                    .map(|_| {
+                        let f = std::fs::File::open(&entry).unwrap();
+                        // SAFETY: advice for the file's own descriptor.
+                        if cold { assert_eq!(unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) }, 0) }
+                        drop(f);
+                        let t = Instant::now();
+                        let p = Program::of_in(&c, Some(&config)).unwrap();
+                        assert!(!p.sandboxed());
+                        let checked = t.elapsed();
+                        let (mut child, stdin, ..) = p.spawn().unwrap();
+                        let all = t.elapsed();
+                        drop(stdin);
+                        child.wait().unwrap();
+                        [checked, all]
+                    })
+                    .collect();
+                took.sort();
+                let len = std::fs::metadata(&entry).unwrap().len();
+                println!("{len} bytes, {}: check median {:?} (least {:?}), with the start {:?}", if cold { "cold" } else { "warm" }, took[7][0], took[0][0], took[7][1]);
+            }
+        }
     }
 
     #[test]

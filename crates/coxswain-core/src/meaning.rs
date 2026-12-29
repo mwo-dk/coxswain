@@ -441,7 +441,7 @@ pub(crate) fn fetch_from(hub: &str, dir: &std::path::Path, files: &[Pinned], p: 
             let _ = std::fs::remove_file(&part);
             return Err(other_file());
         }
-        std::fs::rename(part, file)?;
+        crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, &file))?;
         shas.push(hex);
     }
     Ok(shas)

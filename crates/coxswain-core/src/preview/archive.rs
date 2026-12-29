@@ -1161,6 +1161,11 @@ mod tests {
             let bin = children(&mut a, Some(top[0].1), 1..2)[0].1;
             pick(&mut a, bin);
             assert!(a.entry.as_ref().unwrap().lines[0].starts_with("00000000  00 01 02 ff 41"), "{:?}", a.entry);
+            // Through the host: the file picked is searched like any text.
+            let mut h = Host::<crate::preview::Session>::open(Files::path(&file), "archive", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
+            let Some(crate::preview::Session::Archive(inside)) = h.session_mut() else { panic!() };
+            pick(inside, note);
+            assert!(!crate::preview::host::searched(&mut h).is_empty());
             // A folder picked: the tree alone again.
             assert_eq!(a.event(Event::Pick(TREE, Target::Node(docs))).unwrap(), Next::View);
             assert!(a.entry.is_none());

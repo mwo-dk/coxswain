@@ -404,7 +404,10 @@ call with *the plugin broke the contract:*, the first rule broken and how many m
 - the kind answered is in both the offer and the manifest; a `web` block appears only in a view of
   kind `web`, alone, as the root; its entry is a relative path inside the package's `web/` folder
   (no `..`, no root, no drive, no empty part);
-- a proposal comes only from a plugin with `edits = true`; a new file's name is a plain name;
+- a proposal comes only from a plugin with `edits = true`; a new file's name is a plain name:
+  at most 255 bytes, no leading dot, no `/`, `\` or `:`, no trailing dot or space, no control or
+  disguising character, and no device name (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`,
+  `CONOUT$`, `COM0` to `COM9`, `LPT0` to `LPT9`, with any ending);
 - a `text` answer is at most 1 MiB and its cursor grows.
 
 The texts a plugin returns may hold anything a file holds; the apps replace control characters

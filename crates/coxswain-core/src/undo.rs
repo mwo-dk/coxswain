@@ -541,11 +541,13 @@ impl Record {
     }
 
     /// `src` to the bin (`Kind::Trash`); `ready` is asked right before the move (`fs::trash_when`).
-    pub(crate) fn trash(&mut self, src: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+    pub(crate) fn trash(&mut self, src: &Path, ready: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+        // Before its disk is asked for anything.
+        cfs::answering(src)?;
         let real = fs::symlink_metadata(src).is_ok();
-        let name = cfs::trash_when(src, password, ready)?.unwrap_or_default();
+        let name = cfs::trash_when(src, ready)?.unwrap_or_default();
         if real && trash_restores() {
-            self.done(src, Path::new(&name));
+            self.done(src, &name);
         }
         Ok(())
     }
@@ -601,7 +603,7 @@ impl Record {
                 }
                 r?;
             }
-            Kind::Trash => self.trash(src, password, &|| Ok(()))?,
+            Kind::Trash => self.trash(src, &|| Ok(()))?,
             Kind::Mkdir => {
                 // Each folder made, the outermost first, so undo removes the innermost first.
                 let mut made: Vec<PathBuf> = src
@@ -767,7 +769,7 @@ impl Record {
             // Its folder aside in the bin of a far disk that did not answer the undo's look: the
             // whole undo waits for a later one, the record kept.
             #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-            if let Some(top) = u.trashed().and_then(|i| silent_top(Path::new(i))) {
+            if let Some(top) = u.trashed().and_then(silent_top) {
                 return Undone {
                     label: self.label(),
                     done: 0,
@@ -1356,7 +1358,7 @@ fn spread(each: &mut Each, idx: &[usize], r: io::Result<()>) {
 /// 7z unpacked and packed 300 times (#1821). Each item's outcome; `None` for a job that goes an
 /// item at a time (one item, a move within one archive, items of several archives).
 fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>, at: &mut impl FnMut(usize)) -> Option<Each> {
-    if items.len() < 2 || !matches!(op, Op::Copy | Op::Move | Op::Trash | Op::Forever) {
+    if items.len() < 2 || !matches!(op, Op::Copy | Op::Move | Op::Forever) {
         return None;
     }
     let n = items.len();
@@ -1380,7 +1382,8 @@ fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>,
     // each goes as a copy one at a time takes it (the first takes the name, the next go into it).
     let into_folder = || into().filter(|(a, inner)| crate::archive::is_folder(a, inner).unwrap_or(false));
     match op {
-        Op::Trash | Op::Forever => {
+        // Never `Op::Trash`: there is no bin in an archive, and each is refused (`fs::trash_when`).
+        Op::Forever => {
             let (a, names) = one()?;
             at(0);
             let mut idx = vec![];
@@ -2150,6 +2153,51 @@ mod tests {
         restore_item(&info, &comparable(&d.join("link/f.txt"))).unwrap();
         assert_eq!(fs::read_to_string(big.join("f.txt")).unwrap(), "f");
         assert!(fs::symlink_metadata(&info).is_err());
+    }
+
+    /// Undo of a delete on a disk whose mount point is not UTF-8: out of that disk's bin, never out
+    /// of the bin of the disk whose name is what the odd one shows as (#2046). Named by its own
+    /// path, and through a link with a plain name.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_trash_on_a_disk_whose_mount_point_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = crate::fs::Scratch::named("undo-latin1");
+        let d = fs::canonicalize(&*d).unwrap();
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let disk = d.join(std::ffi::OsStr::from_bytes(b"dr\xefve"));
+        let shown = PathBuf::from(disk.to_string_lossy().into_owned());
+        for top in [&disk, &shown] {
+            fs::create_dir(top).unwrap();
+            fs::set_permissions(top, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        std::os::unix::fs::symlink(&disk, d.join("link")).unwrap();
+        crate::machine::TABLE.set(Some(vec![disk.clone(), shown.clone()]));
+        cfs::OFF_HOME.set(true);
+        let mut got = Vec::new();
+        for at in [disk.join("a.txt"), d.join("link/b.txt")] {
+            let name = at.file_name().unwrap();
+            // The other disk's bin has an entry of that name, from the same place on its disk.
+            fs::write(shown.join(name), "other").unwrap();
+            let theirs = super::run(Op::Trash, &[shown.join(name)], Path::new(""), None, &Default::default(), |_| {});
+            fs::write(&at, "mine").unwrap();
+            let ran = super::run(Op::Trash, std::slice::from_ref(&at), Path::new(""), None, &Default::default(), |_| {});
+            let binned = disk.join(format!(".Trash-{uid}/files")).join(name).exists() && !at.exists();
+            let mut h = History::default();
+            h.push(ran.rec);
+            let u = h.pop().map(|r| r.undo_until(&Default::default(), |_| {}));
+            got.push((at, theirs.failed, ran.failed, binned, u));
+        }
+        crate::machine::TABLE.set(None);
+        cfs::OFF_HOME.set(false);
+        for (at, theirs, failed, binned, u) in got {
+            assert!(theirs.is_empty() && failed.is_empty() && binned, "{at:?}: {theirs:?} {failed:?} {binned}");
+            let u = u.expect("kept for undo");
+            assert_eq!((u.done, fs::read_to_string(&at).ok().as_deref()), (1, Some("mine")), "{at:?}: {u:?}");
+            let name = at.file_name().unwrap();
+            assert!(shown.join(format!(".Trash-{uid}/files")).join(name).exists() && !shown.join(name).exists(), "the other disk's stays");
+        }
     }
 
     /// Undo of a delete whose put named no info file (a Flatpak's `gio trash`): found in the

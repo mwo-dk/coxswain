@@ -570,6 +570,7 @@ mod tests {
         assert!(matches!(b[0].1, Block::Tabs { .. }) && b.iter().any(|(id, b)| *id == OTHER && matches!(b, Block::Text { lines: Count::Exact(6), .. })), "{b:?}");
         assert_eq!(fetched(&mut h, OTHER, Want::Lines(0..2)), ["BEGIN:VCALENDAR", "BEGIN:VEVENT"]);
         assert_eq!(language(&mut h, OTHER), "", "a source is no prose: the code font");
+        assert!(!crate::preview::host::searched(&mut h).is_empty());
 
         let vcf = d.join("crew.vcf");
         std::fs::write(&vcf, "nothing here").unwrap();
@@ -583,6 +584,7 @@ mod tests {
         assert!(fields.contains(&(t!("preview.subject"), "Launch".into())) && fields.contains(&(t!("preview.from"), "Ada <ada@example.com>".into())), "{fields:?}");
         assert!(fetched(&mut h, TEXT, Want::Lines(0..10)).iter().any(|l| l.contains("Go for launch")));
         assert_eq!(language(&mut h, TEXT), crate::preview::PROSE, "a mail's body is prose, in the app's font (#1573)");
+        assert!(!crate::preview::host::searched(&mut open(&eml, "mail", Offer::terminal("en-GB", 80, 24))).is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -606,6 +608,7 @@ mod tests {
         assert!(b.iter().any(|(id, _)| *id == NOTE) && b.iter().any(|(id, _)| *id == TEXT), "{b:?}");
         assert_eq!(fetched(&mut h, TEXT, Want::Lines(0..5)), ["a: [1"]);
         assert_eq!(language(&mut h, TEXT), "", "the source under a failed parse keeps the code font");
+        assert!(!crate::preview::host::searched(&mut open(&bad, "data", Offer::terminal("en-GB", 80, 24))).is_empty());
         // A stale revision is refused.
         assert!(matches!(h.fetch(TEXT, 3, Want::Lines(0..1), Instant::now(), |_| ()), Err(Error::Stale)));
         std::fs::remove_dir_all(d).unwrap();
@@ -649,6 +652,7 @@ mod tests {
         // Read once.
         h.fetch(BOOK, r, Want::Lines(0..10), Instant::now(), |_| ()).unwrap();
         assert_eq!(h.files().work().items(), made + 1);
+        assert!(!crate::preview::host::searched(&mut open(&epub, "epub", Offer::terminal("en-GB", 80, 24))).is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -699,6 +703,7 @@ G+u30px4E8M+vzOe4/hwpGrEj45OBKftH9I7MvM=
             assert_eq!(last.len(), 5);
             assert_eq!(last[0], format!("{}: CN=Rocket Test CA", t!("preview.subject")));
             assert_eq!(fetched(&mut h, CERTS, Want::Lines(5..6)), [""], "the blank line between two");
+            assert!(!crate::preview::host::searched(&mut h).is_empty());
         }
         let mut dict = plist::Dictionary::new();
         dict.insert("Name".into(), "Coxswain".into());

@@ -18,6 +18,7 @@
  "bin.ask_empty": "Vider la corbeille : supprimer {what} ({size}) définitivement? C’est irréversible.",
  "bin.ask_restore": "Remettre {what} ({size}) à sa place? Annuler ne revient pas dessus.",
  "bin.asked_gone": "{path} : cette corbeille n'existe plus ou n'est plus utilisable; rien n'y a été touché.",
+ "bin.disk_silent": "Le disque {path} n'a pas répondu à temps (un partage réseau dont le serveur a disparu?) : laissé tel quel. Réessayez quand le disque répondra.",
  "bin.taken": "Un autre fichier occupe maintenant la place de {what}. Le restaurer à côté, sous un nom libre comme « nom (2) »?",
  "blame.history_where_gui": "Historique d’une fonction : ouvrez le fichier dans l’éditeur ({edit}), placez le curseur dans la fonction, puis {key}; ou cliquez sur le commit d’une ligne dans Qui a modifié de l’aperçu",
  "bom.issue.duplicate_ref": "Le bom-ref « {ref} » est utilisé plus d’une fois; le premier l’emporte.",
