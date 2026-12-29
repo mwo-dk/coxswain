@@ -9,6 +9,7 @@
 
 use std::time::{Duration, Instant};
 
+use super::find::{self, Find};
 use super::{Arena, Error, Event, Files, Kind, Next, Offer, Preview, Source, Want};
 
 /// How long a session lives with no user input (a key, a click, a scroll; ticks do not count).
@@ -40,6 +41,8 @@ pub struct Host<P: Preview> {
     /// A proposed change waits for Save or Discard: until `decided`, the session's events are
     /// refused, so what the user is shown is what is saved (no second proposal under it).
     proposing: bool,
+    /// `/` in the text blocks of a session without a search of its own.
+    find: Find,
 }
 
 impl<P: Preview> Host<P> {
@@ -65,6 +68,7 @@ impl<P: Preview> Host<P> {
             generation: 0,
             waiting: false,
             proposing: false,
+            find: Find::default(),
         })
     }
 
@@ -84,6 +88,7 @@ impl<P: Preview> Host<P> {
             generation: 0,
             waiting: false,
             proposing: false,
+            find: Find::default(),
         }
     }
 
@@ -157,6 +162,12 @@ impl<P: Preview> Host<P> {
             self.waiting = false;
         }
         let reopened = self.live()?;
+        if let Event::Query(Some(block), text) = event
+            && self.session.as_ref().is_some_and(P::searched_by_host)
+            && (self.view(|a| find::text_lines(a, block)).flatten().is_some() || self.find.page_lines(block).is_some())
+        {
+            return Ok(if self.find.set(block, text) || reopened { Next::View } else { Next::Same });
+        }
         let r = self
             .session
             .as_mut()
@@ -177,6 +188,7 @@ impl<P: Preview> Host<P> {
         let session = self.session.as_ref()?;
         let mut out = std::mem::take(&mut self.arena).recycle();
         session.view(&mut out);
+        self.find.revise(&mut out);
         #[cfg(test)]
         children_come_later(&out);
         let r = draw(&out);
@@ -228,6 +240,28 @@ impl<P: Preview> Host<P> {
         want: Want,
         draw: impl FnOnce(&Arena<'_>) -> R,
     ) -> Result<R, Error> {
+        let revision = self.find.session_revision(block, revision);
+        // The view is made only for the hits of a block searched here: a fetch makes no other work.
+        let count = match want {
+            Want::Hits(_) if self.find.searches(block) => self.view(|a| find::text_lines(a, block)).flatten().or_else(|| self.find.page_lines(block)),
+            _ => None,
+        };
+        if let (Some(count), Some(session)) = (count, self.session.as_mut())
+            && let Some(hits) = self.find.hits(session, &self.files, block, revision, &want, count)
+        {
+            let hits = self.capped(hits)?;
+            let mut out = std::mem::take(&mut self.arena).recycle();
+            out.got = super::Got::Hits;
+            out.hits = hits;
+            let r = draw(&out);
+            self.arena = out.recycle();
+            return Ok(r);
+        }
+        let first = match want {
+            Want::Lines(ref r) => r.start,
+            _ => 0,
+        };
+        let page = matches!(want, Want::Page(_));
         let r = self
             .session
             .as_mut()
@@ -238,6 +272,11 @@ impl<P: Preview> Host<P> {
         };
         let mut out = std::mem::take(&mut self.arena).recycle();
         session.chunk(&mut out);
+        if page && session.searched_by_host() {
+            self.find.page(block, &out);
+            self.find.revise(&mut out);
+        }
+        self.find.mark(block, first, &mut out);
         let r = draw(&out);
         self.arena = out.recycle();
         Ok(r)
@@ -361,6 +400,41 @@ impl<P: Preview> Host<P> {
         }
         r
     }
+}
+
+/// `/` in every text block of the view, as both apps do it: a word of the block asked for gives
+/// lines, marked where it is. Returns the blocks' ids.
+#[cfg(test)]
+pub(crate) fn searched<P: Preview>(h: &mut Host<P>) -> Vec<u32> {
+    use super::{Block, Marks, Role, Target};
+    let now = Instant::now();
+    let texts = |h: &mut Host<P>| h.view(|a| a.blocks.iter().filter(|p| matches!(p.block, Block::Text { .. })).map(|p| (p.id, p.revision)).collect::<Vec<_>>()).unwrap();
+    let rev = |h: &mut Host<P>, id| texts(h).into_iter().find(|t| t.0 == id).unwrap().1;
+    let ids: Vec<u32> = texts(h).into_iter().map(|t| t.0).collect();
+    for &id in &ids {
+        let lines = |h: &mut Host<P>, want: std::ops::Range<u64>| {
+            let r = rev(h, id);
+            h.fetch(id, r, Want::Lines(want), now, |a| {
+                let text: Vec<String> = a.lines.iter().map(|l| a.spans[l.start as usize..l.end as usize].iter().map(|s| a.str(&s.text)).collect()).collect();
+                let found: String = a.spans.iter().filter(|s| s.role == Role::Hit).map(|s| a.str(&s.text)).collect();
+                (text, found, a.marks.clone())
+            })
+        };
+        // A book's text is read at its first fetch, which is stale then.
+        let (text, ..) = lines(h, 0..200).or_else(|_| lines(h, 0..200)).unwrap();
+        if text.is_empty() {
+            continue;
+        }
+        let word = text.iter().flat_map(|l| l.split(|c: char| !c.is_alphanumeric())).filter(|w| !w.is_empty()).max_by_key(|w| w.len()).unwrap_or_else(|| panic!("no word in block {id}: {text:?}")).to_string();
+        h.event(Event::Query(Some(id), &word.to_uppercase()), now).unwrap();
+        let r = rev(h, id);
+        let hits = h.fetch(id, r, Want::Hits(0..100), now, |a| a.hits.clone()).unwrap_or_else(|e| panic!("block {id} does not search: {e:?}"));
+        assert!(!hits.is_empty(), "block {id}: no hit for {word}");
+        let (_, found, marks) = lines(h, hits[0]..hits[0] + 1).unwrap();
+        let marked = marks.iter().any(|(t, m)| *t == Target::Row(hits[0]) && m.0 & Marks::HIT.0 != 0);
+        assert!(marked || found.to_lowercase().contains(&word.to_lowercase()), "block {id}: {word} is not marked");
+    }
+    ids
 }
 
 /// The apps draw a container's children only from later blocks: every session's tests hold its

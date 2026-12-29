@@ -544,12 +544,13 @@ pub(super) fn drawn_tile(d: &[u8], size: (u32, u32)) -> Result<(), Vec<String>> 
     p.done()
 }
 
-/// A proposed change: its summary, and a new file's name plain (no separator, `..` or nothing).
+/// A proposed change: its summary, and a new file's name plain (`place::plain_new_name`) and, as it
+/// is a plugin's, with none of the characters its manifest may not have.
 pub(super) fn proposal(pr: &w::Proposal) -> Result<(), Vec<String>> {
     let mut p = Problems::default();
     p.len("the summary", &pr.summary, MAX_NAME);
     if let w::Change::NewFile((name, _)) = &pr.change
-        && (name.is_empty() || name == "." || name == ".." || name.len() > 255 || name.contains(['/', '\\', ':', '\0']) || name.chars().any(super::manifest::disguising))
+        && (!crate::preview::place::plain_new_name(name) || name.chars().any(super::manifest::disguising))
     {
         p.add(|| "a new file's name is not a plain name".into());
     }
@@ -733,7 +734,7 @@ mod tests {
     fn a_new_files_name_is_plain() {
         let p = |name: &str| proposal(&w::Proposal { summary: "s".into(), change: w::Change::NewFile((name.into(), 1)) });
         p("line.pgn").unwrap();
-        for bad in ["", "..", "a/b", "a\\b", "c:x", "a\u{202E}b"] {
+        for bad in ["", "..", "a/b", "a\\b", "c:x", "a\u{202E}b", "COM0", "nul.txt", ".hidden"] {
             assert!(p(bad).is_err(), "{bad:?}");
         }
     }

@@ -129,6 +129,9 @@ fn the_flow_with_its_checks() {
     let (text, busy, _) = said(&mut h);
     assert!(!busy);
     assert!(text.contains("⚠ Not verified"), "{text}");
+    let mut found = open(&p, 140);
+    settle(&mut found);
+    assert!(!crate::preview::host::searched(&mut found).is_empty());
     let out = rows(&mut h, OUTPUTS);
     assert!(
         out.iter()
