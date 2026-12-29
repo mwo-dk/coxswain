@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "izvēlieties mapi…",
  "dupes.clear_marks": "Notīrīt atzīmes",
  "dupes.close": "Aizvērt (Esc)",
+ "dupes.confirm_check": "Katra kopija vispirms tiek izlasīta pilnībā un salīdzināta ar kopiju, kas paliek. Atšķirīga netiek aiztikta.",
  "dupes.confirm_ok": "Pārvietot uz atkritni",
  "dupes.confirm_text": {
   "one": "Pārvietot {n} kopiju ({size}) uz atkritni? No katra paliks vismaz viena kopija.",
@@ -1053,6 +1054,7 @@
   "other": "{n} kopijas",
   "zero": "{n} kopijas"
  },
+ "dupes.differs": "Nav (vai vairs nav) tāda pati kā kopija, kas paliek.",
  "dupes.each": "katrs {size}",
  "dupes.each_files": {
   "one": "katrs {size}, {n} fails",
@@ -1073,10 +1075,13 @@
   "other": "{n} identiskas mapes",
   "zero": "{n} identiskas mapes"
  },
+ "dupes.in_bin": "Pārvietota uz atkritni, bet kopija, kas paliek, pēc tam netika atrasta nemainīta: atjaunojiet šo no atkritnes. {why}",
  "dupes.keep_newest": "Atzīmēt visus, izņemot jaunāko",
  "dupes.keep_oldest": "Atzīmēt visus, izņemot vecāko",
  "dupes.keep_one": "Katrā grupā paliek vismaz viena kopija.",
  "dupes.keep_under": "Atzīmēt visus, izņemot to, kas atrodas zem",
+ "dupes.kept_unsure": "Kopija, kas paliek, {path}: {why}",
+ "dupes.left": "Neaiztiktas: {n}",
  "dupes.look_in": "Meklēt mapē",
  "dupes.mark_tip": "Atzīmēt pārvietošanai uz atkritni",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "other": "{phase} · {done} no {total} · atrasti {n} faili · nolasīts {size}",
   "zero": "{phase} · {done} no {total} · atrasti {n} faili · nolasīts {size}"
  },
+ "dupes.same_file": "Tas pats fails, kas kopija, kura paliek, tikai pa citu ceļu: tā nav otra kopija.",
  "dupes.scan": "Skenēt",
  "dupes.scan_again": "Skenēt vēlreiz",
  "dupes.scanned": {
@@ -5313,6 +5319,7 @@
  "sidebar.bin_tip": "Atver atkritni panelī; ar labo klikšķi to iztukšo",
  "bin.empty": "Tukša",
  "bin.ask_restore": "Likt {what} ({size}) atpakaļ, kur tas bija? Atsaukt to neatcels.",
+ "bin.asked_gone": "{path}: šīs miskastes vairs nav vai to vairs nevar izmantot; nekas tajā netika aiztikts.",
  "bin.ask_delete": "Dzēst {what} ({size}) neatgriezeniski? To nevar atsaukt.",
  "bin.ask_empty": "Iztukšot atkritni: dzēst {what} ({size}) neatgriezeniski? To nevar atsaukt.",
  "bin.taken": "{what} vietā tagad ir cits fails. Atjaunot blakus ar brīvu nosaukumu, piem., “nosaukums (2)”?",
@@ -5347,6 +5354,7 @@
  "notice.bin_mac": "macOS: Coxswain uzskaita atkritni tikai ar pilnu diska piekļuvi (Sistēmas iestatījumi → Privātums un drošība → Pilna diska piekļuve); bez tās atkritne atveras Finder. No Coxswain failus nevar likt atpakaļ, tikai dzēst neatgriezeniski.",
  "notice.bin_flatpak": "Flatpak vidē Coxswain redz tikai savu atkritni, ne sistēmas: tas, ko tur ieliek citas lietotnes un Coxswain Dzēst, tur nav redzams.",
  "notice.bin_shadowed": "Īsta mape ar nosaukumu @bin jūsu mājas mapē ({path}) aizsedz atkritni: Atkritne tās vietā atver šo mapi. Pārdēvējiet vai pārvietojiet to, lai atkal redzētu atkritni.",
+ "notice.bin_silent": "Disks {path} laikā neatbildēja (tīkla koplietojums, kura serveris ir pazudis?): tā miskaste netiek rādīta, no tās netiek atjaunots un tā netiek iztukšota, līdz tas atkal atbildēs.",
  "notice.bin_untrusted": "Atkritne {path} nav tikai jūsu: cits lietotājs to var būt izveidojis vai var to mainīt. Tās vienumi netiek rādīti, atjaunoti vai iztukšoti. Pārbaudiet, kam pieder tā un tās mapes files un info.",
  "notice.plugin_cache": "Kompilētos spraudņus nevar glabāt {path}: {why}. Kamēr tas nav izlabots, katrs spraudnis tiek kompilēts no jauna ikreiz, kad Coxswain sāk darbu, un liels netiek ielādēts.",
  "hint.bin": "{key}: atjaunojiet to, kas zem kursora, dzēsiet neatgriezeniski vai iztukšojiet atkritni",

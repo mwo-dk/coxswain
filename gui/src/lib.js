@@ -539,3 +539,8 @@ export function kindByName(item) {
 export function fkeyAction(act, pick, refused) {
   return act && !(pick && refused.includes(act)) ? act : undefined;
 }
+
+/** A link made safe to show and open, asked of core (`coxswain_core::preview::weblink`, the one
+ *  rule both apps follow): `{ href, host }`, where `href` is both what is shown and what opens, or
+ *  null when the link must not open. */
+export const webLink = (l) => invoke("web_link", { link: l }).then((r) => (r ? { href: r[0], host: r[1] } : null));

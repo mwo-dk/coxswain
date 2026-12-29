@@ -71,16 +71,23 @@ fn le32(b: &[u8], i: usize) -> u32 {
     crate::bytes::le32(b, i).expect("read whole")
 }
 
-/// `room`: how many more files the set may hold; a cabinet that says more is refused before
-/// its names are read.
-fn header(src: &mut dyn Src, room: usize) -> io::Result<Cab> {
-    let mut r = BufReader::new(src);
+/// What every cabinet starts with: the fixed header, the reserve sizes of the folders and of
+/// the blocks, and the names of the cabinets before and after it in its set.
+struct Start {
+    h: [u8; 36],
+    folder_reserve: i64,
+    block_reserve: u64,
+    prev: Option<String>,
+    next: Option<String>,
+}
+
+fn start(r: &mut (impl BufRead + Seek)) -> io::Result<Start> {
     let mut h = [0u8; 36];
     r.read_exact(&mut h)?;
     if &h[..4] != b"MSCF" || h[25] != 1 {
         return Err(bad("not a cabinet"));
     }
-    let (files_at, n_folders, n_files, flags) = (le32(&h, 16), le16(&h, 26), le16(&h, 28), le16(&h, 30));
+    let flags = le16(&h, 30);
     let (mut folder_reserve, mut block_reserve) = (0, 0);
     if flags & 4 != 0 {
         let mut x = [0u8; 4];
@@ -93,11 +100,20 @@ fn header(src: &mut dyn Src, room: usize) -> io::Result<Cab> {
         if !on {
             return Ok(None);
         }
-        let n = String::from_utf8_lossy(&zstr(&mut r)?).into_owned();
-        zstr(&mut r)?; // the label of the disk
+        let n = String::from_utf8_lossy(&zstr(r)?).into_owned();
+        zstr(r)?; // the label of the disk
         Ok(Some(n))
     };
     let (prev, next) = (name(flags & 1 != 0)?, name(flags & 2 != 0)?);
+    Ok(Start { h, folder_reserve, block_reserve, prev, next })
+}
+
+/// `room`: how many more files the set may hold; a cabinet that says more is refused before
+/// its names are read.
+fn header(src: &mut dyn Src, room: usize) -> io::Result<Cab> {
+    let mut r = BufReader::new(src);
+    let Start { h, folder_reserve, block_reserve, prev, next } = start(&mut r)?;
+    let (files_at, n_folders, n_files) = (le32(&h, 16), le16(&h, 26), le16(&h, 28));
     let mut folders = Vec::with_capacity(usize::from(n_folders).min(1024));
     for _ in 0..n_folders {
         let mut x = [0u8; 8];
@@ -132,27 +148,8 @@ fn bare_name(n: &str) -> io::Result<&str> {
 /// The names a cabinet holds for the one before it and the one after it, read without its
 /// folders or files.
 fn links(path: &Path) -> io::Result<(Option<String>, Option<String>)> {
-    let mut r = BufReader::new(std::fs::File::open(path)?);
-    let mut h = [0u8; 36];
-    r.read_exact(&mut h)?;
-    let flags = le16(&h, 30);
-    if &h[..4] != b"MSCF" {
-        return Err(bad("not a cabinet"));
-    }
-    if flags & 4 != 0 {
-        let mut x = [0u8; 4];
-        r.read_exact(&mut x)?;
-        r.seek_relative(i64::from(le16(&x, 0)))?;
-    }
-    let mut name = |on: bool| -> io::Result<Option<String>> {
-        if !on {
-            return Ok(None);
-        }
-        let n = String::from_utf8_lossy(&zstr(&mut r)?).into_owned();
-        zstr(&mut r)?;
-        Ok(Some(n))
-    };
-    Ok((name(flags & 1 != 0)?, name(flags & 2 != 0)?))
+    let s = start(&mut BufReader::new(std::fs::File::open(path)?))?;
+    Ok((s.prev, s.next))
 }
 
 /// The other cabinets of the set `path` belongs to, found as `set` finds them; the ones that

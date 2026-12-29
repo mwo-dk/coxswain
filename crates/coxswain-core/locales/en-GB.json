@@ -983,6 +983,7 @@
  "dupes.choose_folder": "choose a folder…",
  "dupes.clear_marks": "Clear marks",
  "dupes.close": "Close (Esc)",
+ "dupes.confirm_check": "Each one is first read in full and compared with a copy that stays. One that differs is left alone.",
  "dupes.confirm_ok": "Move to bin",
  "dupes.confirm_text": {
   "one": "Move {n} copy ({size}) to the bin? At least one copy of each stays.",
@@ -993,6 +994,7 @@
   "one": "{n} copy",
   "other": "{n} copies"
  },
+ "dupes.differs": "Not the same as the copy that stays (any more).",
  "dupes.each": "{size} each",
  "dupes.each_files": {
   "one": "{size} each, {n} file",
@@ -1010,10 +1012,13 @@
   "one": "{n} identical folder",
   "other": "{n} identical folders"
  },
+ "dupes.in_bin": "Moved to the bin, but the copy that stays could not be found unchanged afterwards: put this one back from the bin. {why}",
  "dupes.keep_newest": "Mark all but the newest",
  "dupes.keep_oldest": "Mark all but the oldest",
  "dupes.keep_one": "Every group keeps at least one copy.",
  "dupes.keep_under": "Mark all but the one under",
+ "dupes.kept_unsure": "The copy that stays, {path}: {why}",
+ "dupes.left": "Left alone: {n}",
  "dupes.look_in": "Look in",
  "dupes.mark_tip": "Mark to move to the bin",
  "dupes.marked": {
@@ -1034,6 +1039,7 @@
   "one": "{phase} · {done} of {total} · {n} file found · {size} read",
   "other": "{phase} · {done} of {total} · {n} files found · {size} read"
  },
+ "dupes.same_file": "The same file as the copy that stays, reached by another path: not a second copy.",
  "dupes.scan": "Scan",
  "dupes.scan_again": "Scan again",
  "dupes.scanned": {
@@ -5233,6 +5239,7 @@
  "sidebar.bin_tip": "Opens the bin as a panel; right-click to empty it",
  "bin.empty": "Empty",
  "bin.ask_restore": "Put {what} ({size}) back where it was? Undo does not take this back.",
+ "bin.asked_gone": "{path}: this bin is no longer there or no longer usable; nothing in it was touched.",
  "bin.ask_delete": "Delete {what} ({size}) for good? This cannot be undone.",
  "bin.ask_empty": "Empty the bin: delete {what} ({size}) for good? This cannot be undone.",
  "bin.taken": "Another file has the place of {what} now. Restore it beside that one, under a free name such as “name (2)”?",
@@ -5267,6 +5274,7 @@
  "notice.bin_mac": "macOS: Coxswain lists the bin only with Full Disk Access (System Settings → Privacy & Security → Full Disk Access); without it the bin opens in Finder. Files cannot be put back from Coxswain, only deleted for good.",
  "notice.bin_flatpak": "In the Flatpak, Coxswain sees only its own bin, not the system's: what other apps, and Coxswain's Delete, put in the bin is not listed there.",
  "notice.bin_shadowed": "A real folder named @bin in your home ({path}) hides the bin: Bin opens that folder instead. Rename or move it to see the bin again.",
+ "notice.bin_silent": "The disk {path} did not answer in time (a network share whose server is gone?): its bin is not listed, put back from or emptied until it answers again.",
  "notice.bin_untrusted": "The bin {path} is not yours alone: another user may have made it, or may change it. Its items are not listed, put back or emptied. Check who owns it and its files and info folders.",
  "notice.plugin_cache": "Compiled plugins cannot be kept in {path}: {why}. Until that is put right, each plugin is compiled again whenever Coxswain starts, and a large one does not load.",
  "hint.bin": "{key}: restore what is under the cursor, delete it for good, or empty the bin",
