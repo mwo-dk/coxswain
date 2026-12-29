@@ -765,13 +765,20 @@ impl Index {
     // ------------------------------------------------------------ persistence
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
+        Index::put(&self.write_beside(path)?, path)
+    }
+
+    /// The index written whole beside `path`, for `put`: apart, so the wait for a program that
+    /// holds the old one (Windows) is not under the index's lock.
+    fn write_beside(&self, path: &Path) -> io::Result<PathBuf> {
         crate::fs::private(path.parent().unwrap_or(Path::new(".")), None)?;
         let tmp = crate::fs::passing(path);
-        let done = self.write_to(&tmp, path);
-        if done.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        done
+        self.write_to(&tmp, path).inspect_err(|_| drop(fs::remove_file(&tmp)))?;
+        Ok(tmp)
+    }
+
+    fn put(tmp: &Path, path: &Path) -> io::Result<()> {
+        crate::fs::while_held(crate::fs::SHORT, || fs::rename(tmp, path)).inspect_err(|_| drop(fs::remove_file(tmp)))
     }
 
     fn write_to(&self, tmp: &Path, path: &Path) -> io::Result<()> {
@@ -810,8 +817,7 @@ impl Index {
         w.write_all(&at.to_le_bytes())?;
         w.write_all(&ms.to_le_bytes())?;
         w.into_inner()?.sync_all()?;
-        crate::fs::private(path.parent().unwrap_or(Path::new(".")), Some(tmp))?;
-        fs::rename(tmp, path)
+        crate::fs::private(path.parent().unwrap_or(Path::new(".")), Some(tmp))
     }
 
     pub fn load(path: &Path) -> io::Result<Index> {
@@ -1399,7 +1405,10 @@ impl Service {
         let mut claimed = 0;
         let mut rebuild_at = Instant::now();
         while !self.stopped.load(Ordering::Relaxed) {
-            if rebuild_at <= Instant::now() {
+            // The hourly look at the whole disk waits for an idle machine, a day at most; not the
+            // first, nor where it is all that follows the changes.
+            let wait = watcher.is_some() && self.state() == State::Ready && (rebuild_at.elapsed() < Duration::from_secs(86_400) && crate::gentle::helper_waits() || crate::gentle::helper_paused());
+            if rebuild_at <= Instant::now() && !wait {
                 // Archives that have not changed since are not read again.
                 let fresh = Index::build(
                     &roots,
@@ -1413,8 +1422,9 @@ impl Service {
                 }
                 *self.index.write().unwrap() = fresh;
                 // Not saved, the index is built again at every start: helper.log says why.
-                if let Some(c) = &cache
-                    && let Err(e) = self.index.read().unwrap().save(c)
+                let beside = cache.as_ref().map(|c| (c, self.index.read().unwrap().write_beside(c)));
+                if let Some((c, made)) = beside
+                    && let Err(e) = made.and_then(|tmp| Index::put(&tmp, c))
                     && crate::helper::SERVING.load(Ordering::Relaxed)
                 {
                     crate::helper::note_once(format!(

@@ -38,7 +38,7 @@ Both apps share one keymap, one config file and one search store; **Shift+F10** 
 
 Press **Ctrl+F** and type. Names come at once from an index of the whole machine; the words
 inside your files and what they are about come as the search helper reads them in the
-background. **Tab** steps through the kinds (*Names*, *In files*, *About*, *Ask*), **Ctrl+F**
+background, [while the machine is idle](docs/search/idle-reading.md). **Tab** steps through the kinds (*Names*, *In files*, *About*, *Ask*), **Ctrl+F**
 inside Find switches between everywhere and this folder, and words such as `ext:pdf` narrow the names.
 Files inside zip, 7z and tar archives and the commits of your repositories are found too;
 cloud files that are only online are found by name and never downloaded.
@@ -224,7 +224,7 @@ what you see, the settings, and the questions people ask.
 | [Panels and keys](docs/panels/README.md) | The first-run guide, the screen, notices and what's new, moving, quick search, marking, sorting, tabs, views, folder sizes, git, git history, branches and worktrees, Jujutsu, Mercurial, Subversion, CVS, the mouse, the command list (F9), Features (F1), the full guide built in, the action menu, what the apps remember, every key |
 | [Tags, notes, favourites and the sidebar](docs/organise/README.md) | Colour tags, folder notes, favourite groups, places and drives |
 | [Commands, the user menu and scripts](docs/commands/README.md) | The command line, F2 menu, scripts, F3 and F4, opening files |
-| [Search](docs/search/README.md) | The guided setup, Find, names, text, documents, scans, diagrams, git history, archives, cloud files, removable disks, meaning, servers, Ask, Ask about code, Ask without a server, built-in models, the helper, battery, search settings |
+| [Search](docs/search/README.md) | The guided setup, Find, names, text, documents, scans, diagrams, git history, archives, cloud files, removable disks, meaning, servers, Ask, Ask about code, Ask without a server, built-in models, the helper, reading when the machine is idle, battery, search settings |
 | [The preview pane](docs/previews/README.md) | Text and code, logs, documents, HTML, Office, data, CBOMs, build provenance, media, diagrams, LaTeX, tools and containers, safety |
 | [Files](docs/files/README.md) | Copy, move, new folder, delete, undo, clipboard, drag and drop, batch rename, archives, pack and extract, passwords, disk images, local models by name, properties, duplicates, ZFS snapshots |
 | [Customising](docs/customise/README.md) | Settings, themes, looks, your own theme, languages, keys, glyphs |
