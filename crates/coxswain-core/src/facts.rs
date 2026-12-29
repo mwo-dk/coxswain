@@ -148,7 +148,7 @@ fn exif_facts(path: &Path, bytes: Option<&[u8]>) -> Vec<(String, String)> {
     };
     let Some(fields) = fields else { return vec![] };
     let field = |t: Tag| fields.iter().find(|f| f.tag == t);
-    let get = |t: Tag| field(t).map(|f| f.display_value().with_unit(()).to_string().trim_matches('"').to_string());
+    let get = |t: Tag| field(t).map(crate::photo_exif::shown);
     let mut out: Vec<(String, String)> = [
         (t!("facts.camera"), [get(Tag::Make), get(Tag::Model)].into_iter().flatten().collect::<Vec<_>>().join(" ")),
         (t!("facts.lens"), get(Tag::LensModel).unwrap_or_default()),
