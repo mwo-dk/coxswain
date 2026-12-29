@@ -991,7 +991,7 @@ fn answer(
                 let (roots, exclude) = index.cover();
                 // An app that gave up waiting closed the line: the rest of the Find is dropped.
                 let gone = || out.closed();
-                let found = crate::find::run(
+                let mut found = crate::find::run(
                     |q, max| index.search(q, scope.as_deref(), max),
                     store.ok_or(crate::find::Off::TextOff),
                     text_roots,
@@ -1003,6 +1003,7 @@ fn answer(
                     away,
                     &gone,
                 );
+                found.off = found.off.into_iter().map(|o| o.for_app(&app_version)).collect();
                 Reply::Found(found)
             }
             Request::Passages {

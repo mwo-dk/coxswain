@@ -1001,6 +1001,14 @@ impl Engine {
         }
     }
 
+    /// The server's address; nothing for the built-in model.
+    pub fn url(&self) -> Option<&str> {
+        match self {
+            Engine::Server(s) => Some(&s.url),
+            Engine::Builtin(_) => None,
+        }
+    }
+
     /// Where the built-in model runs; nothing for a server.
     pub fn runs(&self) -> Option<Runs> {
         match self {

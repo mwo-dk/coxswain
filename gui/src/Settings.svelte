@@ -258,7 +258,7 @@
     if (!changes) return openSetup();
     await askVectors(changes, "level", () => {
       for (const el of document.querySelectorAll("input[name=level]")) el.checked = el.value === ui.cfg.level;
-    });
+    }, "level");
   }
   // Ask's test question: how long the first word took.
   let trial = $state(null);
@@ -526,19 +526,19 @@
   // A change of the vectors' model reads every file's meaning again: said, and confirmed, first.
   let vectorsChange = $state(null);
   // A newer choice leaves the one asked about, or still being worked out: its field shows what is
-  // saved again, unless the newer choice was made in that same field (`el`).
+  // saved again, unless the newer choice was made in that same `field`.
   let vectorsKeep = null;
-  function leaveVectors(el) {
-    if (vectorsKeep && vectorsKeep.el !== el) vectorsKeep.keep();
+  function leaveVectors(field) {
+    if (vectorsKeep && vectorsKeep.field !== field) vectorsKeep.keep();
     vectorsKeep = vectorsChange = null;
   }
-  const setVectors = (el, name, value) => askVectors({ [name]: value }, "meaning", () => { if (el) el.value = s[name]; }, el);
+  const setVectors = (el, name, value) => askVectors({ [name]: value }, "meaning", () => { if (el) el.value = s[name]; }, el ?? name);
   /** Save `changes`, asked about first when files are read again or their text goes elsewhere: the
    *  question shows at `at`, and `keep` puts the control back. */
-  async function askVectors(changes, at, keep = () => {}, el = null) {
-    leaveVectors(el);
+  async function askVectors(changes, at, keep = () => {}, field = null) {
+    leaveVectors(field);
     const go = () => save(changes);
-    vectorsKeep = { el, keep };
+    vectorsKeep = { field, keep };
     try {
       await vectorsQuestion(changes, go, (q) => (vectorsChange = { ...q, go, keep, at }));
     } catch (e) {
@@ -1017,7 +1017,7 @@
 
           <details class="group" open>
             <summary>{t("settings.group.reads")}</summary>
-            {@render check("search_text", s.search_text, (v) => askVectors({ search_text: v }, "level", () => (document.querySelector("#opt-search_text input").checked = s.search_text)))}
+            {@render check("search_text", s.search_text, (v) => askVectors({ search_text: v }, "level", () => (document.querySelector("#opt-search_text input").checked = s.search_text), "search_text"))}
             {@render check("search_archives")}
             {#if s.search_archives}{@render check("search_archives_everywhere", undefined, undefined, true)}{/if}
             {@render check("search_history")}

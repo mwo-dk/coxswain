@@ -189,8 +189,8 @@ and when it is another than the one your files were read with:
   `coxswain --meaning`: *The model bge-m3 is no longer the one your files were read with: …*, with
   how many files were read;
 - **Read every file again** on the *Meaning* line (in the terminal app **Enter** on it), or
-  `coxswain --meaning again`, makes the vectors with the new weights, in the background. Do it now
-  or later;
+  `coxswain --meaning again`, makes the vectors with the new weights, at once and at full
+  speed, on battery too. Do it now or later;
 - when the server has the old weights again, or you go back to the server that has them, the
   vectors are searched again and nothing is made anew.
 
@@ -199,7 +199,7 @@ noticed: after changing it yourself, use *Delete what was read* in Settings, whi
 
 #### My server refuses to say which weights it has. Do I wait for ever?
 
-No. After a change to another model name, Coxswain compares the weights through Ollama's list
+No. After a change to another model name or another server, Coxswain compares the weights through Ollama's list
 (`/api/tags`), and a proxy may refuse that with HTTP 401 or 403 while the model itself works. What
 was read is then kept and not searched, and the *Meaning* line says that the server does not say
 whether this is the model your files were read with. **Read every file again** (or `coxswain
