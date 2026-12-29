@@ -34,7 +34,7 @@ Nothing to do: every file of these kinds inside a [folder read](folders.md) is r
 | Rich text | `.rtf` | The text |
 | Spreadsheets | `.xlsx` `.xlsm` `.xlsb` `.xls` `.ods` | Every sheet: the values, not the formulas, and the notes on the cells (not in `.xls`) |
 | Presentations | `.pptx` `.ppsx` `.potx` `.odp` | The slides, with the speaker notes |
-| Mail | `.eml` `.mbox`, Outlook `.msg` | Subject, sender, receivers, the message and the names of its attachments |
+| Mail | `.eml` `.mbox`, Outlook `.msg` | Subject, sender, receivers, the message and the names of its attachments. A message in HTML is read as a web page is, the words a picture stands for (its `alt`) too |
 | Chess, xiangqi, Go, draughts and shogi games, bridge deals | `.pgn` `.pgn.gz` `.pgn.zst`, `.si4` `.si5` (SCID), `.cbh` `.cbv` (ChessBase), `.sgf`, `.pdn`, `.kif` `.kifu` `.csa`, `.pbn` | A line per game: the players (with their ranks in SGF), event, place, date, the opening (PGN) and the result ([Chess](../previews/chess.md#finding-games), [Go](../previews/go.md#finding-games), [Draughts](../previews/draughts.md#finding-games), [Xiangqi](../previews/xiangqi.md#finding-games), [Shogi](../previews/shogi.md#finding-games), [Bridge](../previews/bridge.md#finding-deals)) |
 | dBase tables | `.dbf` | The field names and the records ([Old pictures and files](../previews/old-formats.md#dbase-tables)) |
 | Books and web pages | `.epub` `.html` `.htm` `.xhtml` | The text, without the markup: what a browser shows, not scripts, styles or comments; the words a picture stands for (its `alt`) |
@@ -150,6 +150,11 @@ nothing is read again for search by words.
 #### Are the attachments of a mail read?
 
 Their names are, so `budget.xlsx` finds the mail that had it attached. Their contents are not.
+
+#### Are the words of a picture in a mail found?
+
+Yes, those its sender wrote for it (its `alt`), in mails read since the update that brought this.
+A mail read before keeps the text it had until its file changes; nothing is read again.
 
 #### Does it read `.tex`, CSV and JSON?
 
