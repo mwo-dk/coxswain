@@ -5442,7 +5442,7 @@ const WEIGHTS_AGAIN: Duration = Duration::from_secs(600);
 /// `wait`: the gate's bell, which `over` and another engine ring.
 fn watch_weights(store: &Store, over: &dyn Fn() -> bool, wait: &dyn Fn(u64, Duration)) {
     // The scan that begins now asks for both.
-    wait(store.gate.bell.heard(), Duration::from_millis(200));
+    std::thread::sleep(Duration::from_millis(200));
     loop {
         let heard = store.gate.bell.heard();
         if over() {
@@ -10888,14 +10888,13 @@ mod tests {
             until("noticed on a busy machine", &|| store.vectors_held() == Some(Held::Changed("2".into())));
             until("nothing waits for the machine", &|| !store.idle_wait.load(Ordering::Relaxed));
             assert_eq!(store.meaning_counts(), (1, 1), "nothing was made meanwhile");
-            // Another name: its vectors go with the scan, which a pause by hand holds.
-            store.gate.pause(true);
-            let named = SearchConfig { meaning_model: "another".into(), ..cfg.clone() };
-            store.set_engine(crate::meaning::Engine::from_config(&named));
-            until("asked", &|| store.weights.lock().unwrap().is_some());
-            std::thread::sleep(Duration::from_millis(300));
-            assert!(store.has_vectors(), "kept while paused");
         });
+        // Another name: its vectors go with the scan, which a pause by hand holds, never with this.
+        let named = SearchConfig { meaning_model: "another".into(), ..cfg.clone() };
+        store.set_engine(crate::meaning::Engine::from_config(&named));
+        let waited = std::cell::Cell::new(false);
+        watch_weights(&store, &|| waited.get(), &|_, _| waited.set(true));
+        assert!(store.weights.lock().unwrap().is_some() && store.has_vectors(), "asked, and kept");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -10908,11 +10907,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        // The waits asked for, none of them waited; over after four.
+        // The waits asked for, none of them waited; over after three.
         let waits = |store: &Store| {
             let waits = Mutex::new(vec![]);
-            watch_weights(store, &|| waits.lock().unwrap().len() == 4, &|_, most| waits.lock().unwrap().push(most));
-            waits.into_inner().unwrap().split_off(1)
+            watch_weights(store, &|| waits.lock().unwrap().len() == 3, &|_, most| waits.lock().unwrap().push(most));
+            waits.into_inner().unwrap()
         };
         assert_eq!(waits(&store), [WEIGHTS_AGAIN; 3], "without a model");
         let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();

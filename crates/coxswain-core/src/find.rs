@@ -505,14 +505,7 @@ pub fn run(
         vec![]
     };
     if meaning.is_empty() && !found.off.contains(&Off::MeaningOff) {
-        let read = || store.meaning_counts().1;
-        let why = store.meaning_error.lock().unwrap().clone();
-        found.off.extend(match store.vectors_held() {
-            Some(crate::store::Held::Changed(_)) => Some(Off::MeaningChanged(store.engine_id().unwrap_or_default(), read())),
-            // Known from the store before a new helper has asked the server.
-            Some(crate::store::Held::Unsaid) => Some(Off::MeaningError(why.unwrap_or_else(|| crate::meaning::unsaid_text(read())))),
-            None => why.map(Off::MeaningError),
-        });
+        found.off.extend(meaning_failed(store));
     }
     let commits_found = words
         .hits
@@ -570,6 +563,19 @@ pub fn run(
     found.about = group(about, 0);
     found.history = group(history, commits_found);
     found
+}
+
+/// Why search by meaning just found nothing, when it could not look: the model does not answer, or
+/// its weights are others now.
+pub(crate) fn meaning_failed(store: &Store) -> Option<Off> {
+    let read = || store.meaning_counts().1;
+    let why = store.meaning_error.lock().unwrap().clone();
+    match store.vectors_held() {
+        Some(crate::store::Held::Changed(_)) => Some(Off::MeaningChanged(store.engine_id().unwrap_or_default(), read())),
+        // Known from the store before a new helper has asked the server.
+        Some(crate::store::Held::Unsaid) => Some(Off::MeaningError(why.unwrap_or_else(|| crate::meaning::unsaid_text(read())))),
+        None => why.map(Off::MeaningError),
+    }
 }
 
 /// Whether Ask can be asked, from the settings: it needs search by meaning and a chat model.

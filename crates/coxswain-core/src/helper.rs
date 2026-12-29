@@ -184,6 +184,9 @@ enum Reply {
     /// Each source with how many similar files it stands for.
     Passages {
         found: Vec<(PathBuf, String, usize)>,
+        /// Why nothing was found, when the files could not be looked at.
+        #[serde(default)]
+        off: Option<crate::find::Off>,
     },
     Status(Status),
     /// With the time the walk they come from began.
@@ -705,6 +708,7 @@ fn serve_in(
         .map(|(_, cfg)| store::roots(cfg))
         .unwrap_or_default()
         .into();
+    let gate = texts.as_ref().map(|(store, _)| store.gate.clone());
     let store = texts.map(|(store, cfg)| {
         let (s, stop) = (store.clone(), stop.clone());
         let changes = index.changes();
@@ -717,7 +721,7 @@ fn serve_in(
         Arc::new(Mutex::new(Instant::now())),
     );
     // Rung when an app has gone, or asked the helper to go.
-    let left = Arc::new(crate::gentle::Bell::default());
+    let left = Arc::new(Left::default());
     let counted = Arc::new(Counted::default());
     {
         let (clients, quit, left, last, text_roots) = (
@@ -779,7 +783,7 @@ fn serve_in(
                     if waiting.is_none() {
                         clients.fetch_sub(1, Ordering::SeqCst);
                         *last.lock().unwrap() = Instant::now();
-                        left.ring();
+                        left.bell.ring();
                     }
                 });
                 // No thread to be had: the connection is closed, and its count goes with it.
@@ -792,16 +796,16 @@ fn serve_in(
     }
     let _ = starting.unlock();
     let mut looked = Instant::now();
-    while !quit.load(Ordering::SeqCst)
+    while !left.go.load(Ordering::SeqCst)
         && (clients.load(Ordering::SeqCst) > 0 || last.lock().unwrap().elapsed() < linger)
     {
-        let heard = left.heard();
+        let heard = left.bell.heard();
         let mut most = LOOK.saturating_sub(looked.elapsed());
         if clients.load(Ordering::SeqCst) == 0 {
             most = most.min(linger.saturating_sub(last.lock().unwrap().elapsed()));
         }
-        if !quit.load(Ordering::SeqCst) {
-            left.wait(heard, most);
+        if !left.go.load(Ordering::SeqCst) {
+            left.bell.wait(heard, most);
         }
         if looked.elapsed() < LOOK {
             continue;
@@ -820,6 +824,9 @@ fn serve_in(
         }
     }
     stop.store(true, Ordering::SeqCst);
+    if let Some(gate) = gate {
+        gate.bell.ring();
+    }
     let _ = std::fs::remove_file(addr);
     socket::unbind(dir, &endpoint);
     note(format_args!(
@@ -833,6 +840,15 @@ fn serve_in(
         }
     ));
     Ok(())
+}
+
+/// What the helper's main thread waits for.
+#[derive(Default)]
+struct Left {
+    /// An app asked the helper to go, and has its answer.
+    go: AtomicBool,
+    /// Rung with `go`, and when an app has gone.
+    bell: crate::gentle::Bell,
 }
 
 /// What a helper of `ours` does when an app of `version`, speaking `protocol`, says hello.
@@ -946,7 +962,7 @@ fn answer(
     token: &str,
     proof: &str,
     quit: &AtomicBool,
-    left: &crate::gentle::Bell,
+    left: &Left,
     counted: &Counted,
     greeted: &mut dyn FnMut(),
 ) -> io::Result<()> {
@@ -1067,11 +1083,13 @@ fn answer(
                 scope,
                 bytes,
                 away,
-            } => Reply::Passages {
-                found: store
+            } => {
+                let found = store
                     .map(|s| s.passages_with(&query, scope.as_deref(), bytes, away))
-                    .unwrap_or_default(),
-            },
+                    .unwrap_or_default();
+                let off = store.filter(|_| found.is_empty()).and_then(crate::find::meaning_failed);
+                Reply::Passages { found, off: off.map(|o| o.for_app(&app_version)) }
+            }
             Request::Positions { hash, max } => Reply::Games {
                 games: store.and_then(|s| s.games_at(hash, max).ok()),
             },
@@ -1235,7 +1253,8 @@ fn answer(
         let sent = send(&mut out, &reply);
         // Only now, so the helper does not go before its answer has.
         if quit.load(Ordering::SeqCst) {
-            left.ring();
+            left.go.store(true, Ordering::SeqCst);
+            left.bell.ring();
         }
         sent?;
     }
@@ -1453,14 +1472,8 @@ impl Client {
             bytes,
             away,
         }) {
-            Asked::Reply(Reply::Passages { found }) if !found.is_empty() => Ok(found),
-            // Nothing close, or nothing it could be close to: the model does not answer, or its
-            // weights are others now.
-            Asked::Reply(Reply::Passages { found }) => {
-                let st = self.status_now();
-                let failed = st.meaning_error.as_ref().map(|why| crate::find::Off::MeaningError(why.clone()).text());
-                st.held_text().or(failed).map_or(Ok(found), Err)
-            }
+            Asked::Reply(Reply::Passages { found, off }) => off.map_or(Ok(found), |o| Err(o.text())),
+            Asked::Reply(_) => Err(crate::t!("ask.helper_odd_reply")),
             Asked::Busy => Err(crate::t!("find.off_busy")),
             _ if crate::chat::of(&self.search.ask_model).is_some() => Err(self.no_helper()),
             _ => Err(crate::t!("find.off_no_helper")),

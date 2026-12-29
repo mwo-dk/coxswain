@@ -219,7 +219,9 @@ anywhere: it is read on this machine, as the rest.
   it says *Plug in BACKUP1 to open this file* until the disk is back
   ([Removable disks](removable-disks.md#opening-a-file-of-a-disk-that-is-away)).
 - **Errors** show in red under the question: the server's own message, such as *model "qwen3:8b"
-  not found*, or *Nothing in your files is close to the question.*
+  not found*, or *Nothing in your files is close to the question.* When the files could not be
+  looked at, it says why instead: the search helper does not run, the embedding model does not
+  answer, or [its weights are others now](servers.md#the-model-changed-under-its-name-what-now).
 - **The footer**: *Enter ask, or go to the source · ↑↓ sources · F4 edit · Esc back to the list*
   (the terminal app adds *F3 view*). Once there is an answer it begins with
   *Ctrl+C Copy*, and with *↑↓ links, after the sources* when the answer has links.
