@@ -262,6 +262,9 @@ impl Worker {
 }
 
 impl Asked for Worker {
+    fn waiting(&self) -> bool {
+        self.out > 0 || !self.late.is_empty()
+    }
     fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
         self.next(Call::Picked(source, now))
     }
@@ -361,9 +364,6 @@ impl Driver for Worker {
     fn late(&mut self) -> Option<Result<Next, Error>> {
         self.drain();
         self.late.pop_front()
-    }
-    fn waiting(&self) -> bool {
-        self.out > 0 || !self.late.is_empty()
     }
 }
 

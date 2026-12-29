@@ -2122,6 +2122,9 @@ fn a_built_in_preview_takes_the_other_panels_file_at_once_and_a_plugin_asks() {
     v.pick_from(other.clone());
     v.answered(Ok(Next::PickFile("older".into())));
     assert!(matches!(&v.typing, Some(Typing::File { value, .. }) if *value == other.display().to_string()));
+    // Asked again (its button pressed twice): the line stays, and what it has can be handed over.
+    v.answered(Ok(Next::PickFile("older".into())));
+    assert!(matches!(&v.typing, Some(Typing::File { .. })) && v.control.picking());
     assert!(events().is_empty());
 }
 

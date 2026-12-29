@@ -143,10 +143,6 @@ pub trait Driver: Asked {
     fn late(&mut self) -> Option<Result<Next, Error>> {
         None
     }
-    /// A call is still out, or its answer not taken yet: the view is marked busy.
-    fn waiting(&self) -> bool {
-        false
-    }
 }
 
 impl<P: Preview> Driver for Host<P> {
@@ -668,7 +664,9 @@ impl Viewer {
             Answer::Open(path, state) => self.open = Some((path, state)),
             Answer::Show(path) => self.show = Some(path),
             Answer::PickFile { prompt, start } if self.typing.is_none() => self.typing = Some(Typing::File { prompt, value: start }),
-            // A line is being typed: the session's question is left.
+            // Asked again (a button pressed twice): the line is there.
+            Answer::PickFile { .. } if matches!(self.typing, Some(Typing::File { .. })) => {}
+            // Another line is being typed: the session's question is left.
             Answer::PickFile { .. } => {
                 let _ = self.pick(None);
             }

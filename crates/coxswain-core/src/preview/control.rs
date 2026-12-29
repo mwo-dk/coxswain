@@ -90,6 +90,10 @@ pub trait Asked {
     /// The user left the staging: it ends, and what it kept aside goes.
     fn stage_stop(&mut self) {}
     fn files(&self) -> Files;
+    /// A call is still out, or its answer not taken yet: the last answer said nothing.
+    fn waiting(&self) -> bool {
+        false
+    }
 }
 
 impl<P: Preview> Asked for Host<P> {
@@ -138,6 +142,16 @@ pub struct Told {
     pub said: Option<String>,
 }
 
+/// What the session was told last, for when it then fails: at once, or in an answer that comes
+/// late.
+#[derive(Debug)]
+enum After {
+    /// This file, as the line had it.
+    Picked(String),
+    /// What became of its change, as said.
+    Decided(String),
+}
+
 /// One preview's questions and proposals, beside its session.
 #[derive(Debug)]
 pub struct Controller {
@@ -149,6 +163,10 @@ pub struct Controller {
     other: Option<PathBuf>,
     /// The session asked for a file: only then is one handed in.
     picking: bool,
+    /// What it asked for the last one with.
+    prompt: String,
+    /// Its answer is still out.
+    after: Option<After>,
     staging: bool,
     /// A change kept aside, by its number. Dropped with it: what was kept aside goes.
     kept: Option<propose::Staged>,
@@ -157,7 +175,7 @@ pub struct Controller {
 
 impl Controller {
     pub fn new(files: &Files, plugin: bool) -> Controller {
-        Controller { plugin, seen: propose::Seen::of(files), other: None, picking: false, staging: false, kept: None, nonce: 0 }
+        Controller { plugin, seen: propose::Seen::of(files), other: None, picking: false, prompt: String::new(), after: None, staging: false, kept: None, nonce: 0 }
     }
 
     /// The entry under the other panel's cursor, if any.
@@ -167,6 +185,35 @@ impl Controller {
 
     /// What the app does after the session's answer to an event.
     pub fn answered<S: Asked + ?Sized>(&mut self, s: &mut S, r: Result<Next, Error>, now: Instant) -> Told {
+        match self.after.take() {
+            Some(after) => self.follow(s, after, r, now),
+            None => self.answer(s, r, now),
+        }
+    }
+
+    /// The session's answer to `after`, when it gives one: a file it cannot use leaves the line
+    /// there for another, and why it fails is said beside what became of its change.
+    fn follow<S: Asked + ?Sized>(&mut self, s: &mut S, after: After, r: Result<Next, Error>, now: Instant) -> Told {
+        match (after, r) {
+            // The preview stopped meanwhile: it says so itself.
+            (After::Decided(_), Err(Error::NothingProposed)) => Told { answer: Answer::Stopped, said: None },
+            (after, Err(e)) if !matches!(e, Error::Stale | Error::Capped(_) | Error::Stopped) => match after {
+                After::Picked(start) => {
+                    self.picking = true;
+                    Told { answer: Answer::PickFile { prompt: self.prompt.clone(), start }, said: Some(e.to_string()) }
+                }
+                After::Decided(said) => Told { answer: Answer::Same, said: Some(format!("{said} · {e}")) },
+            },
+            (after, r) => {
+                if matches!(r, Ok(Next::Same)) && s.waiting() {
+                    self.after = Some(after);
+                }
+                self.answer(s, r, now)
+            }
+        }
+    }
+
+    fn answer<S: Asked + ?Sized>(&mut self, s: &mut S, r: Result<Next, Error>, now: Instant) -> Told {
         let answer = match r {
             // The host has taken a switch of kind already ([`Host::view_kind`]). A stale revision:
             // the view again.
@@ -176,15 +223,17 @@ impl Controller {
             Ok(Next::Open(path, state)) => Answer::Open(path, state),
             Ok(Next::Show(path)) => if path.exists() { Answer::Show(path) } else { Answer::Same },
             Ok(Next::PickFile(prompt)) => {
+                self.prompt.clone_from(&prompt);
                 let start = self.other.clone().filter(|o| o.is_file() && !matches!(s.files().source(0), Some(Source::Path(p)) if p == *o));
                 // Coxswain's own preview takes that file at once (a BOM's or provenance's compare):
                 // a plugin is never handed one unasked, and none is downloaded unasked.
-                if let Some(path) = start.clone().filter(|p| !self.plugin && !crate::cloud::unasked(p)) {
+                let line = start.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+                if let Some(path) = start.filter(|p| !self.plugin && !crate::cloud::unasked(p)) {
                     let r = s.picked(Some(Source::Path(path)), now);
-                    return self.answered(s, r, now);
+                    return self.follow(s, After::Picked(line), r, now);
                 }
                 self.picking = true;
-                Answer::PickFile { prompt, start: start.map(|p| p.display().to_string()).unwrap_or_default() }
+                Answer::PickFile { prompt, start: line }
             }
             Ok(Next::Propose(p)) => {
                 self.kept = None;
@@ -212,8 +261,8 @@ impl Controller {
     }
 
     /// The file the user picked, as typed ([`Files::typed`]); none when the question was left. An
-    /// error is said and the question stays: no such file, one the session cannot use, or one only
-    /// in the cloud, which is not downloaded unasked.
+    /// error is said and the question stays: no such file, or one only in the cloud, which is not
+    /// downloaded unasked.
     pub fn pick<S: Asked + ?Sized>(&mut self, s: &mut S, typed: Option<&str>, now: Instant) -> Result<Told, String> {
         if !self.picking {
             return Err("no file was asked for".into());
@@ -229,16 +278,13 @@ impl Controller {
             }
         };
         self.picking = false;
-        let picked = source.is_some();
         let r = s.picked(source, now);
-        match self.answered(s, r, now) {
-            // Not a file the session can use: another may be typed.
-            Told { answer: Answer::Failed(why), .. } if picked => {
-                self.picking = true;
-                Err(why)
-            }
-            told => Ok(told),
-        }
+        Ok(match (typed, r) {
+            (Some(typed), r) => self.follow(s, After::Picked(typed.into()), r, now),
+            // Left: never asked again at once, which would hold the user there.
+            (None, Ok(Next::PickFile(_))) => Told { answer: Answer::View, said: None },
+            (None, r) => self.answer(s, r, now),
+        })
     }
 
     /// Whether a change is being fetched.
@@ -309,10 +355,9 @@ impl Controller {
     /// The session hears what became of its change; `said` stays, with why it then failed.
     fn decided<S: Asked + ?Sized>(&mut self, s: &mut S, saved: bool, said: String, now: Instant) -> Told {
         let r = s.decided(saved, now);
-        match self.answered(s, r, now) {
-            Told { answer: Answer::Failed(why), .. } => Told { answer: Answer::Same, said: Some(format!("{said} · {why}")) },
-            Told { answer, .. } => Told { answer, said: Some(said) },
-        }
+        let mut told = self.follow(s, After::Decided(said.clone()), r, now);
+        told.said.get_or_insert(said);
+        told
     }
 }
 
@@ -328,11 +373,12 @@ mod tests {
         files: Files,
         heard: Vec<String>,
         next: Vec<Result<Next, Error>>,
+        waiting: bool,
     }
 
     impl Script {
         fn new(file: &Path) -> Script {
-            Script { files: Files::path(file.to_path_buf()), heard: vec![], next: vec![] }
+            Script { files: Files::path(file.to_path_buf()), heard: vec![], next: vec![], waiting: false }
         }
         fn answer(&mut self) -> Result<Next, Error> {
             if self.next.is_empty() { Ok(Next::View) } else { self.next.remove(0) }
@@ -358,6 +404,9 @@ mod tests {
         }
         fn files(&self) -> Files {
             self.files.clone()
+        }
+        fn waiting(&self) -> bool {
+            self.waiting
         }
     }
 
@@ -399,14 +448,16 @@ mod tests {
         assert_eq!(s.heard, ["picked b.txt"]);
         assert!(c.pick(&mut s, Some("c.txt"), now).is_err() && c.picking(), "no such file: the question stays");
         s.next.push(Err(Error::Failed("no BOM".into())));
-        assert_eq!(c.pick(&mut s, Some("b.txt"), now), Err("no BOM".into()));
+        let again = Told { answer: Answer::PickFile { prompt: "older".into(), start: "b.txt".into() }, said: Some("no BOM".into()) };
+        assert_eq!(c.pick(&mut s, Some("b.txt"), now), Ok(again));
         assert!(c.picking(), "another may be typed");
         assert_eq!(c.pick(&mut s, Some("b.txt"), now).unwrap().answer, Answer::View, "beside file 0");
         assert!(!c.picking());
         let mut p = Controller::new(&s.files, true);
         p.other(Some(b.clone()));
         assert_eq!(p.answered(&mut s, ask(), now).answer, Answer::PickFile { prompt: "older".into(), start: b.display().to_string() });
-        p.pick(&mut s, None, now).unwrap();
+        s.next.push(ask());
+        assert_eq!(p.pick(&mut s, None, now).unwrap().answer, Answer::View, "never asked again at once");
         assert_eq!(s.heard, ["picked b.txt", "picked b.txt", "picked b.txt", "no file"]);
     }
 
@@ -439,6 +490,36 @@ mod tests {
         let told = c.answered(&mut s, change(), now);
         assert!(told.answer == Answer::Same && told.said.as_ref().is_some_and(|w| w.ends_with(" · odd")), "{told:?}");
         assert_eq!(s.heard, ["saved: false", "saved: true", "saved: true", "saved: false"]);
+    }
+
+    /// The terminal app's session answers late: the file and the change it then fails at are
+    /// still the ones told.
+    #[test]
+    fn a_late_failure_is_about_what_was_told_last() {
+        let d = Dir::new("late");
+        let now = Instant::now();
+        let mut s = Script::new(&d.0.join("a.txt"));
+        let mut c = Controller::new(&s.files, false);
+        let failed = || Err(Error::Failed("odd".into()));
+        // The other panel's file, taken at once, is no use: the line has it.
+        c.other(Some(d.0.join("b.txt")));
+        s.next.push(failed());
+        let told = c.answered(&mut s, ask(), now);
+        assert!(matches!(&told.answer, Answer::PickFile { start, .. } if start.ends_with("b.txt")) && told.said.as_deref() == Some("odd"), "{told:?}");
+        s.waiting = true;
+        s.next.push(Ok(Next::Same));
+        assert_eq!(c.pick(&mut s, Some("b.txt"), now).unwrap().answer, Answer::Same);
+        assert_eq!(c.answered(&mut s, Ok(Next::Same), now).answer, Answer::Same, "a tick meanwhile");
+        s.waiting = false;
+        assert_eq!(c.answered(&mut s, failed(), now), Told { answer: Answer::PickFile { prompt: "older".into(), start: "b.txt".into() }, said: Some("odd".into()) });
+        assert_eq!(c.answered(&mut s, failed(), now).answer, Answer::Failed("odd".into()), "said once");
+        s.waiting = true;
+        s.next.push(Ok(Next::Same));
+        assert_eq!(c.discard(&mut s, now).said, Some(t!("propose.discarded")));
+        assert_eq!(c.answered(&mut s, failed(), now).said, Some(format!("{} · odd", t!("propose.discarded"))));
+        // Stopped while the change was shown: nothing odd is said.
+        s.next.push(Err(Error::NothingProposed));
+        assert_eq!(c.discard(&mut s, now), Told { answer: Answer::Stopped, said: Some(t!("propose.discarded")) });
     }
 
     #[test]
