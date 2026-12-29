@@ -100,8 +100,7 @@ pub fn line_pgn(tags: &[(String, String)], start: &str, sans: &[String]) -> Stri
         tags.push(("FEN".into(), start.clone()));
     }
     for (k, v) in &tags {
-        let v = v.replace('\\', "\\\\").replace('"', "\\\"");
-        out.push_str(&format!("[{k} \"{v}\"]\n"));
+        out.push_str(&format!("[{k} \"{}\"]\n", pgn::tag_value(v)));
     }
     out.push('\n');
     let mut words = vec![];

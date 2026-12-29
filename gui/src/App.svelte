@@ -3,7 +3,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { listen } from "@tauri-apps/api/event";
-  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual } from "./app.svelte.js";
+  import { ui, withChanges, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, moveTab, moveTabOther, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { invoke, textWindowIn, watchList, keyString, basename, parent, quote, isArchive, diskName, packFormat, LOCKED, inside, keyOwner, fkeyAction, setModulesOff, moduleOff } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
@@ -139,11 +139,13 @@
   // `hg status` touches), or Jujutsu's operation heads (any jj command), so
   // the status and the last-commit column follow.
   const allTabs = () => ui.panes.flatMap((p) => p.tabs);
+  let watchSeq = 0;
   const gitDirs = (t) => (t.git ? [`${t.git.root}${ui.cfg.sep}.git`, [t.git.root, ".hg", "store"].join(ui.cfg.sep), [t.git.root, ".jj", "repo", "op_heads", "heads"].join(ui.cfg.sep)] : []);
   $effect(() => {
     if (!ready) return;
     // The bin's own folders too, so its row and a tab showing it follow what goes in.
-    invoke("watch_dirs", { dirs: watchList(allTabs(), gitDirs, ui.bin?.watch ?? []) }).catch((e) => (ui.status = String(e)));
+    // Numbered: the app watches the newest call's folders, whichever reaches it first.
+    invoke("watch_dirs", { dirs: watchList(allTabs(), gitDirs, ui.bin?.watch ?? []), seq: ++watchSeq }).catch((e) => (ui.status = String(e)));
   });
   // Settings saved behind the page's back (the built-in model's download turned meaning on).
   listen("config-changed", async () => {
@@ -388,10 +390,23 @@
     ui.showPreview = true;
   }
 
+  /** `ask` (a command's invoke) with the status bar saying `what` runs, and Stop (Esc). */
+  const runs = [];
+  async function running(what, ask) {
+    runs.push(what);
+    ui.running = { what };
+    try {
+      return await ask;
+    } finally {
+      runs.splice(runs.indexOf(what), 1);
+      // The newest still running is named.
+      ui.running = runs.length ? { what: runs[runs.length - 1] } : null;
+    }
+  }
+  const stopRun = () => invoke("run_stop");
+
   async function runShell(command, dir) {
-    ui.status = t("app.running", { what: command });
-    const text = await invoke("run_command", { cmd: command, dir }).catch(String);
-    ui.status = "";
+    const text = await running(command, invoke("run_command", { cmd: command, dir })).catch(String);
     showOutput(command, text);
     reloadAll();
   }
@@ -430,16 +445,28 @@
     const e = item(tb);
     const file = e && e.name !== ".." ? e.path : null;
     const selected = tb.marks.count ? (await pick(tb, "marked")).map((x) => x.path) : [];
-    ui.status = t("app.running", { what: s.label });
-    invoke("run_script", { user: s.user, path: s.path, dir: tb.dir, file, selected }).then(
-      (text) => {
-        ui.status = "";
-        // A terminal opened, say: no empty window to close.
-        if (s.wait || text.trim()) showOutput(s.label, text);
-        reloadAll();
-      },
-      (err) => (ui.status = String(err)),
-    );
+    // `shown`: the command the user saw and said yes to; the app runs it only if it is still that.
+    const go = (shown) =>
+      running(s.label, invoke("run_script", { user: s.user, label: s.label, path: s.path, dir: tb.dir, file, selected, shown })).then(
+        (text) => {
+          // A terminal opened, say: no empty window to close.
+          if (s.wait || text.trim()) showOutput(s.label, text);
+          reloadAll();
+        },
+        (err) => (ui.status = String(err)),
+      );
+    // An entry that may give a file's name to a program that reads it as code shows the exact
+    // command first (#1871).
+    let command = null;
+    if (s.user != null) {
+      try {
+        command = await invoke("user_ask", { user: s.user, label: s.label, dir: tb.dir, file, selected });
+      } catch (err) {
+        return void (ui.status = String(err));
+      }
+    }
+    if (command == null) return go(null);
+    ui.modal = { kind: "confirm", feature: "user_menu", title: s.label, text: t("usermenu.ask"), command, ok: t("usermenu.run"), run: () => go(command) };
   }
 
   /** In a git history, a ZFS snapshot (or its list) nothing changes, nor in a package's list of
@@ -752,9 +779,12 @@
     features: () => (ui.modal = { kind: "help", tab: "features", filter: "" }),
     full_guide: () => openManual(),
     new_tab: () => addTab(pane()),
-    close_tab: () => closeTab(pane()),
+    close_tab: () => (pane().tabs.length === 1 ? (ui.status = t("tabs.last")) : closeTab(pane())),
     next_tab: () => cycleTab(1),
     prev_tab: () => cycleTab(-1),
+    move_tab_left: () => moveTab(pane(), -1),
+    move_tab_right: () => moveTab(pane(), 1),
+    move_tab_other: () => moveTabOther(),
     toggle_preview: () => {
       output = null;
       ui.showPreview = !ui.showPreview;
@@ -821,7 +851,7 @@
     suggest_translation: () => invoke("suggest_translation", { language: ui.cfg.language }).catch((err) => (ui.status = String(err))),
     disk_images: async () => {
       try {
-        ui.cfg = await invoke("save_settings", { changes: { disk_images: true } });
+        ui.cfg = withChanges(await invoke("save_settings", { changes: { disk_images: true } }));
         ui.status = t("disk_image.turned_on");
       } catch (err) {
         ui.status = String(err);
@@ -905,6 +935,12 @@
     if (ui.modal) {
       if (dialogs.handleKey(e, k)) e.preventDefault();
       return;
+    }
+    // Esc while a command from the command line or F2 runs: it is ended, unless Esc leaves a
+    // field or clears what is typed in the command line first.
+    if (k === "Esc" && ui.running && !ui.cmd && !e.target.closest?.("textarea, input:not(.cmd)")) {
+      e.preventDefault();
+      return stopRun();
     }
     // Esc while a fetch or pull contacts the remote: its tool is ended.
     if (k === "Esc" && ui.remote) {
@@ -1107,6 +1143,11 @@
         <!-- Checksums under way: which file of how many, how far. -->
         <span class="status">{s.line || actionLabel(s.action)}{s.stopping ? ` · ${t("media.stopping")}` : ""}</span>
         <button class="update" title={ui.cfg.actions[s.action]?.[1] ?? ""} disabled={s.stopping} onclick={stopWork}>{t("searchable.stop")}</button>
+      {/if}
+      {#if ui.running}
+        <!-- A command from the command line or F2 runs: what, and Stop (Esc). -->
+        <span class="status">{t("app.running", { what: ui.running.what })} · {t("searchable.stop_key", { key: "Esc" })}</span>
+        <button class="update" title={t("searchable.stop_key", { key: "Esc" })} onclick={stopRun}>{t("searchable.stop")}</button>
       {/if}
       {#if ui.remote}
         {@const s = ui.remote}

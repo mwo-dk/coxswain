@@ -66,6 +66,9 @@ impl State {
 #[derive(Default)]
 pub struct Found {
     pub states: HashMap<String, State>,
+    /// The same states by the folder they are in (`""` for the roots'): a folder's listing
+    /// asks for its own, never walks every key of the tree.
+    by_parent: HashMap<String, HashMap<String, State>>,
     /// Files counted in each state (a folder only on one side counts as one), and their bytes
     /// (the left side's, or the only side's).
     pub counts: HashMap<State, (u64, u64)>,
@@ -86,6 +89,17 @@ pub struct Found {
 pub const DEEPEST: usize = 1024;
 
 impl Found {
+    /// The entries of the folder `rel` (as `states` names it, `""` for the roots), by name.
+    pub fn in_folder(&self, rel: &str) -> HashMap<String, State> {
+        self.by_parent.get(rel).cloned().unwrap_or_default()
+    }
+
+    fn put(&mut self, rel: &str, state: State) {
+        self.states.insert(rel.to_string(), state);
+        let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+        self.by_parent.entry(parent.to_string()).or_default().insert(name.to_string(), state);
+    }
+
     /// The summary line: how many files are in each state, and their size, the empty ones
     /// left out; "The folders are the same" only when the walk found nothing that is not.
     pub fn summary(&self) -> String {
@@ -243,7 +257,7 @@ impl Walk<'_> {
     fn put(&self, rel: &str, state: State, files: u64, bytes: u64) {
         let mut f = self.found.lock().unwrap_or_else(|e| e.into_inner());
         f.differ |= state != State::Same;
-        f.states.insert(rel.to_string(), state);
+        f.put(rel, state);
         if files > 0 {
             let c = f.counts.entry(state).or_default();
             c.0 += files;
@@ -415,6 +429,13 @@ mod tests {
         assert_eq!(f.state(1, &r.join("extra")), Some(State::OnlyRight));
         assert_eq!(f.found().counts.get(&State::OnlyRight).map(|c| c.0), Some(1), "a folder only there counts");
         assert!(State::OnlyLeft.ahead(0) && !State::OnlyLeft.ahead(1) && State::NewerRight.ahead(1));
+        // A folder's own entries, by name, and none of its subfolders'.
+        let top = f.found().in_folder("");
+        assert_eq!(top.get("same"), Some(&State::Same));
+        assert_eq!(top.get("only-left.txt"), Some(&State::OnlyLeft));
+        assert!(!top.contains_key("a.txt") && !top.keys().any(|k| k.contains('/')), "{top:?}");
+        assert_eq!(f.found().in_folder("same").get("a.txt"), Some(&State::Same));
+        assert!(f.found().in_folder("nowhere").is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }
 

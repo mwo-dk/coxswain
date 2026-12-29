@@ -54,7 +54,7 @@ pub async fn viruses_run(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::Ctx>)
     let result = tauri::async_runtime::spawn_blocking(move || {
         let r = viruses::scan(&cfg, &paths, &STOP, |s| {
             let line = match s {
-                Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&image))),
+                Said::Pulling(l) => coxswain_core::images::pulling_line(&image, l),
                 Said::Updating(l) => format!("{} · {l}", t!("viruses.updating")),
                 Said::Scanned(n, all) => t!("viruses.busy", "n" => n, "all" => all),
             };
@@ -119,21 +119,24 @@ pub struct Done {
 
 /// Do with each file the last scan found what the user chose for it, by its place in the list.
 #[tauri::command]
-pub fn viruses_act(choices: Vec<Choice>) -> Done {
-    let mut d = Done { bin: 0, quarantine: 0, left: 0, failed: vec![] };
+pub async fn viruses_act(choices: Vec<Choice>) -> Res<Done> {
     let found = std::mem::take(&mut *FOUND.lock().unwrap());
-    for (f, c) in found.iter().zip(&choices) {
-        match viruses::act(f, *c) {
-            Ok(_) if *c == Choice::Bin => d.bin += 1,
-            Ok(_) if *c == Choice::Quarantine => d.quarantine += 1,
-            Ok(_) => d.left += 1,
-            Err(e) => {
-                d.left += 1;
-                d.failed.push(e);
+    crate::blocking(move || {
+        let mut d = Done { bin: 0, quarantine: 0, left: 0, failed: vec![] };
+        for (f, c) in found.iter().zip(&choices) {
+            match viruses::act(f, *c) {
+                Ok(_) if *c == Choice::Bin => d.bin += 1,
+                Ok(_) if *c == Choice::Quarantine => d.quarantine += 1,
+                Ok(_) => d.left += 1,
+                Err(e) => {
+                    d.left += 1;
+                    d.failed.push(e);
+                }
             }
         }
-    }
-    d
+        Ok(d)
+    })
+    .await
 }
 
 /// What a report comes to (`viruses::summary`), its notes (`viruses::notes`) and the
