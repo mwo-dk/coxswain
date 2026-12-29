@@ -5359,6 +5359,7 @@
  "notice.bin_mac": "macOS: Coxswain vypíše koš jen s plným přístupem k disku (Nastavení systému → Soukromí a zabezpečení → Plný přístup k disku); bez něj se koš otevře ve Finderu. Z Coxswainu nelze soubory vrátit, jen trvale smazat.",
  "notice.bin_flatpak": "Ve Flatpaku vidí Coxswain jen vlastní koš, ne systémový: co do koše dají jiné aplikace a Smazat v Coxswainu, tam není.",
  "notice.bin_shadowed": "Skutečná složka @bin v domovské složce ({path}) zakrývá koš: Koš otevře místo něj tuto složku. Přejmenujte ji nebo ji přesuňte a koš bude znovu vidět.",
+ "bin.disk_silent": "Disk {path} neodpověděl včas (síťové sdílení, jehož server zmizel?): ponecháno, jak bylo. Zkuste to znovu, až disk odpoví.",
  "notice.bin_silent": "Disk {path} neodpověděl včas (síťové sdílení, jehož server zmizel?): jeho koš se nezobrazuje, nic se z něj neobnovuje a nevyprazdňuje se, dokud znovu neodpoví.",
  "notice.bin_untrusted": "Koš {path} není jen váš: jiný uživatel ho mohl vytvořit nebo ho může měnit. Jeho položky se nezobrazují, neobnovují ani nevyprazdňují. Zkontrolujte, kdo vlastní koš a jeho složky files a info.",
  "notice.plugin_cache": "Zkompilované moduly nelze ukládat do {path}: {why}. Dokud se to nenapraví, každý modul se při každém spuštění Coxswainu kompiluje znovu a velký se nenačte.",

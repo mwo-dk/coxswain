@@ -632,6 +632,7 @@ mod tests {
         let Some(Source::Path(map)) = h.files().source(1) else { panic!() };
         assert!(std::fs::read_to_string(map).unwrap().contains("<svg"));
         // In the terminal app the GPX file's text is a tab beside its map, as the viewer showed it.
+        assert!(!crate::preview::host::searched(&mut open(&gpx, "gpx", terminal())).is_empty());
         let mut h = open(&gpx, "gpx", terminal());
         let b = blocks(&mut h);
         assert!(matches!(b[0].1, Block::Tabs { .. }) && matches!(b.last().unwrap().1, Block::Text { lines: Count::Exact(1), .. }), "{b:?}");
