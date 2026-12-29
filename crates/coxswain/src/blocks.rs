@@ -1095,8 +1095,9 @@ impl Viewer {
                         // Looked up before the event: a PDF page's text goes with the old revision.
                         let text = self.placed(block).is_some_and(|p| matches!(p.block, B::Text { .. }));
                         self.send(Event::Query(Some(block), &value));
-                        if let Some(s) = self.view.shown().find(|p| p.id == block).map(|p| p.revision) {
-                            let s = self.state(block, s);
+                        let rev = self.view.shown().find(|p| p.id == block).map(|p| p.revision);
+                        if let Some(rev) = rev {
+                            let s = self.state(block, rev);
                             s.hits = None;
                             s.cursor = 0;
                             s.top = 0;
@@ -2521,6 +2522,7 @@ impl Viewer {
     /// does not decode; an error here when a fetch failed (try again later).
     fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: Option<&Pixels>) -> Result<decoder::Job, ()> {
         match source {
+            None => Ok(Box::new(|_| None)),
             Some(Pixels::File { file, range: (start, end), .. }) => {
                 let (files, file, start, end) = (self.files.clone(), *file, *start, *end);
                 Ok(Box::new(move |stop| {

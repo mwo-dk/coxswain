@@ -154,7 +154,11 @@ fn ready(v: &mut View, built_in: bool, files: &Files, ranges: &mut HashMap<u32, 
         };
         let name = |path: &PathBuf| path.to_str().map(String::from);
         match block {
-            Block::Bytes { file, start, end } if range(*file, start, end).is_none() => *placed = None,
+            Block::Bytes { file, start, end } => {
+                if range(*file, start, end).is_none() {
+                    *placed = None;
+                }
+            }
             Block::Picture { source, .. } => {
                 let Some(Pixels::File { file, range: (start, end), mime, path, .. }) = source else { continue };
                 let whole = range(*file, start, end);
@@ -761,7 +765,7 @@ pub async fn preview_close(id: u64) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coxswain_core::preview::{Block, Button, Cell, Count, GridKeys, GridOn, Marks, PictureSource, Span, Text};
+    use coxswain_core::preview::{Block, Button, Cell, Count, GridKeys, GridOn, Marks, PictureSource, Span};
 
     /// The view in `a` as the page gets it, a plugin's.
     fn page(a: &Arena<'_>, files: &Files) -> Value {
@@ -1022,7 +1026,6 @@ mod tests {
     #[test]
     fn a_page_holds_no_pager_and_wide_lists_are_cut() {
         let files = Files::default();
-        let mut ranges = HashMap::new();
         let mut a: Arena<'static> = Arena::default();
         a.block(1, 0, Block::Pager { pages: Count::Exact(3), current: 0 });
         a.got = p::Got::Page;
@@ -1055,7 +1058,6 @@ mod tests {
     #[test]
     fn long_lines_are_cut_and_a_chunk_has_a_budget() {
         let files = Files::default();
-        let mut ranges = HashMap::new();
         let long = "x".repeat(1 << 20);
         let mut a: Arena<'_> = Arena::default();
         for _ in 0..200 {
@@ -1078,7 +1080,6 @@ mod tests {
     #[test]
     fn fields_roles() {
         let files = Files::default();
-        let mut ranges = HashMap::new();
         // A field's value in its role; a block without roles is plain, and a short roles range
         // leaves the rest plain.
         let mut a: Arena<'static> = Arena::default();

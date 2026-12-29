@@ -1839,7 +1839,7 @@ fn a_games_line_and_its_review_are_saved_as_new_files() {
     let mut host: Host<Session> = Host::open(Files::path(&p), kind, Offer::terminal("en-GB", 120, 40), Instant::now()).unwrap();
     // A file of one game opens on its board once it is read.
     let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
-    while host.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, pv::view::Block::Grid { .. }))).unwrap_or(true) {
+    while host.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, pv::Block::Grid { .. }))).unwrap_or(true) {
         assert!(Instant::now() < limit, "the game never showed");
         host.event(Event::Tick, Instant::now()).unwrap();
         std::thread::sleep(Duration::from_millis(2));
@@ -2144,7 +2144,7 @@ fn a_table_of_a_hundred_columns_keeps_them_readable_and_scrolls_to_the_last_by_a
     }
     // Each column as wide as its name: whole, not cut to a few characters.
     assert!(s.contains("column_0") && s.contains("column_1") && !s.contains("column_99"), "{s}");
-    while !v.focused().is_some_and(|(_, p)| matches!(p.block, B::Table { .. })) {
+    while !v.focused().is_some_and(|p| matches!(p.block, pv::view::Block::Table { .. })) {
         v.key(key(KeyCode::Tab), None);
     }
     let s = screen(&mut v, 100, 20);
@@ -2221,7 +2221,7 @@ fn a_hex_view_narrower_than_its_rows_scrolls_sideways_to_the_characters() {
     }
     let mut v = Viewer::new(Box::new(host), "blob.bin".into(), None);
     let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
-    while !v.focused().is_some_and(|(_, p)| matches!(p.block, B::Bytes { .. })) {
+    while !v.focused().is_some_and(|p| matches!(p.block, pv::view::Block::Bytes { .. })) {
         let s = screen(&mut v, 60, 20);
         assert!(Instant::now() < limit, "no hex view:\n{s}");
         v.poll();
@@ -2383,17 +2383,17 @@ fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
 #[test]
 fn a_chart_fills_its_area_and_a_photo_keeps_its_proportions() {
     let bar = image::RgbaImage::new(16, 400);
-    let whole = Region { rect: (0, 0, 16, 400), tip: String::new() };
+    let whole = Region { x: 0, y: 0, width: 16, height: 400, tip: String::new() };
     assert!(is_chart((16, 400), std::slice::from_ref(&whole)));
     assert_eq!(fit_pixels(&bar, 1, 64, true).dimensions(), (1, 64));
     assert_eq!(fit_pixels(&bar, 1, 64, false).dimensions(), (1, 25));
-    let columns: Vec<Region> = (0..31).map(|i| Region { rect: (i * 6, 0, 6, 100), tip: String::new() }).collect();
+    let columns: Vec<Region> = (0..31).map(|i| Region { x: i * 6, y: 0, width: 6, height: 100, tip: String::new() }).collect();
     assert!(is_chart((186, 100), &columns));
     assert_eq!(fit_pixels(&image::RgbaImage::new(186, 100), 60, 20, true).dimensions(), (60, 20));
     // A photo, and a map whose parts are not columns.
     assert!(!is_chart((400, 300), &[]));
-    assert!(!is_chart((400, 300), &[Region { rect: (10, 10, 50, 50), tip: String::new() }]));
-    assert!(!is_chart((800, 600), &[Region { rect: (0, 0, 800, 600), tip: String::new() }]), "a photo with one part over all of it");
+    assert!(!is_chart((400, 300), &[Region { x: 10, y: 10, width: 50, height: 50, tip: String::new() }]));
+    assert!(!is_chart((800, 600), &[Region { x: 0, y: 0, width: 800, height: 600, tip: String::new() }]), "a photo with one part over all of it");
     assert!(!is_chart((186, 100), &columns[..1]), "one column is no graph");
 }
 
@@ -2577,13 +2577,13 @@ fn a_tall_line_of_moves_is_searched_and_picked_in_place() {
     }
     // To the move text.
     for _ in 0..12 {
-        if v.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. })) {
+        if v.focused().is_some_and(|p| matches!(p.block, pv::view::Block::Text { .. })) {
             break;
         }
         v.key(key(KeyCode::Tab), None);
         screen(&mut v, 80, 16);
     }
-    let id = v.focused().map(|(_, p)| p.id).expect("the move text");
+    let id = v.focused().map(|p| p.id).expect("the move text");
     let first = screen(&mut v, 80, 16);
     assert!(first.contains("word0 ") && !first.contains("needle"), "{first}");
     v.key(ch('/'), None);
@@ -2598,7 +2598,7 @@ fn a_tall_line_of_moves_is_searched_and_picked_in_place() {
     assert!(s.contains("needle") && !s.contains("word0 "), "left, the place stays: {s}");
     v.key(Key::new(KeyCode::Tab, false, false, true), None);
     let s = screen(&mut v, 80, 16);
-    assert!(s.contains("needle") && v.focused().is_some_and(|(_, p)| p.id == id), "{s}");
+    assert!(s.contains("needle") && v.focused().is_some_and(|p| p.id == id), "{s}");
     // Up to the top of the line, then the last move chosen and picked: the text goes to it.
     v.key(key(KeyCode::Home), None);
     let s = screen(&mut v, 80, 16);
