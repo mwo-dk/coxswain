@@ -1294,6 +1294,67 @@ fn the_sealed_wasi_keeps_its_limits() {
     assert!(matches!(p, Err(PE::Capped(m)) if m == Error::OutOfFuel.to_string()));
 }
 
+/// #1826: a separate program installed (in the tests' own home) is handed the files its type is
+/// given to, as a WebAssembly plugin is: claimed, and its preview runs through it, in the
+/// sandbox where the system has one (untrusted, it runs nowhere else).
+#[test]
+fn an_installed_program_is_handed_a_file_it_claims() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    // The sample program (`examples/plugin_program.rs`), which CI builds beside the tests.
+    let exe = format!("plugin_program{}", std::env::consts::EXE_SUFFIX);
+    let built = std::env::current_exe().unwrap().ancestors().map(|a| a.join("examples").join(&exe)).find(|e| e.is_file());
+    let built = built.unwrap_or_else(|| panic!("{exe} is built by `cargo build -p coxswain-core --features plugins --example plugin_program`"));
+    let src = std::env::temp_dir().join(format!("coxswain-program-claim-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&src);
+    let pkg_dir = src.join("package");
+    std::fs::create_dir_all(&pkg_dir).unwrap();
+    std::fs::copy(&built, pkg_dir.join(&exe)).unwrap();
+    let toml = format!(
+        "[plugin]\nid = \"claimed-program\"\nname = \"Claimed program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"{exe}\"\narch = [\"{}\"]\n[[reads]]\nid = \"lines\"\nname = \"Lines\"\nextensions = [\"cxprg\"]\n",
+        std::env::consts::ARCH
+    );
+    std::fs::write(pkg_dir.join("plugin.toml"), toml).unwrap();
+    // Gone however the test ends, so no later test finds it installed or chosen.
+    struct Installed(PathBuf);
+    impl Drop for Installed {
+        fn drop(&mut self) {
+            registry::set(&crate::config::PluginsConfig::default());
+            let _ = install::remove("claimed-program");
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let _installed = Installed(src.clone());
+    let pkg = install::Package::read(&pkg_dir).unwrap();
+    pkg.load().unwrap();
+    pkg.install(true, None).unwrap();
+    // A type no other test has: the registry is the process's, and a scan running meanwhile
+    // hands the program what it claims.
+    let f = src.join("notes.cxprg");
+    let body = "first line\nsecond line\n";
+    std::fs::write(&f, body).unwrap();
+    assert!(registry::claim(&f).is_none(), "text: Coxswain's until its type is given to the program");
+    let mut cfg = crate::config::PluginsConfig::default();
+    cfg.types.insert("cxprg".into(), "claimed-program/lines".into());
+    registry::set(&cfg);
+    let c = registry::claim(&f).expect("the program claims it, chosen for .cxprg");
+    assert_eq!((c.manifest.id.as_str(), c.manifest.kind, c.read.as_str()), ("claimed-program", manifest::Kind::Program, "lines"));
+    let got = crate::preview::Session::open(Files::path(&f), &kind_of("claimed-program"), &terminal(), None);
+    match sandbox::ready() {
+        Ok(()) => {
+            let crate::preview::Session::Plugin(mut l) = got.unwrap_or_else(|e| panic!("{e:?}")).0 else { panic!("not the program's session") };
+            assert_eq!(l.plugin(), "Claimed program");
+            let mut text = String::new();
+            let mut at = Some(0);
+            while let Some(c) = at {
+                at = l.text(c, &mut text).unwrap();
+            }
+            assert_eq!(text, body, "read through the program");
+        }
+        // No sandbox here: untrusted, it does not run, and the preview says why.
+        Err(why) => assert!(got.is_err(), "ran with no sandbox ({why})"),
+    }
+}
+
 /// #1199: the sample installed (in the tests' own home) shows a sample file once its type is
 /// given to it (a text file stays Coxswain's until then); the preview runs through it.
 #[test]

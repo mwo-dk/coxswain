@@ -731,35 +731,49 @@ impl Buffer {
         false
     }
 
-    /// Replace every `q` (case aside) with `with`, in one undo step; how many.
+    /// Replace every `q` (case aside) with `with`, in one undo step; how many. Each line with
+    /// a hit is built anew once, left to right, and is one change of the step: a line of 50,000
+    /// hits costs its length, not 50,000 copies of what follows each hit. Undo keeps each such
+    /// line whole, before and after.
     pub fn replace_all(&mut self, q: &str, with: &str) -> usize {
         if q.is_empty() {
             return 0;
         }
         let ql = fold(q);
-        let mut hits = vec![];
-        for (line, l) in self.lines.iter().enumerate() {
-            hits.extend(folded_hits(l, &ql).into_iter().map(|(a, b)| (Pos { line, col: a }, b)));
-        }
-        if hits.is_empty() {
-            return 0;
-        }
         let before = self.cursor;
-        let mut step = vec![];
-        // From the end, so the places before stay where they are.
-        for (at, end) in hits.iter().rev() {
-            let end = Pos { line: at.line, col: *end };
-            let text = self.take_raw(*at, end);
-            step.push(Change { at: *at, text, put: false, before });
-            self.put_raw(*at, with);
-            step.push(Change { at: *at, text: with.to_owned(), put: true, before });
+        let (mut step, mut count) = (vec![], 0);
+        // From the last line up, so the lines before stay where they are when `with` holds a
+        // line break.
+        for line in (0..self.lines.len()).rev() {
+            let hits = folded_hits(&self.lines[line], &ql);
+            if hits.is_empty() {
+                continue;
+            }
+            count += hits.len();
+            let old = &self.lines[line];
+            let mut new = String::with_capacity(old.len() + hits.len() * with.len());
+            let mut last = 0;
+            for (a, b) in hits {
+                new.push_str(&old[last..a]);
+                new.push_str(with);
+                last = b;
+            }
+            new.push_str(&old[last..]);
+            let at = Pos { line, col: 0 };
+            let text = self.take_raw(at, Pos { line, col: old.len() });
+            step.push(Change { at, text, put: false, before });
+            self.put_raw(at, &new);
+            step.push(Change { at, text: new, put: true, before });
+        }
+        if count == 0 {
+            return 0;
         }
         self.redo.clear();
         self.changes += step.len() as isize;
         self.undo.push(step);
         self.cursor = Pos { line: self.cursor.line.min(self.lines.len() - 1), col: 0 };
         self.after_jump();
-        hits.len()
+        count
     }
 }
 
@@ -1170,6 +1184,36 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "new\n");
         assert!(std::fs::read_dir(&d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Replace all on one long line costs the line's length, not hits × length: 8n hits on a
+    /// line take about 8 times what n take (a 1 MB minified JSON of 50,000 quotes froze the
+    /// editor). Undo and redo still take it back and do it again as one step, across lines and
+    /// with a line break in the replacement.
+    #[test]
+    fn replace_all_on_a_long_line_is_linear() {
+        let line = |n: usize| "\"ab\":1,".repeat(n);
+        let (small, big) = (line(20_000), line(160_000));
+        let run = |text: &str| {
+            let mut b = Buffer::new(text);
+            assert_eq!(b.replace_all("\"", "'"), text.matches('"').count());
+        };
+        crate::assert_costs_at_most(20, || run(&small), || run(&big));
+        let mut b = Buffer::new("a-b-a\nnone\nA");
+        assert_eq!(b.replace_all("a", "x\ny"), 3);
+        assert_eq!(b.text(), "x\ny-b-x\ny\nnone\nx\ny");
+        assert!(b.undo());
+        assert_eq!(b.text(), "a-b-a\nnone\nA");
+        assert!(!b.dirty());
+        assert!(b.redo());
+        assert_eq!(b.text(), "x\ny-b-x\ny\nnone\nx\ny");
+        assert!(b.undo() && !b.undo(), "one step");
+        // Several hits on a line, case set aside over characters of other lengths.
+        let mut b = Buffer::new("ẞa ẞA ss\nmaße");
+        assert_eq!(b.replace_all("ẞa", "Q"), 2);
+        assert_eq!(b.text(), "Q Q ss\nmaße");
+        assert!(b.undo());
+        assert_eq!(b.text(), "ẞa ẞA ss\nmaße");
     }
 
     #[test]

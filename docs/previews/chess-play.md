@@ -69,8 +69,9 @@ is, and **←** on the moves takes it back.
 up to the move shown, through the variation it is in: the game's tags, and the moves from the
 start to the move on the board, without the other variations. A game that starts from a set-up
 position (an EPD position too) gets its `SetUp` and `FEN` tags, so the line opens from the same
-position. At the start, with nothing to save, it says *Nothing played yet*; it is not there for
-shogi games. A draughts game is saved as PDN, `games line.pdn`.
+position. A line break or other control character in a tag's value (a player's name, say) is
+saved as a space, so it cannot start a line of moves of its own. At the start, with nothing to
+save, it says *Nothing played yet*; it is not there for shogi games. A draughts game is saved as PDN, `games line.pdn`.
 
 The file is proposed as a new file beside the games file, as every preview's change is
 ([Proposed changes](proposed-edits.md)): Compare shows it, marked *(new file)*, with the
