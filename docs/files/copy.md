@@ -213,8 +213,10 @@ A file's permission bits and modification date are kept (the copy is made with t
 file copy, and dated as the original). A file copied out of an archive keeps the date it has in the archive. A folder the copy makes gets its original's permission bits and date once everything is in it: a private folder copied into a shared place stays private, a read-only one stays read-only. Until then it is readable by you alone, so nobody sees a private folder's files while they are copied. A folder that is already there and copied into keeps its own. In a shared folder whose new folders take its group (set-group-ID), the copied folders keep that, so the team can still use them. On Windows a folder gets the access rights of the place it is copied to, as the system gives them, and the time of copying. Symbolic links stay
 links.
 
-On macOS a file, whatever its size, keeps its ACL too, set once the copy has its name; one whose
-ACL cannot be set is yours alone (`600`). A folder's own ACL is not copied. On FreeBSD, the other
+On macOS a file, whatever its size, keeps the ACL entries of its own too, set once the copy has its
+name; those it inherited from its folder are not copied, as the copy inherits from the folder it goes
+into. A copy whose entries cannot be set is yours alone (`600`), but on a disk that keeps no ACLs
+(FAT, some shares) it has its permissions and no ACL. A folder's own ACL is not copied. On FreeBSD, the other
 BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it.
 
 #### Can I copy files into a zip?

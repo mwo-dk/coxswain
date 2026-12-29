@@ -5848,15 +5848,17 @@ mod tests {
         std::fs::write(&bare, "b").unwrap();
         std::fs::set_permissions(&bare, std::fs::Permissions::from_mode(0o644)).unwrap();
         chmod(&["+a", "everyone deny delete,file_inherit"], &giving);
+        // Looked at only once the scratch folder can go.
+        let mut done = vec![];
         for name in ["large", "small"] {
             for into in [&plain, &giving] {
-                super::copy(&from.join(name), &into.join(name)).unwrap();
+                done.push(super::copy(&from.join(name), &into.join(name)).map(drop));
             }
         }
-        super::copy(&bare, &giving.join("bare")).unwrap();
+        done.push(super::copy(&bare, &giving.join("bare")).map(drop));
         // Moved there: named the same way.
-        super::move_across(&bare, &giving.join("moved"), &mut super::Moved::default()).unwrap();
-        super::copy(&from, &whole).unwrap();
+        done.push(super::move_across(&bare, &giving.join("moved"), &mut super::Moved::default()));
+        done.push(super::copy(&from, &whole).map(drop));
         // One that fails (a disk that fills) after `deny delete` files are in.
         let full = d.join("full");
         std::fs::create_dir(&full).unwrap();
@@ -5870,13 +5872,14 @@ mod tests {
             .flat_map(|i| ["large", "small"].map(|n| i.join(n)))
             .chain([giving.join("bare"), giving.join("moved")])
             .map(|p| {
-                let m = std::fs::metadata(&p).unwrap();
-                (acl(&p), m.mode() & 0o7777, m.nlink())
+                let m = std::fs::metadata(&p).ok();
+                (acl(&p), m.as_ref().map_or(0, |m| m.mode() & 0o7777), m.map_or(0, |m| m.nlink()))
             })
             .collect();
         let had = acl(&from.join("small"));
         // Before any check, so the scratch folder can go.
         chmod(&["-R", "-N"], &d);
+        assert!(done.iter().all(Result::is_ok), "{done:?}");
         assert!(failed.is_err());
         let two = vec!["large".to_string(), "small".to_string()];
         assert_eq!(seen, (two.clone(), vec!["bare".into(), "large".into(), "moved".into(), "small".into()], two, vec![]));
