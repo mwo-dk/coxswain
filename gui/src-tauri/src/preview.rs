@@ -2,12 +2,7 @@
 //! pane (photo EXIF, audio tags, what an executable was built for, what an old file holds).
 
 use coxswain_core::t;
-#[cfg(feature = "media")]
-use coxswain_core::tn;
 use serde::Serialize;
-#[cfg(feature = "media")]
-use std::io::BufReader;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 type Res<T> = Result<T, String>;
@@ -169,227 +164,21 @@ pub async fn file_facts(path: PathBuf, ctx: tauri::State<'_, crate::Ctx>) -> Res
         return Ok(vec![]);
     }
     let cfg = ctx.cfg().preview.clone();
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
-        // An old picture, a module, a mailbox, a comic, a dBase table (`facts::of`), then the rest.
+        // Core's (`facts::of`, as Properties shows them too); a file inside an archive from the
+        // bytes its picture or player was served from.
         let mut out = coxswain_core::facts::of(&path).unwrap_or_default();
-        out.extend(match ext.as_str() {
-            "jpg" | "jpeg" | "tif" | "tiff" | "heic" | "heif" | "png" | "webp" | "avif" | "dng" => exif_facts(&path),
-            "mp3" | "flac" | "ogg" | "opus" | "m4a" | "aac" | "wav" | "aiff" | "wv" | "ape" => audio_facts(&path),
-            // A video, or a song of a kind the tags reader does not know: ffprobe's facts.
-            _ if out.is_empty() && coxswain_core::media::is_media(&path) => coxswain_core::media::facts(&cfg, &path),
-            _ if out.is_empty() && coxswain_core::geo::is_vector(&path) => vec![],
-            _ if out.is_empty() => binary_facts(&path),
-            _ => vec![],
-        });
+        out.extend(coxswain_core::facts::inside(&path, || crate::asset::inside_file(&path)));
+        // A video, or a song of a kind the tags reader does not know: ffprobe's facts.
+        if out.is_empty() && coxswain_core::media::is_media(&path) {
+            out = coxswain_core::media::facts(&cfg, &path);
+        }
         // Geodata's: a GPX file's tracks read here, the rest by GDAL; a GeoTIFF's after its photo facts.
         coxswain_core::geo::merge(&mut out, coxswain_core::geo::facts(&cfg, &path));
         out
     })
     .await
     .or(Ok(vec![]))
-}
-
-/// The media module left out of the build: no photo facts (kamadak-exif), no song facts (lofty).
-#[cfg(not(feature = "media"))]
-fn exif_facts(_: &Path) -> Vec<(String, String)> {
-    vec![]
-}
-
-#[cfg(not(feature = "media"))]
-fn audio_facts(_: &Path) -> Vec<(String, String)> {
-    vec![]
-}
-
-#[cfg(feature = "media")]
-fn exif_facts(path: &Path) -> Vec<(String, String)> {
-    use exif::{In, Tag};
-    // Inside an archive: from the bytes the preview's picture was served from.
-    let ex = match crate::asset::inside_file(path) {
-        Some(bytes) => exif::Reader::new().read_from_container(&mut std::io::Cursor::new(&bytes[..])),
-        None => {
-            // A plain file only: a FIFO named `x.jpg` would park this thread for ever (#1817).
-            let Ok(f) = coxswain_core::fs::open_regular(path) else { return vec![] };
-            exif::Reader::new().read_from_container(&mut BufReader::new(f))
-        }
-    };
-    let Ok(ex) = ex else { return vec![] };
-    let get = |t: Tag| ex.get_field(t, In::PRIMARY).map(|f| f.display_value().with_unit(&ex).to_string().trim_matches('"').to_string());
-    let mut out: Vec<(String, String)> = [
-        (t!("facts.camera"), [get(Tag::Make), get(Tag::Model)].into_iter().flatten().collect::<Vec<_>>().join(" ")),
-        (t!("facts.lens"), get(Tag::LensModel).unwrap_or_default()),
-        (t!("facts.taken"), get(Tag::DateTimeOriginal).unwrap_or_default()),
-        (t!("facts.exposure"), get(Tag::ExposureTime).unwrap_or_default()),
-        (t!("facts.aperture"), get(Tag::FNumber).unwrap_or_default()),
-        (t!("facts.iso"), get(Tag::PhotographicSensitivity).unwrap_or_default()),
-        (t!("facts.focal_length"), get(Tag::FocalLength).unwrap_or_default()),
-    ]
-    .into_iter()
-    .filter(|(_, v)| !v.is_empty())
-        .collect();
-    // GPS as decimal degrees, which maps and search boxes accept.
-    let deg = |t: Tag, r: Tag| {
-        let v = ex.get_field(t, In::PRIMARY)?;
-        let exif::Value::Rational(ref p) = v.value else { return None };
-        let d = p.first()?.to_f64() + p.get(1)?.to_f64() / 60.0 + p.get(2)?.to_f64() / 3600.0;
-        let neg = ex.get_field(r, In::PRIMARY).is_some_and(|f| matches!(f.display_value().to_string().as_str(), "S" | "W"));
-        Some(if neg { -d } else { d })
-    };
-    if let (Some(lat), Some(lon)) = (deg(Tag::GPSLatitude, Tag::GPSLatitudeRef), deg(Tag::GPSLongitude, Tag::GPSLongitudeRef)) {
-        out.push((t!("facts.location"), format!("{lat:.5}, {lon:.5}")));
-    }
-    out
-}
-
-#[cfg(feature = "media")]
-fn audio_facts(path: &Path) -> Vec<(String, String)> {
-    use lofty::prelude::*;
-    // Inside an archive: from the bytes the player was served from.
-    let file = match crate::asset::inside_file(path) {
-        Some(bytes) => lofty::probe::Probe::new(std::io::Cursor::new(&bytes[..])).guess_file_type().ok().and_then(|p| p.read().ok()),
-        // A plain file only: a FIFO named `x.mp3` would park this thread for ever (#1817).
-        // The type by its ending first, as `read_from_path` takes it, then by its bytes.
-        None => coxswain_core::fs::open_regular(path).ok().and_then(|f| {
-            let r = BufReader::new(f);
-            let probe = match lofty::file::FileType::from_path(path) {
-                Some(t) => lofty::probe::Probe::with_file_type(r, t),
-                None => lofty::probe::Probe::new(r),
-            };
-            probe.guess_file_type().ok()?.read().ok()
-        }),
-    };
-    let Some(file) = file else { return vec![] };
-    let mut out = vec![];
-    if let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) {
-        let mut add = |k: &str, v: Option<String>| {
-            if let Some(v) = v.filter(|v| !v.trim().is_empty()) {
-                out.push((t!(k), v));
-            }
-        };
-        add("facts.title", tag.title().map(|s| s.to_string()));
-        add("facts.artist", tag.artist().map(|s| s.to_string()));
-        add("facts.album", tag.album().map(|s| s.to_string()));
-        add("facts.year", tag.date().map(|d| d.year.to_string()));
-        add("facts.track", tag.track().map(|n| n.to_string()));
-        add("facts.genre", tag.genre().map(|s| s.to_string()));
-    }
-    let p = file.properties();
-    let secs = p.duration().as_secs();
-    out.push((t!("facts.length"), format!("{}:{:02}", secs / 60, secs % 60)));
-    if let Some(b) = p.audio_bitrate() {
-        out.push((t!("facts.bitrate"), format!("{b} kbps")));
-    }
-    if let (Some(r), Some(c)) = (p.sample_rate(), p.channels()) {
-        let channels = match c {
-            1 => t!("facts.mono"),
-            2 => t!("facts.stereo"),
-            _ => tn!("facts.channels", c),
-        };
-        out.push((t!("facts.format"), t!("facts.sample_format", "rate" => format!("{:.1}", r as f64 / 1000.0), "channels" => channels)));
-    }
-    out
-}
-
-/// ELF, PE and Mach-O headers: which platform and CPU a binary is for, and what kind it is.
-fn binary_facts(path: &Path) -> Vec<(String, String)> {
-    let mut h = [0u8; 4096];
-    // A plain file only: a FIFO would park this thread for ever (#1817).
-    let n = coxswain_core::fs::open_regular(path).and_then(|mut f| f.read(&mut h)).unwrap_or(0);
-    binary_kind(&h[..n]).map(|(fmt, cpu, kind)| vec![(t!("facts.executable"), format!("{fmt}, {cpu}")), (t!("facts.kind"), kind)]).unwrap_or_default()
-}
-
-fn binary_kind(h: &[u8]) -> Option<(String, String, String)> {
-    let u16le = |o: usize| Some(u16::from_le_bytes(h.get(o..o + 2)?.try_into().ok()?));
-    let u32le = |o: usize| Some(u32::from_le_bytes(h.get(o..o + 4)?.try_into().ok()?));
-    if h.starts_with(b"\x7fELF") {
-        let bits = if h.get(4) == Some(&2) { 64 } else { 32 };
-        let (t, m) = if h.get(5) == Some(&1) {
-            (u16le(16)?, u16le(18)?)
-        } else {
-            (u16::from_be_bytes(h.get(16..18)?.try_into().ok()?), u16::from_be_bytes(h.get(18..20)?.try_into().ok()?))
-        };
-        let cpu = match m {
-            3 => "x86",
-            62 => "x86-64",
-            40 => "ARM",
-            183 => "ARM64",
-            243 => "RISC-V",
-            8 => "MIPS",
-            21 => "PowerPC 64",
-            _ => "",
-        };
-        let kind = match t {
-            1 => "object",
-            2 => "program",
-            3 => "program_or_shared",
-            4 => "core_dump",
-            _ => "other",
-        };
-        return Some((t!("facts.elf", "bits" => bits), cpu_name(cpu), kind_name(kind)));
-    }
-    if h.starts_with(b"MZ") {
-        let pe = u32le(0x3c)? as usize;
-        if h.get(pe..pe + 4)? != b"PE\0\0" {
-            return Some((t!("facts.dos"), "x86".into(), kind_name("program")));
-        }
-        let cpu = match u16le(pe + 4)? {
-            0x8664 => "x86-64",
-            0x14c => "x86",
-            0xaa64 => "ARM64",
-            0x1c4 => "ARM",
-            _ => "",
-        };
-        let dll = u16le(pe + 22)? & 0x2000 != 0;
-        let gui = u16le(pe + 24 + 68)? == 2;
-        let kind = if dll { "dll" } else if gui { "windowed" } else { "console" };
-        return Some((t!("facts.windows_pe"), cpu_name(cpu), kind_name(kind)));
-    }
-    let magic = u32le(0)?;
-    if magic == 0xfeedfacf || magic == 0xfeedface {
-        let cpu = match u32le(4)? {
-            0x0100_0007 => "x86-64",
-            0x0100_000c => "ARM64",
-            7 => "x86",
-            _ => "",
-        };
-        let kind = match u32le(12)? {
-            2 => "program",
-            6 => "dylib",
-            8 => "bundle",
-            1 => "object",
-            _ => "other",
-        };
-        return Some((t!("facts.macho"), cpu_name(cpu), kind_name(kind)));
-    }
-    // Universal ("fat") binaries are big-endian and list one slice per CPU.
-    if h.starts_with(&[0xca, 0xfe, 0xba, 0xbe]) {
-        let n = u32::from_be_bytes(h.get(4..8)?.try_into().ok()?);
-        if n > 0 && n < 10 {
-            let cpus: Vec<String> = (0..n as usize)
-                .filter_map(|i| {
-                    let o = 8 + i * 20;
-                    Some(match u32::from_be_bytes(h.get(o..o + 4)?.try_into().ok()?) {
-                        0x0100_0007 => "x86-64",
-                        0x0100_000c => "ARM64",
-                        _ => "",
-                    })
-                    .map(cpu_name)
-                })
-                .collect();
-            return Some((t!("facts.macos_universal"), cpus.join(" + "), kind_name("program_or_library")));
-        }
-    }
-    None
-}
-
-/// A CPU name as shown; empty means one Coxswain does not name.
-fn cpu_name(cpu: &str) -> String {
-    if cpu.is_empty() { t!("facts.other_cpu") } else { cpu.to_string() }
-}
-
-/// The text for a binary kind code: `facts.bin.<code>`.
-fn kind_name(code: &str) -> String {
-    t!(&format!("facts.bin.{code}"))
 }
 
 #[cfg(test)]
@@ -418,40 +207,10 @@ mod tests {
         std::fs::write(&song, &wav).unwrap();
         let zip = dir.join("music.zip");
         coxswain_core::archive::create(&zip, std::slice::from_ref(&song)).unwrap();
-        let facts = audio_facts(&zip.join("tone.wav"));
+        let inside = zip.join("tone.wav");
+        let facts = coxswain_core::facts::inside(&inside, || crate::asset::inside_file(&inside));
         assert!(facts.iter().any(|(_, v)| v == "0:02"), "{facts:?}");
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn binary_kinds_from_headers() {
-        let mut elf = vec![0u8; 64];
-        elf[..4].copy_from_slice(b"\x7fELF");
-        elf[4] = 2;
-        elf[5] = 1;
-        elf[16] = 3;
-        elf[18] = 62;
-        assert_eq!(binary_kind(&elf).unwrap(), (t!("facts.elf", "bits" => 64), "x86-64".into(), t!("facts.bin.program_or_shared")));
-
-        let mut pe = vec![0u8; 512];
-        pe[..2].copy_from_slice(b"MZ");
-        pe[0x3c] = 0x80;
-        pe[0x80..0x84].copy_from_slice(b"PE\0\0");
-        pe[0x84..0x86].copy_from_slice(&0xaa64u16.to_le_bytes());
-        pe[0x80 + 24 + 68] = 3;
-        assert_eq!(binary_kind(&pe).unwrap().2, t!("facts.bin.console"));
-        assert_eq!(binary_kind(&pe).unwrap().1, "ARM64");
-
-        let mut macho = vec![0u8; 32];
-        macho[..4].copy_from_slice(&0xfeedfacfu32.to_le_bytes());
-        macho[4..8].copy_from_slice(&0x0100_000cu32.to_le_bytes());
-        macho[12] = 2;
-        assert_eq!(binary_kind(&macho).unwrap(), (t!("facts.macho"), "ARM64".into(), t!("facts.bin.program")));
-
-        assert!(binary_kind(b"hello world").is_none());
-        // This test binary itself is a real executable for the host.
-        let me = std::env::current_exe().unwrap();
-        assert!(!binary_facts(&me).is_empty());
     }
 
     /// A FIFO under the cursor, named as a photo, a song or anything else, gets no facts and
@@ -467,7 +226,7 @@ mod tests {
             assert!(std::process::Command::new("mkfifo").arg(&p).status().unwrap().success());
             // Each on a thread of its own: one that waits does not hide whether another does.
             let (q, t) = (p.clone(), tx.clone());
-            std::thread::spawn(move || t.send(Some(exif_facts(&q).is_empty() && audio_facts(&q).is_empty() && binary_facts(&q).is_empty())).unwrap());
+            std::thread::spawn(move || t.send(Some(coxswain_core::facts::of(&q).is_none())).unwrap());
             let t = tx.clone();
             std::thread::spawn(move || t.send((crate::asset::respond(&crate::asset::tests::get(&p, None), |_| false).status() == tauri::http::StatusCode::FORBIDDEN).then_some(true)).unwrap());
         }
@@ -517,7 +276,7 @@ mod tests {
         let inner = zip.join("a.tif");
         let made = picture_in(&d.join("cache"), &unused, &inner, 0, 2048).unwrap().unwrap();
         assert!(made.file.is_file() && made.pages == 1);
-        exif_facts(&inner);
+        coxswain_core::facts::inside(&inner, || crate::asset::inside_file(&inner));
         let e = picture_in(&d.join("cache"), &unused, &zip.join("spoiled.tif"), 0, 2048).err().unwrap();
         assert!(!e.starts_with(coxswain_core::pictures::NEEDS_COPY), "{e}");
         let js = format!("export const NEEDS_COPY = \"{}\";", coxswain_core::pictures::NEEDS_COPY);

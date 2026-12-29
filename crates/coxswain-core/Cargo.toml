@@ -38,8 +38,9 @@ openscad = []
 kicad = []
 # Certificates (x509-parser) and property lists (plist) too.
 data = ["dep:parquet", "dep:bytes", "dep:brotli", "dep:lz4_flex", "dep:snap", "dep:x509-parser", "dep:plist"]
-# lofty: the length of a recording, for Transcribe too.
-media = ["dep:lofty"]
+# lofty: the length of a recording, for Transcribe too, and a song's tags; kamadak-exif: a
+# photo's EXIF.
+media = ["dep:lofty", "dep:kamadak-exif"]
 old_formats = ["dep:jxl-oxide", "image/tiff", "image/tga", "image/pnm", "image/dds", "image/hdr", "image/exr", "image/qoi", "image/ff"]
 geodata = []
 neural_networks = []
@@ -103,6 +104,7 @@ encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
 hayro = { version = "0.10.0", optional = true }
 # The length of a song or a recording, for the hours Transcribe asks about (pure Rust).
+kamadak-exif = { version = "0.6.1", optional = true }
 lofty = { version = "0.26.0", optional = true }
 candle-core = "0.11.0"
 candle-nn = "0.11.0"
