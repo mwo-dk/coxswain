@@ -667,7 +667,7 @@ pub fn copy(src: &Path, dst: &Path) -> io::Result<PathBuf> {
 }
 
 /// The archive and the folder inside it that `dst` names, when it is inside one.
-fn into_archive(dst: &Path) -> Option<(PathBuf, String)> {
+pub(crate) fn into_archive(dst: &Path) -> Option<(PathBuf, String)> {
     if dst.is_dir() {
         None
     } else {
@@ -676,7 +676,7 @@ fn into_archive(dst: &Path) -> Option<(PathBuf, String)> {
 }
 
 /// `src` inside an archive, when it is.
-fn out_of_archive(src: &Path) -> Option<(PathBuf, String)> {
+pub(crate) fn out_of_archive(src: &Path) -> Option<(PathBuf, String)> {
     if src.exists() {
         None
     } else {
@@ -863,49 +863,8 @@ fn copy_out_or_in(
         return crate::history::copy_out(&at, dst).inspect(|to| *made = Some(to.clone()));
     }
     if let Some((archive, inner)) = into_archive(dst) {
-        if crate::archive::read_only(&archive) {
-            return Err(crate::disk_image::read_only());
-        }
-        // The archive itself, or a folder that holds it: packed into itself, and a move would
-        // then delete it with everything in it.
-        let real = fs::canonicalize(&archive).unwrap_or_else(|_| archive.clone());
-        if real.ancestors().any(|a| same_file(a, src)) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                if whole { crate::t!("err.move_into_itself") } else { crate::t!("err.copy_into_itself") },
-            ));
-        }
-        let name = src
-            .file_name()
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    crate::t!("err.nothing_to_copy"),
-                )
-            })?
-            .to_string_lossy();
-        // Into a folder of the archive under its own name, or under the name `dst` gives.
-        let (to, inner) = if crate::archive::is_folder(&archive, &inner)? {
-            (
-                dst.join(&*name),
-                if inner.is_empty() {
-                    name.into_owned()
-                } else {
-                    format!("{inner}/{name}")
-                },
-            )
-        } else {
-            (dst.to_path_buf(), inner)
-        };
-        let scratch;
-        let from = match out_of_archive(src) {
-            Some((a, i)) => {
-                scratch = Scratch::new()?;
-                crate::archive::copy_out(&a, &i, &scratch.0, password, whole)?
-            }
-            None => src.to_path_buf(),
-        };
-        crate::archive::add(&archive, &[(inner, from)], password)?;
+        let (to, entry, _scratch) = into_archive_entry(src, dst, &archive, &inner, password, whole, None)?;
+        crate::archive::add(&archive, &[entry], password)?;
         return Ok(to);
     }
     if let Some((archive, inner)) = out_of_archive(src) {
@@ -920,6 +879,172 @@ fn copy_out_or_in(
     }
     copy_tree(src, &to, made)?;
     Ok(to)
+}
+
+/// What `src` copied into `archive` (`dst`, at `inner` in it) becomes: where it shows, its name
+/// in the archive and the file on the disk that goes in. One out of another archive is copied
+/// out into a scratch folder first, there while the `Scratch` given back lives.
+fn into_archive_entry(
+    src: &Path,
+    dst: &Path,
+    archive: &Path,
+    inner: &str,
+    password: Option<&str>,
+    whole: bool,
+    ready: Option<PathBuf>,
+) -> io::Result<(PathBuf, (String, PathBuf), Option<Scratch>)> {
+    if crate::archive::read_only(archive) {
+        return Err(crate::disk_image::read_only());
+    }
+    // The archive itself, or a folder that holds it: packed into itself, and a move would
+    // then delete it with everything in it.
+    let real = fs::canonicalize(archive).unwrap_or_else(|_| archive.to_path_buf());
+    if real.ancestors().any(|a| same_file(a, src)) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            if whole { crate::t!("err.move_into_itself") } else { crate::t!("err.copy_into_itself") },
+        ));
+    }
+    let name = src
+        .file_name()
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                crate::t!("err.nothing_to_copy"),
+            )
+        })?
+        .to_string_lossy();
+    // Into a folder of the archive under its own name, or under the name `dst` gives.
+    let (to, inner) = if crate::archive::is_folder(archive, inner)? {
+        (
+            dst.join(&*name),
+            if inner.is_empty() {
+                name.into_owned()
+            } else {
+                format!("{inner}/{name}")
+            },
+        )
+    } else {
+        (dst.to_path_buf(), inner.to_string())
+    };
+    if let Some(from) = ready {
+        return Ok((to, (inner, from), None));
+    }
+    match out_of_archive(src) {
+        Some((a, i)) => {
+            let scratch = Scratch::new()?;
+            let from = crate::archive::copy_out(&a, &i, &scratch.0, password, whole)?;
+            Ok((to, (inner, from), Some(scratch)))
+        }
+        None => Ok((to, (inner, src.to_path_buf()), None)),
+    }
+}
+
+/// Each of `srcs` copied into the archive `dst` is inside, all in one writing of it (#1821):
+/// for each, where it shows, or why it alone was refused (a name the archive has, one in the
+/// way of an earlier source's); `Err` when the archive as a whole could not be written, which
+/// none went into.
+pub(crate) fn copy_into_archive_each(
+    srcs: &[PathBuf],
+    dst: &Path,
+    password: Option<&str>,
+    whole: bool,
+) -> io::Result<Vec<io::Result<PathBuf>>> {
+    writable(dst)?;
+    let (archive, inner) = into_archive(dst).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "not inside an archive"))?;
+    // Refused at once, before anything is copied out for it.
+    if crate::archive::read_only(&archive) {
+        return Err(crate::disk_image::read_only());
+    }
+    let (mut each, mut entries, mut _scratch) = (vec![], vec![], vec![]);
+    // Files of one folder of another archive: out of it in one pass, not each from its start
+    // (`archive::one_pass`); what that pass did not bring out comes out on its own below.
+    let (mut ready, mut pass) = (std::collections::HashMap::new(), None);
+    let mut failed_pass: Option<io::Error> = None;
+    if srcs.len() > 1
+        && srcs.iter().all(|s| out_of_archive(s).is_some())
+        && let Ok(out) = Scratch::new()
+        && let Some((a, names)) = crate::archive::one_pass(srcs, &out.0)
+    {
+        let (wrote, r) = crate::archive::copy_out_files(&a, &names, &out.0, password);
+        match r {
+            Err(e) if crate::stop::is(&e) => return Err(e),
+            // A stream that broke (a solid 7z, a compressed tar) breaks again for each file
+            // read from its start: what did not come out fails with it, said once each.
+            Err(e) if !crate::archive::entries_apart(&a) => failed_pass = Some(e),
+            _ => {}
+        }
+        ready.extend(wrote);
+        pass = Some(out.0.clone());
+        _scratch.push(out);
+    }
+    for src in srcs {
+        crate::stop::check()?;
+        let got = pass.as_ref().zip(src.file_name()).and_then(|(out, name): (&PathBuf, _)| ready.get(&out.join(name)).cloned());
+        if let (None, Some(e)) = (&got, &failed_pass) {
+            each.push(Err(io::Error::new(e.kind(), e.to_string())));
+            continue;
+        }
+        match into_archive_entry(src, dst, &archive, &inner, password, whole, got) {
+            Ok((to, entry, scratch)) => {
+                each.push(Ok(to));
+                entries.push(entry);
+                _scratch.extend(scratch);
+            }
+            Err(e) if crate::stop::is(&e) => return Err(e),
+            Err(e) => each.push(Err(e)),
+        }
+    }
+    let mut refused = crate::archive::add_each(&archive, &entries, password)?.into_iter();
+    for r in each.iter_mut().filter(|r| r.is_ok()) {
+        if let Some(Err(e)) = refused.next() {
+            *r = Err(e);
+        }
+    }
+    Ok(each)
+}
+
+/// `src` copied out of the archive it is in, whole, for a move (`rename_locked`): what came
+/// out, on the disk before the archive is written without it.
+pub(crate) fn move_out_of_archive(src: &Path, dst: &Path, password: Option<&str>) -> io::Result<PathBuf> {
+    writable(src)?;
+    let to = copy_out_or_in(src, dst, password, true, &mut None)?;
+    sync_tree(&to);
+    Ok(to)
+}
+
+/// What `src` holds, to tell whether it changed: each path in it (itself too) with its size
+/// and modified time, in order.
+pub(crate) fn tree_stamp(src: &Path) -> Vec<(PathBuf, u64, Option<std::time::SystemTime>)> {
+    fn walk(p: &Path, out: &mut Vec<(PathBuf, u64, Option<std::time::SystemTime>)>) {
+        let Ok(m) = fs::symlink_metadata(p) else { return };
+        out.push((p.to_path_buf(), m.len(), m.modified().ok()));
+        if m.is_dir() {
+            let mut kids: Vec<PathBuf> = fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            kids.sort();
+            kids.iter().for_each(|k| walk(k, out));
+        }
+    }
+    let mut out = vec![];
+    walk(src, &mut out);
+    out
+}
+
+/// `src` deleted from the disk once it went into an archive, unless it changed since `before`
+/// (`tree_stamp`, taken before it was packed): a file added to a folder meanwhile was never
+/// packed, and would be lost.
+pub(crate) fn delete_moved_in(src: &Path, before: &[(PathBuf, u64, Option<std::time::SystemTime>)]) -> io::Result<()> {
+    if tree_stamp(src) != before {
+        return Err(io::Error::other(crate::t!("err.changed_while_moved", "path" => src.display())));
+    }
+    delete(src)
+}
+
+/// `src`, which is on the disk, refused for a move into an archive when anything in it cannot
+/// go in (`packable`).
+pub(crate) fn movable_into_archive(src: &Path) -> io::Result<()> {
+    writable(src)?;
+    packable(src)
 }
 
 /// Whether `to` lies in `dir`, also when one of them is reached through a link (`/home` is a
@@ -2759,8 +2884,9 @@ pub(crate) fn rename_locked_logged(
         }
         (None, Some(_)) => {
             packable(src)?;
+            let before = tree_stamp(src);
             let to = copy_out_or_in(src, dst, password, true, &mut None)?;
-            delete(src)?;
+            delete_moved_in(src, &before)?;
             Ok(to)
         }
         (None, None) => rename_logged(src, dst, log),
@@ -2902,13 +3028,21 @@ pub fn trash_locked(path: &Path, password: Option<&str>) -> io::Result<()> {
 /// `trash_locked`; in Coxswain's own put (Termux, illumos, the home bin on the BSDs and Linux),
 /// the name it has there (for undo to put it back).
 pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Option<String>> {
+    trash_when(path, password, &|| Ok(()))
+}
+
+/// `trash_named`; `ready` is asked right before the move (once the bin's lock is held), and its
+/// error leaves `path` where it is.
+pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<Option<String>> {
     writable(path)?;
     if !path.exists() && crate::archive::split(path).is_some() {
+        ready()?;
         return delete_locked(path, password).map(|_| None);
     }
     // A Flatpak's XDG_DATA_HOME is its own folder, so a put of our own would fill a trash the
     // desktop never shows: the host's gio puts it in the desktop's.
     if crate::tools::flatpak().is_some() {
+        ready()?;
         let out = crate::tools::user_command("gio")
             .arg("trash")
             .arg(path)
@@ -2951,7 +3085,7 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
         let _held = crate::bin::fd::wait(&bins.into_iter().map(crate::bin::fd::Bin::at).collect::<Vec<_>>())?;
         // Looked at again under the lock, right before the move: still that bin, still sound.
         let bin = if bin != home && put_bin(path).as_ref() != Some(&bin) { home.clone() } else { bin };
-        let put = |bin: &Path| crate::xdg_trash::put_in_bin(bin, path).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo")).to_string_lossy().into_owned()));
+        let put = |bin: &Path| crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo")).to_string_lossy().into_owned()));
         return match put(&bin) {
             // A disk's bin that does not let this user write: the home bin, as the spec says.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && bin != home => put(&home),
@@ -2962,9 +3096,9 @@ pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Opt
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     let _held = crate::bin::fd::wait(&crate::bin::fd::bins_for(path))?;
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
-    return crate::os_bin::put(path).map(|_| None);
+    return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
-    crate::xdg_trash::put(path).map(Some)
+    crate::xdg_trash::put(path, ready).map(Some)
 }
 
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
@@ -3041,6 +3175,12 @@ pub(crate) fn trash_renames(path: &Path) -> bool {
 /// user), so it goes to the home bin from another disk.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin(path: &Path) -> Option<PathBuf> {
+    put_bin_by(path, crate::bin::fd::far_looks())
+}
+
+/// `put_bin`, a far disk silent as `far` finds it.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let path = real_place(path)?;
     let dev = fs::symlink_metadata(&path).ok()?.dev();
@@ -3053,7 +3193,16 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     if dev_home && home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
         return Some(home);
     }
-    let top = disk_top(&path, dev, &crate::machine::mount_points(), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
+    // Among the tops the bins are listed at (`bin::fd::bin_tops`), and not a far disk a listing
+    // finds silent (`bin::fd::Far`), so nothing goes into a bin no list shows.
+    let table = crate::bin::fd::bin_tops(crate::machine::mount_table());
+    let tops: Vec<PathBuf> = table.iter().map(|t| t.0.clone()).collect();
+    let top = disk_top(&path, dev, &tops, |p| fs::metadata(p).ok().map(|m| m.dev()))?;
+    // Its mount in sight (the last at that top), as the listing looks at it (`split_far`).
+    let id = table.iter().rev().find(|t| t.0 == top).map(|t| t.2.clone()).unwrap_or_default();
+    if far.silent(&(top.clone(), id)) {
+        return None;
+    }
     // SAFETY: getuid cannot fail.
     disk_bin(&top, unsafe { libc::getuid() }, dev)
 }
@@ -3107,35 +3256,19 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
                 let top = crate::bin::fd::Bin::at(bin.clone()).top.filter(|_| Some(&bin) != home.as_ref())?;
                 let rest = dir.0.strip_prefix(&top).ok()?;
                 let mut found = vec![];
-                let (mut parent, mut entered, mut folder) = (None, None, top.clone());
-                for part in std::iter::once(None).chain(rest.components().map(Some)) {
-                    if let Some(part) = part {
-                        folder.push(part);
-                    }
-                    let Ok(m) = fs::symlink_metadata(&folder) else { break };
-                    if !m.is_dir() {
-                        break;
-                    }
-                    // Off Linux the put's walk (and the fix's) reads each folder: one this user
-                    // may not read refuses it whatever is closed, so nothing is offered.
-                    #[cfg(not(target_os = "linux"))]
-                    if !std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str()))
-                        // SAFETY: a valid C string.
-                        .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::R_OK) } == 0)
-                    {
-                        return None;
-                    }
-                    let mut mode = m.mode();
-                    if let Some(closable) = closable(m.uid(), m.gid(), mode, uid, parent, entered, || acl(&folder)) {
+                // A folder that cannot be reached (off Linux one this user may not read) refuses
+                // the put whatever is closed, so nothing is offered.
+                let mut way = Way::top(&top).ok()?;
+                let mut parts = rest.components();
+                loop {
+                    if let Some(closable) = closable(way.meta.uid(), way.meta.gid(), way.mode, uid, way.parent, way.entered, || acl_fd(way.fd())) {
                         if closable {
-                            mode &= !0o022;
+                            way.mode &= !0o022;
                         }
-                        found.push(OpenFolder { folder: folder.clone(), owner: m.uid(), gid: m.gid(), closable, top: top.clone(), dev: m.dev(), ino: m.ino() });
+                        found.push(OpenFolder { folder: way.folder.clone(), owner: way.meta.uid(), gid: way.meta.gid(), closable, top: top.clone(), dev: way.meta.dev(), ino: way.meta.ino() });
                     }
-                    if m.uid() != 0 && m.uid() != uid {
-                        entered = Some(m.uid());
-                    }
-                    parent = Some(mode);
+                    let Some(part) = parts.next() else { break };
+                    way = way.into_folder(part.as_os_str()).ok()?;
                 }
                 Some(found)
             })()
@@ -3241,50 +3374,26 @@ fn close_all(open: &[OpenFolder]) -> io::Result<()> {
 /// held, and its mode before.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn close_held(o: &OpenFolder) -> io::Result<(fs::File, fs::Permissions)> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let refused = || io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.put_open_folder", "folder" => o.folder.display()));
     let rest = o.folder.strip_prefix(&o.top).map_err(|_| refused())?;
-    let c = |s: &std::ffi::OsStr| std::ffi::CString::new(s.as_bytes()).map_err(|_| refused());
-    // On Linux every folder is held with `O_PATH`, as the put's walk holds them, so one of the
-    // user's own that they may not read (`0333`) is closed too; elsewhere each is read.
-    #[cfg(target_os = "linux")]
-    let search = libc::O_PATH;
-    #[cfg(not(target_os = "linux"))]
-    let search = libc::O_RDONLY;
-    let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    let parts: Vec<_> = rest.components().map(|p| p.as_os_str().to_owned()).collect();
-    let open_at = |at: libc::c_int, name: &std::ffi::CStr| -> io::Result<fs::File> {
-        // SAFETY: a held folder (or the working folder) and a valid C string.
-        let fd = unsafe { libc::openat(at, name.as_ptr(), flags | search) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: a descriptor just opened, owned here alone.
-        Ok(fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
-    };
     // The folder that failed, named.
     let named = |at: &Path, e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", at.display()));
-    let mut at = o.top.clone();
-    let mut held = open_at(libc::AT_FDCWD, &c(o.top.as_os_str())?).map_err(|e| named(&at, e))?;
-    let dev = held.metadata()?.dev();
-    for part in &parts {
-        at.push(part);
-        let next = open_at(held.as_raw_fd(), &c(part)?).map_err(|e| named(&at, e))?;
-        if next.metadata()?.dev() != dev {
-            return Err(refused());
-        }
-        held = next;
+    let not_there = |n: NoWay| match n.why {
+        Why::OtherDisk => refused(),
+        _ => named(&n.folder, n.error),
+    };
+    let mut way = Way::top(&o.top).map_err(not_there)?;
+    for part in rest.components() {
+        way = way.into_folder(part.as_os_str()).map_err(not_there)?;
     }
-    let m = held.metadata()?;
     // SAFETY: getuid cannot fail.
-    if !m.is_dir() || (m.dev(), m.ino()) != (o.dev, o.ino) || m.uid() != unsafe { libc::getuid() } {
+    if (way.meta.dev(), way.meta.ino()) != (o.dev, o.ino) || way.meta.uid() != unsafe { libc::getuid() } {
         return Err(refused());
     }
-    let mode = m.mode() & 0o7777;
-    set_held(&held, fs::Permissions::from_mode(mode & !0o022)).map_err(|e| named(&at, e))?;
-    Ok((held, fs::Permissions::from_mode(mode)))
+    let mode = way.meta.mode() & 0o7777;
+    set_held(&way.held, fs::Permissions::from_mode(mode & !0o022)).map_err(|e| named(&way.folder, e))?;
+    Ok((way.held, fs::Permissions::from_mode(mode)))
 }
 
 /// The mode of the folder `held` set, through its handle.
@@ -3322,11 +3431,20 @@ fn set_held(held: &fs::File, to: fs::Permissions) -> io::Result<()> {
 /// no absolute form.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 pub(crate) fn real_place(path: &Path) -> Option<PathBuf> {
-    let path = std::path::absolute(path).ok()?;
-    Some(match (path.parent().and_then(|d| fs::canonicalize(d).ok()), path.file_name()) {
+    Some(resolved_in(&std::path::absolute(path).ok()?, &mut std::collections::HashMap::new()))
+}
+
+/// `path` with its folder resolved (every link in it followed), its own name kept, so a link is
+/// itself; as it is when its folder cannot be resolved. Each folder resolved once in
+/// `folders`, for a caller that resolves many paths. The one way a bin's place is resolved: the
+/// put's (`real_place`) and undo's (`undo::comparable`).
+#[cfg_attr(not(any(windows, all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))), allow(dead_code))]
+pub(crate) fn resolved_in(path: &Path, folders: &mut std::collections::HashMap<PathBuf, Option<PathBuf>>) -> PathBuf {
+    let folder = path.parent().and_then(|d| folders.entry(d.to_path_buf()).or_insert_with(|| fs::canonicalize(d).ok()).clone());
+    match (folder, path.file_name()) {
         (Some(d), Some(n)) => d.join(n),
-        _ => path,
-    })
+        _ => path.to_path_buf(),
+    }
 }
 
 /// The top of the disk `path` (on device `dev`) is on, for its bin: the nearest mount point
@@ -3408,6 +3526,129 @@ pub(crate) fn passable(owner: u32, gid: u32, mode: u32, uid: u32, parent: Option
         return only_ours(owner, gid, mode, uid, acl);
     }
     uid == 0 && mode & 0o022 == 0 && parent.is_some_and(|p| p & 0o022 == 0) && entered.is_none_or(|u| u == owner) && !(acl_counts(mode) && acl())
+}
+
+/// A folder on the way from a disk's top to an item, held open: the one walk over them, which
+/// the restore's and the put's check (`bin::fd::place`, `way_back`), what F8 says of open
+/// folders (`open_on_way`) and its fix (`close_held`) all take. Each folder is opened in the one
+/// held before it, never through a link and never onto another disk, so another user who swaps
+/// one meanwhile leads the walk nowhere. What a folder's owner and mode allow is the caller's to
+/// ask (`passes`).
+#[cfg(unix)]
+pub(crate) struct Way {
+    pub(crate) held: fs::File,
+    /// Its path, for the texts.
+    pub(crate) folder: PathBuf,
+    /// As it was when opened.
+    pub(crate) meta: fs::Metadata,
+    /// Its mode, for `passes` and the folder after it: `open_on_way` lowers it to what the fix
+    /// will leave.
+    pub(crate) mode: u32,
+    /// The mode of the folder before it; `None` at the disk's top.
+    pub(crate) parent: Option<u32>,
+    /// The user whose folder the walk went into before it, neither this user nor root: root's
+    /// walk then passes only theirs or root's (`passable`).
+    pub(crate) entered: Option<u32>,
+}
+
+/// Why the walk could not go into `folder`.
+#[cfg(unix)]
+pub(crate) struct NoWay {
+    pub(crate) why: Why,
+    pub(crate) folder: PathBuf,
+    pub(crate) error: io::Error,
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Why {
+    /// A link at its name, or a name that is none of a folder in the one held (`..`, a NUL).
+    Link,
+    /// Something else there that is no folder.
+    File,
+    /// A folder of another disk than the top's.
+    OtherDisk,
+    /// Any other error (none there, no permission, too many files open).
+    Error,
+}
+
+#[cfg(unix)]
+impl Way {
+    /// The top of a disk.
+    pub(crate) fn top(top: &Path) -> Result<Way, NoWay> {
+        Way::open(libc::AT_FDCWD, top.as_os_str(), top.to_path_buf(), None)
+    }
+
+    /// The folder `part` in this one.
+    pub(crate) fn into_folder(&self, part: &std::ffi::OsStr) -> Result<Way, NoWay> {
+        Way::open(self.fd(), part, self.folder.join(part), Some(self))
+    }
+
+    pub(crate) fn fd(&self) -> libc::c_int {
+        std::os::fd::AsRawFd::as_raw_fd(&self.held)
+    }
+
+    /// Whether only `uid` and root can change it (`passable`).
+    pub(crate) fn passes(&self, uid: u32) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        passable(self.meta.uid(), self.meta.gid(), self.mode, uid, self.parent, self.entered, || acl_fd(self.fd()))
+    }
+
+    fn open(at: libc::c_int, name: &std::ffi::OsStr, folder: PathBuf, before: Option<&Way>) -> Result<Way, NoWay> {
+        use std::os::fd::FromRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::MetadataExt;
+        let no = |why, error| Err(NoWay { why, folder: folder.clone(), error });
+        let c = match std::ffi::CString::new(name.as_bytes()) {
+            Ok(c) => c,
+            Err(e) => return no(Why::Link, e.into()),
+        };
+        // One name in the folder held: `..` or `a/b` would lead out of it, or through a link.
+        if before.is_some() && (matches!(name.as_bytes(), b"" | b"." | b"..") || name.as_bytes().contains(&b'/')) {
+            return no(Why::Link, io::ErrorKind::InvalidInput.into());
+        }
+        // Searched, not read: a folder the user may pass but not list (`-wx`) is on the way as
+        // with a path. Elsewhere read, which such a folder refuses.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let search = libc::O_PATH;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let search = libc::O_RDONLY;
+        // SAFETY: a held folder (or the working folder) and a valid C string.
+        let fd = unsafe { libc::openat(at, c.as_ptr(), search | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+        if fd < 0 {
+            let e = io::Error::last_os_error();
+            // A link or no folder at the name: each system says so its own way.
+            #[cfg(target_os = "netbsd")]
+            let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK, libc::EFTYPE];
+            #[cfg(not(target_os = "netbsd"))]
+            let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK];
+            if !e.raw_os_error().is_some_and(|c| link.contains(&c)) {
+                return no(Why::Error, e);
+            }
+            // SAFETY: zeroed is a valid `stat`, filled by fstatat.
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: a held folder (or the working folder) and a valid C string.
+            let file = unsafe { libc::fstatat(at, c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0
+                && st.st_mode & libc::S_IFMT != libc::S_IFLNK;
+            return no(if file { Why::File } else { Why::Link }, e);
+        }
+        // SAFETY: a descriptor just opened, owned here alone.
+        let held = fs::File::from(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) });
+        let meta = match held.metadata() {
+            Ok(m) => m,
+            Err(e) => return no(Why::Error, e),
+        };
+        if !meta.is_dir() {
+            return no(Why::File, io::ErrorKind::NotADirectory.into());
+        }
+        if before.is_some_and(|b| b.meta.dev() != meta.dev()) {
+            return no(Why::OtherDisk, io::ErrorKind::CrossesDevices.into());
+        }
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let entered = before.and_then(|b| Some(b.meta.uid()).filter(|&o| o != 0 && o != uid).or(b.entered));
+        Ok(Way { held, folder, mode: meta.mode(), parent: before.map(|b| b.mode), entered, meta })
+    }
 }
 
 #[cfg(all(unix, test))]
@@ -3793,13 +4034,30 @@ thread_local! {
     pub(crate) static PROBED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// `name`, then `stem (2).ext`, `stem (3).ext`, ...
+/// `name`, then `stem (2).ext`, `stem (3).ext`, ... (`numbered`).
 pub(crate) fn name_candidates(name: &str) -> impl Iterator<Item = String> + '_ {
-    let (stem, ext) = match name.rfind('.') {
-        Some(i) if i > 0 => name.split_at(i),
-        _ => (name, ""),
+    std::iter::once(name.to_string()).chain(numbered(name.as_ref(), false).map(|n| n.to_string_lossy().into_owned()))
+}
+
+/// `stem (2).ext`, `stem (3).ext` … for `name`, split at its last dot (one that begins the name
+/// is part of the stem: `.bashrc (2)`); `whole`: the whole name as the stem, as Windows' shell
+/// numbers a folder. As bytes, so a name that is not UTF-8 keeps them. The one way every free
+/// name is made: a copy's, a restore's, a put's, and the names the shell is expected to give.
+pub(crate) fn numbered(name: &std::ffi::OsStr, whole: bool) -> impl Iterator<Item = std::ffi::OsString> + '_ {
+    let p = Path::new(name);
+    let (stem, ext) = match (p.file_stem(), p.extension()) {
+        (Some(s), e) if !whole => (s, e),
+        _ => (name, None),
     };
-    std::iter::once(name.to_string()).chain((2..).map(move |n| format!("{stem} ({n}){ext}")))
+    (2..).map(move |n| {
+        let mut s = stem.to_os_string();
+        s.push(format!(" ({n})"));
+        if let Some(e) = ext {
+            s.push(".");
+            s.push(e);
+        }
+        s
+    })
 }
 
 pub fn mkdir(path: &Path) -> io::Result<()> {
@@ -4135,7 +4393,7 @@ pub fn open_default(path: &Path) -> io::Result<()> {
     }
     #[cfg(not(windows))]
     {
-        let opener = crate::termux::opener().unwrap_or_else(|| {
+        let opener = crate::termux::url_opener(path).or_else(crate::termux::opener).unwrap_or_else(|| {
             (if cfg!(target_os = "macos") {
                 "open"
             } else {
@@ -5928,6 +6186,40 @@ mod tests {
         assert_ne!(r("com.apple.quarantine"), r("com.apple.FinderInfo"));
     }
 
+    /// A put never goes into the bin of a far disk a listing finds silent, which that listing
+    /// leaves out: the home bin instead. Answering, it goes into the disk's own bin (#1949).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn a_put_keeps_out_of_a_silent_disks_bin() {
+        use crate::machine::TABLE;
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("put-silent");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let item = top.join("a.txt");
+        std::fs::write(&item, "a").unwrap();
+        TABLE.set(Some(vec![top.clone()]));
+        super::OFF_HOME.set(true);
+        let answering = crate::bin::fd::Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, std::sync::Arc::new(|_: &Path| (vec![], None)));
+        let into = super::put_bin_by(&item, &answering);
+        // A look that never answers, past its deadline at once.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = std::sync::Mutex::new(wait);
+        let silent = crate::bin::fd::Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, std::sync::Arc::new(move |_: &Path| {
+            let _ = wait.lock().unwrap().recv();
+            (vec![], None)
+        }));
+        let _ = silent.answers(&[(top.clone(), String::new())]);
+        let kept_out = super::put_bin_by(&item, &silent);
+        drop(go);
+        TABLE.set(None);
+        super::OFF_HOME.set(false);
+        assert_eq!(into, Some(top.join(format!(".Trash-{uid}"))));
+        assert_eq!(kept_out, None);
+    }
+
     /// F8 refused for a folder on the way that others may write (#1264): a folder of the user's
     /// own is offered the fix, which closes it (`go-w`) and lets the put through to the disk's
     /// bin; another owner's, or one an ACL still opens, is not, and says why. Never the home bin.
@@ -5997,6 +6289,39 @@ mod tests {
             crate::t!("bin.open_way_owner", "folder" => open.display(), "owner" => owner)
         };
         assert_eq!((why, fix), (said, None));
+    }
+
+    /// The one walk from a disk's top: each folder held with its owner and mode and the mode of
+    /// the one before it, and what is no folder on the way told apart: a link, a file, nothing.
+    #[cfg(unix)]
+    #[test]
+    fn the_walk_holds_each_folder_and_says_why_it_stops() {
+        use super::{Way, Why};
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("way");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        for (name, mode) in [("a", 0o750), ("a/b", 0o777)] {
+            std::fs::create_dir(top.join(name)).unwrap();
+            std::fs::set_permissions(top.join(name), std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        std::os::unix::fs::symlink("b", top.join("a/link")).unwrap();
+        std::fs::write(top.join("a/file"), "x").unwrap();
+        let ok = |w: Result<Way, super::NoWay>| w.unwrap_or_else(|n| panic!("{:?} {}", n.why, n.error));
+        let at_top = ok(Way::top(&top));
+        assert_eq!((at_top.parent, at_top.entered), (None, None));
+        let a = ok(at_top.into_folder("a".as_ref()));
+        let mut b = ok(a.into_folder("b".as_ref()));
+        assert_eq!((b.folder.clone(), b.meta.ino()), (top.join("a/b"), std::fs::metadata(top.join("a/b")).unwrap().ino()));
+        assert_eq!(b.parent.map(|m| m & 0o777), Some(0o750));
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        assert!(a.passes(uid) && !b.passes(uid));
+        b.mode &= !0o022;
+        assert!(b.passes(uid));
+        for (name, why) in [("link", Why::Link), ("file", Why::File), ("none", Why::Error), ("..", Why::Link), ("../a", Why::Link), ("b\0", Why::Link)] {
+            let no = a.into_folder(name.as_ref()).err().unwrap();
+            assert_eq!((no.why, no.folder), (why, top.join("a").join(name)));
+        }
     }
 
     /// When a later folder cannot be closed (swapped since it was looked at), the ones closed
@@ -6148,6 +6473,23 @@ mod tests {
     }
 
     use super::*;
+
+    /// Every free name is made one way, the names the old copies of it gave.
+    #[test]
+    fn numbered_names_split_at_the_last_dot() {
+        let n = |name: &str, whole| numbered(name.as_ref(), whole).next().unwrap().to_string_lossy().into_owned();
+        for (name, want) in [("a.txt", "a (2).txt"), ("a.tar.gz", "a.tar (2).gz"), (".bashrc", ".bashrc (2)"), ("a.", "a (2)."), ("a.b.", "a.b (2)."), ("..foo", ". (2).foo"), ("noext", "noext (2)")] {
+            assert_eq!(n(name, false), want, "{name}");
+        }
+        assert_eq!(n("photos.2024", true), "photos.2024 (2)", "a folder's whole name");
+        assert_eq!(name_candidates("a.txt").take(3).collect::<Vec<_>>(), ["a.txt", "a (2).txt", "a (3).txt"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::{OsStrExt, OsStringExt};
+            let odd = std::ffi::OsStr::from_bytes(b"caf\xe9.txt");
+            assert_eq!(numbered(odd, false).next().unwrap().into_vec(), b"caf\xe9 (2).txt");
+        }
+    }
 
     /// A link to nothing (or to itself) is never a program: Enter would try to run it.
     #[cfg(unix)]

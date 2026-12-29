@@ -92,9 +92,9 @@ without the AppImage's own libraries in their environment.
 
 | | Terminal app | Desktop app |
 |---|---|---|
-| While it runs | The panels step aside. The terminal shows `/home/demo/projects/rocket> git log` and then the command's own output; the program has the real terminal and can read keys | The status line says *Running git log…*. The app stays usable |
+| While it runs | The panels step aside. The terminal shows `/home/demo/projects/rocket> git log` and then the command's own output; the program has the real terminal and can read keys. **Ctrl+C** stops it | The status line says *Running git log… · Esc stops*, with a **Stop** button beside it. The app stays usable; **Esc** or **Stop** ends the command |
 | Afterwards | The panels come back at once | The [preview pane](../previews/README.md) opens and shows the output, headed with the command in bold and *Command output* under it |
-| Output shown | As the program writes it | Standard output, then standard error, then `[exit status: 1]` on a line of its own when it failed. A command that printed nothing shows *(no output)* |
+| Output shown | As the program writes it | Standard output, then standard error, then `[exit status: 1]` on a line of its own when it failed. A command that printed nothing shows *(no output)*. The first 4 MB are kept: a command that prints more (`yes`, `cat` of a big file) is ended there, and the output ends with *[cut at 4.0 MB: the command printed more and was ended]*; one you stopped ends with *[Stopped]* |
 | Look again | **Ctrl+O** (*Panels on/off*) hides the panels and shows the terminal with the last output, with *Panels hidden · any key brings them back* under it (*No command has run yet · any key brings the panels back* before the first); any key brings the panels back | The `×` in the output's header (*Close the command output and show the preview again*) goes back to the file preview; **Esc**, **F3** or **Space** close the pane |
 | `cd` to a folder that is not there | Status line: *cd: no such folder: foo* | Status line: the error in plain words, for example `/home/demo/foo: Not found`, and the panel stays |
 
@@ -110,7 +110,7 @@ cannot be set: it is `$SHELL` in the terminal app, `sh` in the desktop app and `
 It works as in Norton Commander: the command gets the real terminal, so `vim`, `less`, `ssh`,
 `htop` and prompts that ask for a password all work, and **Ctrl+O** shows what the last command
 printed. The desktop app has no terminal to give: its commands get no input (standard input is
-empty) and their output is collected and shown when they end. Everything else, `cd`, the quoting
+empty) and their output, up to 4 MB, is collected and shown when they end or are stopped. Everything else, `cd`, the quoting
 and **Ctrl+Enter**, is the same in both apps.
 
 ## Questions
@@ -134,15 +134,17 @@ back and takes that line away. Before any command has run the line says *No comm
 
 #### How do I stop a command that runs too long in the desktop app?
 
-There is no stop button. The command runs until it ends; the app stays usable meanwhile, and
-the status line keeps saying *Running …*. Stop the program from a terminal (`kill`, or `pkill`
-with its name) if you have to. In the terminal app, **Ctrl+C** stops the command and brings the
-panels back (on Windows it ends the terminal app too, for now).
+Press **Esc**, or **Stop** beside *Running … · Esc stops* in the status bar. The command's own
+process is ended, and the preview pane shows what it printed so far, ending with *[Stopped]*.
+A program it started that keeps running ends too when it next writes. A command that never ends
+by itself (`tail -f`, `journalctl -f`) runs until you stop it; one that prints without end
+(`yes`) is ended by itself after 4 MB. In the terminal app, **Ctrl+C** stops the command and
+brings the panels back (on Windows it ends the terminal app too, for now).
 
 #### Why does `cd -` not work?
 
 `cd` takes a folder, and `-` (the previous folder) is not supported: it looks for a folder
-named `-`. Use **Alt+Left** (*Back*) in the desktop app ([Tabs, back and forward](../panels/tabs-and-panes.md)).
+named `-`. Use **Alt+Left** (*Back*), in both apps ([Tabs, back and forward](../panels/tabs-and-panes.md)).
 
 #### Does my fish (or zsh) syntax work here?
 

@@ -15,8 +15,19 @@ pub use rules_backgammon::{Concession, Cube, Destination, Position, Side, WinRea
 use std::io::{self, Read};
 use std::path::Path;
 
-/// The most bytes of a match file read: a long match is a few hundred KB.
-pub const MAX_BYTES: u64 = 16 << 20;
+/// The most bytes of a match file the preview reads: a long match is a few MB, so a file of any
+/// real match is read to its end, while a crafted or endless one stops here, its games until
+/// then listed and the cut said (`MatchFile::capped`).
+pub const MAX_BYTES: u64 = 64 << 20;
+
+/// The most actions the preview keeps of a match, all its games together (about 100 bytes
+/// each): an SGF file can set up a new position at every node, so its games reach
+/// `MAX_ACTIONS` in few bytes.
+const MAX_KEPT_ACTIONS: usize = 1_000_000;
+
+/// The most bytes of a match file read for search (`search_text`, `game_of_hit`), which keep
+/// the first few MB of its lines (`extract::MAX_TEXT`).
+const SEARCH_BYTES: u64 = 16 << 20;
 
 /// How many bytes `sniff` looks at.
 const HEAD: u64 = 8 << 10;
@@ -73,36 +84,56 @@ fn head(path: &Path) -> io::Result<Vec<u8>> {
     Ok(b)
 }
 
-/// A match file read: the match, the bytes read, and whether the file is longer than
-/// `MAX_BYTES` (only the games in its first part are listed).
+/// A match file read: the match, its first `MAX_GAMES` games, the bytes read, and whether the
+/// file has more games than that or more than `MAX_BYTES` (only the games before are listed).
 pub struct MatchFile {
     pub matched: Match,
     pub bytes: u64,
     pub capped: bool,
 }
 
-/// Reads and plays out the match file at `path`: from the disk up to `MAX_BYTES`, from inside an
-/// archive unpacked into memory (`games::whole`). Text that is not UTF-8 is read as Windows-1252,
-/// as older programs wrote it.
+/// Reads and plays out the match file at `path`, on the disk or inside an archive, as it
+/// streams by (`stream`), up to its first `MAX_GAMES` games, `MAX_KEPT_ACTIONS` actions or
+/// `MAX_BYTES` bytes.
 pub fn read(path: &Path) -> io::Result<MatchFile> {
-    let (bytes, capped) = if crate::chess::games::in_archive(path) {
-        let b = crate::chess::games::whole(path)?;
-        let capped = b.len() as u64 > MAX_BYTES;
-        (b[..b.len().min(MAX_BYTES as usize)].to_vec(), capped)
-    } else {
-        let mut b = vec![];
-        std::fs::File::open(path)?.take(MAX_BYTES + 1).read_to_end(&mut b)?;
-        let capped = b.len() as u64 > MAX_BYTES;
-        b.truncate(MAX_BYTES as usize);
-        (b, capped)
-    };
-    let text = match std::str::from_utf8(&bytes) {
-        Ok(t) => std::borrow::Cow::Borrowed(t),
-        // Cut inside a character at `MAX_BYTES`: the whole characters before it.
-        Err(e) if capped && e.error_len().is_none() => std::borrow::Cow::Borrowed(std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or_default()),
-        Err(_) => encoding_rs::WINDOWS_1252.decode_without_bom_handling(&bytes).0,
-    };
-    Ok(MatchFile { matched: parse(&text), bytes: bytes.len() as u64, capped })
+    read_within(path, MAX_BYTES)
+}
+
+/// `read`, up to `budget` bytes of the file.
+fn read_within(path: &Path, budget: u64) -> io::Result<MatchFile> {
+    let (mut games, mut more, mut actions) = (vec![], false, 0);
+    let (mut matched, bytes, cut) = stream(path, budget, |_, g| {
+        actions += g.actions.len();
+        if games.len() >= MAX_GAMES || actions > MAX_KEPT_ACTIONS {
+            more = true;
+            return false;
+        }
+        games.push(g);
+        true
+    })?;
+    matched.games = games;
+    Ok(MatchFile { matched, bytes, capped: more || cut })
+}
+
+/// Reads the match file at `path` as it streams by, on the disk or inside an archive as it is
+/// unpacked (bragd-gamefiles' `backgammon::read`, which holds one game and a line of at most
+/// `MAX_LINE` bytes at a time): each game is handed to `each` with the match's header, until
+/// `each` says to stop or `budget` bytes are read. Gives the header, the bytes read, and whether
+/// the file went on past `budget`. A `.mat` line that is not UTF-8 is read as Windows-1252, as
+/// older programs wrote it; an SGF file by its `CA` character set.
+fn stream(path: &Path, budget: u64, each: impl FnMut(&Match, Game) -> bool) -> io::Result<(Match, u64, bool)> {
+    if crate::chess::games::in_archive(path) && !crate::archive::streamable(path) {
+        // A locked file, or one in a disk image, is not unpacked as a stream: its first `budget`
+        // bytes are (`archive::head`, which says `LOCKED` until the password is given).
+        let (b, more) = crate::archive::head(path, budget)?;
+        return Ok((bragd_gamefiles::backgammon::read(b.as_slice(), each)?, b.len() as u64, more));
+    }
+    let read = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    // One byte past the budget: a file of exactly `budget` bytes is not taken for a cut one.
+    let mut r = io::BufReader::new(crate::chess::games::reader(path, read.clone(), budget + 1)?.take(budget + 1));
+    let m = bragd_gamefiles::backgammon::read(&mut r, each)?;
+    let cut = r.get_ref().limit() == 0;
+    Ok((m, read.load(std::sync::atomic::Ordering::Relaxed).min(budget), cut))
 }
 
 /// A side's name in the app's language: White, Black.
@@ -176,35 +207,39 @@ pub fn line(m: &Match, g: &Game) -> String {
     parts.join(" · ")
 }
 
-/// The search store's text of a match file: a line per game (`line`), up to `max` bytes; none
-/// for a file that is no match (a MATLAB `.mat`, a Go `.sgf`).
+/// The search store's text of a match file: a line per game (`line`) of the games the preview
+/// lists (the first `MAX_GAMES`, within the file's first `SEARCH_BYTES`), up to `max` bytes; none for a file that is no match (a MATLAB
+/// `.mat`, a Go `.sgf`).
 pub fn search_text(path: &Path, max: usize) -> Option<String> {
     if !sniff(path) {
         return None;
     }
-    let r = read(path).ok()?;
-    let mut out = String::new();
-    for g in &r.matched.games {
-        let l = line(&r.matched, g);
-        if out.len() + l.len() + 1 > max {
-            break;
+    let (mut out, mut n) = (String::new(), 0);
+    stream(path, SEARCH_BYTES, |m, g| {
+        let l = line(m, &g);
+        n += 1;
+        if n > MAX_GAMES || out.len() + l.len() + 1 > max {
+            return false;
         }
         out.push_str(&l);
         out.push('\n');
-    }
+        true
+    })
+    .ok()?;
     (!out.trim().is_empty()).then_some(out)
 }
 
-/// The game a Find hit in a match file is about, by its snippet: its index, from 0
+/// The game a Find hit in a match file is about, by its snippet: its index, from 0, among the
+/// first `MAX_GAMES` within the file's first `SEARCH_BYTES`, as `search_text` reads them
 /// (`chess::games::Hit`).
 pub fn game_of_hit(path: &Path, snippet: &str) -> Option<u32> {
     let mut hit = crate::chess::games::Hit::new(snippet)?;
-    let r = read(path).ok()?;
-    for g in &r.matched.games {
-        if !hit.feed(&line(&r.matched, g)) {
-            break;
-        }
-    }
+    let mut n = 0;
+    stream(path, SEARCH_BYTES, |m, g| {
+        n += 1;
+        n <= MAX_GAMES && hit.feed(&line(m, &g))
+    })
+    .ok()?;
     hit.found()
 }
 
@@ -254,6 +289,73 @@ pub(crate) mod tests {
         assert_eq!(action_text(g, &g.actions[3], g.actions[2].cube), "Bram: Doubles to 2");
         assert_eq!(outcome_text(g), "Winner: Anna · points: 2 (double declined)");
         assert_eq!(length_text(&m), "3-point match");
+    }
+
+    /// A match longer than 16 MB is read to its end, a game at a time: the game after a long one
+    /// is listed (bragd #775). A file of more than `MAX_GAMES` games lists that many and
+    /// says it is cut.
+    #[test]
+    fn a_long_match_is_read_to_its_end() {
+        let d = Dir(std::env::temp_dir().join(format!("coxswain-backgammon-long-{}", std::process::id())));
+        std::fs::create_dir_all(&d.0).unwrap();
+        let turn = "  1) 31: 8/5 6/5                    42: 8/4 6/4\n";
+        let game = |n: usize, a: &str, b: &str, turns: usize| format!(" Game {n}\n {a} : 0                       {b} : 0\n{}      Wins 1 point\n\n", turn.repeat(turns));
+        let long = d.0.join("long.mat");
+        std::fs::write(&long, format!(" 0 point match\n\n{}{}", game(1, "Anna", "Bram", 400_000), game(2, "Carl", "Dora", 1))).unwrap();
+        assert!(std::fs::metadata(&long).unwrap().len() > 16 << 20);
+        let r = read(&long).unwrap();
+        assert_eq!((r.matched.games.len(), r.capped, r.matched.games[1].players.clone()), (2, false, ["Carl".to_string(), "Dora".to_string()]));
+        // Find reads the first `SEARCH_BYTES` only: the game past them is not in its text.
+        let text = search_text(&long, 1 << 20).unwrap();
+        assert!(text.contains("Anna – Bram") && !text.contains("Carl"), "{text}");
+        let many = d.0.join("many.mat");
+        std::fs::write(&many, (1..=MAX_GAMES + 1).map(|n| game(n, "A", "B", 1)).collect::<String>()).unwrap();
+        let r = read(&many).unwrap();
+        assert_eq!((r.matched.games.len(), r.capped), (MAX_GAMES, true));
+        assert_eq!(search_text(&many, 1 << 30).unwrap().lines().count(), MAX_GAMES);
+    }
+
+    /// A file longer than the budget is read only that far: the games before the cut are listed,
+    /// the cut is said, and no more of the file is read. A file of exactly the budget is whole.
+    #[test]
+    fn a_match_past_the_budget_is_cut() {
+        let d = Dir(std::env::temp_dir().join(format!("coxswain-backgammon-cut-{}", std::process::id())));
+        std::fs::create_dir_all(&d.0).unwrap();
+        // Fewer games than `MAX_GAMES`, about 1 KB each: only the byte budget can cut it.
+        let turns = "  1) 31: 8/5 6/5                    42: 8/4 6/4\n".repeat(20);
+        let game = |n: usize| format!(" Game {n}\n A : 0                       B : 0\n{turns}      Wins 1 point\n\n");
+        let text: String = (1..=5_000).map(game).collect();
+        let p = d.0.join("endless.mat");
+        std::fs::write(&p, &text).unwrap();
+        let budget = 1 << 20;
+        assert!(text.len() as u64 > 3 * budget);
+        let r = read_within(&p, budget).unwrap();
+        let listed = r.matched.games.len();
+        assert!(r.capped && listed > 500 && listed < 2_000, "{} {listed}", r.capped);
+        let short: String = (1..=100).map(game).collect();
+        std::fs::write(&p, &short).unwrap();
+        let whole = read_within(&p, short.len() as u64).unwrap();
+        assert_eq!((whole.capped, whole.matched.games.len(), whole.bytes), (false, 100, short.len() as u64));
+    }
+
+    /// A match in a locked zip says it is locked until the password is given, then opens and is
+    /// found: such a file is read as a copy, not streamed.
+    #[test]
+    fn a_match_in_a_locked_zip_opens_with_its_password() {
+        let d = Dir(std::env::temp_dir().join(format!("coxswain-backgammon-locked-{}", std::process::id())));
+        std::fs::create_dir_all(&d.0).unwrap();
+        let zp = d.0.join("locked.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+        w.start_file("club.mat", zip::write::SimpleFileOptions::default().with_aes_encryption(zip::AesMode::Aes256, "pw")).unwrap();
+        io::Write::write_all(&mut w, MAT.as_bytes()).unwrap();
+        w.finish().unwrap();
+        let inner = zp.join("club.mat");
+        let e = read(&inner).err().expect("locked");
+        assert!(e.to_string().contains(crate::archive::LOCKED), "{e}");
+        crate::archive::remember(&zp, "pw");
+        let r = read(&inner).unwrap();
+        assert_eq!((r.matched.games.len(), r.capped), (2, false));
+        assert!(search_text(&inner, 1 << 20).unwrap().contains("Anna – Bram"));
     }
 
     /// A match whose move line holds a long run of tabs: reading it is linear in the line's

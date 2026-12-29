@@ -200,6 +200,10 @@ first. The weights were chosen with the [search-quality questions](../reference/
 meaning weighs twice as much as words because, on those questions, it ranks the right file first
 more often.
 
+Each list is read deeper than the rows shown, so the fusion has room: four times as deep, but at
+most 2,000 hits more. With the terminal app's 10,000 rows (`max_results`) that is 12,000 hits
+per list, not 40,000; the desktop app's 500 rows read 2,000.
+
 ## On a Mac's GPU
 
 On a Mac the built-in model tries Apple's GPU first, through Metal, and makes the vectors there

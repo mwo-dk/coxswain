@@ -41,10 +41,10 @@ pub struct Shown {
 
 /// Why the side `to` (0 left, 1 right) cannot be made like the other, if it cannot.
 #[tauri::command]
-pub fn sync_check(to: usize) -> Res<()> {
+pub async fn sync_check(to: usize) -> Res<()> {
     let f = crate::compare::folders()?;
     let to = to.min(1);
-    sync::check(&f.roots[1 - to], &f.roots[to])
+    crate::blocking(move || sync::check(&f.roots[1 - to], &f.roots[to])).await
 }
 
 /// Plan making side `to` like the other; with `delete`, what is only on `to` goes too.

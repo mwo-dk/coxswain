@@ -5,6 +5,7 @@
 //! that follows the query's shape, and *In files* fuses the word rank with the meaning rank.
 //! Both apps draw the rows `rows` makes, so they show the same list.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -122,6 +123,8 @@ pub struct Group {
 pub enum Off {
     /// The helper, which holds the files' text, is not running.
     NoHelper,
+    /// The helper is busy (a model loading, a big search) and did not answer in time.
+    Busy,
     /// Search inside files is off.
     TextOff,
     /// The scope is outside every folder whose text is read.
@@ -143,6 +146,7 @@ impl Off {
     pub fn text(&self) -> String {
         match self {
             Off::NoHelper => t!("find.off_no_helper"),
+            Off::Busy => t!("find.off_busy"),
             Off::TextOff => t!("find.off_text"),
             Off::NotRead(dir) => t!("find.off_not_read", "folder" => dir.display().to_string()),
             Off::MeaningOff => t!("find.off_meaning"),
@@ -157,6 +161,7 @@ impl Off {
     pub fn step(&self) -> String {
         t!(match self {
             Off::NoHelper => "find.step_start",
+            Off::Busy => "common.try_again",
             Off::NotRead(_) => "find.step_read_too",
             Off::TextOff => "find.step_turn_on",
             Off::MeaningError(_) => "find.step_fix",
@@ -281,26 +286,50 @@ pub const WEIGHTS: Weights = Weights {
     meaning: 2.0,
 };
 
-/// A hit's fused score: its weighted reciprocal rank in each list it is in.
-fn score(words: Words, meaning: &[Hit], w: Weights, h: &Hit) -> f32 {
-    let rank = |list: &[Hit]| list.iter().position(|x| x.path == h.path);
-    let by_words = rank(words.hits).map_or(
-        0.0,
-        |r| if r < words.every { w.words } else { w.some } / (w.k + r as f32 + 1.0),
-    );
-    by_words + rank(meaning).map_or(0.0, |r| w.meaning / (w.k + r as f32 + 1.0))
+/// Each path's rank in a list (its first place, from 0): looked up once per hit, so fusing
+/// lists of 40,000 hits is linear, not 40,000 scans of 40,000.
+fn ranks(list: &[Hit]) -> HashMap<&Path, usize> {
+    let mut r = HashMap::with_capacity(list.len());
+    for (i, h) in list.iter().enumerate() {
+        r.entry(h.path.as_path()).or_insert(i);
+    }
+    r
 }
 
-/// `hits` best first by fused score; equal scores keep their order.
-fn by_score(
-    words: Words,
-    meaning: &[Hit],
-    w: Weights,
-    hits: impl Iterator<Item = Hit>,
-) -> Vec<Hit> {
-    let mut v: Vec<(f32, Hit)> = hits.map(|h| (score(words, meaning, w, &h), h)).collect();
-    v.sort_by(|a, b| b.0.total_cmp(&a.0));
-    v.into_iter().map(|(_, h)| h).collect()
+/// The word hits' and the meaning hits' ranks (`ranks`), with how the words' are weighed.
+struct Ranked<'a> {
+    words: HashMap<&'a Path, usize>,
+    every: usize,
+    meaning: HashMap<&'a Path, usize>,
+}
+
+impl<'a> Ranked<'a> {
+    fn of(words: Words<'a>, meaning: &'a [Hit]) -> Ranked<'a> {
+        Ranked {
+            words: ranks(words.hits),
+            every: words.every,
+            meaning: ranks(meaning),
+        }
+    }
+
+    /// A hit's fused score: its weighted reciprocal rank in each list it is in.
+    fn score(&self, w: Weights, h: &Hit) -> f32 {
+        let by_words = self.words.get(h.path.as_path()).map_or(0.0, |&r| {
+            (if r < self.every { w.words } else { w.some }) / (w.k + r as f32 + 1.0)
+        });
+        by_words
+            + self
+                .meaning
+                .get(h.path.as_path())
+                .map_or(0.0, |&r| w.meaning / (w.k + r as f32 + 1.0))
+    }
+
+    /// `hits` best first by fused score; equal scores keep their order.
+    fn by_score(&self, w: Weights, hits: impl Iterator<Item = Hit>) -> Vec<Hit> {
+        let mut v: Vec<(f32, Hit)> = hits.map(|h| (self.score(w, &h), h)).collect();
+        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+        v.into_iter().map(|(_, h)| h).collect()
+    }
 }
 
 /// The word hits and the meaning hits, fused by rank: *In files* (every file with the words,
@@ -308,8 +337,9 @@ fn by_score(
 /// it too, or meaning is off), *About this* (files found by meaning alone), and *History*
 /// (commits, from either). A file keeps its word snippet; ties keep the word order.
 pub fn fuse(words: Words, meaning: &[Hit], w: Weights) -> (Vec<Hit>, Vec<Hit>, Vec<Hit>) {
+    let ranked = Ranked::of(words, meaning);
     let commit = |h: &Hit| crate::history::is_history(&h.path);
-    let close = |h: &Hit| meaning.iter().any(|m| m.path == h.path);
+    let close = |h: &Hit| ranked.meaning.contains_key(h.path.as_path());
     // A file with only some of the words stays when meaning agrees, or when there is no meaning.
     let kept = |(i, h): &(usize, &Hit)| *i < words.every || meaning.is_empty() || close(h);
     let words_kept: Vec<Hit> = words
@@ -322,23 +352,11 @@ pub fn fuse(words: Words, meaning: &[Hit], w: Weights) -> (Vec<Hit>, Vec<Hit>, V
     let only_meaning = || {
         meaning
             .iter()
-            .filter(|h| !words.hits.iter().any(|x| x.path == h.path))
+            .filter(|h| !ranked.words.contains_key(h.path.as_path()))
     };
-    let in_files = by_score(
-        words,
-        meaning,
-        w,
-        words_kept.iter().filter(|h| !commit(h)).cloned(),
-    );
-    let about = by_score(
-        words,
-        meaning,
-        w,
-        only_meaning().filter(|h| !commit(h)).cloned(),
-    );
-    let history = by_score(
-        words,
-        meaning,
+    let in_files = ranked.by_score(w, words_kept.iter().filter(|h| !commit(h)).cloned());
+    let about = ranked.by_score(w, only_meaning().filter(|h| !commit(h)).cloned());
+    let history = ranked.by_score(
         w,
         words_kept
             .iter()
@@ -352,9 +370,8 @@ pub fn fuse(words: Words, meaning: &[Hit], w: Weights) -> (Vec<Hit>, Vec<Hit>, V
 /// Every file of both lists once, best first by fused score: what the search-quality eval
 /// measures against words alone and meaning alone.
 pub fn fused(words: Words, meaning: &[Hit], w: Weights) -> Vec<Hit> {
-    by_score(
-        words,
-        meaning,
+    let ranked = Ranked::of(words, meaning);
+    ranked.by_score(
         w,
         words
             .hits
@@ -362,16 +379,22 @@ pub fn fused(words: Words, meaning: &[Hit], w: Weights) -> Vec<Hit> {
             .chain(
                 meaning
                     .iter()
-                    .filter(|h| !words.hits.iter().any(|x| x.path == h.path)),
+                    .filter(|h| !ranked.words.contains_key(h.path.as_path())),
             )
             .cloned(),
     )
 }
 
+/// The most hits each list is asked for beyond those shown, for the fusion's room: the
+/// terminal app shows up to 10,000 rows and draws one screen of them, so four times that
+/// (40,000 snippets under the store's lock) bought nothing.
+const DEEP_MOST: usize = 2_000;
+
 /// What Find looks for: names from `names`, words and meaning from `store` (or why there is
 /// none), below `scope` when given, `rows` hits per group at most. `text_roots`: the folders
 /// whose text is read; `cover`: the names index's roots and exclusions (`Service::cover`). `away`:
-/// with the hits on disks that are not plugged in.
+/// with the hits on disks that are not plugged in. `gone`: whoever asked no longer waits, so
+/// what is left is not looked for (asked between the steps that take long).
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     names: impl FnOnce(&str, usize) -> Results,
@@ -383,6 +406,7 @@ pub fn run(
     kind: Kind,
     rows: usize,
     away: bool,
+    gone: &dyn Fn() -> bool,
 ) -> Found {
     let (prefix, q) = parse(query);
     let kind = prefix.unwrap_or(kind);
@@ -407,7 +431,8 @@ pub fn run(
             crate::local_models::find(q, scope, rows)
         };
         let new = models.len();
-        let rest: Vec<Hit> = r.hits.into_iter().filter(|h| !models.iter().any(|m| m.path == h.path)).collect();
+        let model_paths: HashSet<PathBuf> = models.iter().map(|m| m.path.clone()).collect();
+        let rest: Vec<Hit> = r.hits.into_iter().filter(|h| !model_paths.contains(&h.path)).collect();
         let mut hits = models;
         hits.extend(rest);
         // The files of disks that are not plugged in, by the names the store kept, after those
@@ -416,8 +441,9 @@ pub fn run(
             Ok(s) if away => s.away_names(q, scope, rows, cover),
             _ => (vec![], 0),
         };
-        let gone = gone - kept.iter().filter(|a| hits.iter().any(|h| h.path == a.path)).count();
-        hits.extend(kept.into_iter().filter(|a| !hits.iter().any(|h| h.path == a.path)).collect::<Vec<_>>());
+        let mut seen: HashSet<PathBuf> = hits.iter().map(|h| h.path.clone()).collect();
+        let gone = gone - kept.iter().filter(|a| seen.contains(&a.path)).count();
+        hits.extend(kept.into_iter().filter(|a| seen.insert(a.path.clone())));
         hits.truncate(rows.max(new));
         found.names = Group {
             hits,
@@ -445,13 +471,20 @@ pub fn run(
         found.off.push(Off::NotRead(dir.to_path_buf()));
         return found;
     }
-    // Each list deeper than shown, so the fusion has room.
-    let deep = rows.saturating_mul(4);
+    if gone() {
+        return found;
+    }
+    // Each list deeper than shown, so the fusion has room: four times as deep, by at most
+    // `DEEP_MOST` more.
+    let deep = rows.saturating_mul(4).min(rows.saturating_add(DEEP_MOST));
     let (words, every) = if kind == Kind::About {
         Default::default()
     } else {
         store.search_words_with(q, scope, deep, away)
     };
+    if gone() {
+        return found;
+    }
     let meaning = if store.meaning.load(std::sync::atomic::Ordering::Relaxed) {
         store.similar_with(q, scope, deep, away)
     } else {
@@ -667,6 +700,8 @@ pub fn rows(
             // Why the group is empty: the reasons that belong to it.
             let mine = |o: &Off| match o {
                 Off::NoHelper | Off::TextOff | Off::NotRead(_) => g == GroupId::InFiles,
+                // Words and meaning both wait: said once, where the Find looks.
+                Off::Busy => g == if kind == Kind::About { GroupId::About } else { GroupId::InFiles },
                 Off::MeaningOff | Off::MeaningError(_) => g == GroupId::About,
                 _ => false,
             };
@@ -904,6 +939,26 @@ mod tests {
         // Ties keep the word order.
         let (in_files, ..) = fuse(all(&words), &[], WEIGHTS);
         assert_eq!(paths(&in_files), ["/a", "/b", "/c"]);
+    }
+
+    /// Fusing grows with the hits, not with their square: 8n word and meaning hits take about
+    /// 8 times what n take (40,000 hits each once took 8×10^8 path comparisons).
+    #[test]
+    fn find_fuse_is_linear() {
+        let lists = |n: usize| {
+            let words: Vec<Hit> = (0..n).map(|i| hit(&format!("/w/{i}"))).collect();
+            // Half the meaning hits have the words too, half do not.
+            let meaning: Vec<Hit> = (0..n).map(|i| hit(&format!("/{}/{i}", if i % 2 == 0 { "w" } else { "m" }))).collect();
+            (words, meaning)
+        };
+        let (small, big) = (lists(2_000), lists(16_000));
+        let run = |(words, meaning): &(Vec<Hit>, Vec<Hit>)| {
+            let w = Words { hits: words, every: words.len() / 2 };
+            let (in_files, about, _) = fuse(w, meaning, WEIGHTS);
+            assert!(!in_files.is_empty() && !about.is_empty());
+            std::hint::black_box(fused(w, meaning, WEIGHTS));
+        };
+        crate::assert_costs_at_most(20, || run(&small), || run(&big));
     }
 
     /// Hits on a disk that is not plugged in are listed, with a line naming the disk that hides

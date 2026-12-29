@@ -1,1 +1,0 @@
-| **Find and replace on FreeBSD's UFS no longer refuses a file just because its entry changed by itself.** A file whose ctime the disk moved after a save, while another program also touched it, is checked again and written, as long as it is still the same file with the same content. | [Find and replace](files/find-and-replace.md#how-a-file-is-written) |

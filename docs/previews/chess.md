@@ -370,7 +370,9 @@ than 4 GB (Lumbra's Gigabase of 12.3 million games is 4.2 GB), and the base's ow
 in the names file is passed over. **What is not read:** in a SCID 4 base the
 *deleted* mark (such a game still shows) and the event's date kept in the index; SCID's other
 flags in either. The names file is read whole, up to 256 MB; one game up to 128 KB, as SCID
-itself writes them.
+itself writes them. A name with a quote or a backslash in it shows as written; a line break in
+a name shows as a space, in SCID and ChessBase databases alike, so it cannot add moves to the
+game.
 
 ## Finding games
 
