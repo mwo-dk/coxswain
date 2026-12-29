@@ -54,7 +54,7 @@ system; this page is about the room they take and getting it back.
 | `libreoffice-profile/` (and `libreoffice-index-profile/`) | LibreOffice's own profiles for previews and for reading old Office files | Made again the next time LibreOffice runs | Yes |
 | `clamav/` | ClamAV's virus database, for [Scan for viruses](../files/virus-scan.md); shown when there is one | Fetched again from database.clamav.net before the next virus scan | Yes |
 | `helper.log` | When the search helper started and left, and what failed; the whole text of an error the status line said short | The record is gone. It is emptied, not deleted, since the helper writes to it | No |
-| A built-in model (*Qwen3 4B*, *multilingual-e5-small*, *Whisper*, a left-over) | Its weights ([Built-in models](../search/models.md)) | Downloaded again when needed; the one in use gives way to the recommended choice (*Whisper* in use: transcribing is turned off) | Only when ticked, and never the one in use |
+| A built-in model (*Qwen3 4B*, *multilingual-e5-small*, *Whisper*, a left-over) | Its weights ([Built-in models](../search/models.md)) | Downloaded again when needed; on the row of the one in use, what follows for Ask, search by meaning or transcribing ([Deleting the model in use](../search/models.md#deleting-the-model-in-use)) | Only when ticked, and never the one in use |
 | *Tectonic* | Tectonic's cache of TeX packages, made by a LaTeX preview | Downloaded again the next time tectonic builds a document, yours too | Only when ticked |
 | *Typst* | Typst's cache of packages, made by a Typst preview | Downloaded again the next time typst builds a document that uses a package, yours too | Only when ticked |
 | *KiCad* | kicad-cli's cache, made by a KiCad preview or export | Made again the next time kicad-cli runs, yours too | Only when ticked |
@@ -102,8 +102,9 @@ How each is cleared:
 - **A folder of runs' folders** (`peek/`, `nested/`, `scratch/`, `media/` …, `cbv/`): only the
   folders of runs that ended go. Each running app and search helper holds its own list in
   `staging/`, so a copy it shows now or a conversion it runs now is never taken from under it.
-- **A built-in model in use** gives way first: Ask or search by meaning takes the recommended
-  choice, saved, and the line says which (as under [Built-in models](../search/models.md)).
+- **A built-in model in use** says before it goes what follows: Ask takes another built-in model
+  you have or turns off, search by meaning turns off and keeps what it read (as under
+  [Built-in models](../search/models.md#deleting-the-model-in-use)).
 - **A container image** is removed with `podman image rm <name>` (or docker's). No container is
   ever started. An image a container still uses is refused by podman, and its words are shown.
   What it says was freed is only what really went: the layers no other image uses, measured

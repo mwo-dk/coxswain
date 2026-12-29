@@ -625,7 +625,9 @@ fn run_server(mut c: std::process::Command, out: &mut dyn io::Write, max: usize)
             Ok(true) => false,
             Err(_) => true,
         };
-        let _ = child.kill();
+        // Itself only, in no group of its own: the ssh it may start can still ask for a password
+        // on the terminal, and ends when its pipe closes.
+        crate::tools::end(&mut child, false);
         (late, child.wait())
     });
     let copied = io::copy(&mut (&mut stdout).take(max as u64), out);

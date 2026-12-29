@@ -154,17 +154,12 @@ fn tool(mut c: Command, stop: &AtomicBool, at: &mut dyn FnMut(&str)) -> io::Resu
             at(&l);
         }
         if stop.load(Ordering::Relaxed) {
-            // The whole session setsid made: its id is the child's.
-            #[cfg(unix)]
-            unsafe {
-                libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
-            }
             #[cfg(windows)]
             if let Some(j) = &job {
                 j.end();
             }
-            let _ = child.kill();
-            let _ = child.wait();
+            // On Unix the whole session setsid made: its id is the child's, and its group's.
+            crate::tools::end(&mut child, true);
             return Err(io::Error::new(io::ErrorKind::Interrupted, t!("remote.stopped")));
         }
         match child.try_wait()? {

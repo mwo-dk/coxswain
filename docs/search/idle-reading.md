@@ -46,7 +46,8 @@ A pause holds everything: what has piled up, and files you save as well.
 
 The menu offers *For an hour*, *Until 06:00 tomorrow* and *Until I say go on*, and while it is paused
 **Go on** first. A pause for a time ends by itself. It outlives the helper and the apps: a helper that
-starts finds it. **Read now** ends it too. Between midnight and four, *tomorrow* is the same morning.
+starts finds it. **Read now** ends it too, and so does **Read every file again** on the *Meaning* line
+([when a model changed under its name](servers.md#the-model-changed-under-its-name-what-now)). Between midnight and four, *tomorrow* is the same morning.
 
 ## What you see
 
@@ -78,7 +79,8 @@ pages longer. While it transcribes in a container of docker's, or in any contain
 only the end of a part (some minutes) gives the clear look: pause it by hand there before a benchmark.
 
 The low priority is for the work that takes long, which never holds the search store meanwhile. Your
-searches are answered at the normal priority and never wait for it.
+searches are answered at the normal priority and never wait for it, nor do your questions to
+[Ask](ask.md) and *Translate this page*, also while reading is paused by hand.
 
 ## What each system can say
 
@@ -139,7 +141,9 @@ The default: it was what *Gently, all the time* is now. Nothing already read is 
 
 #### Does waiting cost anything?
 
-Next to nothing: a few counters asked every five seconds, and the search store is left alone.
+Next to nothing: a few counters asked every five seconds, and the search store is left alone. With a
+model on Ollama, that server is asked every ten minutes which weights it has, paused or not: no file is
+read for it.
 
 #### Is a new file found while it waits?
 
