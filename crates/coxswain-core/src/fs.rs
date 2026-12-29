@@ -493,11 +493,30 @@ pub enum SortKey {
 
 /// Quick search: the first entry whose name starts with `query`, in any case. NFC on both
 /// sides: macOS keeps names decomposed (Hangul syllables, が as か + ゙), typing composes.
+/// An ASCII name is compared byte by byte; only the others are normalised, so a typo in a folder
+/// of millions makes no string a name.
 pub fn quick_match(entries: &[Entry], query: &str) -> Option<usize> {
     use unicode_normalization::UnicodeNormalization;
-    let nfc = |s: &str| s.nfc().collect::<String>().to_lowercase();
+    let nfc = |s: &str| {
+        #[cfg(test)]
+        NORMALISED.with(|n| n.set(n.get() + 1));
+        s.nfc().collect::<String>().to_lowercase()
+    };
     let q = nfc(query);
-    entries.iter().position(|e| nfc(&e.name).starts_with(&q))
+    entries.iter().position(|e| {
+        if e.name.is_ascii() {
+            // NFC and lower case keep an ASCII name ASCII, so a query that is not cannot match.
+            q.is_ascii() && e.name.len() >= q.len() && e.name.as_bytes()[..q.len()].eq_ignore_ascii_case(q.as_bytes())
+        } else {
+            nfc(&e.name).starts_with(&q)
+        }
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Names normalised by `quick_match` on this thread, for the tests.
+    static NORMALISED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// `..` first, then directories, then files; each group ordered by `key`.
@@ -553,11 +572,13 @@ fn sort_sized(
     reverse: bool,
     size: impl Fn(&Entry) -> Option<u64>,
 ) {
-    sort_keyed(entries, key == SortKey::Ext, |a, ka, b, kb| {
+    // Each entry's size found once, not twice a comparison (a folder's is a path and a lookup).
+    let sizes: Vec<Option<u64>> = if key == SortKey::Size { entries.iter().map(size).collect() } else { vec![] };
+    sort_keyed(entries, key == SortKey::Ext, &sizes, |a, ka, b, kb| {
         let group = |e: &Entry| (!e.is_parent(), !e.is_dir);
         group(a).cmp(&group(b)).then_with(|| {
             let name = || ka.name.cmp(kb.name).then_with(|| a.name.cmp(&b.name));
-            let sizes = (key == SortKey::Size).then(|| (size(a), size(b)));
+            let sizes = (key == SortKey::Size).then_some((ka.size, kb.size));
             if let Some((x, y)) = sizes
                 && (x.is_none() || y.is_none())
             {
@@ -623,22 +644,27 @@ impl Keys {
 }
 
 /// An entry's collation keys while it is sorted: its name's, and its extension's when asked
-/// (empty when not). Alike keys are told apart by the names themselves.
+/// (empty when not). Alike keys are told apart by the names themselves. `size`: what a sort by
+/// size goes by, when sizes were given.
 pub(crate) struct Key<'a> {
     pub name: &'a [u8],
     pub ext: &'a [u8],
+    pub size: Option<u64>,
 }
 
 /// `entries` sorted by `cmp`, which gets each entry with its `Key`, made once per entry (on
-/// every core): a sort of 200,000 names compares them some four million times.
+/// every core): a sort of 200,000 names compares them some four million times. `sizes`, one
+/// an entry or none, go into the keys.
 pub(crate) fn sort_keyed(
     entries: &mut [Entry],
     ext: bool,
+    sizes: &[Option<u64>],
     cmp: impl Fn(&Entry, Key, &Entry, Key) -> std::cmp::Ordering,
 ) {
+    debug_assert!(sizes.is_empty() || sizes.len() == entries.len(), "a size an entry, or none");
     let names = Keys::of(entries, |e| e.name.as_str());
     let exts = Keys::of(if ext { entries } else { &[] }, Entry::ext);
-    let key = |i: usize| Key { name: names.get(i), ext: if ext { exts.get(i) } else { &[] } };
+    let key = |i: usize| Key { name: names.get(i), ext: if ext { exts.get(i) } else { &[] }, size: sizes.get(i).copied().flatten() };
     let mut order: Vec<usize> = (0..entries.len()).collect();
     order.sort_by(|&i, &j| cmp(&entries[i], key(i), &entries[j], key(j)));
     drop((names, exts));
@@ -6225,6 +6251,49 @@ mod tests {
         assert_eq!(v[2].name, "a.rs");
         assert_eq!(list(&d, true).unwrap().len(), 6);
         fs::remove_dir_all(d).unwrap();
+    }
+
+    /// #1842: a sort by size asks each entry's size once, not twice a comparison (a folder's is
+    /// a path made and looked up).
+    #[test]
+    fn a_sort_by_size_asks_each_size_once() {
+        let n = 5000;
+        let mut v: Vec<Entry> = (0..n).map(|i| Entry { name: format!("d{i}"), is_dir: true, size: 4096, ..Entry::default() }).collect();
+        let asked = std::cell::Cell::new(0usize);
+        sort_sized(&mut v, SortKey::Size, false, |e| {
+            asked.set(asked.get() + 1);
+            e.name[1..].parse::<u64>().ok().filter(|k| k % 7 != 0)
+        });
+        assert_eq!(asked.get(), n, "once an entry");
+        let first: Vec<&str> = v[..3].iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(first, ["d4999", "d4997", "d4996"], "largest first; d4998 is not measured");
+        assert_eq!(v[n - 1].name[1..].parse::<u64>().unwrap() % 7, 0, "unmeasured last");
+        // A sort by anything else asks none.
+        asked.set(0);
+        sort_sized(&mut v, SortKey::Name, false, |_| {
+            asked.set(asked.get() + 1);
+            None
+        });
+        assert_eq!(asked.get(), 0);
+    }
+
+    /// #1842: quick search compares an ASCII name byte by byte; only the others are normalised.
+    #[test]
+    fn quick_search_normalises_only_names_that_are_not_ascii() {
+        let normalised = || NORMALISED.with(|n| n.get());
+        let mut v: Vec<Entry> = (0..10_000).map(|i| Entry { name: format!("file{i}.txt"), ..Entry::default() }).collect();
+        v.push(Entry { name: "Ölkarte".into(), ..Entry::default() });
+        // NFD, as macOS keeps names: が as か and its mark.
+        v.push(Entry { name: "\u{304b}\u{3099}ぞう".into(), ..Entry::default() });
+        v.push(Entry { name: "\u{212a}elvin".into(), ..Entry::default() });
+        let before = normalised();
+        assert_eq!(quick_match(&v, "zzz"), None);
+        assert_eq!(normalised() - before, 1 + 3, "the query and the three names that are not ASCII");
+        assert_eq!(quick_match(&v, "FILE12."), Some(12));
+        assert_eq!(quick_match(&v, "öl"), Some(10_000));
+        assert_eq!(quick_match(&v, "\u{304c}"), Some(10_001), "typed composed, found decomposed");
+        assert_eq!(quick_match(&v, "kel"), Some(10_002), "the Kelvin sign lowers to an ASCII k");
+        assert_eq!(quick_match(&v, "fïle"), None);
     }
 
     #[test]
