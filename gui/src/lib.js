@@ -92,6 +92,9 @@ export const without = (list, i) => list.filter((_, j) => j !== i);
 /** The folders to watch: each tab's own, the columns view's other columns, `extra(t)` (a
  *  repository's), then `more`; each once. */
 export const watchList = (tabs, extra, more) => [...new Set([...tabs.flatMap((t) => [t.dir, ...t.columns, ...extra(t)]), ...more].filter(Boolean))];
+/** Whether a name from the backend is no text, or a path goes through one (`names.rs`): it is
+ *  shown, and every command on it is refused. */
+export const isOdd = (p) => !!p?.includes("\0");
 /** Asks that may overlap: `ask(promise, ok, bad)` hands on the newest one's answer alone, whatever
  *  order they come in. */
 export const newestOnly = () => {
