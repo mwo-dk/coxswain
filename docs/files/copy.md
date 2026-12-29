@@ -250,13 +250,14 @@ finished and left it in …*. That is so:
 
 - on a network share, and on a FAT, exFAT or NTFS disk outside Windows, where the owners shown are not the real ones;
 - on a Mac disk that ignores ownership (*Ignore ownership on this volume* in Finder's Get Info, usual for external disks);
-- on Windows;
+- on Windows, for every folder: Coxswain does not look there at who else may write to it. Half-copied files are removed as elsewhere;
 - on ZFS or UFS on FreeBSD, NetBSD and illumos, when the folder copied into hands an ACL down;
 - after a crash of version 3.3.0 or older, which did not note which folder it made.
 
-A copy that fails or is taken back while the app runs clears its passing folder away by the same
-rule on a disk that can tell whose a folder is: one that others may have put something in stays, and the error names it.
-On the other disks of this list it goes as it always did.
+A copy that fails while the app runs takes its passing folder away at once, on Windows, shares and
+FAT disks too. The exception is a folder that others may have put something in, on a disk that can tell: it
+stays, and the error names it. On ZFS and UFS (FreeBSD, NetBSD, illumos) that is every failed
+copy into a folder that hands its ACL down; a copy that succeeds leaves nothing.
 
 Its name starts with a dot, so show hidden files (**Alt+.**) to see it. Look into it, then delete
 it like any folder. The terminal app shows the notice in its status line, the desktop app under
