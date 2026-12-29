@@ -995,6 +995,16 @@ fn fresh_engine(cfg: &PreviewConfig, tool: &str) -> Option<String> {
 /// with it. For the thumbnails, a video's poster and a song's waveform beside its player. One at
 /// a time.
 pub fn thumbnail(cfg: &PreviewConfig, path: &Path, tool: &str) -> Res<Option<PathBuf>> {
+    thumbnail_while(cfg, path, tool, &|| true)
+}
+
+/// What `thumbnail_while` says of a thumbnail no longer `wanted` when its turn came: none made,
+/// to be asked for again when it is.
+pub const SUPERSEDED: &str = "superseded";
+
+/// `thumbnail`, made only if still `wanted` once its turn comes (a tile scrolled out of view
+/// meanwhile is not): else `SUPERSEDED`, and no program started.
+pub fn thumbnail_while(cfg: &PreviewConfig, path: &Path, tool: &str, wanted: &dyn Fn() -> bool) -> Res<Option<PathBuf>> {
     static ONE: Mutex<()> = Mutex::new(());
     if media_op(tool).is_none() || crate::cloud::unasked(path) {
         return Ok(None);
@@ -1014,6 +1024,9 @@ pub fn thumbnail(cfg: &PreviewConfig, path: &Path, tool: &str) -> Res<Option<Pat
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if made(&out, &file) {
         return Ok(Some(file));
+    }
+    if !wanted() {
+        return Err(SUPERSEDED.into());
     }
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     crate::spill::begin(&out);
