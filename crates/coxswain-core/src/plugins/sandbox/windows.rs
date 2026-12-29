@@ -318,7 +318,7 @@ fn container(dir: &Path, entry: &Path) -> io::Result<(Sid, RunCopy)> {
             }
             std::fs::copy(dir.join(rel), &to)?;
         }
-        std::fs::rename(&new, &run)?;
+        crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&new, &run))?;
         hold_tree(&run, &sid, &locks, true).map_err(held)?;
     }
     let in_use = lock_file(&locks, &key)?;
@@ -628,19 +628,13 @@ fn remove(path: &Path) -> Result<(), (PathBuf, io::Error)> {
 
 /// `step` until it succeeds, tried again for two seconds at most while what it removes is still
 /// held (a sharing violation, access denied, a folder not yet empty); gone already is done.
-fn again(mut step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+fn again(step: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_DIR_NOT_EMPTY.
     const HELD: [i32; 3] = [5, 32, 145];
-    let mut tries = 0;
-    loop {
-        match step() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(e) if tries < 20 && e.raw_os_error().is_some_and(|c| HELD.contains(&c)) => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            done => return done,
-        }
+    let held = |e: &io::Error| e.raw_os_error().is_some_and(|c| HELD.contains(&c));
+    match crate::fs::again_while(held, 20, std::time::Duration::from_millis(100), step) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        done => done,
     }
 }
 

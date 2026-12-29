@@ -11,8 +11,7 @@
 //!   [`Next::Reply`]), drawn by their programs as the preview drew them before.
 //! - The terminal app gets blocks: the document as lines of styled text (headings, lists,
 //!   tables, code, links: `preview::html`), and a *Source* tab with its text (a Word file's
-//!   bytes). Mermaid and Graphviz show their source. A query on either marks what matches
-//!   ([`Role::Match`]) and `Want::Hits` gives the lines with it.
+//!   bytes). Mermaid and Graphviz show their source. `/` in either is the host's (`find`).
 //!
 //! AsciiDoc has **Build PDF** in both apps (`Action::AdocPdf`). An HTML page has **Run this
 //! page's scripts** in the desktop app where its sealed window holds (`Action::PageScripts`,
@@ -106,50 +105,10 @@ impl Text {
 }
 
 /// Lower case a character at a time, as `matches` takes a line: a final Σ too.
-fn lower(s: &str) -> String {
-    s.chars().flat_map(char::to_lowercase).collect()
-}
-
-/// Where `query` ([`lower`], not empty) is in `line`, case aside, as byte ranges of `line`.
-fn matches(line: &str, query: &str) -> Vec<std::ops::Range<usize>> {
-    // Each byte of the lower-cased line, and the character of `line` it came from.
-    let (mut low, mut from) = (String::with_capacity(line.len()), Vec::with_capacity(line.len()));
-    for (i, c) in line.char_indices() {
-        low.extend(c.to_lowercase());
-        from.resize(low.len(), i..i + c.len_utf8());
-    }
-    low.match_indices(query).map(|(a, m)| from[a].start..from[a + m.len() - 1].end).collect()
-}
-
-/// The spans of a line given as `runs`, what matches `query` marked, across runs too.
-fn marked<'a>(runs: &[(&'a str, Role, Option<&'a str>)], query: &str) -> Vec<Span<'a>> {
-    let found = if query.is_empty() { vec![] } else { matches(&runs.iter().map(|r| r.0).collect::<String>(), query) };
-    let mut out = vec![];
-    let mut at = 0;
-    for &(text, role, link) in runs {
-        let end = at + text.len();
-        let mut done = at;
-        let mut put = |to: usize, role: Role| {
-            if to > done {
-                out.push(Span { text: text[done - at..to - at].into(), role, link: link.map(Into::into) });
-                done = to;
-            }
-        };
-        for m in found.iter().filter(|m| m.start < end && m.end > at) {
-            put(m.start.max(at), role);
-            put(m.end.min(end), Role::Match);
-        }
-        put(end, role);
-        at = end;
-    }
-    out
-}
-
-/// What `fetch` got ready: lines of a block, or the lines that match the query.
+/// What `fetch` got ready: lines of a block.
 enum Ready {
     Nothing,
     Lines(u32, std::ops::Range<u64>),
-    Hits(Vec<u64>),
 }
 
 /// One document open for its preview.
@@ -172,9 +131,6 @@ pub struct Document {
     /// The key of the button's action (Build PDF, Run this page's scripts), when it has one.
     button_key: String,
     got: Ready,
-    /// The search, lower case, and the revision of the lines its marks are in.
-    query: String,
-    revision: u32,
 }
 
 impl std::fmt::Debug for Document {
@@ -285,10 +241,10 @@ impl Document {
         let language = out.text(self.source_language());
         let drawn = tabs.map(|_| {
             let plain = out.text("");
-            out.block(RENDERED, self.revision, Block::Text { lines: Count::Exact(self.lines.len() as u64), language: plain, wrap: true, header: None })
+            out.block(RENDERED, 0, Block::Text { lines: Count::Exact(self.lines.len() as u64), language: plain, wrap: true, header: None })
         });
         let source = match &self.source {
-            Some(s) => out.block(SOURCE, self.revision, Block::Text { lines: Count::Exact(s.starts.len() as u64), language, wrap: false, header: None }),
+            Some(s) => out.block(SOURCE, 0, Block::Text { lines: Count::Exact(s.starts.len() as u64), language, wrap: false, header: None }),
             None => {
                 let size = self.files.size(0).unwrap_or(0);
                 out.block(SOURCE, 0, Block::Bytes { file: 0, range: 0..size })
@@ -376,8 +332,6 @@ impl Preview for Document {
             cfg: None,
             button_key,
             got: Ready::Nothing,
-            query: String::new(),
-            revision: 0,
         };
         let gives: &[Kind] = if terminal { &[Kind::Blocks] } else { &[Kind::Web] };
         let k = offer.choose(gives).ok_or_else(|| Error::Failed(super::Label::DesktopOnly.text()))?;
@@ -392,11 +346,6 @@ impl Preview for Document {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match event {
             Event::Message(m) | Event::Heard(m) => self.message(m),
-            Event::Query(_, q) if self.terminal && lower(q) != self.query => {
-                self.query = lower(q);
-                self.revision = self.revision.wrapping_add(1);
-                Ok(Next::View)
-            }
             _ => Ok(Next::Same),
         }
     }
@@ -407,9 +356,7 @@ impl Preview for Document {
     }
 
     fn fetch(&mut self, block: u32, revision: u32, want: Want) -> Result<(), Error> {
-        // A Word file's bytes are no lines: their revision stays.
-        let lines = block == RENDERED || block == SOURCE && self.source.is_some();
-        if revision != if lines { self.revision } else { 0 } {
+        if revision != 0 {
             return Err(Error::Stale);
         }
         let n = match (block, &self.source) {
@@ -419,43 +366,22 @@ impl Preview for Document {
         } as u64;
         self.got = match want {
             Want::Lines(r) => Ready::Lines(block, r.start.min(n)..r.end.min(n).min(r.start.saturating_add(super::MAX_LINES))),
-            Want::Hits(r) => {
-                let has = |i: &u64| {
-                    let i = *i as usize;
-                    match &self.source {
-                        Some(s) if block == SOURCE => !matches(s.line(i), &self.query).is_empty(),
-                        _ => !matches(&self.lines[i].iter().map(|r| r.text.as_str()).collect::<String>(), &self.query).is_empty(),
-                    }
-                };
-                let most = r.end.saturating_sub(r.start).min(super::MAX_HITS);
-                let found = (0..n).filter(|i| !self.query.is_empty() && has(i)).skip(r.start as usize).take(most as usize);
-                Ready::Hits(found.collect())
-            }
             _ => return Err(Error::Failed("nothing to fetch".into())),
         };
         Ok(())
     }
 
     fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
-        let (block, r) = match &self.got {
-            Ready::Nothing => return,
-            Ready::Hits(h) => {
-                out.got = Got::Hits;
-                out.hits.extend(h);
-                return;
-            }
-            Ready::Lines(block, r) => (block, r),
-        };
+        let Ready::Lines(block, r) = &self.got else { return };
         out.got = Got::Lines;
         for i in r.clone() {
             let i = i as usize;
             match (*block, &self.source) {
                 (RENDERED, _) => {
-                    let runs: Vec<_> = self.lines[i].iter().map(|r| (r.text.as_str(), r.role, r.link.as_deref())).collect();
-                    out.line(marked(&runs, &self.query));
+                    out.line(self.lines[i].iter().map(|r| Span { text: r.text.as_str().into(), role: r.role, link: r.link.as_deref().map(Into::into) }));
                 }
                 (SOURCE, Some(s)) => {
-                    out.line(marked(&[(s.line(i), Role::default(), None)], &self.query));
+                    out.line([Span { text: s.line(i).into(), role: Role::default(), link: None }]);
                 }
                 _ => {}
             }
@@ -596,8 +522,9 @@ mod tests {
         let mut h = Host::<Session>::open(Files::path(&md), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
         assert_eq!(h.event(Event::Query(Some(RENDERED), "ZEBRA"), Instant::now()).unwrap(), Next::View);
         assert_eq!(h.fetch(RENDERED, 1, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [2]);
+        h.event(Event::Query(Some(SOURCE), "ZEBRA"), Instant::now()).unwrap();
         assert_eq!(h.fetch(SOURCE, 1, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [2], "İzebra");
-        let got = h.fetch(RENDERED, 1, Want::Lines(2..3), Instant::now(), |a| a.spans.iter().filter(|s| s.role == Role::Match).map(|s| a.str(&s.text).to_string()).collect::<Vec<_>>()).unwrap();
+        let got = h.fetch(RENDERED, 1, Want::Lines(2..3), Instant::now(), |a| a.spans.iter().filter(|s| s.role == Role::Hit).map(|s| a.str(&s.text).to_string()).collect::<Vec<_>>()).unwrap();
         assert_eq!(got, ["Ze", "bra", "zebra"]);
         h.event(Event::Query(Some(RENDERED), "ΟΔΟΣ"), Instant::now()).unwrap();
         assert_eq!(h.fetch(RENDERED, 2, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [4]);

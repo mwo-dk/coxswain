@@ -291,6 +291,29 @@ fn choices_go_before_another_plugin_takes_the_id() {
     }
 }
 
+/// A virus scanner still reads a file just written when its folder gets its name: the install
+/// waits for it, a new one and a replace (#2022).
+#[cfg(windows)]
+#[test]
+fn an_install_waits_for_a_reader_of_what_it_wrote() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (src, plugins) = (root(), root());
+    for (version, replace) in [("1.0.0", false), ("2.0.0", true)] {
+        let p = Package::read(&package(&src, version, version.as_bytes())).unwrap();
+        let at = super::install_in(&plugins, &p, replace, |_| {
+            let held = fs::OpenOptions::new().read(true).share_mode(1).open(plugins.join(".new-foo").join(version).join("foo.wasm")).unwrap();
+            crate::fs::ON_HELD.set(Some(Box::new(move || drop(held))));
+            Ok(())
+        });
+        assert_eq!(fs::read(at.unwrap().join("foo.wasm")).unwrap(), version.as_bytes());
+        assert!(crate::fs::ON_HELD.take().is_none(), "it waited");
+        assert_eq!(left(&plugins), ["foo"]);
+    }
+    for d in [src, plugins] {
+        let _ = fs::remove_dir_all(d);
+    }
+}
+
 /// What is in the plugins folder but its lock.
 fn left(root: &Path) -> Vec<String> {
     let mut all: Vec<String> = fs::read_dir(root).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n != LOCK).collect();
