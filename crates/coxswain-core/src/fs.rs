@@ -1098,9 +1098,32 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
     } else {
         // This user's alone again, so all of it can go.
         settle(&dirs, false);
-        let _ = fs::remove_dir_all(&tmp);
+        remove_made(&tmp);
     }
     filled.and(named.unwrap_or(Ok(())))
+}
+
+/// The unfinished copy `tmp` of a folder, taken away. On macOS an entry its files brought with them,
+/// or got from the folder they are in, may forbid it (`deny delete`): then their ACLs go first.
+fn remove_made(tmp: &Path) {
+    let gone = fs::remove_dir_all(tmp);
+    #[cfg(target_vendor = "apple")]
+    if gone.is_err() {
+        fn open_up(p: &Path) {
+            use std::os::unix::fs::OpenOptionsExt;
+            // Never through a link, nor waiting on a pipe: what is there is only what the copy made.
+            if let Ok(f) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p) {
+                let _ = MacAcl::clear(&f);
+                if f.metadata().is_ok_and(|m| m.is_dir()) {
+                    fs::read_dir(p).into_iter().flatten().flatten().for_each(|de| open_up(&de.path()));
+                }
+            }
+        }
+        open_up(tmp);
+        let _ = fs::remove_dir_all(tmp);
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = gone;
 }
 
 /// A new, empty folder under a passing name beside `to`, for what is written before it gets its
@@ -1517,16 +1540,22 @@ fn copy_file(src: &Path, to: &Path, moving: bool) -> io::Result<Id> {
             plant(&tmp);
         }
         // Something already at the passing name is not ours: refused, and left where it is.
-        let r = match copy_whole(src, &tmp, &meta, moving) {
+        let mut late = Late::default();
+        let r = match copy_whole(src, &tmp, &meta, moving, &mut late) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(exists(&tmp)),
             made => made.and_then(|id| put(&tmp, to).map(|()| id)),
         };
         if r.is_err() {
             let _ = fs::remove_file(&tmp);
         }
-        still_ours(to, r?)
+        let id = still_ours(to, r?)?;
+        late.give(src, to, &id, &meta, moving);
+        Ok(id)
     } else {
-        still_ours(to, copy_in_steps(src, to, &meta, moving)?)
+        let mut late = Late::default();
+        let id = still_ours(to, copy_in_steps(src, to, &meta, moving, &mut late)?)?;
+        late.give(src, to, &id, &meta, moving);
+        Ok(id)
     }
 }
 
@@ -1614,12 +1643,12 @@ fn still_ours(to: &Path, id: Id) -> io::Result<Id> {
 /// another user planted at the name included, fails the copy and is never written through
 /// (#1787). For this user alone while it is written, then (`moving`) what a rename keeps, then
 /// `src`'s mode, as `copy_in_steps` does.
-fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::Result<Id> {
+fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool, late: &mut Late) -> io::Result<Id> {
     // Windows' own copy, which keeps a file's streams (where it came from) and attributes, told
     // to fail on anything at the name. A move does not come here.
     #[cfg(windows)]
     {
-        let _ = (meta, moving);
+        let _ = (meta, moving, late);
         let (from, into) = (wide_path(src)?, wide_path(tmp)?);
         if unsafe { windows_sys::Win32::Storage::FileSystem::CopyFileW(from.as_ptr(), into.as_ptr(), 1) } == 0 {
             return Err(io::Error::last_os_error());
@@ -1646,18 +1675,15 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
         let out = new.open(tmp)?;
-        #[cfg(target_vendor = "apple")]
-        if moving {
-            clear_inherited(&from, &out);
-        }
-        // The data and, as the system's own copy does, extended attributes and ACLs. Not
+        *late = Late::of(&from, &out, moving);
+        // The data and, as the system's own copy does, extended attributes. Not
         // `COPYFILE_STAT`: it would give root's copy the original's owner and copy flags such as
         // locked; the date and mode are set below, as for a large file.
         #[cfg(target_vendor = "apple")]
         {
             use std::os::fd::AsRawFd;
-            // A move's ACL comes last (`acl_last`).
-            let what = libc::COPYFILE_DATA | libc::COPYFILE_XATTR | if moving { 0 } else { libc::COPYFILE_ACL };
+            // The ACL comes last (`Late`, and for a move `acl_last`).
+            let what = libc::COPYFILE_DATA | libc::COPYFILE_XATTR;
             if unsafe { libc::fcopyfile(from.as_raw_fd(), out.as_raw_fd(), std::ptr::null_mut(), what) } != 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -1676,7 +1702,7 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool) -> io::
         }
         #[cfg(unix)]
         {
-            out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, cut)))?;
+            out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, late.cut(cut))))?;
             carry_acl(src, &from, &out, cut)?;
         }
         // Its mode on the disk too: a move deletes the original next.
@@ -1723,10 +1749,10 @@ fn narrowed(mode: u32) -> u32 {
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
 /// passing name beside it (`.name.coxswain-tmp-…`) until it is whole: a copy cut short, even
 /// by a crash, never stands under the real name.
-// ponytail: Linux's clone (`copy_file_range`), and on macOS and Windows a file's extended
+// ponytail: Linux's clone (`copy_file_range`), and in a plain copy on macOS and Windows a file's extended
 // attributes and streams, are given up for Stop; copyfile(3) and CopyFileExW with their
 // progress callbacks would keep them.
-fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool) -> io::Result<Id> {
+fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late: &mut Late) -> io::Result<Id> {
     use std::io::{Read, Seek, Write};
     let tmp = beside(to);
     let mut from = opened_as(src, meta)?;
@@ -1737,10 +1763,7 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool) -> io
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
     let mut out = new.open(&tmp)?;
-    #[cfg(target_vendor = "apple")]
-    if moving {
-        clear_inherited(&from, &out);
-    }
+    *late = Late::of(&from, &out, moving);
     let r = (|| {
         let mut buf = vec![0u8; 1 << 20];
         loop {
@@ -1771,7 +1794,7 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool) -> io
         // its read-only flag, not its other attributes (compressed, a cloud placeholder's).
         #[cfg(unix)]
         {
-            out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, cut)))?;
+            out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, late.cut(cut))))?;
             carry_acl(src, &from, &out, cut)?;
         }
         #[cfg(not(unix))]
@@ -2654,6 +2677,86 @@ fn acl_last(onto: &fs::File, mode: u32, gid: u32, set: impl FnOnce(&fs::File) ->
     onto.set_permissions(fs::Permissions::from_mode(now.mode() & 0o7000 | bits))
 }
 
+/// What a file's copy gets on macOS only once it has its name: the entries it inherited from the
+/// folder it was made in, and a plain copy's from its original. An entry such as `deny delete` set
+/// earlier would keep the passing name from being taken away, which then stayed as a second name of
+/// the copy. Until then the copy is its owner's alone. A move's from its original comes later still,
+/// once that is gone (`acl_last` in `move_file`). Nothing on other systems.
+#[derive(Default)]
+struct Late {
+    #[cfg(target_vendor = "apple")]
+    inherited: Option<MacAcl>,
+    #[cfg(target_vendor = "apple")]
+    originals: bool,
+}
+
+#[cfg(not(target_vendor = "apple"))]
+impl Late {
+    fn of(_: &fs::File, _: &fs::File, _: bool) -> Self {
+        Late {}
+    }
+
+    #[cfg(unix)]
+    fn cut(&self, cut: Cut) -> Cut {
+        cut
+    }
+
+    fn give(&self, _: &Path, _: &Path, _: &Id, _: &fs::Metadata, _: bool) {}
+}
+
+#[cfg(target_vendor = "apple")]
+impl Late {
+    /// For the still empty copy `onto`, whose inherited entries are taken away.
+    fn of(from: &fs::File, onto: &fs::File, moving: bool) -> Self {
+        let own = has_acl(from);
+        let inherited = MacAcl::of(onto).ok().flatten();
+        if own || inherited.is_some() {
+            let _ = MacAcl::clear(onto);
+        }
+        // A move's original brings its own ACL whole, instead of what is inherited.
+        Late { inherited: inherited.filter(|_| !(own && moving)), originals: own && !moving }
+    }
+
+    fn cut(&self, cut: Cut) -> Cut {
+        if self.inherited.is_some() || self.originals { Cut::ToOwner } else { cut }
+    }
+
+    /// The ACL, then the permission bits, given to the copy `id` at `to`. One that cannot be set
+    /// leaves the copy its owner's alone; a disk that keeps none does not.
+    fn give(&self, src: &Path, to: &Path, id: &Id, meta: &fs::Metadata, moving: bool) {
+        use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
+        if self.inherited.is_none() && !self.originals {
+            return;
+        }
+        let _ = (|| {
+            let onto = the_copy(to, id)?;
+            // A plain copy has this user's group and all its original's bits.
+            let gid = if moving { meta.gid() } else { onto.metadata()?.gid() };
+            acl_last(&onto, meta.mode(), gid, |onto| {
+                if let Some(acl) = &self.inherited {
+                    acl.give(onto)?;
+                }
+                // SAFETY: an open handle and a name `fpathconf` knows; 0 says the disk keeps no ACLs.
+                if self.originals && unsafe { libc::fpathconf(onto.as_raw_fd(), libc::_PC_EXTENDED_SECURITY_NP) } != 0 {
+                    let from = opened_as(src, meta)?;
+                    let own = MacAcl::of(&from)?.map_or_else(Vec::new, |a| a.own());
+                    // The system's own way: the original's own entries, then those `onto` inherited.
+                    // It says nothing of an ACL it could not set, so that is looked at after it.
+                    // SAFETY: two open handles, and no state.
+                    if unsafe { libc::fcopyfile(from.as_raw_fd(), onto.as_raw_fd(), std::ptr::null_mut(), libc::COPYFILE_ACL) } != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    let now = MacAcl::of(onto)?.map_or_else(Vec::new, |a| a.own());
+                    if now != own {
+                        return Err(io::ErrorKind::Unsupported.into());
+                    }
+                }
+                Ok(())
+            })
+        })();
+    }
+}
+
 /// What the folder a move's copy `onto` was made in gave it (entries it inherits) taken away while
 /// it is empty, when its original has an ACL, which replaces that in the end (`acl_last`) and may
 /// keep out a user those entries let in.
@@ -2732,6 +2835,12 @@ impl MacAcl {
         }
         let _ = Self::clear(onto);
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Its own entries in words, without those it inherited (`…:deny,inherited:read`).
+    fn own(&self) -> Vec<String> {
+        let text = String::from_utf8_lossy(&self.text().unwrap_or_default()).into_owned();
+        text.lines().skip(1).filter(|l| !l.split(':').nth(4).is_some_and(|f| f.split(',').any(|f| f == "inherited"))).map(str::to_string).collect()
     }
 
     /// Its entries in words, the same for the same ACL.
@@ -2925,7 +3034,17 @@ fn move_file(src: &Path, to: &Path, before: &fs::Metadata) -> io::Result<()> {
         remove_entry(src)
     })();
     if checked.is_err() {
-        let _ = remove_entry(to);
+        let gone = remove_entry(to);
+        // An entry it got from its folder may forbid it (`Late`): taken off the copy first.
+        #[cfg(target_vendor = "apple")]
+        if gone.is_err()
+            && let Some(id) = made
+            && the_copy(to, &id).and_then(|f| MacAcl::clear(&f)).is_ok()
+        {
+            let _ = remove_entry(to);
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        let _ = gone;
     }
     #[cfg(target_vendor = "apple")]
     if let (Ok(()), Some(id), Some(acl)) = (&checked, made, acl) {
@@ -5185,7 +5304,7 @@ mod tests {
                 let planted = std::fs::read_dir(&*d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(&format!(".to-{sync}-{kind}.coxswain-tmp-"))).count();
                 assert_eq!(planted, 1, "{sync} {kind}");
             }
-            super::copy_whole(&src, &d.join(format!("plain-{sync}")), &meta, sync).unwrap();
+            super::copy_whole(&src, &d.join(format!("plain-{sync}")), &meta, sync, &mut super::Late::default()).unwrap();
             let plain = d.join(format!("plain-{sync}"));
             assert_eq!(std::fs::read_to_string(&plain).unwrap(), "new bytes", "{sync}");
             assert_eq!(std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777, 0o640, "{sync}");
@@ -5548,6 +5667,103 @@ mod tests {
             chmod(&["-N"], &p);
             assert!(r.is_err() && still, "{r:?}");
             assert_eq!(now, there, "something was left at the other place");
+        }
+        // One without an ACL that cannot leave its folder, into one that gives its files `deny
+        // delete`: its copy goes again too.
+        let (giving, closed) = (d.join("giving"), d.join("closed"));
+        std::fs::create_dir(&giving).unwrap();
+        chmod(&["+a", "everyone deny delete,file_inherit"], &giving);
+        std::fs::create_dir(&closed).unwrap();
+        std::fs::write(closed.join("bare"), "b").unwrap();
+        chmod(&["555"], &closed);
+        let r = super::move_across(&closed.join("bare"), &giving.join("bare"), &mut super::Moved::default());
+        let (still, left) = (closed.join("bare").exists(), std::fs::read_dir(&giving).unwrap().count());
+        chmod(&["755"], &closed);
+        chmod(&["-R", "-N"], &giving);
+        assert!(r.is_err() && still, "{r:?}");
+        assert_eq!(left, 0, "something was left at the other place");
+    }
+
+    /// On macOS a plain copy (F5) of a small file, a large one (copied in steps) and a folder's
+    /// files keeps their ACLs and modes, with `deny delete` among the entries too, and with one the
+    /// folder it goes into gives: no passing name stays. A folder's copy that fails after such a
+    /// file leaves nothing either.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_copy_carries_a_macs_acl_and_leaves_no_passing_name() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // SAFETY: geteuid cannot fail. No ACL holds root back.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let d = super::Scratch::named("mac-copy-acl");
+        let chmod = |args: &[&str], p: &Path| assert!(std::process::Command::new("/bin/chmod").args(args).arg(p).status().unwrap().success());
+        let acl = |p: &Path| {
+            let out = std::process::Command::new("/bin/ls").arg("-lde").arg(p).output().unwrap();
+            let said = String::from_utf8(out.stdout).unwrap();
+            // Without their numbers, which another entry before them changes.
+            said.lines().skip(1).map(|l| l.split_once(':').unwrap().1.trim().to_string()).collect::<Vec<_>>()
+        };
+        let names = |p: &Path| {
+            let mut n: Vec<_> = std::fs::read_dir(p).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            n.sort();
+            n
+        };
+        let from = d.join("from");
+        std::fs::create_dir(&from).unwrap();
+        for (name, len) in [("large", super::STEP + 1), ("small", 1)] {
+            let p = from.join(name);
+            std::fs::File::create(&p).unwrap().set_len(len).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+            chmod(&["+a", "everyone deny delete"], &p);
+            chmod(&["+a", "user:nobody deny read,execute"], &p);
+        }
+        let (plain, giving, whole) = (d.join("plain"), d.join("giving"), d.join("whole"));
+        std::fs::create_dir(&plain).unwrap();
+        std::fs::create_dir(&giving).unwrap();
+        chmod(&["+a", "user:nobody deny write,delete,file_inherit"], &giving);
+        let bare = d.join("bare");
+        std::fs::write(&bare, "b").unwrap();
+        std::fs::set_permissions(&bare, std::fs::Permissions::from_mode(0o644)).unwrap();
+        chmod(&["+a", "everyone deny delete,file_inherit"], &giving);
+        for name in ["large", "small"] {
+            for into in [&plain, &giving] {
+                super::copy(&from.join(name), &into.join(name)).unwrap();
+            }
+        }
+        super::copy(&bare, &giving.join("bare")).unwrap();
+        // Moved there: named the same way.
+        super::move_across(&bare, &giving.join("moved"), &mut super::Moved::default()).unwrap();
+        super::copy(&from, &whole).unwrap();
+        // One that fails (a disk that fills) after `deny delete` files are in.
+        let full = d.join("full");
+        std::fs::create_dir(&full).unwrap();
+        super::COPIES.set(0);
+        super::FULL.set(1 << 2);
+        let failed = super::copy(&from, &full.join("whole"));
+        super::FULL.set(0);
+        let seen = (names(&plain), names(&giving), names(&whole), names(&full));
+        let got: Vec<_> = [&plain, &giving, &whole]
+            .iter()
+            .flat_map(|i| ["large", "small"].map(|n| i.join(n)))
+            .chain([giving.join("bare"), giving.join("moved")])
+            .map(|p| {
+                let m = std::fs::metadata(&p).unwrap();
+                (acl(&p), m.mode() & 0o7777, m.nlink())
+            })
+            .collect();
+        let had = acl(&from.join("small"));
+        // Before any check, so the scratch folder can go.
+        chmod(&["-R", "-N"], &d);
+        assert!(failed.is_err());
+        let two = vec!["large".to_string(), "small".to_string()];
+        assert_eq!(seen, (two.clone(), vec!["bare".into(), "large".into(), "moved".into(), "small".into()], two, vec![]));
+        assert_eq!(had.len(), 2, "{had:?}");
+        for (i, (acl, mode, names)) in got.iter().enumerate() {
+            assert_eq!((*mode, *names), (0o644, 1), "{i}: {acl:?}");
+            let inherited = acl.iter().filter(|l| l.contains(" inherited ")).count();
+            assert_eq!(inherited, if matches!(i, 2 | 3 | 6 | 7) { 2 } else { 0 }, "{i}: {acl:?}");
+            assert!(i >= 6 || had.iter().all(|h| acl.contains(h)), "{i}: {acl:?}");
         }
     }
 
