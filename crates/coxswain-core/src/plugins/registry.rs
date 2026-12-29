@@ -14,17 +14,17 @@ use serde::Serialize;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 /// `[plugins] types`'s value for Coxswain's own viewer.
 pub const COXSWAIN: &str = "coxswain";
 
 /// The choices in use (`set`): what the apps' config says.
-static CHOICES: RwLock<Option<PluginsConfig>> = RwLock::new(None);
+static CHOICES: RwLock<Option<Arc<PluginsConfig>>> = RwLock::new(None);
 
 /// Uses `cfg`'s choices from now on, as `modules::set_off` does for the modules.
 pub fn set(cfg: &PluginsConfig) {
-    *CHOICES.write().unwrap_or_else(|e| e.into_inner()) = Some(cfg.clone());
+    *CHOICES.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(cfg.clone()));
     UNKNOWN.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -79,6 +79,11 @@ pub fn known() -> bool {
 }
 
 fn choices() -> PluginsConfig {
+    (*choices_shared()).clone()
+}
+
+/// The choices without a copy, for what asks per file (`claim`).
+fn choices_shared() -> Arc<PluginsConfig> {
     CHOICES.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
@@ -108,9 +113,23 @@ type Installed = Arc<Vec<(Manifest, PathBuf)>>;
 /// so an install or a remove in the other app is seen too.
 type Stamp = Vec<(String, Option<SystemTime>)>;
 
-static CACHE: Mutex<Option<(Stamp, Installed)>> = Mutex::new(None);
+/// The installed list, what it was read from, and when that was last looked at.
+static CACHE: Mutex<Option<(Stamp, Installed, Instant)>> = Mutex::new(None);
+
+/// How long `claim`, asked twice per file in a scan, takes the installed list as it was: what the
+/// other app installs or removes is seen that much later. Only which plugin is asked: whether a
+/// program is trusted is looked at each time it starts (`fingerprint_of`).
+const RECHECK: Duration = Duration::from_secs(1);
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread looked at the folders.
+    pub(super) static STAMPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 fn stamp(root: &Path) -> Stamp {
+    #[cfg(test)]
+    STAMPS.set(STAMPS.get() + 1);
     let time = |p: &Path| std::fs::symlink_metadata(p).and_then(|m| m.modified()).ok();
     let names = |p: &Path| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
     let mut out = vec![(String::new(), time(root))];
@@ -131,17 +150,24 @@ pub fn changed() {
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// `installed`, as it was at most `RECHECK` ago.
+fn installed_lately() -> Installed {
+    let kept = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|c| c.2.elapsed() < RECHECK).map(|c| c.1.clone());
+    kept.unwrap_or_else(installed)
+}
+
 /// The plugins installed that can run here, by id, read again when their folders changed.
 pub(crate) fn installed() -> Installed {
     let Some(root) = install::folder() else { return Installed::default() };
+    let looked = Instant::now();
     let now = stamp(&root);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let old = match cache.take() {
-        Some((at, list)) if at == now => {
-            *cache = Some((at, list.clone()));
+        Some((at, list, _)) if at == now => {
+            *cache = Some((at, list.clone(), looked));
             return list;
         }
-        old => old.map(|(_, list)| list).unwrap_or_default(),
+        old => old.map(|(_, list, _)| list).unwrap_or_default(),
     };
     let list: Installed = Arc::new(
         install::list()
@@ -154,7 +180,7 @@ pub(crate) fn installed() -> Installed {
     // are read again. When config.toml cannot say, a plugin that is another now loses them here.
     if let Some(c) = saved() {
         set(&c);
-    } else if let Some(cfg) = CHOICES.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+    } else if let Some(cfg) = CHOICES.write().unwrap_or_else(|e| e.into_inner()).as_mut().map(Arc::make_mut) {
         for (m, _) in list.iter() {
             if old.iter().any(|(o, _)| o.id == m.id && !same(o, m)) {
                 cfg.types.retain(|_, v| !of(v, &m.id));
@@ -162,7 +188,7 @@ pub(crate) fn installed() -> Installed {
             }
         }
     }
-    *cache = Some((now, list.clone()));
+    *cache = Some((now, list.clone(), looked));
     list
 }
 
@@ -327,7 +353,7 @@ pub fn claim(path: &Path) -> Option<Claim> {
     if crate::cloud::unasked(path) {
         return None;
     }
-    claim_in(&installed(), &choices(), &name, || crate::viewers::detect(path), || head(path))
+    claim_in(&installed_lately(), &choices_shared(), &name, || crate::viewers::detect(path), || head(path))
 }
 
 /// A file's first bytes: as many as a magic may need, and as `viewers` looks at to tell text.
@@ -383,6 +409,9 @@ pub struct Listed {
     /// A program not trusted that runs in the system's sandbox (`sandbox`); one neither trusted
     /// nor sandboxed does not run.
     pub sandboxed: bool,
+    /// Whether it is trusted is not known yet: its files are still to be hashed (`list_quick`).
+    #[serde(skip)]
+    pub checking: bool,
     /// Its reads: `id/read`, the name with its extensions, whether it is on, and whether it
     /// also takes files that are text (`[plugins] text`).
     pub parts: Vec<(String, String, bool, bool)>,
@@ -403,34 +432,50 @@ fn read_label(r: &manifest::Read) -> String {
     }
 }
 
-/// Every installed plugin, by id, and why each one that cannot be read cannot.
+/// Every installed plugin, by id, and why each one that cannot be read cannot. Hashes each program
+/// config.toml trusts: off the UI's thread.
 pub fn list(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
+    listed(cfg, true)
+}
+
+/// `list`, no program hashed: one that config.toml trusts some copy of is `checking`.
+pub fn list_quick(cfg: &PluginsConfig) -> (Vec<Listed>, Vec<String>) {
+    listed(cfg, false)
+}
+
+fn listed(cfg: &PluginsConfig, hash: bool) -> (Vec<Listed>, Vec<String>) {
     let (mut out, mut errors) = (vec![], vec![]);
     let trusted = trusted_in(crate::config::Config::path().as_deref());
     for p in install::list() {
         match p {
-            Ok((m, dir)) => out.push(Listed {
-                id: m.id.clone(),
-                name: m.name.clone(),
-                version: m.version.clone(),
-                fields: install::shown(&m),
-                program: m.kind == Kind::Program,
+            Ok((m, dir)) => {
+                let program = m.kind == Kind::Program;
+                let checking = !hash && program && trusted.iter().any(|t| t.id == m.id);
                 // As a program is started: config.toml read again, strictly (`trusted_in`).
-                trusted: trusts(&trusted, &m, &dir),
-                sandboxed: m.kind == Kind::Program && !trusts(&trusted, &m, &dir) && sandbox_ready(),
-                parts: m
-                    .reads
-                    .iter()
-                    .map(|r| {
-                        let p = part(&m.id, &r.id);
-                        let (on, text) = (!cfg.off.contains(&p), cfg.text.contains(&p));
-                        (p, read_label(r), on, text)
-                    })
-                    .collect(),
-                not_here: install::not_here(&m),
-                folder: dir.parent().map_or_else(|| dir.clone(), Path::to_path_buf),
-                dir,
-            }),
+                let trusts = !checking && trusts(&trusted, &m, &dir);
+                out.push(Listed {
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                    version: m.version.clone(),
+                    fields: install::shown(&m),
+                    program,
+                    trusted: trusts,
+                    sandboxed: program && !checking && !trusts && sandbox_ready(),
+                    checking,
+                    parts: m
+                        .reads
+                        .iter()
+                        .map(|r| {
+                            let p = part(&m.id, &r.id);
+                            let (on, text) = (!cfg.off.contains(&p), cfg.text.contains(&p));
+                            (p, read_label(r), on, text)
+                        })
+                        .collect(),
+                    not_here: install::not_here(&m),
+                    folder: dir.parent().map_or_else(|| dir.clone(), Path::to_path_buf),
+                    dir,
+                });
+            }
             Err(e) => errors.push(e),
         }
     }
@@ -591,7 +636,7 @@ pub(super) fn fingerprint(m: &Manifest, dir: &Path, entry: &std::fs::File) -> st
 /// library beside the program would load unhashed). The entry is hashed from its start.
 pub(super) fn fingerprint_of(m: &Manifest, dir: &Path, manifest: &[u8], entry: &std::fs::File) -> std::io::Result<crate::config::Trusted> {
     only_its_files(dir, &m.entry)?;
-    Ok(crate::config::Trusted { id: m.id.clone(), program: kept_hash(entry)?, manifest: sha256(manifest)?, web: web_hash(&dir.join("web"))? })
+    Ok(crate::config::Trusted { id: m.id.clone(), program: file_hash(entry)?, manifest: sha256(manifest)?, web: web_hash(&dir.join("web"))? })
 }
 
 /// Whether `entry` may be a program's entry: on Windows only an `.exe`, as starting it by its
@@ -622,8 +667,9 @@ fn only_its_files(dir: &Path, entry: &str) -> std::io::Result<()> {
 pub(super) fn stray(dir: &Path, entry: &str) -> std::io::Result<Option<String>> {
     for e in std::fs::read_dir(dir)? {
         let e = e?;
-        let (name, kind) = (e.file_name(), e.file_type()?);
-        let ok = (name == "plugin.toml" || name == entry) && kind.is_file() || name == "web" && kind.is_dir();
+        // The entry itself, never what a link names (`DirEntry::metadata`).
+        let (name, m) = (e.file_name(), e.metadata()?);
+        let ok = !install::is_link(&m) && ((name == "plugin.toml" || name == entry) && m.is_file() || name == "web" && m.is_dir());
         if !ok {
             return Ok(Some(name.to_string_lossy().into_owned()));
         }
@@ -631,18 +677,28 @@ pub(super) fn stray(dir: &Path, entry: &str) -> std::io::Result<Option<String>> 
     Ok(None)
 }
 
-/// The SHA-256 of `web/`: each file's path in it (sorted, `/` between its parts), length and
-/// bytes; of nothing when there is no `web/`. A link in it is refused.
-fn web_hash(web: &Path) -> std::io::Result<String> {
-    use sha2::Digest as _;
+/// Whether a program's folder is plain, for one the user has not trusted, which runs in the sandbox:
+/// what `fingerprint` refuses (a file beside the program, a link in `web/`, a manifest that is no
+/// plain file) is refused here too. Nothing is hashed: there is no hash to hold it against.
+pub(super) fn plain(m: &Manifest, dir: &Path) -> std::io::Result<()> {
+    only_its_files(dir, &m.entry)?;
+    install::read_plain(&dir.join("plugin.toml"), manifest::MAX_BYTES).map_err(std::io::Error::other)?;
+    web_files(&dir.join("web")).map(|_| ())
+}
+
+/// The files of `web/`, sorted: each one's path in it (`/` between its parts) and on the disk; none
+/// when there is no `web/`. A link in it is refused.
+fn web_files(web: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
     fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) -> std::io::Result<()> {
         for e in std::fs::read_dir(dir)? {
             let e = e?;
             let name = e.file_name().to_string_lossy().into_owned();
             let rel = if rel.is_empty() { name } else { format!("{rel}/{name}") };
-            match e.file_type()? {
-                t if t.is_dir() => walk(&e.path(), &rel, out)?,
-                t if t.is_file() => out.push((rel, e.path())),
+            match e.metadata()? {
+                // First: on Windows some reparse points are a file or a folder too.
+                m if install::is_link(&m) => return Err(std::io::Error::other(format!("web/{rel} is a link"))),
+                m if m.is_dir() => walk(&e.path(), &rel, out)?,
+                m if m.is_file() => out.push((rel, e.path())),
                 _ => return Err(std::io::Error::other(format!("web/{rel} is not a plain file"))),
             }
         }
@@ -651,10 +707,18 @@ fn web_hash(web: &Path) -> std::io::Result<String> {
     let mut files = Vec::new();
     match std::fs::symlink_metadata(web) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Ok(m) if m.is_dir() => walk(web, "", &mut files)?,
+        Ok(m) if m.is_dir() && !install::is_link(&m) => walk(web, "", &mut files)?,
         _ => return Err(std::io::Error::other("web/ is not a folder")),
     }
     files.sort();
+    Ok(files)
+}
+
+/// The SHA-256 of `web/`: each file's path in it, length and bytes; of nothing when there is no
+/// `web/`.
+fn web_hash(web: &Path) -> std::io::Result<String> {
+    use sha2::Digest as _;
+    let files = web_files(web)?;
     let mut h = sha2::Sha256::new();
     for (rel, path) in files {
         let f = open_entry(&path)?;
@@ -662,84 +726,34 @@ fn web_hash(web: &Path) -> std::io::Result<String> {
         h.update(rel.as_bytes());
         h.update([0]);
         h.update(len.to_le_bytes());
-        h.update(kept_hash(&f)?.as_bytes());
+        h.update(file_hash(&f)?.as_bytes());
     }
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The SHA-256 of an opened file, read from its start and left there (a program runs from that
-/// same open file, and a `#!` script's interpreter may read it through /dev/fd). Kept for the
-/// file as it is (device, inode, size, its times) on a file system whose change time no program
-/// can set, so Find and Ask do not hash a large program again for every file they hand it
-/// (on FreeBSD, Linux, Android and macOS; elsewhere it is hashed every time).
-fn kept_hash(file: &std::fs::File) -> std::io::Result<String> {
-    use std::io::Seek as _;
-    let hash = |mut f: &std::fs::File| {
-        f.seek(std::io::SeekFrom::Start(0))?;
-        let h = sha256(f)?;
-        f.seek(std::io::SeekFrom::Start(0))?;
-        Ok::<_, std::io::Error>(h)
-    };
-    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
-    if ctime_holds(file) {
-        use std::os::unix::fs::MetadataExt as _;
-        type Key = (u64, u64, u64, i64, i64, i64, i64);
-        static KEPT: Mutex<Vec<(Key, String)>> = Mutex::new(Vec::new());
-        let m = file.metadata()?;
-        let key = (m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
-        // git's racy rule: a file changed within the clock's grain of now could change again
-        // with the same change time, so it is neither kept nor taken from what was kept.
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-        if m.ctime() >= now - RACY_SECS {
-            return hash(file);
-        }
-        if let Some((_, h)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == key) {
-            let mut f = file;
-            f.seek(std::io::SeekFrom::Start(0))?;
-            return Ok(h.clone());
-        }
-        let h = hash(file)?;
-        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-        if kept.len() >= 64 {
-            kept.remove(0);
-        }
-        kept.push((key, h.clone()));
-        return Ok(h);
-    }
-    hash(file)
+#[cfg(test)]
+thread_local! {
+    /// How many files of programs this thread has hashed (`file_hash`).
+    pub(super) static HASHED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// How near now a change time is too near to trust it for the hash cache (`kept_hash`).
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
-const RACY_SECS: i64 = 2;
-
-/// Whether `file`'s change time is the kernel's own: on a local file system of these, yes; on
-/// FAT, exFAT, FUSE or a network share it may be what a driver or server says, so it is hashed
-/// again every time.
-#[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd", target_os = "macos"))]
-fn ctime_holds(file: &std::fs::File) -> bool {
-    use std::os::fd::AsRawFd as _;
-    // SAFETY: fstatfs fills the struct it is given, for the file's own descriptor.
-    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstatfs(file.as_raw_fd(), &mut st) } != 0 {
-        return false;
-    }
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    {
-        // ext2-4, XFS, Btrfs, tmpfs, F2FS, ZFS, bcachefs.
-        const LOCAL: [u32; 7] = [0xEF53, 0x5846_5342, 0x9123_683E, 0x0102_1994, 0xF2F5_2010, 0x2FC1_2FC1, 0xCA45_1A4E];
-        LOCAL.contains(&(st.f_type as u32))
-    }
-    #[cfg(any(target_os = "freebsd", target_os = "macos"))]
-    {
-        // SAFETY: the name ends with a NUL inside its array.
-        let name = unsafe { std::ffi::CStr::from_ptr(st.f_fstypename.as_ptr()) };
-        matches!(name.to_bytes(), b"ufs" | b"zfs" | b"tmpfs" | b"apfs" | b"hfs")
-    }
+/// The SHA-256 of an opened file, read from its start and left there (a program runs from that
+/// same open file, and a `#!` script's interpreter may read it through /dev/fd). Read in full each
+/// time, never remembered: no file time tells on every system that the bytes are still the same
+/// (a write moves it before its last byte is in, a write through a mapping later or never).
+fn file_hash(mut f: &std::fs::File) -> std::io::Result<String> {
+    use std::io::Seek as _;
+    #[cfg(test)]
+    HASHED.with(|n| n.set(n.get() + 1));
+    f.seek(std::io::SeekFrom::Start(0))?;
+    let h = sha256(f)?;
+    f.seek(std::io::SeekFrom::Start(0))?;
+    Ok(h)
 }
 
 /// Whether `trusted` names the program plugin `m` as it is installed in `dir` now: a copy whose
-/// entry or manifest changed since is not trusted, and its trust warning shows again.
+/// entry or manifest changed since is not trusted, and its trust warning shows again. Reads the whole
+/// program: off the UI's thread, and for the list only (a start hashes the file it runs itself).
 pub fn trusts(trusted: &[crate::config::Trusted], m: &Manifest, dir: &Path) -> bool {
     m.kind == Kind::Program
         && trusted.iter().any(|t| t.id == m.id)

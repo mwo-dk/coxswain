@@ -48,6 +48,9 @@ pub enum Role {
     Removed,
     Changed,
     Match,
+    /// What a search found, apart from [`Role::Match`] (the move shown, a page's own `<mark>`):
+    /// the host's alone (`find`), never a plugin's, so `preview.wit` has no name for it.
+    Hit,
     Warning,
     Error,
 }

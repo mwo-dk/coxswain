@@ -143,6 +143,7 @@ On a Mac the shortcuts are the same, with **Ctrl**, not Cmd.
 | **Ctrl+F7** | Ask your files | `ask` | Find at *Ask*; inside it, ask what is typed ([Ask](../search/ask.md)) | The same |
 | **Ctrl+D** | Find duplicates | `duplicates` | The duplicate finder ([Finding duplicates](../files/duplicates.md)) | – |
 | – | Long files: sample or everything… | `long_files` | On a folder: its long files kept whole or sampled, each choice with what it costs ([Long files](../search/long-files.md#one-folder)) | The same |
+| – | Pause background reading… | `pause_reading` | The search helper reads nothing for an hour, until tomorrow or until you say so; the same entry goes on again ([Reading when the machine is idle](../search/idle-reading.md#pause-it-by-hand)) |
 | – | Transcribe speech | `transcribe` | The marked recordings, or those in the folder, transcribed with Whisper after a question with the hours and the time here ([Transcripts of speech](../search/transcripts.md)) | The same; **F3** on a recording shows its transcript |
 
 ### Git

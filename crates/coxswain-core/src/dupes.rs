@@ -176,11 +176,15 @@ pub(crate) fn hash_file(
     if crate::cloud::keep_out(path) {
         return Err(crate::cloud::not_here(path));
     }
-    let mut f = fs::File::open(path)?;
+    crate::gentle::low_backlog(|| hash_open(fs::File::open(path)?, limit, cancel, read))
+}
+
+fn hash_open(mut f: fs::File, limit: Option<usize>, cancel: &AtomicBool, read: Option<&AtomicU64>) -> io::Result<blake3::Hash> {
     let mut h = blake3::Hasher::new();
     let mut buf = vec![0u8; 1 << 20];
     let mut left = limit.unwrap_or(usize::MAX);
     while left > 0 {
+        crate::gentle::give_way(cancel);
         if cancel.load(Ordering::Relaxed) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
         }
@@ -547,7 +551,7 @@ pub fn bin(
                 Ok(()) => {
                     let seen = was.as_ref().map_or(&[][..], |w| &w.seen);
                     let kept_same = || (look(kept)? == seen).then_some(()).ok_or_else(pinned::changed);
-                    rec.trash(p, None, &|| {
+                    rec.trash(p, &|| {
                         #[cfg(test)]
                         pinned::meanwhile("ready");
                         kept_same().map_err(|e| not_sure(kept, e))?;
@@ -1048,6 +1052,27 @@ mod tests {
             let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
             assert!(ran.failed.len() == 1 && gone.is_empty() && ran.rec.is_empty(), "{step}: {:?}", ran.failed);
             assert_eq!(fs::read(&g[1]).unwrap(), b"the same", "{step}: there, or back");
+        }
+    }
+
+    /// A home folder whose name is not UTF-8: a copy whose kept one vanished during the move is
+    /// still found in the bin and comes back (#2026).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn bin_takes_back_out_of_a_home_that_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let r = Run::new("dupes-bin-latin1");
+        let home = r.d.join(std::ffi::OsStr::from_bytes(b"h\xf8me"));
+        let g: Vec<PathBuf> = ["keep", "b"].iter().map(|n| r.write(n, b"the same")).collect();
+        crate::dirs::DATA.set(Some(home.clone()));
+        let keep = g[0].clone();
+        pinned::MEANWHILE.set(Some(("moved", Box::new(move || fs::remove_file(&keep).unwrap()))));
+        let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
+        crate::dirs::DATA.set(None);
+        assert!(ran.failed.len() == 1 && gone.is_empty() && ran.rec.is_empty(), "{:?}", ran.failed);
+        assert_eq!(fs::read(&g[1]).unwrap(), b"the same", "back");
+        for sub in ["files", "info"] {
+            assert_eq!(fs::read_dir(home.join("Trash").join(sub)).unwrap().count(), 0, "{sub}");
         }
     }
 

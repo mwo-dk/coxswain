@@ -1399,7 +1399,10 @@ impl Service {
         let mut claimed = 0;
         let mut rebuild_at = Instant::now();
         while !self.stopped.load(Ordering::Relaxed) {
-            if rebuild_at <= Instant::now() {
+            // The hourly look at the whole disk waits for an idle machine, a day at most; not the
+            // first, nor where it is all that follows the changes.
+            let wait = watcher.is_some() && self.state() == State::Ready && (rebuild_at.elapsed() < Duration::from_secs(86_400) && crate::gentle::helper_waits() || crate::gentle::helper_paused());
+            if rebuild_at <= Instant::now() && !wait {
                 // Archives that have not changed since are not read again.
                 let fresh = Index::build(
                     &roots,

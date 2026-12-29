@@ -507,6 +507,8 @@ pub enum MenuRun {
     CopyLine(String),
     /// Settings written (*Long files* for a folder), the helper restarted for them.
     Save(serde_json::Map<String, serde_json::Value>, String),
+    /// Background reading paused, or with `None` gone on with.
+    PauseReading(Option<coxswain_core::gentle::pause::For>),
     /// Settings, open at a section.
     SettingsAt(&'static str),
     /// Compare folders' menu (Ctrl+F2 while one is on).
@@ -878,6 +880,8 @@ pub struct App {
     pub panels: [Panel; 2],
     /// Each side's tabs (`panel_tabs`): the one shown is `panels[side]`, its place here empty.
     pub tabs: [coxswain_core::panel_tabs::Strip<Option<Panel>>; 2],
+    /// Whether this window had a second tab, or started from the saved ones (`save_tabs`).
+    tabs_ours: bool,
     /// The tab lines drawn last (a side with more than one tab): the row, and each tab's
     /// columns, for mouse hits.
     pub tab_hits: [TabHits; 2],
@@ -1306,6 +1310,7 @@ impl App {
             glyphs: cfg.glyphs(),
             panels: [left, right],
             tabs: [coxswain_core::panel_tabs::Strip::new(None), coxswain_core::panel_tabs::Strip::new(None)],
+            tabs_ours: false,
             tab_hits: [None, None],
             active: 0,
             cmdline: String::new(),
@@ -1841,8 +1846,9 @@ impl App {
     }
 
     /// The tabs in `state.json` (`panel_tabs::Saved`), for the next start; only while a side
-    /// has more than one, and never by a picker.
-    fn save_tabs(&self) {
+    /// has more than one, and never by a picker. A window that never had a second tab leaves
+    /// what is there: the tabs of another window.
+    fn save_tabs(&mut self) {
         use coxswain_core::panel_tabs::{Saved, SavedSide, SavedTab};
         if self.pick.is_some() {
             return;
@@ -1856,6 +1862,10 @@ impl App {
             SavedSide { tabs: tabs.collect(), active: strip.active }
         };
         let kept = Saved::of([side(0), side(1)]);
+        self.tabs_ours |= kept.is_some();
+        if !self.tabs_ours {
+            return;
+        }
         let _ = coxswain_core::state::AppState::edit_if(|st| {
             let changed = st.terminal_tabs != kept;
             st.terminal_tabs = kept;
@@ -1885,6 +1895,7 @@ impl App {
                     p
                 })
             });
+            self.tabs_ours = true;
             self.tabs[side] = coxswain_core::panel_tabs::Strip { tabs: tabs.collect(), active: kept.active };
         }
     }
@@ -2253,6 +2264,7 @@ impl App {
                 None => self.status = Some(t!("sums.no_list")),
             },
             Action::Transcribe => self.transcribe(),
+            Action::PauseReading => self.pause_menu(None),
             Action::AdocPdf => self.export_menu(true),
             Action::DrawioExport => self.export_menu(false),
             // A terminal has no web engine to run a page in: said plainly (#1565).
@@ -4107,6 +4119,30 @@ impl App {
         self.poll_work();
     }
 
+    /// *Pause background reading*: for how long, or going on when it is paused; `back` is what the
+    /// menu was opened on.
+    pub(crate) fn pause_menu(&mut self, back: Option<Box<Dialog>>) {
+        use coxswain_core::gentle::pause::{self, For};
+        let paused = self.index.status().by_hand;
+        let resume = paused.map(|_| (t!("reading.resume"), None));
+        let items = resume
+            .into_iter()
+            .chain(For::ALL.map(|f| (f.label(), Some(f))))
+            .enumerate()
+            .map(|(i, (label, f))| MenuItem { key: (i + 1).to_string(), label, run: MenuRun::PauseReading(f), group: None })
+            .collect();
+        let title = paused.map_or_else(|| self.action_label(Action::PauseReading), pause::text);
+        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "idle_reading", back });
+    }
+
+    pub(crate) fn pause_reading(&mut self, how: Option<coxswain_core::gentle::pause::For>) {
+        let until = how.map(|f| f.until());
+        self.status = Some(match self.index.pause_reading(until) {
+            Ok(()) => until.map_or_else(|| t!("reading.goes_on"), coxswain_core::gentle::pause::text),
+            Err(e) => e.to_string(),
+        });
+    }
+
     /// Split the file under the cursor: the size of the parts from a menu, or typed.
     fn split_menu(&mut self) {
         if let Some(w) = &self.work {
@@ -4382,7 +4418,7 @@ impl App {
             return self.status = Some(t!("edit.not_found", "name" => prog));
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
-        self.run = Some(Run::Shell { line: config::edit_command(&editor, file, line), typed: false, dir, wait: false });
+        self.run = Some(Run::Shell { line: config::edit_command(&editor, file, Some(line)), typed: false, dir, wait: false });
     }
 
     /// View, edit (in the editor set, else the built-in one) or edit here (the built-in one).
@@ -4761,7 +4797,11 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let inside = coxswain_core::archive::split(&self.panel().dir);
+        // On a disk that does not answer, whether the folder is in an archive is not asked for
+        // a put, which would hang the keys: the put refuses and says why.
+        // By a name in it: the folder itself may be a link to that disk.
+        let dir = &self.panel().dir;
+        let inside = if !forever && bfs::silent_disk(&dir.join("x")).is_some() { None } else { coxswain_core::archive::split(dir) };
         let plan = bfs::delete_plan(&paths, forever, inside.is_some());
         if self.cfg.confirm_delete || plan.must_confirm {
             let archive = inside.map(|(a, _)| a.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default();
@@ -5347,6 +5387,11 @@ impl App {
         let action = self.keymap.get(&key).copied();
         let ch = typed(&key);
         let esc = key.code == KeyCode::Esc || action == Some(Action::Quit);
+        // A plugin on its way in: every key waits, F1 and Quit too, so it is never cut short.
+        #[cfg(feature = "plugins")]
+        if matches!(&self.dialog, Some(Dialog::Settings(s)) if matches!(s.mode, settings::Mode::PluginInstalling(_))) {
+            return;
+        }
         let Some(dialog) = self.dialog.take() else { return };
         // F1 in a preview in blocks: "This preview", its keys and buttons.
         // Not while it waits for its own answer (a question, a line, a link): F1 then goes to it.
@@ -5773,6 +5818,11 @@ impl App {
                     Some(MenuRun::Drop(src, mv)) => {
                         let dst = self.panel().dir.clone();
                         self.transfer(if *mv { Transfer::Move } else { Transfer::Copy }, src.clone(), dst, None, None);
+                    }
+                    Some(MenuRun::PauseReading(f)) => {
+                        let f = *f;
+                        self.pause_reading(f);
+                        self.dialog = back.map(|b| *b);
                     }
                     Some(MenuRun::Split(file, Some(size))) => self.split_start(file.clone(), *size),
                     Some(MenuRun::Split(file, None)) => self.input(&self.action_label(Action::SplitFile), t!("split.size_label"), "250M".into(), Prompt::SplitSize(file.clone())),
@@ -6399,6 +6449,8 @@ impl App {
                 }
             }
         }
+        #[cfg(feature = "plugins")]
+        self.plugin_poll();
         if let Some(Dialog::Settings(s)) = &mut self.dialog
             && let Some(changes) = s.poll()
             && let Some(Dialog::Settings(s)) = self.dialog.take()
@@ -6746,6 +6798,9 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
   --setup-search  set up search inside files, by meaning and Ask, step by step: finds the model
                   servers on this machine and what suits it
   --index-service on|off   start the search helper with your session, or stop doing so
+  --reading pause [2h|90m|tomorrow]  the search helper reads nothing for that long, or until
+                           --reading resume; for a benchmark, say
+  --reading                whether background reading is paused, and until when
   --meaning on|off|delete  search by meaning: download the model and turn it on, turn it off,
                            or turn it off and delete the model
   --meaning ollama [MODEL] meaning read by Ollama here (bge-m3 unless named; pulled if missing)
@@ -6831,6 +6886,24 @@ fn index_service(on: Option<&str>) {
         std::process::exit(1)
     }
     Client::start(&Config::load_search()).restart_now();
+}
+
+/// `--reading [pause [TIME]|resume]`: background reading paused by hand, or gone on with. No helper
+/// is started for it: one that starts finds the pause.
+fn reading(rest: &[String]) {
+    use coxswain_core::gentle::pause::{self, For};
+    let until = match rest.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => return println!("{}", pause::now().map_or_else(|| t!("reading.goes_on"), pause::text)),
+        ["resume"] => None,
+        ["pause"] => Some(For::Resumed.until()),
+        ["pause", "tomorrow"] => Some(For::Tomorrow.until()),
+        ["pause", time] if pause::after(time).is_some() => pause::after(time),
+        _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--reading", "values" => "pause, pause 2h, pause 90m, pause tomorrow, resume"), 2),
+    };
+    if let Err(e) = pause::set(until) {
+        fail(e, 1)
+    }
+    println!("{}", until.map_or_else(|| t!("reading.goes_on"), pause::text));
 }
 
 /// A command line option that could not be done: why, and the exit code.
@@ -7220,6 +7293,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--hints", &["reset"]),
     ("--whats-new", &["all"]),
     ("--index-service", &["on", "off"]),
+    ("--reading", &["pause", "resume"]),
     ("--setup-search", &[]),
     ("--meaning", &["on", "off", "delete", "ollama", "server", "builtin", "cpu", "auto", "ask", "bench"]),
     ("--models", &["delete", "update"]),
@@ -7497,6 +7571,7 @@ pub fn main() {
         }
         Some("--whats-new") => return whats_new(args.get(1).map(String::as_str) == Some("all")),
         Some("--index-service") => return index_service(args.get(1).map(String::as_str)),
+        Some("--reading") => return reading(&args[1..]),
         Some("--setup-search") => return setup::run(),
         Some("--meaning") => return meaning(args.get(1).map(String::as_str), &args[2.min(args.len())..]),
         Some("--models") => return models(&args[1..]),
@@ -7773,12 +7848,15 @@ mod tests {
     fn tabs_come_back_after_a_restart() {
         let _one = TABS.lock().unwrap_or_else(|e| e.into_inner());
         let d = tab_tree("tabs-kept");
+        // A second window, open at the same time, that never gets a second tab.
+        let mut single = App::new(Config::default(), d.join("b"), d.join("b")).unwrap();
         let mut app = App::new(Config::default(), d.join("a"), d.join("a")).unwrap();
         listed(&mut app);
         app.act(Action::NewTab);
         app.cd(0, d.join("b"));
         listed(&mut app);
         app.save_tabs();
+        single.save_tabs();
         let kept = coxswain_core::state::AppState::load().terminal_tabs.expect("kept");
         assert_eq!(kept.sides[0].tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>(), vec![d.join("a"), d.join("b")]);
         // Started in `d`: it takes the place of the tab shown (b); a stays.

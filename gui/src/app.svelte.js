@@ -766,6 +766,26 @@ export async function previewWith(e = item(tab())) {
   ui.modal = { kind: "menu", feature: "preview_tools", title: `${actionLabel("preview_with")} ${r.title}`, direct: true, filter: "", cursor: 0, items };
 }
 
+/** *Pause background reading…*: for how long, or going on when it is paused. Opened from
+ *  Settings, it goes back there. */
+export async function pauseReading() {
+  const back = ui.modal?.kind === "settings" ? ui.modal : null;
+  const status = () => invoke("index_status").catch(() => null);
+  const paused = (await status())?.by_hand_text;
+  const act = async (what) => {
+    if (back) ui.modal = back;
+    try {
+      await invoke("index_action", { what });
+      ui.status = (await status())?.by_hand_text ?? t("reading.goes_on");
+    } catch (err) {
+      ui.status = String(err);
+    }
+  };
+  const choices = [...(paused ? [["reading.resume", "resume_reading"]] : []), ["reading.pause_hour", "pause_hour"], ["reading.pause_tomorrow", "pause_tomorrow"], ["reading.pause_resumed", "pause_resumed"]];
+  const items = choices.map(([label, what], i) => ({ key: String(i + 1), label: t(label), run: () => act(what) }));
+  ui.modal = { kind: "menu", feature: "idle_reading", title: actionLabel("pause_reading"), note: paused, direct: true, filter: "", cursor: 0, items, back };
+}
+
 /** *Long files: sample or everything…* (`coxswain_core::long_files`) on the folder under the
  *  cursor: Everything here, Sample here or like the folders above, each with what it would
  *  cost (the long files, the room on the disk, the time); the one taken is saved. */

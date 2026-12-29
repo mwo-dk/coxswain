@@ -329,6 +329,13 @@ pub fn run() {
     {
         eprintln!("coxswain: {e}");
     }
+    println!("\n{}: {}", t!("setting.search_background"), t!("setting.search_background.hint"));
+    let modes = coxswain_core::gentle::Background::ALL;
+    let labels = modes.map(|(id, _)| t!(&format!("settings.background.{id}")));
+    let now = modes.iter().position(|(_, b)| *b == coxswain_core::gentle::Background::of(&search())).unwrap_or(0);
+    if let Some(i) = choose(&labels, now).filter(|i| *i != now) {
+        save("background", modes[i].0);
+    }
 
     // 7. What is set.
     heading(t!("setup.step_done"));
@@ -339,5 +346,6 @@ pub fn run() {
     println!("{}", t!("setup.sum_meaning", "state" => meaning_now));
     println!("{}", t!("setup.sum_ask", "state" => if s.ask_model.is_empty() { t!("setup.off") } else { chat::shown(&s.ask_model) }));
     println!("{}", t!("setup.sum_service", "state" => on(coxswain_core::service::installed())));
+    println!("{}: {}", t!("setting.search_background"), labels[modes.iter().position(|(_, b)| *b == coxswain_core::gentle::Background::of(&s)).unwrap_or(0)]);
     Client::start(&s).restart_now();
 }

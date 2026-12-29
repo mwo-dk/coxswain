@@ -39,7 +39,7 @@ key: `name_exclude`, `archives`, `cloud`.
 | Line | Shows | Its button |
 |---|---|---|
 | *Names* | *Files on this machine: 912 330*, or *Still counting … so far* while the [name index](names.md) is built | |
-| *Words* | *Files read: 31 208 · waiting: 412 · 1.1 GB on disk*; on battery *Paused while the machine runs on its battery.*; an error in red (*Reading stopped: …*). Off: *Find looks at names only.* No helper: *Not running* | **Read now** (the backlog at full speed, on battery too) · **Turn on** · **Start it** |
+| *Words* | *Files read: 31 208 · waiting: 412 · 1.1 GB on disk*; on battery *Paused while the machine runs on its battery.*; *Waiting until the machine is idle.*; *Background reading is paused until …* ([Reading when the machine is idle](idle-reading.md)); an error in red (*Reading stopped: …*). Off: *Find looks at names only.* No helper: *Not running* | **Read now** (the backlog at full speed, on battery too) · **Pause…** or **Go on** ([by hand](idle-reading.md#pause-it-by-hand)) · **Turn on** · **Start it** |
 | *Meaning* | *8 120 of 31 208 files · the built-in model on the CPU* or *· bge-m3 at localhost:11434*; *About 3 hours until every file is done.*; a server that does not answer: *The server at localhost:11434 does not answer. Is it running?* | **Set up…** when off or failing |
 | *Tika* (only while *Read other formats with Apache Tika* is on) | *Downloading docker.io/apache/tika:4.1.0…* with the progress line; *Reads OneNote, XPS, CHM, Outlook files and more*; *Off* with, in red, *Needs podman or docker, which run its Linux image; on FreeBSD, the other BSDs and illumos it cannot run.* or *It stopped: …*; no helper: *Not running* ([Other formats with Apache Tika](tika.md)) | |
 | *Speech* (only while *Transcribe speech with Whisper* is on) | *Transcribed: 3 · waiting: 11*; *Now: interview.m4a, 40 %. About 52 min left.*; *Downloading the model from huggingface.co: …* (or your model mirror's host) with a bar; *Paused: Go on carries on where it was.*; on battery *Paused while the machine runs on its battery.*; why it cannot run, in red ([Transcripts of speech](transcripts.md)) | **Pause** or **Go on**, with **Let the rest go** beside it while files wait (terminal app: **Enter** and **Delete**) |
@@ -106,7 +106,8 @@ Six groups: *What is read* (open at first), *Folders*, *Meaning*, *Ask*, *Built-
 | | *Let the model think first* | `ask_think` | bool, `false` | Off: a model that thinks first (Qwen3 …) is asked not to ([Thinking](ask.md#thinking)) |
 | | *Context for a server's model (tokens)* | `ask_context` | number, `8192` (2,048 to 131,072) | How much a server's chat model is given: sources, question and answer together. Ollama is asked for this much; an OpenAI-style server must be set to at least as much. Not used by the built-in models ([How much it reads](ask.md#how-much-it-reads)) |
 | Built-in models (`--settings=models`) | each model | none | | *for Ask · 8.4 GB · in use · loaded on the CPU … · last used 2026-10-08*, its folder with **Show in panel**, **Unload now**, **Delete** (a second click on the one in use); **Delete all not in use (size)**, unfinished downloads and older versions too ([Built-in models](models.md)) |
-| Background reading | *Start with my session* | none | off | [The search helper](helper.md) |
+| Background reading | *Background reading* | `background` | text, `"idle"` | *Only when the machine is idle*, *Gently, all the time* or *Full speed* ([Reading when the machine is idle](idle-reading.md)) |
+| | *Start with my session* | none | off | [The search helper](helper.md) |
 | | **Read now** | | | The backlog at full speed |
 | | **Delete what was read (size)** | | | A second click confirms (*Click again to delete*); text, sizes, hashes and meaning go, and are read again from the start |
 
@@ -142,6 +143,7 @@ do, for scripts:
 | `coxswain --meaning server URL MODEL` | A server with the OpenAI API |
 | `coxswain --meaning builtin` | Back to the built-in model |
 | `coxswain --meaning` | Prints `on` or `off` |
+| `coxswain --reading pause 2h` / `resume` | [Pauses reading](idle-reading.md#pause-it-by-hand), or goes on |
 | `coxswain --index-service on` / `off` | The helper with your session, or not |
 | `coxswain --paths` | Where the config, state, index, search store and model are |
 

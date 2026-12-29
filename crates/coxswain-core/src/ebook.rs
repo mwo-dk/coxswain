@@ -280,6 +280,7 @@ fn go(
         })
     });
     let reader = child.stdout.take().zip(untar.map(Path::to_path_buf)).map(|(stdout, dir)| std::thread::spawn(move || unpack(stdout, &dir)));
+    let _runs = (crate::gentle::program_runs(child.id()), kill.and_then(|(rt, _)| crate::gentle::container_works(rt.as_ref())));
     let lines = crate::tools::shown_lines(child.stderr.take().expect("piped"));
     let (began, mut last) = (Instant::now(), Vec::<String>::new());
     let end = |child: &mut std::process::Child| {
@@ -296,7 +297,7 @@ fn go(
                 last.remove(0);
             }
         }
-        if stop.load(Ordering::Relaxed) {
+        if stop.load(Ordering::Relaxed) || crate::gentle::cut_short() {
             end(&mut child);
             return Err(t!("ebook.stopped"));
         }
