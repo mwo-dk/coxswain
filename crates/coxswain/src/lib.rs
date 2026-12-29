@@ -110,6 +110,8 @@ pub struct Panel {
     /// The kept list of the archive the folder is in (`archive::hold`): a large one goes once
     /// no panel shows a folder of it.
     _hold: Option<coxswain_core::archive::Hold>,
+    /// Where Back and Forward go in this panel's tab (`panel_tabs::History`).
+    pub history: coxswain_core::panel_tabs::History,
 }
 
 #[derive(Clone)]
@@ -136,7 +138,12 @@ impl Panel {
     fn unlisted(dir: PathBuf) -> (Panel, Option<String>) {
         let file = dir.is_file().then(|| dir.file_name().map(|n| n.to_string_lossy().into_owned())).flatten();
         let dir = if file.is_some() { dir.parent().map_or(dir.clone(), Path::to_path_buf) } else { dir };
-        let p = Panel {
+        (Panel::blank(dir), file)
+    }
+
+    /// A panel of `dir`, not listed yet and nothing read from the disk: a tab not shown.
+    fn blank(dir: PathBuf) -> Panel {
+        Panel {
             dir,
             entries: vec![],
             cursor: 0,
@@ -160,8 +167,8 @@ impl Panel {
             models: None,
             cmp: None,
             _hold: None,
-        };
-        (p, file)
+            history: Default::default(),
+        }
     }
 
     /// Re-read the directory, keeping the cursor on the same name.
@@ -582,6 +589,9 @@ pub enum Dialog {
     Bin { title: String, text: String, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool },
     /// Switch to the branch `entry` of the list of branches `dir`.
     Switch { title: String, text: String, dir: PathBuf, entry: String },
+    /// Run the F2 entry `line` in `dir`, which may give a file's name to a program that reads
+    /// it as code? `text` shows the exact command (#1871); `fits`: all of it has been on screen.
+    RunUser { title: String, text: String, line: Line, dir: PathBuf, wait: bool, fits: bool },
     /// Read the history at `to` from the Subversion or CVS server `server`? Asked once per server.
     Server { title: String, text: String, server: String, to: PathBuf, feature: &'static str },
     /// Find: the query, the kind chip, whether it is limited to the panel's folder (`here`),
@@ -718,6 +728,7 @@ fn feature_of(d: &Dialog) -> Option<&'static str> {
         Dialog::Export { op, .. } => export_feature(*op),
         Dialog::VirusScan { .. } | Dialog::Viruses(_) => "virus_scan",
         Dialog::Switch { .. } => "git_branches",
+        Dialog::RunUser { .. } => "user_menu",
         Dialog::Server { feature, .. } => feature,
         Dialog::Menu { feature, .. } => feature,
         Dialog::Search { .. } => "find_file",
@@ -855,12 +866,20 @@ enum Run {
     ShowOutput,
 }
 
+/// A tab line as drawn: its row, and each tab's columns and number among the side's tabs.
+pub type TabHits = Option<(Rect, Vec<(u16, u16, usize)>)>;
+
 pub struct App {
     pub cfg: Config,
     keymap: HashMap<Key, Action>,
     pub theme: config::Theme,
     pub glyphs: Glyphs,
     pub panels: [Panel; 2],
+    /// Each side's tabs (`panel_tabs`): the one shown is `panels[side]`, its place here empty.
+    pub tabs: [coxswain_core::panel_tabs::Strip<Option<Panel>>; 2],
+    /// The tab lines drawn last (a side with more than one tab): the row, and each tab's
+    /// columns, for mouse hits.
+    pub tab_hits: [TabHits; 2],
     pub active: usize,
     pub cmdline: String,
     pub dialog: Option<Dialog>,
@@ -1190,6 +1209,8 @@ fn searcher(index: Arc<Client>) -> (mpsc::Sender<FindJob>, mpsc::Receiver<(u64, 
 enum LineKey {
     Run,
     Erase,
+    /// Ctrl+W: the last word, as in a shell (never Close tab while a command is typed).
+    EraseWord,
     Clear,
     Type(char),
     /// An editing key the line cannot use (it edits at its end only): swallowed, so Delete
@@ -1203,6 +1224,7 @@ fn line_key(key: Key, plain: Option<char>) -> Option<LineKey> {
     Some(match (key.code, plain) {
         (KeyCode::Enter, _) if bare => LineKey::Run,
         (KeyCode::Backspace, _) if bare => LineKey::Erase,
+        (KeyCode::Char('w'), _) if key.ctrl && !key.alt && !key.shift => LineKey::EraseWord,
         (KeyCode::Esc, _) => LineKey::Clear,
         (KeyCode::Delete | KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End, _) if bare => LineKey::Keep,
         (_, Some(c)) => LineKey::Type(c),
@@ -1279,6 +1301,8 @@ impl App {
             theme: cfg.theme(),
             glyphs: cfg.glyphs(),
             panels: [left, right],
+            tabs: [coxswain_core::panel_tabs::Strip::new(None), coxswain_core::panel_tabs::Strip::new(None)],
+            tab_hits: [None, None],
             active: 0,
             cmdline: String::new(),
             dialog: None,
@@ -1522,6 +1546,10 @@ impl App {
                 panel.sizes.retain(|folder, _| !p.starts_with(folder));
                 stale[side] |= panel.sizes.len() < had;
             }
+            // The tabs not shown too: measured again as they are shown.
+            for hidden in self.tabs.iter_mut().flat_map(|t| t.tabs.iter_mut().flatten()) {
+                hidden.sizes.retain(|folder, _| !p.starts_with(folder));
+            }
         }
         stale
     }
@@ -1567,6 +1595,15 @@ impl App {
     }
 
     fn cd(&mut self, side: usize, dir: PathBuf) {
+        if dir != self.panels[side].dir {
+            let from = self.panels[side].dir.clone();
+            self.panels[side].history.went(&from);
+        }
+        self.go(side, dir);
+    }
+
+    /// `cd` without a step in the tab's history: Back and Forward themselves.
+    fn go(&mut self, side: usize, dir: PathBuf) {
         let came = self.panels[side].enter(dir.clone());
         self.load(side, came);
         self.refresh_git(&[side]);
@@ -1683,6 +1720,170 @@ impl App {
         }
     }
 
+    /// The panel shown on `side` put in its place among the side's tabs, for a change to them;
+    /// `unpark` shows the tab that is current after it.
+    fn park(&mut self, side: usize) {
+        let shown = std::mem::replace(&mut self.panels[side], Panel::blank(PathBuf::new()));
+        let strip = &mut self.tabs[side];
+        strip.tabs[strip.active] = Some(shown);
+    }
+
+    fn unpark(&mut self, side: usize) {
+        let strip = &mut self.tabs[side];
+        self.panels[side] = strip.tabs[strip.active].take().expect("every tab not shown is kept");
+    }
+
+    /// Another tab shown on `side`: listed again (the cursor where it was in it), its git and
+    /// sizes read afresh (what changed while it was hidden is not in its own), and, when `save`,
+    /// the tabs saved: a change to which tabs there are or their order. Only showing another
+    /// writes nothing until the app quits, so stepping through tabs never waits for state.json.
+    fn tab_shown(&mut self, side: usize, select: Option<String>, save: bool) {
+        self.panels[side].sizes.clear();
+        self.load(side, select);
+        self.refresh_git(&[side]);
+        self.measure(side);
+        if save {
+            self.save_tabs();
+        }
+    }
+
+    /// New, close, next, previous, move: on the active panel's tabs (`panel_tabs::Strip`).
+    fn tab_action(&mut self, a: Action) {
+        let side = self.active;
+        let many = self.tabs[side].len() > 1;
+        if !many && matches!(a, Action::CloseTab | Action::MoveTabOther) {
+            return self.status = Some(t!("tabs.last"));
+        }
+        if matches!(a, Action::MoveTabLeft | Action::MoveTabRight) {
+            self.park(side);
+            let moved = self.tabs[side].shift(if a == Action::MoveTabLeft { -1 } else { 1 });
+            self.unpark(side);
+            if moved {
+                self.save_tabs();
+            }
+            return;
+        }
+        // Compare folders compares the panels shown: another tab ends it.
+        if !matches!(a, Action::NextTab | Action::PrevTab) || many {
+            self.stop_comparing();
+        }
+        match a {
+            Action::NewTab => {
+                let (dir, name) = (self.panels[side].dir.clone(), self.panels[side].current().map(|e| e.name));
+                self.park(side);
+                self.tabs[side].open(Some(Panel::blank(dir)));
+                self.unpark(side);
+                self.tab_shown(side, name, true);
+            }
+            Action::CloseTab => {
+                self.park(side);
+                let active = self.tabs[side].active;
+                drop(self.tabs[side].close(active));
+                self.unpark(side);
+                self.tab_shown(side, None, true);
+            }
+            Action::NextTab | Action::PrevTab => {
+                self.park(side);
+                let moved = self.tabs[side].step(if a == Action::NextTab { 1 } else { -1 });
+                self.unpark(side);
+                if moved {
+                    self.tab_shown(side, None, false);
+                }
+            }
+            Action::MoveTabOther => {
+                let other = side ^ 1;
+                self.park(side);
+                let tab = self.tabs[side].take_active().flatten();
+                self.unpark(side);
+                self.tab_shown(side, None, false);
+                if let Some(tab) = tab {
+                    self.park(other);
+                    self.tabs[other].open(Some(tab));
+                    self.unpark(other);
+                    self.active = other;
+                    self.tab_shown(other, None, true);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Tab `i` of `side` shown, as a click on the tab line does.
+    fn show_tab(&mut self, side: usize, i: usize) {
+        self.active = side;
+        if i == self.tabs[side].active || i >= self.tabs[side].len() {
+            return;
+        }
+        self.stop_comparing();
+        self.park(side);
+        self.tabs[side].select(i);
+        self.unpark(side);
+        self.tab_shown(side, None, false);
+    }
+
+    /// Compare folders ended, when it runs: the panels it compares are no longer both shown.
+    fn stop_comparing(&mut self) {
+        if self.panels[0].cmp.is_some() {
+            self.folders_run(FoldersRun::Stop);
+        }
+    }
+
+    /// The folders of `side`'s tabs, in their order, and which one is shown.
+    pub fn tab_dirs(&self, side: usize) -> (Vec<&Path>, usize) {
+        let strip = &self.tabs[side];
+        let dirs = strip.tabs.iter().enumerate().map(|(i, t)| if i == strip.active { self.panels[side].dir.as_path() } else { t.as_ref().map_or(Path::new(""), |p| p.dir.as_path()) }).collect();
+        (dirs, strip.active)
+    }
+
+    /// The tabs in `state.json` (`panel_tabs::Saved`), for the next start; only while a side
+    /// has more than one, and never by a picker.
+    fn save_tabs(&self) {
+        use coxswain_core::panel_tabs::{Saved, SavedSide, SavedTab};
+        if self.pick.is_some() {
+            return;
+        }
+        let side = |s: usize| {
+            let strip = &self.tabs[s];
+            let tabs = strip.tabs.iter().enumerate().map(|(i, t)| {
+                let p = if i == strip.active { &self.panels[s] } else { t.as_ref().expect("every tab not shown is kept") };
+                SavedTab { dir: p.dir.clone(), sort: p.sort, reverse: p.reverse }
+            });
+            SavedSide { tabs: tabs.collect(), active: strip.active }
+        };
+        let kept = Saved::of([side(0), side(1)]);
+        let _ = coxswain_core::state::AppState::edit_if(|st| {
+            let changed = st.terminal_tabs != kept;
+            st.terminal_tabs = kept;
+            ((), changed)
+        });
+    }
+
+    /// The tabs kept from the last run, around the folders this one starts in
+    /// (`panel_tabs::Saved::side`): those not shown are listed once they are.
+    fn restore_tabs(&mut self) {
+        let Some(saved) = coxswain_core::state::AppState::load().terminal_tabs else { return };
+        for side in 0..2 {
+            let kept = saved.side(side, &self.panels[side].dir);
+            if kept.tabs.len() < 2 {
+                continue;
+            }
+            let Some(shown) = kept.tabs.get(kept.active) else { continue };
+            let p = &mut self.panels[side];
+            if (p.sort, p.reverse) != (shown.sort, shown.reverse) {
+                (p.sort, p.reverse) = (shown.sort, shown.reverse);
+                p.resort();
+            }
+            let tabs = kept.tabs.iter().enumerate().map(|(i, t)| {
+                (i != kept.active).then(|| {
+                    let mut p = Panel::blank(t.dir.clone());
+                    (p.sort, p.reverse) = (t.sort, t.reverse);
+                    p
+                })
+            });
+            self.tabs[side] = coxswain_core::panel_tabs::Strip { tabs: tabs.collect(), active: kept.active };
+        }
+    }
+
     fn input(&mut self, title: &str, label: String, value: String, prompt: Prompt) {
         self.status = None;
         self.input_note = None;
@@ -1794,6 +1995,10 @@ impl App {
                     self.run_cmdline()
                 }
                 LineKey::Erase => drop(self.cmdline.pop()),
+                LineKey::EraseWord => {
+                    let kept = self.cmdline.trim_end().rfind(char::is_whitespace).map_or(0, |i| i + 1);
+                    self.cmdline.truncate(kept);
+                }
                 LineKey::Clear => self.cmdline.clear(),
                 LineKey::Type(c) => self.cmdline.push(c),
                 LineKey::Keep => {}
@@ -2094,8 +2299,19 @@ impl App {
             }
             Action::SwapPanels => {
                 self.panels.swap(0, 1);
+                self.tabs.swap(0, 1);
                 self.measuring.swap(0, 1);
                 self.active ^= 1;
+                self.save_tabs();
+            }
+            Action::NewTab | Action::CloseTab | Action::NextTab | Action::PrevTab | Action::MoveTabLeft | Action::MoveTabRight | Action::MoveTabOther => self.tab_action(a),
+            Action::Back | Action::Forward => {
+                let side = self.active;
+                let now = self.panels[side].dir.clone();
+                let h = &mut self.panels[side].history;
+                if let Some(to) = if a == Action::Back { h.back(&now) } else { h.forward(&now) } {
+                    self.go(side, to);
+                }
             }
             Action::TogglePanels => self.run = Some(Run::ShowOutput),
             Action::ToggleHidden => {
@@ -2370,7 +2586,7 @@ impl App {
     /// The actions that fit the marked entries (or the one under the cursor), under their
     /// headings, each with its key: Enter runs one, Esc closes.
     fn action_menu(&mut self) {
-        let s = coxswain_core::menu::Subject { whisper: self.cfg.search.whisper, jump: self.cfg.type_to_jump(false), ..self.panel().subject() };
+        let s = coxswain_core::menu::Subject { whisper: self.cfg.search.whisper, jump: self.cfg.type_to_jump(false), tabs: self.tabs[self.active].len(), ..self.panel().subject() };
         let mut items = vec![];
         for (g, acts) in coxswain_core::menu::actions(&s, false) {
             let group = g.label();
@@ -4768,7 +4984,8 @@ impl App {
                 if let Some((archive, _)) = coxswain_core::archive::split(&dir) {
                     coxswain_core::archive::remember(&archive, &value);
                 }
-                self.cd(side, dir);
+                // The step into it was taken when it was asked for: none more (`go`).
+                self.go(side, dir);
                 self.asked_again();
             }
             Prompt::Rename(_) if value.trim().is_empty() => {}
@@ -5200,6 +5417,16 @@ impl App {
                 _ => self.dialog = Some(Dialog::VirusScan { title, text, targets }),
             },
             Dialog::Viruses(v) => self.viruses_key(v, key.code, ch, esc),
+            Dialog::RunUser { title, text, line, dir, wait, fits } => match (key.code, ch) {
+                // Only once the whole command has been on screen.
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) if fits => self.run = Some(Run::Shell { line, typed: false, dir, wait }),
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
+                    self.status = Some(t!("usermenu.enlarge"));
+                    self.dialog = Some(Dialog::RunUser { title, text, line, dir, wait, fits });
+                }
+                _ if esc || matches!(ch, Some('n' | 'N')) => {}
+                _ => self.dialog = Some(Dialog::RunUser { title, text, line, dir, wait, fits }),
+            },
             Dialog::Switch { title, text, dir, entry } => match (key.code, ch) {
                 // On a thread: a checkout of a big tree takes minutes, and the keys go on.
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.later(title, move || {
@@ -5769,6 +5996,11 @@ impl App {
         let file = p.current().filter(|e| !e.is_parent()).map(|e| e.path);
         let marked: Vec<PathBuf> = p.marked_entries().into_iter().map(|e| e.path).collect();
         match u.expand(&p.dir, file.as_deref(), &marked) {
+            // A name may reach a program that reads it as code: the command is shown first.
+            Ok(line) if line.ask => {
+                let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::shown(&line));
+                self.dialog = Some(Dialog::RunUser { title: u.label.clone(), text, line, dir: p.dir.clone(), wait: u.wait, fits: false });
+            }
             Ok(line) => self.run = Some(Run::Shell { line, typed: false, dir: p.dir.clone(), wait: u.wait }),
             Err(e) => self.status = Some(e),
         }
@@ -5853,6 +6085,35 @@ impl App {
             match m.kind {
                 MouseEventKind::ScrollUp => e.scroll(-3),
                 MouseEventKind::ScrollDown => e.scroll(3),
+                _ => {}
+            }
+            return;
+        }
+        // A tab line: a click shows the tab, a middle click closes it.
+        if self.dialog.is_none()
+            && let Some((side, i)) = (0..2).find_map(|side| {
+                let (row, spans) = self.tab_hits[side].as_ref()?;
+                row.contains((m.column, m.row).into()).then(|| (side, spans.iter().find(|&&(a, b, _)| (a..b).contains(&m.column)).map(|&(.., i)| i)))
+            })
+        {
+            match (m.kind, i) {
+                (MouseEventKind::Down(MouseButton::Left), Some(i)) => self.show_tab(side, i),
+                (MouseEventKind::Down(MouseButton::Middle), Some(i)) => {
+                    self.active = side;
+                    if self.tabs[side].active == i {
+                        self.tab_action(Action::CloseTab);
+                    } else {
+                        // One not shown: the one shown stays as it is.
+                        self.park(side);
+                        drop(self.tabs[side].close(i));
+                        self.unpark(side);
+                        self.save_tabs();
+                    }
+                }
+                (MouseEventKind::ScrollUp | MouseEventKind::ScrollDown, _) => {
+                    self.active = side;
+                    self.tab_action(if m.kind == MouseEventKind::ScrollUp { Action::PrevTab } else { Action::NextTab });
+                }
                 _ => {}
             }
             return;
@@ -5960,7 +6221,7 @@ impl App {
             return;
         }
         self.hint_stale = false;
-        let s = coxswain_core::menu::Subject { whisper: self.cfg.search.whisper, ..self.panel().subject() };
+        let s = coxswain_core::menu::Subject { whisper: self.cfg.search.whisper, tabs: self.tabs[self.active].len(), ..self.panel().subject() };
         if self.hint_for.as_ref() == Some(&s) {
             return;
         }
@@ -7243,6 +7504,9 @@ pub fn main() {
     });
     // A mistake in config.toml: said first, with the way to its line.
     app.pick = pick;
+    if app.pick.is_none() {
+        app.restore_tabs();
+    }
     let refused = coxswain_core::notices::refused(&app.cfg);
     if let Some(line) = refused.first().and_then(|n| n.config_line) {
         let text = refused.into_iter().map(|n| n.text).collect::<Vec<_>>().join("\n");
@@ -7269,6 +7533,8 @@ pub fn main() {
         coxswain_core::images::watch_in_terminal();
     }
     let res = main_loop(&mut term, &mut app);
+    // Where each tab ended up, for the next start.
+    app.save_tabs();
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
     ratatui::restore();
@@ -7343,6 +7609,157 @@ mod tests {
         assert_eq!(hit_state("game: Fischer".into(), None), "hit:game: Fischer");
         assert_eq!(hit_state("game:7".into(), None), "hit:game:7");
         assert_eq!(hit_state("anything".into(), Some(48210)), "48210 0");
+    }
+
+    /// A small tree for the tab tests: `a` with files `1` and `2`, and `b`.
+    fn tab_tree(name: &str) -> PathBuf {
+        let d = crate::test_dir(name);
+        for sub in ["a", "b"] {
+            std::fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        std::fs::write(d.join("a/1"), "x").unwrap();
+        std::fs::write(d.join("a/2"), "y").unwrap();
+        std::fs::write(d.join("b/3"), "z").unwrap();
+        d
+    }
+
+    /// The tab tests write the one state.json of the test home: one at a time.
+    static TABS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Wait until each panel's listing has come (a folder is listed on a thread when slow).
+    fn listed(app: &mut App) {
+        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(20));
+        while app.panels.iter().any(|p| p.entries.is_empty() || p.entries.iter().all(|e| e.is_parent())) && Instant::now() < end {
+            if let Ok((d, k, r)) = app.list_rx.recv_timeout(Duration::from_millis(50)) {
+                app.listed(d, k, r);
+            }
+        }
+    }
+
+    /// One tab a side is today's panel: no tab line, nothing kept. A second tab gets the line,
+    /// keeps its own folder, cursor, marks, order and history, and the first comes back as it was.
+    #[test]
+    fn tabs_keep_their_own_folder_cursor_marks_and_history() {
+        let _one = TABS.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tab_tree("tabs-own");
+        let mut app = App::new(Config::default(), d.join("a"), d.join("b")).unwrap();
+        listed(&mut app);
+        app.act(Action::CloseTab);
+        assert_eq!(app.status, Some(t!("tabs.last")));
+        app.act(Action::MoveTabOther);
+        assert_eq!(app.tabs[0].len(), 1, "the last tab stays");
+        let draw = |app: &mut App| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 20)).unwrap();
+            term.draw(|f| ui::draw(f, app)).unwrap();
+            let b = term.backend().buffer();
+            (0..20).map(|y| (0..80).map(|x| b[(x, y)].symbol()).collect::<String>() + "\n").collect::<String>()
+        };
+        assert!(!draw(&mut app).contains(" 1 a "), "no tab line with one tab");
+        assert!(app.tab_hits[0].is_none());
+        // Cursor on `2`, marked, sorted by size; then a new tab.
+        app.panels[0].select_name("2");
+        let i = app.panels[0].cursor;
+        app.panels[0].toggle_mark(i);
+        app.panels[0].sort_by(SortKey::Size);
+        app.act(Action::NewTab);
+        listed(&mut app);
+        assert_eq!((app.tabs[0].len(), app.tabs[0].active), (2, 1));
+        assert_eq!(app.panels[0].dir, d.join("a"));
+        assert_eq!(app.panels[0].current().map(|e| e.name), Some("2".into()), "a new tab starts on the same entry");
+        assert!(app.panels[0].marked.is_empty(), "with no marks of its own");
+        let screen = draw(&mut app);
+        assert!(screen.contains(" 1 a ") && screen.contains(" 2 a "), "{screen}");
+        // Elsewhere in the new tab, with a step back.
+        app.cd(0, d.join("b"));
+        listed(&mut app);
+        app.act(Action::PrevTab);
+        listed(&mut app);
+        let p = &app.panels[0];
+        assert_eq!((p.dir.clone(), p.current().map(|e| e.name), p.marked.len(), p.sort), (d.join("a"), Some("2".into()), 1, SortKey::Size));
+        app.act(Action::NextTab);
+        listed(&mut app);
+        assert_eq!(app.panels[0].dir, d.join("b"));
+        app.act(Action::Back);
+        listed(&mut app);
+        assert_eq!(app.panels[0].dir, d.join("a"));
+        app.act(Action::Forward);
+        listed(&mut app);
+        assert_eq!(app.panels[0].dir, d.join("b"));
+        // Round from the last to the first.
+        app.act(Action::NextTab);
+        assert_eq!(app.tabs[0].active, 0);
+        // While a command is typed, Ctrl+W takes its last word, never the tab.
+        app.cmdline = "ls -l some ".into();
+        app.key_now(Key::new(KeyCode::Char('w'), true, false, false));
+        assert_eq!((app.cmdline.as_str(), app.tabs[0].len()), ("ls -l ", 2));
+        app.cmdline.clear();
+        app.key_now(Key::new(KeyCode::Char('w'), true, false, false));
+        assert_eq!(app.tabs[0].len(), 1);
+        // The terminal app names the keys terminals pass on.
+        assert_eq!(app.key_label(Action::NextTab), "Alt+PageDown");
+    }
+
+    /// Moving: along the tab line, to the other panel (shown there, with the focus), and a
+    /// click on the tab line; Swap panels takes the tabs along.
+    #[test]
+    fn tabs_move_along_and_across() {
+        let _one = TABS.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tab_tree("tabs-move");
+        let mut app = App::new(Config::default(), d.join("a"), d.join("b")).unwrap();
+        listed(&mut app);
+        app.act(Action::NewTab);
+        app.cd(0, d.clone());
+        listed(&mut app);
+        let dirs = |app: &App, s| app.tab_dirs(s).0.iter().map(|p| p.to_path_buf()).collect::<Vec<_>>();
+        app.act(Action::MoveTabLeft);
+        assert_eq!((dirs(&app, 0), app.tabs[0].active), (vec![d.clone(), d.join("a")], 0));
+        app.act(Action::MoveTabLeft);
+        assert_eq!(app.tabs[0].active, 0, "not round the end");
+        app.act(Action::MoveTabOther);
+        listed(&mut app);
+        assert_eq!((app.active, dirs(&app, 1), app.tabs[1].active), (1, vec![d.join("b"), d.clone()], 1));
+        assert_eq!((dirs(&app, 0), app.panels[0].dir.clone()), (vec![d.join("a")], d.join("a")));
+        app.act(Action::SwapPanels);
+        assert_eq!((dirs(&app, 0), dirs(&app, 1)), (vec![d.join("b"), d.clone()], vec![d.join("a")]));
+        // A click on the first tab of the left panel's line.
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 20)).unwrap();
+        term.draw(|f| ui::draw(f, &mut app)).unwrap();
+        let (row, spans) = app.tab_hits[0].clone().unwrap();
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: spans[0].0, row: row.y, modifiers: KeyModifiers::NONE });
+        listed(&mut app);
+        assert_eq!((app.active, app.tabs[0].active, app.panels[0].dir.clone()), (0, 0, d.join("b")));
+    }
+
+    /// The tabs are kept in state.json while a side has more than one, and come back around
+    /// the folder the next start is in.
+    #[test]
+    fn tabs_come_back_after_a_restart() {
+        let _one = TABS.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tab_tree("tabs-kept");
+        let mut app = App::new(Config::default(), d.join("a"), d.join("a")).unwrap();
+        listed(&mut app);
+        app.act(Action::NewTab);
+        app.cd(0, d.join("b"));
+        listed(&mut app);
+        app.save_tabs();
+        let kept = coxswain_core::state::AppState::load().terminal_tabs.expect("kept");
+        assert_eq!(kept.sides[0].tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>(), vec![d.join("a"), d.join("b")]);
+        // Started in `d`: it takes the place of the tab shown (b); a stays.
+        let mut next = App::new(Config::default(), d.clone(), d.clone()).unwrap();
+        next.restore_tabs();
+        assert_eq!((next.tab_dirs(0).0, next.tabs[0].active), (vec![d.join("a").as_path(), d.as_path()], 1));
+        assert_eq!(next.tabs[1].len(), 1);
+        next.act(Action::PrevTab);
+        listed(&mut next);
+        assert_eq!(next.panels[0].dir, d.join("a"));
+        // Back to one tab: nothing kept.
+        next.act(Action::CloseTab);
+        next.save_tabs();
+        assert_eq!(coxswain_core::state::AppState::load().terminal_tabs, None);
+        // A picker keeps nothing.
+        next.pick = Some(coxswain_core::pick::Request::default());
+        next.act(Action::NewTab);
+        assert_eq!(coxswain_core::state::AppState::load().terminal_tabs, None);
     }
 
     /// The app's tests keep their config, state and caches in a home of their own in the
@@ -7812,6 +8229,34 @@ mod tests {
         wait(&mut app);
         let Some(Dialog::Message { title, .. }) = &app.dialog else { panic!("no failure shown: {:?}", app.status) };
         assert_eq!(title, &coxswain_core::undo::failure_title(coxswain_core::undo::Op::Copy, "", 2, 1));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A user-menu entry that asks runs only once its whole command has been on screen: on a
+    /// screen too small for it, Enter runs nothing and says why (#1871).
+    #[test]
+    fn an_asked_user_entry_runs_only_once_all_of_it_was_shown() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-runuser-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let mut app = app(d.clone(), d.clone());
+        let line = Line { cmd: "xargs vim \"${COXSWAIN_1}\"".into(), env: vec![("COXSWAIN_1".into(), format!("{}tail", "x".repeat(300)))], ask: true };
+        let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::shown(&line));
+        app.dialog = Some(Dialog::RunUser { title: "T".into(), text, line, dir: d.clone(), wait: false, fits: false });
+        let draw = |app: &mut App, h| {
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, h)).unwrap();
+            term.draw(|f| ui::draw(f, app)).unwrap();
+            let b = term.backend().buffer();
+            (0..h).map(|y| (0..60).map(|x| b[(x, y)].symbol()).collect::<String>() + "\n").collect::<String>()
+        };
+        draw(&mut app, 8);
+        app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
+        assert!(app.run.is_none() && matches!(&app.dialog, Some(Dialog::RunUser { fits: false, .. })), "asked, not run");
+        assert_eq!(app.status.as_deref(), Some(&t!("usermenu.enlarge")[..]), "says why");
+        let screen = draw(&mut app, 30);
+        assert!(screen.contains("xtail "), "{screen}");
+        app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
+        assert!(matches!(app.run, Some(Run::Shell { .. })), "run once all of it was shown");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -9025,7 +9470,7 @@ mod wide_letters {
 
     #[test]
     fn a_command_line_printed_before_it_runs_has_no_control_characters() {
-        let line = Line { cmd: "$EDITOR 'notes\u{1b}]52;c;ZWNobyBoaQ==\u{7}.txt'".into(), env: Vec::new() };
+        let line = Line { cmd: "$EDITOR 'notes\u{1b}]52;c;ZWNobyBoaQ==\u{7}.txt'".into(), env: Vec::new(), ask: false };
         let s = shell_banner(&line, Path::new("/tmp/a\u{1b}]2;x\u{7}b"));
         assert!(!s.chars().any(char::is_control), "{s:?}");
         assert_eq!(s, "/tmp/a?]2;x?b> $EDITOR 'notes?]52;c;ZWNobyBoaQ==?.txt'");
