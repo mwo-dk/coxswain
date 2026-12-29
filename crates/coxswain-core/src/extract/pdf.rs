@@ -3128,19 +3128,20 @@ fn reading_order(line: &str) -> String {
     }
     let mut at = 0;
     while at < chars.len() {
+        // Only a letter of theirs starts a run: anything else is passed over without looking
+        // ahead, so a long run of digits is not scanned again from each of them.
+        if !right_to_left(chars[at]) {
+            at += 1;
+            continue;
+        }
         // A run of them goes as far as the last before a letter that reads from the left.
         let run = chars[at..]
             .iter()
             .take_while(|c| right_to_left(**c) || !c.is_alphabetic())
             .count();
-        let last = chars[at..at + run]
-            .iter()
-            .rposition(|c| right_to_left(*c))
-            .filter(|_| right_to_left(chars[at]));
-        if let Some(last) = last {
-            turn(&mut chars[at..=at + last]);
-        }
-        at += last.map_or(1, |last| last + 1);
+        let last = chars[at..at + run].iter().rposition(|c| right_to_left(*c)).unwrap_or(0);
+        turn(&mut chars[at..=at + last]);
+        at += last + 1;
     }
     chars.into_iter().collect()
 }
@@ -3151,18 +3152,18 @@ fn turn(chars: &mut [char]) {
     chars.reverse();
     let mut at = 0;
     while at < chars.len() {
+        // As in `reading_order`: only a letter or digit that reads from the left starts a run.
+        if !from_left(chars[at]) {
+            at += 1;
+            continue;
+        }
         let run = chars[at..]
             .iter()
             .take_while(|c| !right_to_left(**c))
             .count();
-        let last = chars[at..at + run]
-            .iter()
-            .rposition(|c| from_left(*c))
-            .filter(|_| from_left(chars[at]));
-        if let Some(last) = last {
-            chars[at..=at + last].reverse();
-        }
-        at += last.map_or(1, |last| last + 1);
+        let last = chars[at..at + run].iter().rposition(|c| from_left(*c)).unwrap_or(0);
+        chars[at..=at + last].reverse();
+        at += last + 1;
     }
 }
 
@@ -3553,6 +3554,20 @@ mod tests {
             "שלום לכל העולם 12.5 ok",
             "a line that reads from the right"
         );
+    }
+
+    /// A line mixing Hebrew with a long run of digits or dots is put in reading order in
+    /// linear time: each run was scanned again from every place in it. Both kinds of line: one
+    /// mostly Hebrew (turned as a whole) and one mostly read from the left (its runs turned).
+    #[test]
+    fn reading_order_of_hebrew_beside_a_long_run_of_digits_is_linear() {
+        let hebrew = |n: usize| format!("abc דלונ {} תנשב {} םולש", "1".repeat(n), ".".repeat(n));
+        let latin = |n: usize| format!("{} דלונ {} תנשב {} ok", "word ".repeat(10), "1".repeat(n), ".".repeat(n));
+        for line in [&hebrew as &dyn Fn(usize) -> String, &latin] {
+            let (short, long) = (line(200_000), line(1_600_000));
+            crate::assert_costs_at_most(20, || drop(reading_order(&short)), || drop(reading_order(&long)));
+        }
+        assert_eq!(reading_order(&latin(2)), format!("{} בשנת 11 נולד .. ok", "word ".repeat(10)));
     }
 
     #[test]
