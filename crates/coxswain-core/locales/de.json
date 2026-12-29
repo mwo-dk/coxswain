@@ -5988,6 +5988,7 @@
  "sql.stop_tip": "Hält die laufende Abfrage an; Esc tut dasselbe",
  "sql.running": "Die Abfrage läuft … Esc hält sie an",
  "sql.done": "Die Abfrage ergab {rows} Zeilen: Sie stehen im Reiter SQL",
+ "sql.above": "Zeilen über der Tabelle ausgelassen: {lines}",
  "sql.cut": "Die Abfrage ergab mehr Zeilen, als behalten werden: Die ersten {rows} stehen im Reiter SQL",
  "sql.hint": "Drücken Sie SQL…, um eine Abfrage über diese Datei auszuführen. Die Datei ist die Tabelle {table}: SELECT * FROM {table} LIMIT 100. Die Antwort erscheint hier.",
  "sql.stopped": "Abfrage angehalten",

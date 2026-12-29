@@ -278,7 +278,7 @@ fn csv_cell(bytes: &[u8], utf8: bool) -> String {
 /// One record of CSV text from `r`: its length in bytes (0 at the end), and its fields into
 /// `cells` when given, quotes taken off and `""` inside them made `"`. A line break inside
 /// quotes stays in its field.
-fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, mut raw: Option<&mut Vec<u8>>) -> std::io::Result<u64> {
+pub(crate) fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, mut raw: Option<&mut Vec<u8>>) -> std::io::Result<u64> {
     // `start`: at a field's start, the one place a quote opens one (a stray `5" disk` is text).
     // `closed`: a quote just closed, so a second one is a quote inside. `cut`: the field is
     // past what is kept; it ends with a zero byte, which no kept byte is.
@@ -389,7 +389,7 @@ fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, m
 
 /// The separator of CSV text, by its first line: the one of comma, semicolon and tab it holds
 /// most of (a semicolon where a comma is the decimal mark); a `.tsv` is tab.
-fn separator(path: &Path, head: &[u8]) -> u8 {
+pub(crate) fn separator(path: &Path, head: &[u8]) -> u8 {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv")) {
         return b'\t';
     }
@@ -1029,6 +1029,9 @@ impl Tables {
         match got {
             Ok(a) => {
                 self.status = if a.cut { crate::t!("sql.cut", "rows" => a.rows.len()) } else { crate::t!("sql.done", "rows" => a.rows.len()) };
+                if a.above > 0 {
+                    self.status = format!("{} · {}", self.status, crate::t!("sql.above", "lines" => a.above));
+                }
                 (q.answer, q.error) = (Some(a), None);
             }
             Err(e) => {
@@ -1597,6 +1600,10 @@ mod tests {
         assert_eq!(got(&mut s, rev), [["Aalborg", "220000"], ["Aarhus", "370000"]]);
         s.event(Event::Sort(block, 1, true)).unwrap();
         assert_eq!(got(&mut s, rev + 1)[0][0], "Aarhus", "sorted by people, most first");
+        // A line above the table is left out, and the status line says it.
+        std::fs::write(&p, "# made by x\ncity,people\nAarhus,370000\n").unwrap();
+        ask(&mut s, "SELECT * FROM data");
+        assert_eq!(s.status, format!("{} · {}", crate::t!("sql.done", "rows" => 1), crate::t!("sql.above", "lines" => 1)));
         // A mistake: said in the tab, in the answer's place.
         ask(&mut s, "SELECT nope FROM data");
         assert!(s.sql.as_ref().unwrap().error.as_ref().unwrap().contains("nope"));

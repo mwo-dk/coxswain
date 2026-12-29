@@ -5988,6 +5988,7 @@
  "sql.stop_tip": "Peatab käimasoleva päringu; Esc teeb sama",
  "sql.running": "Päring käib… Esc peatab selle",
  "sql.done": "Päring andis {rows} rida: need on vahekaardil SQL",
+ "sql.above": "tabeli kohal vahele jäetud ridu: {lines}",
  "sql.cut": "Päring andis rohkem ridu, kui hoitakse: esimesed {rows} on vahekaardil SQL",
  "sql.hint": "Vajuta SQL…, et käivitada sellel failil päring. Fail on tabel {table}: SELECT * FROM {table} LIMIT 100. Vastus kuvatakse siin.",
  "sql.stopped": "Päring peatatud",
