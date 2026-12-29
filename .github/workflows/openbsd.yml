@@ -243,7 +243,11 @@ jobs:
           cp pkg/PLIST "$OLDPWD/out/PLIST"
           diff -u /tmp/PLIST pkg/PLIST
           /usr/ports/infrastructure/bin/portcheck | tee "$OLDPWD/out/portcheck" || true
-          make test 2>&1 | tail -40 > "$OLDPWD/out/test.log" || echo "make test failed: out/test.log"
+          # Logged only (docs: the crate leaves out test files some tests read), but its status
+          # is make's, not tail's.
+          rc=0; make test > /tmp/test.log 2>&1 || rc=$?
+          tail -40 /tmp/test.log > "$OLDPWD/out/test.log"
+          [ "$rc" = 0 ] || echo "::notice title=OpenBSD port: make test failed::exit $rc, the last 40 lines in the openbsd-port artifact (out/test.log)"
 
       - name: Installed with pkg_add, and tried
         shell: vmsh {0}
