@@ -11,7 +11,7 @@
 use crate::busy::Others;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long others must have left the machine alone, in one go, before it counts as idle: longer
@@ -118,6 +118,27 @@ impl Background {
     }
 }
 
+/// Wakes the helper's threads that wait for something to do, so none looks again and again.
+#[derive(Debug, Default)]
+pub(crate) struct Bell(Mutex<u64>, Condvar);
+
+impl Bell {
+    pub(crate) fn ring(&self) {
+        *self.0.lock().unwrap() += 1;
+        self.1.notify_all();
+    }
+
+    /// How often it rang, for `wait`: asked before looking at what the ring is about.
+    pub(crate) fn heard(&self) -> u64 {
+        *self.0.lock().unwrap()
+    }
+
+    /// Until it rings, or rang since `heard`; `most` at the longest.
+    pub(crate) fn wait(&self, heard: u64, most: Duration) {
+        drop(self.1.wait_timeout_while(self.0.lock().unwrap(), most, |n| *n == heard));
+    }
+}
+
 /// What the store asks before it goes on with its backlog.
 #[derive(Debug, Default)]
 pub struct Gate {
@@ -139,6 +160,8 @@ pub struct Gate {
     demands: AtomicU64,
     /// The same for the recordings that wait, which take longer than all else.
     hurry_speech: AtomicBool,
+    /// Rung when the store has something to do.
+    pub(crate) bell: Bell,
 }
 
 impl Gate {
@@ -151,6 +174,7 @@ impl Gate {
         self.demands.fetch_add(1, Ordering::SeqCst);
         self.hurry.store(true, Ordering::SeqCst);
         self.hurry_speech.store(true, Ordering::Relaxed);
+        self.bell.ring();
     }
 
     /// The last *Read now* asked for, for `served`.
@@ -193,7 +217,14 @@ impl Gate {
     /// Whether it is paused by hand, looked at again: one small file every two seconds is all a
     /// pause costs.
     pub(crate) fn look_by_hand(&self) {
-        self.by_hand.store(pause::now().is_some(), Ordering::Relaxed);
+        self.say(&self.by_hand, pause::now().is_some());
+    }
+
+    /// Sets one of its flags; the bell rings when that changes it.
+    fn say(&self, flag: &AtomicBool, on: bool) {
+        if flag.swap(on, Ordering::Relaxed) != on {
+            self.bell.ring();
+        }
     }
 
     pub(crate) fn full(&self) -> bool {
@@ -206,13 +237,13 @@ impl Gate {
 
     #[cfg(test)]
     pub(crate) fn set(&self, wait: bool) {
-        self.wait.store(wait, Ordering::Relaxed);
+        self.say(&self.wait, wait);
         self.watched.store(true, Ordering::Relaxed);
     }
 
     #[cfg(test)]
     pub(crate) fn pause(&self, on: bool) {
-        self.by_hand.store(on, Ordering::Relaxed);
+        self.say(&self.by_hand, on);
     }
 }
 
@@ -423,8 +454,8 @@ fn watch_machine(gate: &Gate) {
             judge.look(&o, unclear, CONTAINERS.now.load(Ordering::Relaxed) > 0);
         }
         (before, at) = (now, Instant::now());
-        gate.wait.store(!judge.idle, Ordering::Relaxed);
-        gate.still.store(judge.hold_still, Ordering::Relaxed);
+        gate.say(&gate.wait, !judge.idle);
+        gate.say(&gate.still, judge.hold_still);
         gate.unseen.store(judge.idle && judge.unclear >= LOOK_AFTER, Ordering::Relaxed);
     }
 }

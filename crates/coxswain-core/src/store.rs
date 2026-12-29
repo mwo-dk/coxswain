@@ -725,6 +725,7 @@ impl Store {
     pub fn clear(&self) -> rusqlite::Result<()> {
         *self.walked.lock().unwrap() = None;
         self.cleared.store(true, Ordering::SeqCst);
+        self.gate.bell.ring();
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
         // The commits each repository had read go too, or a HEAD that has not moved would bring
@@ -819,8 +820,12 @@ impl Store {
 
     /// Holds on for as long as it is paused by hand.
     fn while_by_hand(&self, stop: &AtomicBool) {
-        while self.gate.by_hand() && !stop.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(500));
+        loop {
+            let heard = self.gate.bell.heard();
+            if !self.gate.by_hand() || stop.load(Ordering::Relaxed) {
+                return;
+            }
+            self.gate.bell.wait(heard, NAP);
         }
     }
 
@@ -829,13 +834,15 @@ impl Store {
     /// Never with the store's lock held.
     fn take_turn(&self, stop: &dyn Fn() -> bool) {
         let still = || self.gate.holds_still() && !FOLLOWS.get();
+        let mut heard = self.gate.bell.heard();
         self.follow(stop);
         while (self.held() || still()) && !stop() && !self.cleared.load(Ordering::Relaxed) {
             self.idle_wait.store(self.held(), Ordering::Relaxed);
             if self.held() && !self.gate.by_hand() {
                 report(self, self.waits(true));
             }
-            std::thread::sleep(Duration::from_millis(500));
+            self.gate.bell.wait(heard, NAP);
+            heard = self.gate.bell.heard();
             self.follow(stop);
         }
         if !FOLLOWS.get() {
@@ -3141,6 +3148,7 @@ impl Store {
         self.meaning.store(engine.is_some(), Ordering::Relaxed);
         *self.engine.lock().unwrap() = engine.map(Arc::new);
         *self.weights.lock().unwrap() = None;
+        self.gate.bell.ring();
     }
 
     /// Which model makes the vectors, when search by meaning is on.
@@ -5430,16 +5438,26 @@ const WEIGHTS_AGAIN: Duration = Duration::from_secs(600);
 /// nothing else did. It reads no file, so neither a pause by hand nor a busy machine holds it:
 /// other weights would be searched with the wrong vectors until the next scan, a day later at
 /// worst. The store is left alone while the server says what it said before, and with another
-/// name, whose vectors go: that is the scan's, which a pause holds.
-fn watch_weights(store: &Store, over: &dyn Fn() -> bool) {
-    while !over() {
-        // First, so the scan that begins at once asks for both.
-        std::thread::sleep(Duration::from_millis(200));
+/// name, whose vectors go: that is the scan's, which a pause holds. In between it sleeps in
+/// `wait`: the gate's bell, which `over` and another engine ring.
+fn watch_weights(store: &Store, over: &dyn Fn() -> bool, wait: &dyn Fn(u64, Duration)) {
+    // The scan that begins now asks for both.
+    wait(store.gate.bell.heard(), Duration::from_millis(200));
+    loop {
+        let heard = store.gate.bell.heard();
+        if over() {
+            return;
+        }
         let before = store.weights.lock().unwrap().clone();
-        if before.as_ref().is_some_and(|(at, _)| at.elapsed() < WEIGHTS_AGAIN) {
+        let left = before.as_ref().map_or(Duration::ZERO, |(at, _)| WEIGHTS_AGAIN.saturating_sub(at.elapsed()));
+        if !left.is_zero() {
+            wait(heard, left);
             continue;
         }
-        let Some(engine) = store.engine() else { continue };
+        let Some(engine) = store.engine() else {
+            wait(heard, WEIGHTS_AGAIN);
+            continue;
+        };
         let said = ask_weights(store, &engine);
         if before.is_some_and(|(_, b)| b == said.clone().map_err(drop)) {
             continue;
@@ -5452,6 +5470,7 @@ fn watch_weights(store: &Store, over: &dyn Fn() -> bool) {
         report(store, settle_as(store, &engine, said).map(drop));
         if held != store.vectors_held().is_some() {
             store.look_again.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
         }
     }
 }
@@ -6718,25 +6737,28 @@ pub fn keep_current(
             let (kept, ended) = (&kept, &ended);
             s.spawn(move || {
                 while !stop.load(Ordering::Relaxed) && !ended.load(Ordering::Relaxed) {
-                    match changes.recv_timeout(Duration::from_millis(200)) {
+                    match changes.recv_timeout(NAP) {
                         Ok(mut paths) => {
                             // Only paths under the folders walked (where `refresh` looks): the
                             // name index sends those of the whole machine.
                             if let Some((roots, _)) = store.walked.lock().unwrap().as_ref() {
                                 paths.retain(|p| roots.iter().any(|r| p.starts_with(r)));
                             }
-                            wait_for(&kept.waiting, paths, &kept.over)
+                            if !paths.is_empty() {
+                                wait_for(&kept.waiting, paths, &kept.over);
+                                store.gate.bell.ring();
+                            }
                         }
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         // Nothing more comes; the stop is still to be passed on.
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(200)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(NAP),
                     }
                 }
                 // What the watcher saw is no longer read either, once told to stop.
                 kept.stop.store(stop.load(Ordering::Relaxed), Ordering::Relaxed);
             });
         }
-        s.spawn(|| watch_weights(store, &|| stop.load(Ordering::Relaxed) || ended.load(Ordering::Relaxed)));
+        s.spawn(|| watch_weights(store, &|| ended.load(Ordering::Relaxed), &|heard, most| store.gate.bell.wait(heard, most)));
         // A panic in the loop shows at once, in the helper's log and as the store's error,
         // instead of when the helper stops (#1039). The store is no longer kept current; the
         // helper goes on answering, unless the panic came while it held the store.
@@ -6744,6 +6766,7 @@ pub fn keep_current(
             keep_current_loop(store, cfg, stop, &kept)
         }));
         ended.store(true, Ordering::Relaxed);
+        store.gate.bell.ring();
         *store.changes.lock().unwrap() = None;
         if let Err(panic) = run {
             let why = panic
@@ -6765,6 +6788,10 @@ pub fn keep_current(
 /// Stores (by their path) whose `keep_current` loop a test makes panic.
 #[cfg(test)]
 static PANIC_IN_LOOP: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// How long the store's threads wait, with nothing to do, for what rings no bell: the stop, the
+/// mains, the machine idle again.
+const NAP: Duration = Duration::from_secs(2);
 
 /// `keep_current`'s loop, with the watcher's changes in `kept`.
 fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept: &Changes) {
@@ -6807,6 +6834,8 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
         store.warm_signs();
         report(store, scanned.map(|_| ()));
         let mut rest = Instant::now();
+        // What rang before is in the conditions below.
+        let mut heard = store.gate.bell.heard();
         // Again ten minutes after the hashes and vectors are done, or at Index now; not while
         // they go on (Index now only takes the rests from them then), nor while the machine is
         // busy: it reads every folder.
@@ -6821,7 +6850,8 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
             && !stop.load(Ordering::Relaxed)
             && (!kept.over.load(Ordering::Relaxed) || store.held())
         {
-            std::thread::sleep(Duration::from_millis(200));
+            store.gate.bell.wait(heard, if more { Duration::from_millis(200) } else { NAP });
+            heard = store.gate.bell.heard();
             store.follow(&halt);
             if store.look_again.swap(false, Ordering::Relaxed) {
                 store.wait_turns.store(0, Ordering::Relaxed);
@@ -10828,7 +10858,10 @@ mod tests {
         };
         let go = AtomicBool::new(false);
         // The server is asked again now, as after ten minutes.
-        let again = || *store.weights.lock().unwrap() = None;
+        let again = || {
+            *store.weights.lock().unwrap() = None;
+            store.gate.bell.ring();
+        };
         store.gate.pause(true);
         *tags.lock().unwrap() = says("2");
         again();
@@ -10863,6 +10896,66 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
             assert!(store.has_vectors(), "kept while paused");
         });
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// The weights are looked at every ten minutes and no more often, also with no model and with
+    /// a server that said nothing; another model and the end are noticed at once.
+    #[test]
+    fn the_weights_are_not_looked_at_again_and_again() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-weights-sleep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        // The waits asked for, none of them waited; over after four.
+        let waits = |store: &Store| {
+            let waits = Mutex::new(vec![]);
+            watch_weights(store, &|| waits.lock().unwrap().len() == 4, &|_, most| waits.lock().unwrap().push(most));
+            waits.into_inner().unwrap().split_off(1)
+        };
+        assert_eq!(waits(&store), [WEIGHTS_AGAIN; 3], "without a model");
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let cfg = SearchConfig { meaning: true, meaning_engine: "ollama".into(), meaning_url: format!("http://{nobody}"), meaning_model: "fake".into(), ..SearchConfig::default() };
+        store.set_engine(crate::meaning::Engine::from_config(&cfg));
+        let after = waits(&store);
+        assert!(matches!(*store.weights.lock().unwrap(), Some((_, Err(())))), "asked once, and nothing said");
+        assert!(after.iter().all(|w| *w > WEIGHTS_AGAIN / 2), "{after:?}");
+        // Asleep for ten minutes: only the bell ends the wait within the test.
+        store.set_engine(None);
+        let over = AtomicBool::new(false);
+        let (asleep, sleeps) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let asleep = asleep;
+                watch_weights(&store, &|| over.load(Ordering::Relaxed), &|heard, most| {
+                    if most == WEIGHTS_AGAIN {
+                        asleep.send(()).unwrap();
+                    }
+                    store.gate.bell.wait(heard, most);
+                });
+            });
+            let limit = crate::test_limit(Duration::from_secs(30));
+            sleeps.recv_timeout(limit).unwrap();
+            store.set_engine(crate::meaning::Engine::from_config(&cfg));
+            let t = Instant::now() + limit;
+            while store.weights.lock().unwrap().is_none() {
+                assert!(Instant::now() < t, "another model is not noticed");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            store.set_engine(None);
+            sleeps.recv_timeout(limit).unwrap();
+            over.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
+        });
+        // What the store's loop waits for rings too.
+        let rings = |f: &dyn Fn()| {
+            let before = store.gate.bell.heard();
+            f();
+            store.gate.bell.heard() > before
+        };
+        assert!(rings(&|| store.gate.read_now()) && rings(&|| store.gate.pause(true)) && rings(&|| store.gate.set(true)));
+        assert!(rings(&|| store.clear().unwrap()) && !rings(&|| store.gate.pause(true)), "only when it changes");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
