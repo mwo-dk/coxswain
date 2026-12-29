@@ -91,7 +91,7 @@ The README gets a quarter of the room and the tree of folders an eighth then. Th
 hidden folders, the folders in *Left out everywhere* (`text_exclude`), the names in the
 `.gitignore` and folders that are built or fetched (`target`, `node_modules`, `dist`, `build`,
 `vendor`, …). It is made from the files on disk when the question is asked, at most 4,000 files
-and 24 MB, so it is never out of date. Only the names of dependencies are given: nothing is
+and 24 MB, of 20,000 entries listed, so it is never out of date. Only the names of dependencies are given: nothing is
 looked up on the internet.
 
 ## Which languages
@@ -236,6 +236,8 @@ model it goes to that server with the rest of the sources, as every source does
 
 It reads up to 4,000 files of code and project files and 24 MB, the files nearest the top
 first, and gives each file its line and as many public items as fit, the same number for each.
+It lists at most 20,000 entries on the way, folder by folder from the top, so a
+large folder of photos or data in the project does not hold up the answer.
 In a large project, ask about a part: switch Find's scope to the active panel's folder (**Ctrl+F**
 inside Find, both apps) with the panel on that part, and the map is of that folder when it has a project file.
 
