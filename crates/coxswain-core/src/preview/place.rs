@@ -56,23 +56,26 @@ fn numbered(name: &str, n: u32) -> String {
 /// A name a new file may have: one name, no separator, nothing to hide (no leading dot), and
 /// on any system none that Windows reads otherwise: a drive (`C:x`), a stream (`a:b`), a device
 /// (`CON`, `nul.txt`, `COM1`, `LPT¹`), or a name it strips (a trailing dot or space), so the file
-/// made is the one named.
-pub(super) fn sane(name: &str) -> bool {
+/// made is the one named. No longer than a name may be, and nothing that hides or turns text. The
+/// one rule for what a plugin proposes (`plugins::check`), what is staged (`propose`) and what is
+/// written here.
+pub(crate) fn plain_new_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
-    let port = ["COM", "LPT"].iter().find_map(|p| stem.strip_prefix(p)).is_some_and(|n| matches!(n, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+    let port = ["COM", "LPT"].iter().find_map(|p| stem.strip_prefix(p)).is_some_and(|n| matches!(n, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
     let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || port;
     !name.is_empty()
+        && name.len() <= 255
         && !name.starts_with('.')
         && !name.ends_with(['.', ' '])
         && !name.contains(['/', '\\', ':'])
-        && !name.chars().any(char::is_control)
+        && !name.chars().any(|c| c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
         && !device
 }
 
 /// Writes `bytes` as a new file named `name` (or the first free `name 2` …) in `dir`, never
 /// over a file. Its path.
 pub fn write_in(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    if !sane(name) {
+    if !plain_new_name(name) {
         return Err(crate::t!("preview.place_bad_name"));
     }
     for n in 1..10_000 {
@@ -113,7 +116,7 @@ pub fn write_new(a: &Archived, place: &Place, name: &str, bytes: &[u8]) -> Resul
                 let archive = a.archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 return Err(crate::t!("chess.save_inside_no", "archive" => archive));
             }
-            if !sane(name) {
+            if !plain_new_name(name) {
                 return Err(crate::t!("preview.place_bad_name"));
             }
             // shortcut: archive::add_text takes text; a binary new file goes beside, not inside, until a proposal needs it.
@@ -135,12 +138,12 @@ mod tests {
         assert_eq!(write_in(&d, "games line.pgn", b"a").unwrap(), d.join("games line.pgn"));
         assert_eq!(write_in(&d, "games line.pgn", b"b").unwrap(), d.join("games line (2).pgn"));
         assert_eq!(std::fs::read(d.join("games line.pgn")).unwrap(), b"a");
-        for bad in ["", "..", "a/b", "a\\b", "a\nb", "C:x.pgn", "a:b", "CON", "nul.txt", "com1.pgn", "Lpt9", "aux .pgn", ".hidden.pgn", "x.pgn.", "x.pgn ", "COM¹.pgn", "lpt³"] {
+        for bad in ["", "..", "a/b", "a\\b", "a\nb", "C:x.pgn", "a:b", "CON", "nul.txt", "com1.pgn", "Lpt9", "aux .pgn", ".hidden.pgn", "x.pgn.", "x.pgn ", "COM¹.pgn", "lpt³", "COM0.pgn", "lpt0", "a\u{202E}b", "a\u{200B}b"] {
             assert!(write_in(&d, bad, b"x").is_err(), "{bad:?}");
         }
         // Names that are fine stay fine.
-        for good in ["games line.pgn", "console.pgn", "com.pgn", "COM0.pgn", "x.y.pgn"] {
-            assert!(sane(good), "{good}");
+        for good in ["games line.pgn", "console.pgn", "com.pgn", "COM10.pgn", "\u{265F}\u{FE0F} line.pgn", "x.y.pgn"] {
+            assert!(plain_new_name(good), "{good}");
         }
         assert_eq!(numbered("x", 3), "x (3)");
         std::fs::remove_dir_all(&d).unwrap();

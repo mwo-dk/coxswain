@@ -25,6 +25,8 @@ pub struct Files {
     /// Every byte read through these files, and the items a session makes from them: the
     /// speed gate's counts (`docs/plugins/interactive.md`, "Counting the work").
     work: Work,
+    /// How many times the app asked for a search at work to end.
+    interrupts: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Files {
@@ -32,12 +34,23 @@ impl Files {
         Files {
             sources: Arc::new(RwLock::new(sources.into())),
             work: Work::default(),
+            interrupts: Arc::default(),
         }
     }
 
     /// One file on disk, as file 0.
     pub fn path(path: impl Into<PathBuf>) -> Files {
         Files::new([Source::Path(path.into())])
+    }
+
+    /// Ends the host's search at work on another thread (`find`): a new query, or the preview
+    /// closed.
+    pub fn interrupt(&self) {
+        self.interrupts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(super) fn interrupts(&self) -> u64 {
+        self.interrupts.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn list(&self) -> std::sync::RwLockReadGuard<'_, Vec<Source>> {

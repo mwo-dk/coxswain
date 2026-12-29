@@ -71,7 +71,8 @@ folder is shown; otherwise the tab that was shown takes that folder, with its so
 the other tabs come back as they were. A tab whose folder is gone shows the folder above it
 when you go to it. With one tab
 in each panel nothing is kept and a start is as it always was. Two terminal apps running at
-once: the one that quits last wins. It does read and
+once: the one that quits last wins, but one that never had a second tab leaves the other's tabs
+alone. It does read and
 write `state.json` for the notices, the hints, the tips and the versions read, so a notice shown in one app is not
 shown again in the other, and `coxswain --whats-new` counts as reading them in both.
 
