@@ -1422,14 +1422,16 @@ impl Client {
     /// next question dials again, which starts a helper when none runs (`connect`). Never in
     /// this app's process.
     fn in_helper(&self, request: &Request, piece: &mut dyn FnMut(&str) -> bool) -> Result<(), String> {
+        let mut line = self.connect();
         // A restart still wanted goes first, or it would end the helper in the middle of the answer.
-        if self.restart_wanted.load(Ordering::SeqCst) {
-            let mut line = self.line.lock().unwrap();
-            if self.restart_wanted.swap(false, Ordering::SeqCst) {
-                self.restart_on(&mut line);
-            }
+        if let Some(l) = line.as_mut()
+            && self.restart_wanted.swap(false, Ordering::SeqCst)
+        {
+            let _ = exchange(l, &Request::Restart);
+            *self.status.lock().unwrap() = None;
+            line = self.connect();
         }
-        let Some((mut from, mut to)) = self.connect() else {
+        let Some((mut from, mut to)) = line else {
             // A newer helper this app cannot talk to: only a restart brings one it can.
             return Err(match self.outdated.get() {
                 Some(v) => crate::t!("ask.helper_outdated", "version" => v.as_str()),
