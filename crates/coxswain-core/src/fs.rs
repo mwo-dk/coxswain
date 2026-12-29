@@ -1242,16 +1242,19 @@ impl Passing {
                 }),
                 made => made.map(Dir::of).and_then(|dir| {
                     let s = dir.stat()?;
+                    let f = dir.file()?;
                     // A folder is made on the disk of the one it is in (a Btrfs subvolume or a ZFS
                     // dataset is one of its own, and the folder in it has its number).
                     // SAFETY: geteuid cannot fail.
-                    let ours = Some(s.id.dev) == above.dev && s.uid == unsafe { libc::geteuid() } && vouches(&dir.file()?);
+                    let ours = Some(s.id.dev) == above.dev && s.uid == unsafe { libc::geteuid() } && vouches(&f);
                     if !ours || !dir.names()?.is_empty() {
                         return Err(crate::pinned::changed());
                     }
                     #[cfg(target_vendor = "apple")]
                     let acl = hand_down_only(&dir, &path, within)?;
-                    if only_mine(&dir) {
+                    #[cfg(target_vendor = "apple")]
+                    let s = dir.stat()?;
+                    if lets_none_in(&s, &f) {
                         crate::spill::made(&path, &s.id);
                     }
                     Ok(Passing {
@@ -1277,26 +1280,45 @@ impl Passing {
         }
     }
 
-    /// `tmp`, whole in this folder, under its name `to` (`put`). On macOS an entry such as `deny
-    /// delete`, which it has from the folder `to` is in, would keep it from leaving this one: it
-    /// is taken off, and given back once it has its name; meanwhile it is its owner's alone.
+    /// `tmp`, whole in this folder, under its name `to` (`put`). A folder keeps its date, which UFS
+    /// changes with the folder it is in. On macOS an entry such as `deny delete`, which it has from
+    /// the folder `to` is in, would keep it from leaving this one: it is taken off, and given back
+    /// once it has its name; meanwhile it is its owner's alone.
     pub(crate) fn put_out(&self, tmp: &Path, to: &Path) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(tmp).ok();
+            let dated = f.as_ref().and_then(|f| f.metadata().ok()).filter(fs::Metadata::is_dir).and_then(|m| m.modified().ok());
+            self.put_with_acl(tmp, to, f.as_ref())?;
+            if let (Some(f), Some(when)) = (f, dated) {
+                let _ = f.set_modified(when);
+            }
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        put(tmp, to)
+    }
+
+    #[cfg(unix)]
+    fn put_with_acl(&self, tmp: &Path, to: &Path, f: Option<&fs::File>) -> io::Result<()> {
         #[cfg(target_vendor = "apple")]
         {
-            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-            let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(tmp);
-            let had = f.ok().and_then(|f| Some((MacAcl::of(&f).ok()??, f.metadata().ok()?.permissions(), f)));
+            use std::os::unix::fs::PermissionsExt;
+            let had = f.and_then(|f| Some((MacAcl::of(f).ok()??, f.metadata().ok()?.permissions(), f)));
             if let Some((acl, mode, f)) = had.filter(|(acl, ..)| acl.denies()) {
                 f.set_permissions(fs::Permissions::from_mode(mode.mode() & 0o700))?;
-                MacAcl::clear(&f)?;
+                MacAcl::clear(f)?;
                 put(tmp, to)?;
                 // Refused, it stays its owner's alone.
-                if acl.give(&f).is_ok() {
+                if acl.give(f).is_ok() {
                     let _ = f.set_permissions(mode);
                 }
                 return Ok(());
             }
         }
+        #[cfg(not(target_vendor = "apple"))]
+        let _ = f;
         put(tmp, to)
     }
 
@@ -1407,16 +1429,25 @@ pub(crate) fn numbers_anew(dir: &Path) -> bool {
 fn only_mine(dir: &Dir) -> bool {
     let (Ok(s), Ok(f)) = (dir.stat(), dir.file()) else { return false };
     // SAFETY: geteuid cannot fail.
-    if s.uid != unsafe { libc::geteuid() } || s.mode & 0o077 != 0 || !vouches(&f) {
+    s.uid == unsafe { libc::geteuid() } && lets_none_in(&s, &f) && vouches(&f)
+}
+
+/// `only_mine`, for the folder `f` of facts `s` that is this user's, on a disk that says so.
+#[cfg(unix)]
+fn lets_none_in(s: &crate::pinned::Stat, f: &fs::File) -> bool {
+    if s.mode & 0o077 != 0 {
         return false;
     }
     // The mask of a POSIX ACL is the mode's group bits, so on Linux none lets anyone in.
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    return true;
+    {
+        let _ = f;
+        true
+    }
     #[cfg(target_vendor = "apple")]
-    return MacAcl::of(&f).is_ok_and(|a| a.is_none_or(|a| !a.lets_in()));
+    return MacAcl::of(f).is_ok_and(|a| a.is_none_or(|a| !a.lets_in()));
     #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
-    !has_acl(&f)
+    !has_acl(f)
 }
 
 /// All in the folder `dir`, which is this user's alone (`only_mine`), removed, through handles all

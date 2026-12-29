@@ -177,7 +177,8 @@ pub(crate) fn staging_in(dir: &Path) {
 pub(crate) fn made(path: &Path, id: &crate::pinned::Id) {
     let line = serde_json::to_string(&Line { path: path.to_path_buf(), id: Some(*id), made: true }).unwrap_or_default();
     in_journal(|j| {
-        let _ = writeln!(j.file, "{line}");
+        // Whole in one write, so none is cut short and it costs one call.
+        let _ = j.file.write_all(format!("{line}\n").as_bytes());
         sync_soon(&j.file);
     });
 }
