@@ -3354,7 +3354,7 @@ mod tests {
         let lines: Vec<(&str, crate::tools::Line)> = ["rm %f", "rm \"%f\"", "rm %d/a*b", "rm \"%d\"/%f", "x=%f; rm \"$x\"", "cd / && rm %s", "rm %s"]
             .iter()
             .map(|t| (*t, user(t).expand(&dir, Some(&file), if t.contains("%s") { &marked } else { &[] }).unwrap()))
-            .chain([("editor", edit_command("rm", &file, 7))])
+            .chain([("editor", edit_command("rm", &file, Some(7)))])
             .collect();
         for (template, line) in lines {
             let _ = std::fs::remove_dir_all(&top);
