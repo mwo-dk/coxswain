@@ -4,14 +4,14 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::atomic::Ordering;
 
 use coxswain_core::t;
 use coxswain_core::viruses::{self, Choice, Finding, Report, Said};
 use serde::Serialize;
 
-type Res<T> = Result<T, String>;
+use crate::Res;
+use crate::runs::Runs;
 
 /// What a scan of `paths` would do, for the question before it; or why it cannot run.
 #[derive(Serialize)]
@@ -35,45 +35,32 @@ pub async fn viruses_plan(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::Ctx>
 }
 
 /// What a scan under way said last, for the status line.
-static PROGRESS: Mutex<Option<String>> = Mutex::new(None);
-static STOP: AtomicBool = AtomicBool::new(false);
+pub static SCAN: Runs<Mutex<String>> = Runs::new();
 
 /// Scan `paths`; one scan at a time in the app. The report, with the database it used.
 #[tauri::command]
 pub async fn viruses_run(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Report> {
     let cfg = ctx.cfg().preview.clone();
-    {
-        let mut p = PROGRESS.lock().unwrap();
-        if p.is_some() {
-            return Err(t!("viruses.busy_already"));
-        }
-        *p = Some(t!("viruses.busy_start"));
-    }
-    STOP.store(false, Ordering::Relaxed);
+    let turn = SCAN.begin(Mutex::new(t!("viruses.busy_start")), t!("viruses.busy_already"))?;
+    let run = turn.run.clone();
     let image = cfg.images.get(viruses::TOOL).cloned().unwrap_or_default();
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let r = viruses::scan(&cfg, &paths, &STOP, |s| {
-            let line = match s {
-                Said::Pulling(l) => coxswain_core::images::pulling_line(&image, l),
-                Said::Updating(l) => format!("{} · {l}", t!("viruses.updating")),
-                Said::Scanned(n, all) => t!("viruses.busy", "n" => n, "all" => all),
-            };
-            if let Some(p) = PROGRESS.lock().unwrap().as_mut() {
-                *p = line;
-            }
-        });
-        // Done here, on this thread, so an app that is ending sees it (`viruses_end`).
-        *PROGRESS.lock().unwrap() = None;
-        r
-    })
-    .await
-    .map_err(|e| e.to_string());
-    *PROGRESS.lock().unwrap() = None;
+    let result = turn
+        .run(move |r| {
+            viruses::scan(&cfg, &paths, &r.stop, |s| {
+                let line = match s {
+                    Said::Pulling(l) => coxswain_core::images::pulling_line(&image, l),
+                    Said::Updating(l) => format!("{} · {l}", t!("viruses.updating")),
+                    Said::Scanned(n, all) => t!("viruses.busy", "n" => n, "all" => all),
+                };
+                r.set(|p| *p = line);
+            })
+        })
+        .await;
     if let Ok((_, _, image)) = viruses::how(&ctx.cfg().preview) {
         let now = coxswain_core::fs::now();
         let _ = ctx.edit(|st| coxswain_core::images::used(st, &image, now));
     }
-    if STOP.load(Ordering::Relaxed) {
+    if run.stop.load(Ordering::Relaxed) {
         return Err(t!("viruses.stopped"));
     }
     let report = result??;
@@ -88,24 +75,13 @@ static FOUND: Mutex<Vec<Finding>> = Mutex::new(Vec::new());
 
 #[tauri::command]
 pub fn viruses_progress() -> Option<String> {
-    PROGRESS.lock().unwrap().clone()
+    SCAN.progress()
 }
 
 /// Stop the scan under way: its container is killed.
 #[tauri::command]
 pub fn viruses_stop() {
-    STOP.store(true, Ordering::Relaxed);
-}
-
-/// Stop the scan under way and wait for it, ten seconds at most: the app is ending.
-pub fn viruses_end() {
-    viruses_stop();
-    for _ in 0..100 {
-        if PROGRESS.lock().unwrap().is_none() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    SCAN.stop();
 }
 
 /// What was done with the files found.

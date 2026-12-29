@@ -1218,13 +1218,11 @@ dependencies = [
  "mimalloc",
  "notify",
  "objc2",
- "rusqlite",
  "serde",
  "serde_json",
  "sevenz-rust2",
  "tauri",
  "tauri-build",
- "toml_edit",
  "webkit2gtk",
 ]
 

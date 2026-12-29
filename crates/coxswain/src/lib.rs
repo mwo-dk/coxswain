@@ -4382,7 +4382,7 @@ impl App {
             return self.status = Some(t!("edit.not_found", "name" => prog));
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
-        self.run = Some(Run::Shell { line: config::edit_command(&editor, file, line), typed: false, dir, wait: false });
+        self.run = Some(Run::Shell { line: config::edit_command(&editor, file, Some(line)), typed: false, dir, wait: false });
     }
 
     /// View, edit (in the editor set, else the built-in one) or edit here (the built-in one).
