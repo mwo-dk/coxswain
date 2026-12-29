@@ -117,7 +117,7 @@ pub fn left() -> Vec<Left> {
 /// The bin takes `p` as a finished run sends it: never on Windows (whose bin goes by path), and
 /// only by a move.
 fn bin(p: &Path) -> bool {
-    !cfg!(windows) && crate::fs::trash_takes(&[p.to_path_buf()]) && crate::fs::trash_renames(p) && crate::fs::trash_named(p, None).is_ok()
+    !cfg!(windows) && crate::fs::trash_takes(&[p.to_path_buf()]) && crate::fs::trash_renames(p) && crate::fs::trash_named(p).is_ok()
 }
 
 /// At start: the folder aside of each run that ended, to the bin (or kept where the bin cannot
