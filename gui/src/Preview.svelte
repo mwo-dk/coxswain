@@ -1144,7 +1144,10 @@
   .body.logs {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+  }
+  /* A picture sized to the pane's width must not flicker as the scrollbar comes and goes. */
+  .body.logs:has(> :global(.blocks.fit)) {
+    scrollbar-gutter: stable;
   }
   /* Under blocks: a long list scrolls on its own, the blocks keep the rest. */
   .body.logs > .facts.extra {
@@ -1157,6 +1160,11 @@
     flex-direction: column;
     overflow: hidden;
     padding: 0;
+  }
+  /* Where blocks and what is under them are higher than the pane (a small window, a map with its
+     facts), the body scrolls: nothing is squeezed under or over the rest (#1998). */
+  .body.logs {
+    overflow: auto;
   }
   /* As high as the picture: what is under it (a photo's camera and place) stays in sight. */
   .media {

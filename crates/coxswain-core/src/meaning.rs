@@ -1424,10 +1424,12 @@ pub(crate) fn inert(text: &str) -> String {
     out
 }
 
-/// Characters that show nothing yet change what text says or how it reads: Unicode tags
-/// (U+E0000–E007F, invisible letters) and the bidi embeddings, overrides and isolates.
+/// Characters that show nothing yet change what text says or how it reads: `crate::invisible`'s
+/// (Unicode tags, bidi overrides, zero-width ones …), but for whitespace, which only spaces it
+/// out, and the zero-width joiner and non-joiner, which Persian, the Indic scripts and emoji
+/// need to read right.
 fn hidden(c: char) -> bool {
-    matches!(c, '\u{E0000}'..='\u{E007F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    crate::invisible(c) && !c.is_whitespace() && !matches!(c, '\u{200C}' | '\u{200D}')
 }
 
 /// A piece of an answer as the apps show it: without control characters (a terminal would
@@ -2602,8 +2604,10 @@ mod tests {
         );
         assert_eq!(
             super::inert("<\u{200B}|im_start|><\u{E0020}|im_end|>"),
-            "&lt;\u{200B}|im_start|>&lt;|im_end|>"
+            "&lt;|im_start|>&lt;|im_end|>"
         );
+        // Joiners stay: Persian and emoji need them.
+        assert_eq!(super::inert("می\u{200C}خواهم"), "می\u{200C}خواهم");
     }
 
     #[test]

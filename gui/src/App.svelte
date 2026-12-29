@@ -3,7 +3,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { listen } from "@tauri-apps/api/event";
-  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual, oddName } from "./app.svelte.js";
+  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, moveTab, moveTabOther, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual, oddName } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { invoke, textWindowIn, watchList, keyString, basename, isOdd, parent, quote, isArchive, diskName, packFormat, LOCKED, inside, keyOwner, fkeyAction, setModulesOff, moduleOff } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
@@ -456,14 +456,28 @@
     const e = item(tb);
     const file = e && e.name !== ".." ? e.path : null;
     const selected = tb.marks.count ? (await pick(tb, "marked")).map((x) => x.path) : [];
-    running(s.label, invoke("run_script", { user: s.user, path: s.path, dir: tb.dir, file, selected })).then(
-      (text) => {
-        // A terminal opened, say: no empty window to close.
-        if (s.wait || text.trim()) showOutput(s.label, text);
-        reloadAll();
-      },
-      (err) => (ui.status = String(err)),
-    );
+    // `shown`: the command the user saw and said yes to; the app runs it only if it is still that.
+    const go = (shown) =>
+      running(s.label, invoke("run_script", { user: s.user, label: s.label, path: s.path, dir: tb.dir, file, selected, shown })).then(
+        (text) => {
+          // A terminal opened, say: no empty window to close.
+          if (s.wait || text.trim()) showOutput(s.label, text);
+          reloadAll();
+        },
+        (err) => (ui.status = String(err)),
+      );
+    // An entry that may give a file's name to a program that reads it as code shows the exact
+    // command first (#1871).
+    let command = null;
+    if (s.user != null) {
+      try {
+        command = await invoke("user_ask", { user: s.user, label: s.label, dir: tb.dir, file, selected });
+      } catch (err) {
+        return void (ui.status = String(err));
+      }
+    }
+    if (command == null) return go(null);
+    ui.modal = { kind: "confirm", feature: "user_menu", title: s.label, text: t("usermenu.ask"), command, ok: t("usermenu.run"), run: () => go(command) };
   }
 
   /** In a git history, a ZFS snapshot (or its list) nothing changes, nor in a package's list of
@@ -778,9 +792,12 @@
     features: () => (ui.modal = { kind: "help", tab: "features", filter: "" }),
     full_guide: () => openManual(),
     new_tab: () => addTab(pane()),
-    close_tab: () => closeTab(pane()),
+    close_tab: () => (pane().tabs.length === 1 ? (ui.status = t("tabs.last")) : closeTab(pane())),
     next_tab: () => cycleTab(1),
     prev_tab: () => cycleTab(-1),
+    move_tab_left: () => moveTab(pane(), -1),
+    move_tab_right: () => moveTab(pane(), 1),
+    move_tab_other: () => moveTabOther(),
     toggle_preview: () => {
       output = null;
       ui.showPreview = !ui.showPreview;
