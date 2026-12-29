@@ -2577,7 +2577,6 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     {
         let home = crate::xdg_trash::dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
         // The home bin's own disk is asked below, whatever bin the file goes to.
-        let home_answers = || in_home_bin(&home).iter().try_for_each(|p| answering(p));
         home_answers()?;
         // Its folder resolved: one that is a link to another disk puts into that disk's bin, and
         // the info file names the place relative to that disk's top.
@@ -2606,11 +2605,15 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
             r => r,
         };
     }
+    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+    home_answers()?;
     // No other Coxswain empties the bin while this put runs.
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     let _held = crate::bin::fd::wait(&crate::bin::fd::bins_for(path))?;
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     answering(path)?;
+    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+    home_answers()?;
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
     return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
@@ -2636,8 +2639,8 @@ fn bin_takes(path: &Path, deep: bool) -> bool {
         return true;
     }
     // Nor with the home bin on such a disk, which every put asks.
-    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    if crate::xdg_trash::dir().is_some_and(|home| in_home_bin(&home).iter().any(|p| silent_disk(p).is_some())) {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    if home_answers().is_err() {
         return true;
     }
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
@@ -2707,9 +2710,15 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
 
 /// Names a put gives in the home bin `home`, to tell the disks it is on (`silent_on`): the bin, or a
 /// folder of it, may be a link, which is followed only for what is in it.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 fn in_home_bin(home: &Path) -> [PathBuf; 2] {
     ["files/x", "info/x"].map(|x| home.join(x))
+}
+
+/// The home bin's disk was not found silent (`answering`); told without asking it.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+fn home_answers() -> io::Result<()> {
+    crate::xdg_trash::dir().map_or(Ok(()), |home| in_home_bin(&home).iter().try_for_each(|p| answering(p)))
 }
 
 /// `put_bin`, a far disk silent as `far` finds it.
@@ -5351,6 +5360,8 @@ mod tests {
         for on in ["gone/a.txt", "gone", "whole/a.txt", "sub/relative/a.txt", "sub/../whole/x/a.txt"] {
             assert_eq!(super::silent_on(&d.join(on), &table, far), Some(gone.clone()), "{on}");
         }
+        // A home bin that is a link to it.
+        assert!(super::in_home_bin(&d.join("whole")).iter().all(|p| super::silent_on(p, &table, far).is_some()));
         // A link to it as the item is a link on this disk; a name that only begins like it.
         for off in ["a.txt", "whole", "goner/a.txt", "ring/a.txt"] {
             assert_eq!(super::silent_on(&d.join(off), &table, far), None, "{off}");
