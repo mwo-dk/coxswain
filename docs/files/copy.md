@@ -254,7 +254,7 @@ finished and left it in …*. That is so:
 - after a crash of version 3.3.0 or older, which did not note which folder it made.
 
 When another folder is now at the place of the one copied into, nothing in it is touched: whatever has such
-a name there is named in the notice. On FAT and exFAT disks and network shares, which can give a folder
+a name there is named in the notice. On FAT and exFAT disks, NTFS disks outside Windows and network shares, which can give a folder
 a new number each time, half-copied files and empty passing folders are removed there too.
 
 A copy that fails while the app runs takes its passing folder away at once, also on Windows and on the

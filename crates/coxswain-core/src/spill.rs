@@ -250,11 +250,11 @@ fn line_of(dir: &Path) -> String {
 
 /// A line of a run's list read back; `None` for one it does not give: cut short, or a newer version's.
 fn read_line(line: &[u8]) -> Option<Line> {
-    let v: serde_json::Value = serde_json::from_slice(line).ok()?;
-    if v.is_object() {
-        return serde_json::from_value(v).ok();
+    // Not through a `Value`, which cannot hold the 128-bit numbers of ReFS.
+    if line.starts_with(b"{") {
+        return serde_json::from_slice(line).ok();
     }
-    Some(Line { path: path_json::path(v)?, id: None, made: false })
+    Some(Line { path: path_json::path(serde_json::from_slice(line).ok()?)?, id: None, made: false })
 }
 
 /// A path in JSON, every path whole: a string, or where it is not UTF-8 (possible on the BSDs,
@@ -1099,6 +1099,14 @@ mod tests {
             .collect();
         assert_eq!(ours, vec![d.clone()], "{text}");
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    /// A folder's number of more than 64 bits (ReFS on Windows) comes back from a list whole.
+    #[test]
+    fn a_folders_long_number_is_read_back() {
+        let id = crate::pinned::Id { ino: u128::MAX - 1, ..id_of(&std::env::temp_dir()).unwrap() };
+        let line = serde_json::to_string(&Line { path: PathBuf::from("/a"), id: Some(id), made: false }).unwrap();
+        assert_eq!(read_line(line.as_bytes()).and_then(|l| l.id).map(|i| i.ino), Some(id.ino));
     }
 
     /// A folder whose name is not UTF-8 is listed as it is, so the sweep finds it.
