@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -197,9 +197,9 @@ pub struct Store {
     hidden_ids: Mutex<Option<HiddenIds>>,
     /// Reading waits for the mains.
     pub paused: AtomicBool,
-    /// A wait for the mains under way that found work waiting when it began (`backlog`): till
-    /// the mains is back, or the next scan, only the battery is looked at again.
-    mains_wait: AtomicBool,
+    /// The turns, a second each, of a wait for the mains or an idle machine under way; 0 when
+    /// what waits is to be asked now (`backlog`).
+    wait_turns: AtomicU32,
     /// Whether the backlog gives way to the machine's other programs (`gentle`); a store no
     /// helper keeps never does.
     pub gate: Arc<crate::gentle::Gate>,
@@ -611,7 +611,7 @@ impl Store {
             away_kept: Mutex::default(),
             hidden_ids: Mutex::default(),
             paused: AtomicBool::new(false),
-            mains_wait: AtomicBool::new(false),
+            wait_turns: AtomicU32::new(0),
             gate: Arc::default(),
             idle_wait: AtomicBool::new(false),
             following: AtomicBool::new(false),
@@ -4578,7 +4578,7 @@ fn scan_for(
 ) -> rusqlite::Result<bool> {
     let began = now();
     // What waits for the mains is asked again after the scan, which may have changed it.
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     // Every plugin gets files again in this scan, whatever failed in the last (#1288).
     #[cfg(feature = "plugins")]
     let plugin_readers = crate::plugins::run::scan_started(cfg);
@@ -4832,24 +4832,29 @@ fn scan_for(
     backlog(store, stop, slice)
 }
 
+/// After how many turns of a wait, a second each, what waits is asked again.
+const WAIT_ASKS: u32 = 60;
+
 /// Hashes, then vectors, for no longer than `slice` when given, so what the watcher saw is
 /// followed in between (a saved file found by its words within a minute, not after hours of
 /// vectors). `true` when there is more to do.
 fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlite::Result<bool> {
     // On battery the work waits for the mains here, a second at a time, the watcher followed;
-    // with none left the backlog is done, not paused. Whether there is any is asked once, when
-    // the wait begins: after that only the battery is looked at, and searches never wait on
-    // the store's lock for it.
+    // with none left the backlog is done, not paused. Whether there is any is asked when the
+    // wait begins and once a minute, for it may go without the watcher (a disk taken out): in
+    // between only the battery is looked at, so searches hardly ever wait on the store's lock.
     // It waits for the machine to be idle the same way.
     let battery = !store.gate.hurry.load(Ordering::Relaxed) && crate::machine::on_battery();
     if slice.is_some() && (battery || store.held()) {
-        if !store.mains_wait.load(Ordering::Relaxed) {
+        let turn = store.wait_turns.fetch_add(1, Ordering::Relaxed);
+        if turn == 0 || turn % WAIT_ASKS == 0 && !store.gate.by_hand() {
             if !has_backlog(store, stop)? {
+                store.wait_turns.store(0, Ordering::Relaxed);
                 store.paused.store(false, Ordering::Relaxed);
                 store.idle_wait.store(false, Ordering::Relaxed);
+                store.waits(false)?;
                 return Ok(false);
             }
-            store.mains_wait.store(true, Ordering::Relaxed);
             if !battery && !store.gate.by_hand() {
                 store.waits(true)?;
             }
@@ -4859,7 +4864,7 @@ fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlit
         std::thread::sleep(Duration::from_secs(1));
         return Ok(true);
     }
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     store.paused.store(false, Ordering::Relaxed);
     store.idle_wait.store(false, Ordering::Relaxed);
     store.waits(false)?;
@@ -6414,7 +6419,7 @@ pub fn refresh(
         cfg.archives.then_some(&roots[..]),
     )?;
     // What waits for the mains may have come or gone with it: asked again.
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     walked_now(store, began);
     read_changed(store, cfg, stop, changed)
 }
@@ -6464,7 +6469,7 @@ pub fn measure(
         false,
         cfg.archives.then(|| roots(cfg)).as_deref(),
     )?;
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     walked_now(store, began);
     read_changed(store, cfg, stop, found.changed)
 }
@@ -6892,6 +6897,33 @@ mod tests {
             .collect();
         store.put_hashes(&hashed).unwrap();
         assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Work that goes while it waits for the mains, or for an idle machine, is not said to wait
+    /// any more: asked again after a minute's turns, no scan needed.
+    #[test]
+    fn a_wait_ends_when_the_backlog_is_gone() {
+        let d = std::env::temp_dir().join(format!("coxswain-wait-ends-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        for name in ["a", "b"] {
+            std::fs::write(d.join(name), "words").unwrap();
+            store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, 5, 1, 1)", [key(&d.join(name)).unwrap()]).unwrap();
+        }
+        store.gate.set(true);
+        let turn = || backlog(&store, &go, Some(SLICE)).unwrap();
+        assert!(turn(), "waits");
+        std::fs::remove_file(d.join("a")).unwrap();
+        std::fs::remove_file(d.join("b")).unwrap();
+        assert!(turn(), "not asked at every turn");
+        assert!(store.idle_wait.load(Ordering::Relaxed) || store.paused.load(Ordering::Relaxed));
+        assert!(store.waits_since.load(Ordering::Relaxed) > 0 || store.paused.load(Ordering::Relaxed));
+        store.wait_turns.store(WAIT_ASKS, Ordering::Relaxed);
+        assert!(!turn(), "none left");
+        assert!(!store.idle_wait.load(Ordering::Relaxed) && !store.paused.load(Ordering::Relaxed));
+        assert_eq!(store.waits_since.load(Ordering::Relaxed), 0);
         let _ = std::fs::remove_dir_all(&d);
     }
 

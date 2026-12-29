@@ -62,8 +62,9 @@ Nothing of its own while it works. Signs of it:
   --index-helper`).
 - While it starts (after a change in Settings that restarts it, or when one stopped), Find's
   count line says ` · building index…` and both apps go on drawing; neither waits for it. A
-  helper that holds its lock and is still opening `search.db` or loading its model is waited for
-  up to a minute before an app searches names by itself.
+  helper that is still opening `search.db` or loading its model is waited for up to a minute
+  before an app searches names by itself; one that runs but cannot be reached (on another machine
+  that shares your home folder, say) for 5 seconds, or 15 with the session helper.
 
 ## How it works
 
@@ -90,7 +91,9 @@ Nothing of its own while it works. Signs of it:
   the `index.addr` and `index.sock` a helper that was killed left behind as it starts. Before
   3.3.0 the helper listened on a loopback TCP port, which every user of the machine could reach.
 - **Mixed versions across that change.** A 3.3.0 app that finds a helper of before 3.3.0 still
-  running (on TCP) asks it to leave, and starts its own. An app of before 3.3.0 cannot reach a
+  running (on TCP) asks it to leave, and starts its own. When an older app that is still open
+  starts its helper again each time, the 3.3.0 app stops asking after three and searches names by
+  itself: close the older app, then start the 3.3.0 one again. An app of before 3.3.0 cannot reach a
   newer helper: it searches names by itself, as with no helper, until it is restarted on the new
   version. Meanwhile it may try to start a helper (each leaves at once, with a line in
   `helper.log`), and with *Start with my session* on it may say the system did not start the

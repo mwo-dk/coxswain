@@ -544,9 +544,9 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
     let config = Config { search: search.clone(), ..loaded.unwrap_or_default() };
     // First, or the store cannot be made on a machine that has no cache folder yet.
     std::fs::create_dir_all(&dir)?;
-    // Starting, for as long as this function runs: an app waits for this helper while it opens
-    // its store, rather than walking the disks by itself. Another helper starting holds it
-    // already, which says the same.
+    // Starting, until it serves (`serve_in`): an app waits for this helper while it opens its
+    // store, rather than walking the disks by itself. Another helper starting holds it already,
+    // which says the same.
     let starting = std::fs::File::create(dir.join("starting.lock"))?;
     let _ = starting.try_lock();
     // A store locked for a moment (a helper still leaving, a compaction) is waited for, up to
@@ -612,16 +612,19 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
         linger,
         move || Service::start(&search, crate::index::Index::cache_path()),
         store.map(|s| (s, cfg)),
+        &starting,
     )
 }
 
-/// `serve` with its version, folder, patience and index given, for tests.
+/// `serve` with its version, folder, patience and index given, for tests. `starting`, its hold
+/// on `starting.lock`, is let go once connections are answered.
 fn serve_in(
     ours: Ours,
     dir: &Path,
     linger: Duration,
     index: impl FnOnce() -> Arc<Service>,
     texts: Option<(Arc<Store>, SearchConfig)>,
+    starting: &std::fs::File,
 ) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
@@ -733,6 +736,7 @@ fn serve_in(
             }
         });
     }
+    let _ = starting.unlock();
     let mut turns = 0u32;
     while !quit.load(Ordering::SeqCst)
         && (clients.load(Ordering::SeqCst) > 0 || last.lock().unwrap().elapsed() < linger)
@@ -1182,6 +1186,8 @@ pub struct Client {
     /// A restart asked for and not sent yet: the next request, or the thread that connects,
     /// sends it first.
     restart_wanted: AtomicBool,
+    /// The tokens of the helpers on TCP asked to leave (`ask_tcp_helper_to_leave`).
+    tcp_asked: Mutex<Vec<String>>,
     /// Whether a thread of `reconnect` runs.
     reconnecting: AtomicBool,
     /// This client, for the thread that connects in the background.
@@ -1280,6 +1286,7 @@ impl Client {
             reachable: AtomicBool::new(false),
             answer_wait,
             restart_wanted: AtomicBool::new(false),
+            tcp_asked: Mutex::default(),
             reconnecting: AtomicBool::new(false),
             me: me.clone(),
         })
@@ -1805,10 +1812,7 @@ impl Client {
     fn hello(&self, dir: &Path) -> Hi {
         let (mut line, token, proof) = match dial(dir) {
             Some(Dialled::Line(line, token, proof)) => (line, token, proof),
-            Some(Dialled::OnTcp(port, token)) => {
-                self.ask_tcp_helper_to_leave(dir, port, &token);
-                return Hi::Again;
-            }
+            Some(Dialled::OnTcp(port, token)) => return Hi::OnTcp(port, token),
             None => return Hi::Nobody,
         };
         // Whatever listens there is heard out only for a hello's length before its proof counts.
@@ -1865,34 +1869,48 @@ impl Client {
     /// length and the hello's time, so it has read the hello before the next dial.
     /// A helper on TCP of the very same version (a build of master before the next bump) stays,
     /// and the app indexes by itself.
+    /// Only while this app is about to start its own (`connect`), each helper once and
+    /// `TCP_ASKS` in all: an app of before that is still open starts its helper again, which
+    /// then reads everything from the start. `false` once they are used up: that helper stays,
+    /// and this app indexes by itself.
     /// shortcut: remove once no helper of before 3.3.0 can still run (#1905).
-    fn ask_tcp_helper_to_leave(&self, dir: &Path, port: u16, token: &str) {
+    fn ask_tcp_helper_to_leave(&self, dir: &Path, port: u16, token: String) -> bool {
+        let mut asked = self.tcp_asked.lock().unwrap();
+        if asked.contains(&token) {
+            return true;
+        }
+        if asked.len() >= TCP_ASKS {
+            app_note(dir, format_args!("an older search helper keeps coming back on TCP port {port}, for an older app that is still open: it stays, and this app indexes by itself"));
+            return false;
+        }
         static TOLD: AtomicBool = AtomicBool::new(false);
         if !TOLD.swap(true, Ordering::Relaxed) {
             app_note(dir, format_args!("an older search helper listens on TCP port {port}: asking it to leave for this version's"));
         }
         let Ok(stream) = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(300)) else {
-            return;
+            return true;
         };
-        let hello = Request::Hello { token: token.into(), version: self.ours.0.into(), protocol: self.ours.1 };
-        let Ok(mut text) = serde_json::to_string(&hello) else { return };
+        let hello = Request::Hello { token: token.clone(), version: self.ours.0.into(), protocol: self.ours.1 };
+        let Ok(mut text) = serde_json::to_string(&hello) else { return true };
         text.push('\n');
         if (&stream).write_all(text.as_bytes()).is_err() {
-            return;
+            return true;
         }
+        asked.push(token);
         // A deadline for the whole answer, not a wait for each read.
         let until = Instant::now() + Duration::from_secs(2);
         let (mut buf, mut got) = ([0u8; HELLO_MAX as usize], 0);
         while got < buf.len() && !buf[..got].contains(&b'\n') {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
-                return;
+                return true;
             }
             match (&stream).read(&mut buf[got..]) {
-                Ok(0) | Err(_) => return,
+                Ok(0) | Err(_) => return true,
                 Ok(n) => got += n,
             }
         }
+        true
     }
 
     fn connect(&self) -> Option<Line> {
@@ -1904,27 +1922,36 @@ impl Client {
         // A test's helper on a slow machine may take longer to come than a real one.
         #[cfg(test)]
         let patience = crate::test_limit(patience);
-        // A helper that is starting (opening its store, loading its index) or holds the lock and
-        // has not said hello yet: waited for longer, so the app does not walk the disks by
-        // itself meanwhile.
-        let starting = STARTING.max(patience);
         loop {
             match self.hello(dir) {
                 Hi::Served(line) => return Some(line),
                 Hi::Outdated => return None,
                 Hi::Again => {}
+                Hi::OnTcp(port, token) => {
+                    if !self.ask_tcp_helper_to_leave(dir, port, token) {
+                        return None;
+                    }
+                }
                 Hi::Nobody if STEPS.get(tries).is_some_and(|&at| wait.elapsed() >= at) => {
                     (self.spawn)(tries);
                     tries += 1;
                 }
                 Hi::Nobody => {}
             }
-            if wait.elapsed() > patience && (wait.elapsed() > starting || !(runs_in(dir) || starts_in(dir))) {
+            if given_up(dir, wait.elapsed(), patience) {
                 return None;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
+
+/// Whether an app that found no helper for `waited` goes on by itself. One that is starting
+/// (opening its store) is waited for longer than `patience`, so the app does not walk the disks
+/// meanwhile; not one that only holds `index.lock`: another user's or another machine's, on a
+/// home they share, never answers here.
+fn given_up(dir: &Path, waited: Duration, patience: Duration) -> bool {
+    waited > patience && (waited > STARTING.max(patience) || !starts_in(dir))
 }
 
 /// What one dial of the helper found.
@@ -1934,6 +1961,8 @@ enum Hi {
     Outdated,
     /// Something answered that does not serve us (yet): an older helper leaving for ours.
     Again,
+    /// A helper of before #1850, on loopback TCP: its port and token.
+    OnTcp(u16, String),
     /// No helper holds the lock, or it has no address yet.
     Nobody,
 }
@@ -1942,8 +1971,11 @@ enum Hi {
 /// is stuck.
 const ANSWER_WAIT: Duration = Duration::from_secs(10);
 
-/// How long an app waits for a helper that holds the lock and is still starting.
+/// How long an app waits for a helper that is still starting.
 const STARTING: Duration = Duration::from_secs(60);
+
+/// How many helpers on TCP an app asks to leave, at most, for as long as it runs.
+const TCP_ASKS: usize = 3;
 
 /// How often an app on its own index looks for a helper again.
 const REDIAL: Duration = Duration::from_secs(30);
@@ -2243,6 +2275,8 @@ mod tests {
         move || {
             let (dir, search) = (dir.clone(), search.clone());
             std::thread::spawn(move || {
+                let starting = std::fs::File::create(dir.join("starting.lock")).unwrap();
+                let _ = starting.try_lock();
                 let store = Arc::new(Store::open(&dir.join("search.db")).unwrap());
                 serve_in(
                     ours,
@@ -2253,6 +2287,7 @@ mod tests {
                         move || Service::start(&s, Some(cache.clone()))
                     },
                     Some((store, search)),
+                    &starting,
                 )
                 .unwrap()
             });
@@ -2322,6 +2357,7 @@ mod tests {
                     move || Service::start(&s, Some(cache.clone()))
                 },
                 Some((store, s)),
+                &std::fs::File::create(dir.join("starting.lock")).unwrap(),
             )
             .unwrap()
         });
@@ -2989,31 +3025,82 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
-    /// A helper of before #1850 listens on loopback TCP: a new app says hello to it once as a
-    /// newer version, so it leaves for this version's helper, and dials again (#1905).
+    /// A helper of before #1850 listens on loopback TCP: a new app says hello to it as a newer
+    /// version, so it leaves for this version's helper (#1905). An app of before that is still
+    /// open starts it again each time; it is asked a few times, then never: this app goes on by
+    /// itself, and the older helper is not made to read everything again and again.
+    /// Proved by the requests it is sent, not by a time.
     #[test]
-    fn a_helper_on_tcp_is_asked_to_leave() {
+    fn a_helper_on_tcp_is_asked_to_leave_a_few_times_only() {
         let d = tree("on-tcp");
         let dir = d.join("cache");
         let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
         lock.try_lock().unwrap();
         let older = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = older.local_addr().unwrap().port();
-        std::fs::write(dir.join("index.addr"), format!("{port}\nfeed\n")).unwrap();
-        let heard = std::thread::spawn(move || {
-            let (s, _) = older.accept().unwrap();
-            let mut hello = String::new();
-            BufReader::new(&s).read_line(&mut hello).unwrap();
-            (&s).write_all(b"{\"re\":\"hello\",\"same\":false}\n").unwrap();
-            hello
+        std::fs::write(dir.join("index.addr"), format!("{port}\ntoken0\n")).unwrap();
+        let hellos = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let (heard, at) = (hellos.clone(), dir.clone());
+        std::thread::spawn(move || {
+            for s in older.incoming().map_while(Result::ok) {
+                let mut hello = String::new();
+                BufReader::new(&s).read_line(&mut hello).unwrap();
+                let mut heard = heard.lock().unwrap();
+                heard.push(serde_json::from_str(&hello).unwrap());
+                // Gone, and started again at once by the older app: a new token.
+                crate::fs::replace(&at.join("index.addr"), format!("{port}\ntoken{}\n", heard.len()).as_bytes(), true).unwrap();
+                drop(heard);
+                (&s).write_all(b"{\"re\":\"hello\",\"same\":false}\n").unwrap();
+            }
         });
+        // Looks for a helper again at every turn.
+        let c = Client::waiting(OURS, Some(dir.clone()), &config(&d), |_| {}, (Duration::ZERO, ANSWER_WAIT));
+        assert!(c.connect().is_none());
+        let sent = |i: usize| hellos.lock().unwrap()[i].clone();
+        for i in 0..TCP_ASKS {
+            assert_eq!(sent(i)["op"], "hello");
+            assert_eq!(sent(i)["token"], format!("token{i}"), "each helper once");
+            assert_eq!(sent(i)["version"], VERSION, "as a newer app, which it leaves for");
+        }
+        let _own = c.own();
+        for _ in 0..50 {
+            assert!(!c.back(&mut None), "looks, and does not ask");
+        }
+        assert!(c.connect().is_none());
+        assert_eq!(hellos.lock().unwrap().len(), TCP_ASKS, "none more");
+        drop((c, lock));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Only a helper that is starting is waited for longer: not one that holds `index.lock` and
+    /// cannot be reached (another machine's, on a home on the network), nor one that serves.
+    #[test]
+    fn only_a_helper_that_is_starting_is_waited_for_longer() {
+        let d = tree("unreachable");
+        let dir = d.join("cache");
+        let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
+        lock.try_lock().unwrap();
+        std::fs::write(dir.join("index.addr"), "nowhere\nfeed\nbeef\n").unwrap();
+        let (patience, more) = (Duration::from_secs(5), Duration::from_secs(6));
+        assert!(!given_up(&dir, patience, patience));
+        assert!(given_up(&dir, more, patience), "holds the lock only");
+        let starting = std::fs::File::create(dir.join("starting.lock")).unwrap();
+        starting.try_lock().unwrap();
+        assert!(!given_up(&dir, more, patience), "starting");
+        assert!(given_up(&dir, STARTING + more, patience), "stuck at it");
+        drop((lock, starting));
+        // One that serves holds it no more.
+        helper(&d, Duration::from_secs(5))();
         let c = Client::with(Some(dir.clone()), &config(&d), |_| {});
-        assert!(matches!(c.hello(&dir), Hi::Again));
-        let hello: serde_json::Value = serde_json::from_str(&heard.join().unwrap()).unwrap();
-        assert_eq!(hello["op"], "hello");
-        assert_eq!(hello["token"], "feed");
-        assert_eq!(hello["version"], VERSION, "as a newer app, which it leaves for");
-        drop(lock);
+        up(&d);
+        ready(&c);
+        let wait = Instant::now();
+        while starts_in(&dir) {
+            assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(5)), "still starting");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(runs_in(&dir));
+        drop(c);
         let _ = std::fs::remove_dir_all(d);
     }
 
