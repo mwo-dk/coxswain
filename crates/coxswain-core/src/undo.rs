@@ -542,10 +542,12 @@ impl Record {
 
     /// `src` to the bin (`Kind::Trash`); `ready` is asked right before the move (`fs::trash_when`).
     pub(crate) fn trash(&mut self, src: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+        // Before its disk is asked for anything.
+        cfs::answering(src)?;
         let real = fs::symlink_metadata(src).is_ok();
         let name = cfs::trash_when(src, password, ready)?.unwrap_or_default();
         if real && trash_restores() {
-            self.done(src, Path::new(&name));
+            self.done(src, &name);
         }
         Ok(())
     }
@@ -767,7 +769,7 @@ impl Record {
             // Its folder aside in the bin of a far disk that did not answer the undo's look: the
             // whole undo waits for a later one, the record kept.
             #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-            if let Some(top) = u.trashed().and_then(|i| silent_top(Path::new(i))) {
+            if let Some(top) = u.trashed().and_then(silent_top) {
                 return Undone {
                     label: self.label(),
                     done: 0,
@@ -1381,6 +1383,11 @@ fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>,
     let into_folder = || into().filter(|(a, inner)| crate::archive::is_folder(a, inner).unwrap_or(false));
     match op {
         Op::Trash | Op::Forever => {
+            // One on a disk that does not answer: each by itself, that one refused (`Record::trash`)
+            // before its disk is asked for anything.
+            if op == Op::Trash && items.iter().any(|p| cfs::silent_disk(p).is_some()) {
+                return None;
+            }
             let (a, names) = one()?;
             at(0);
             let mut idx = vec![];

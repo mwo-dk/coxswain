@@ -434,6 +434,8 @@ pub(crate) mod fd {
         pub(crate) static EXDEV: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// A test's count of the looks at an item (`item`, `id`): Empty's work, counted.
         pub(crate) static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// A test's far disks, in place of this machine's (`far_looks`).
+        pub(crate) static FAR_LOOKS: std::cell::Cell<Option<&'static Far>> = const { std::cell::Cell::new(None) };
     }
 
     pub(crate) fn midway() {
@@ -717,6 +719,10 @@ pub(crate) mod fd {
 
     /// The looks at the far disks of this machine.
     pub(crate) fn far_looks() -> &'static Far {
+        #[cfg(test)]
+        if let Some(far) = FAR_LOOKS.get() {
+            return far;
+        }
         static FAR: std::sync::LazyLock<Far> = std::sync::LazyLock::new(|| Far::new(FAR_LIMIT, FAR_SLOW_LIMIT, std::sync::Arc::new(far_look)));
         &FAR
     }
@@ -858,6 +864,15 @@ pub(crate) mod fd {
             let Some(d) = self.disks.lock().unwrap_or_else(|e| e.into_inner()).get(top).cloned() else { return false };
             let until = d.state.lock().unwrap_or_else(|e| e.into_inner()).until;
             until.is_some_and(|u| std::time::Instant::now() >= u)
+        }
+
+        /// Far disks of a test whose looks at `tops` never answer: silent, by the state of the
+        /// look and no clock. Its threads wait for the end of the tests.
+        #[cfg(test)]
+        pub(crate) fn hung(tops: &[&Path]) -> &'static Far {
+            let far = Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, std::sync::Arc::new(|_: &Path| loop { std::thread::park() }));
+            let _ = far.answers(&tops.iter().map(|t| (t.to_path_buf(), String::new())).collect::<Vec<_>>());
+            Box::leak(Box::new(far))
         }
 
         #[cfg(test)]

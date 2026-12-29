@@ -233,7 +233,7 @@ pub struct Undo {
     /// The folder aside, its name at the target's top, and whether it went to the bin (with its
     /// name in Coxswain's own trash, where that is used).
     aside: Option<(OsString, Stat)>,
-    trashed: Option<String>,
+    trashed: Option<PathBuf>,
 }
 
 pub use imp::{apply, plan};
@@ -254,7 +254,7 @@ impl Undo {
 
     /// The folder aside's name in the bin, when it went there: its info file on the BSDs and
     /// Linux.
-    pub fn trashed(&self) -> Option<&str> {
+    pub fn trashed(&self) -> Option<&Path> {
         self.trashed.as_deref()
     }
 }
@@ -724,7 +724,7 @@ mod imp {
     }
 
     /// `apply`, the folder aside going to the bin through `trash` (its name in Coxswain's own).
-    pub(super) fn apply_to(plan: &Plan, stop: &AtomicBool, progress: &Progress, trash: impl Fn(&Path) -> std::io::Result<Option<String>>) -> Result<Applied, String> {
+    pub(super) fn apply_to(plan: &Plan, stop: &AtomicBool, progress: &Progress, trash: impl Fn(&Path) -> std::io::Result<Option<PathBuf>>) -> Result<Applied, String> {
         let (from, to) = (&plan.from, &plan.to);
         let open = |p: &Path, want: Option<Stat>| -> Result<Dir, String> {
             let d = Dir::root(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -932,7 +932,7 @@ mod imp {
                     return (0, vec![format!("{}: {}", u.to.join(name).display(), t!("undo.no_restore"))]);
                 }
                 if let Some(trash_name) = &u.trashed
-                    && let Err(e) = restore(&u.to.join(name), Path::new(trash_name))
+                    && let Err(e) = restore(&u.to.join(name), trash_name)
                 {
                     return (0, vec![format!("{}: {e}", u.to.join(name).display())]);
                 }

@@ -4761,7 +4761,10 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let inside = coxswain_core::archive::split(&self.panel().dir);
+        // On a disk that does not answer, whether the folder is in an archive is not asked, which
+        // would hang the keys: the put refuses and says why.
+        let dir = &self.panel().dir;
+        let inside = if !forever && bfs::silent_disk(dir).is_some() { None } else { coxswain_core::archive::split(dir) };
         let plan = bfs::delete_plan(&paths, forever, inside.is_some());
         if self.cfg.confirm_delete || plan.must_confirm {
             let archive = inside.map(|(a, _)| a.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default();

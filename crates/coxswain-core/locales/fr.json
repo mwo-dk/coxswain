@@ -5355,6 +5355,7 @@
  "notice.bin_mac": "macOS : Coxswain ne liste la corbeille qu’avec l’accès complet au disque (Réglages Système → Confidentialité et sécurité → Accès complet au disque) ; sans lui, la corbeille s’ouvre dans le Finder. Coxswain ne peut pas remettre les fichiers en place, seulement les supprimer définitivement.",
  "notice.bin_flatpak": "Dans le Flatpak, Coxswain ne voit que sa propre corbeille, pas celle du système : ce que les autres apps et la suppression de Coxswain y mettent n’y figure pas.",
  "notice.bin_shadowed": "Un vrai dossier nommé @bin dans votre dossier personnel ({path}) masque la corbeille : Corbeille ouvre ce dossier à la place. Renommez-le ou déplacez-le pour revoir la corbeille.",
+ "bin.disk_silent": "Le disque {path} n'a pas répondu à temps (un partage réseau dont le serveur a disparu ?) : laissé tel quel. Réessayez quand le disque répondra.",
  "notice.bin_silent": "Le disque {path} n'a pas répondu à temps (un partage réseau dont le serveur a disparu ?) : sa corbeille n'est ni affichée, ni restaurée, ni vidée tant qu'il ne répond pas de nouveau.",
  "notice.bin_untrusted": "La corbeille {path} n’est pas à vous seul : un autre utilisateur a pu la créer ou peut la modifier. Ses éléments ne sont ni affichés, ni restaurés, ni vidés. Vérifiez à qui appartiennent la corbeille et ses dossiers files et info.",
  "notice.plugin_cache": "Les extensions compilées ne peuvent pas être conservées dans {path} : {why}. Tant que ce n'est pas corrigé, chaque extension est recompilée à chaque démarrage de Coxswain, et une grande ne se charge pas.",
