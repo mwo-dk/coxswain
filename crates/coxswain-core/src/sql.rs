@@ -748,9 +748,12 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     let plain = (NO_COMMENTS.to_string(), 0);
     let mut head = vec![];
     let read = std::fs::File::open(path).and_then(|f| f.take(1 << 16).read_to_end(&mut head));
-    let (Some((skipped, width, delim)), Ok(_)) = (sniff(&format!(", {NO_COMMENTS}")), read) else {
+    if read.is_err() {
         return plain; // The view says what is wrong with the file.
-    };
+    }
+    // None: `#` lines alone may stand in DuckDB's way.
+    let found = sniff(&format!(", {NO_COMMENTS}"));
+    let (skipped, width, delim) = found.unwrap_or_default();
     let lines = lines(head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head));
     let blank = lines.iter().take_while(|l| l.is_empty()).count();
     if width > 1 && skipped <= blank {
@@ -761,19 +764,19 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     let (sep, wide) = match sniff("") {
         Some((_, w, d)) if w > 1 => (d, w),
         _ if width > 1 => (delim, width),
-        _ if lines[0].contains(&sep) => (sep, fields(lines[0], sep)),
+        _ if found.is_some() && lines[0].contains(&sep) => (sep, fields(lines[0], sep)),
         _ => return plain,
     };
     let top = notes(&lines, sep, wide);
     let above = lines[..top].iter().filter(|l| !l.is_empty()).count();
-    if width > 1 && skipped == top {
+    // A quoted title over two lines is one line to DuckDB, or two: a skip told to it may be wrong.
+    let odd = lines[..top].iter().filter(|l| l.iter().filter(|b| **b == b'"').count() % 2 == 1).count();
+    if width > 1 && (skipped == top || skipped == top - odd / 2) {
         return (NO_COMMENTS.into(), above);
     }
     let all = format!("{NO_COMMENTS}, delim = {}", literal(&char::from(sep).to_string()));
     let under = format!("{all}, skip = {top}");
-    // A quote in a line told to be skipped may open a field that runs into the table.
-    let quoted = lines[..top].iter().any(|l| l.contains(&b'"'));
-    if !quoted && sniff(&format!(", {under}")).is_some_and(|(s, w, _)| w > 1 && s == top) {
+    if odd == 0 && sniff(&format!(", {under}")).is_some_and(|(s, w, _)| w > 1 && s == top) {
         return (under, above);
     }
     // In parallel DuckDB refuses padding where a quoted value holds a line end. The quote is the
@@ -784,10 +787,10 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     let whole = format!("{all}, {pad}{}", if blank == 0 { header } else { "" });
     let under = format!("{under}, {pad}{header}");
     let mut tries = vec![(format!("{whole}{quote}"), 0)];
-    if above > 0 && !quoted {
+    if above > 0 && odd == 0 {
         tries.splice(..0, [(format!("{under}{quote}"), above), (under, above)]);
     }
-    tries.into_iter().find(|t| sniff(&format!(", {}", t.0)).is_some_and(|f| f.1 > 1)).unwrap_or((whole, 0))
+    tries.into_iter().find(|t| sniff(&format!(", {}", t.0)).is_some_and(|f| f.1 > 1)).unwrap_or(if found.is_some() { (whole, 0) } else { plain })
 }
 
 /// The lines of `text`, without their ends (LF, CRLF or CR).
@@ -814,14 +817,14 @@ fn fields(mut line: &[u8], sep: u8) -> usize {
 /// The lines at the top that are a title or comments over a table `width` wide: blank, of one
 /// field, Excel's `sep=;`, or starting with `#`. A `#` line is a row where it is as wide as the
 /// table, or as the first line after it without one; but `# ` with a blank starts a comment, or
-/// a header right above its rows.
+/// a header right above rows as wide.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn notes(lines: &[&[u8]], sep: u8, width: usize) -> usize {
     let row = |at: usize| {
         let n = fields(lines[at], sep);
         let after = || lines[at..].iter().find(|l| !l.is_empty() && !l.starts_with(b"#")).map(|l| fields(l, sep));
         let note = match lines[at] {
-            [b'#', b' ' | b'#', ..] if lines.get(at + 1).is_none_or(|l| l.is_empty() || l.starts_with(b"#")) => true,
+            [b'#', b' ' | b'#', ..] if lines.get(at + 1).is_none_or(|l| l.starts_with(b"#") || fields(l, sep) != n) => true,
             [b'#', ..] => n != width && after() != Some(n),
             l => l.get(..4).is_some_and(|l| l.eq_ignore_ascii_case(b"sep=")),
         };

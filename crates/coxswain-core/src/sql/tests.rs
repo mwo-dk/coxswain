@@ -448,6 +448,8 @@ mod with_duckdb {
             ("Report 2026\n\na,b\n1,2\n", 1, vec![["1", "2"]]),
             ("\u{feff}Report\ra,b\r1,2\r", 1, vec![["1", "2"]]),
             ("# File: x, y\n# Date: 1, 2\n\na,b\n1,2\n# a note\n", 2, vec![["1", "2"], ["# a note", ""]]),
+            ("# File: x, y\nKey: value\na,b\n1,2\n", 2, vec![["1", "2"]]),
+            ("\"Report\n2026\"\na,b\n\"1\n0\",2\n", 2, vec![["1 0", "2"]]),
             // A quote left open in the title does not run into the table.
             ("\"open title\na,b\n1,2\n3,4\n", 1, vec![["1", "2"], ["3", "4"]]),
             // The title's own comma is not the table's separator.
@@ -461,7 +463,7 @@ mod with_duckdb {
             assert_eq!(got.rows, rows, "{text:?}");
         }
         // Wider than what stands above it, `#` lines and Excel's own first line among them.
-        for (text, above) in [("# File: x, y\n# Date: 1, 2\n\na,b,c\n1,2,3\n", 2), ("sep=;\na;b;c\n1;2;3\n", 1), ("Key: x\nDate: y\n\na\tb\tc\n1\t2\t3\n", 2)] {
+        for (text, above) in [("# File: x, y\n# Date: 1, 2\n\na,b,c\n1,2,3\n", 2), ("sep=;\na;b;c\n1;2;3\n", 1), ("\"Title\nmore\"\na,b,c\n1,2,3\n", 2), ("# say \"hi\", a, b, c, d\na,b,c\n1,2,3\n", 1), ("Key: x\nDate: y\n\na\tb\tc\n1\t2\t3\n", 2)] {
             std::fs::write(&p, text).unwrap();
             let got = ask(&p, Format::Csv, "SELECT a, b, c FROM data").unwrap();
             assert_eq!((got.rows, got.above), (vec![vec!["1".to_string(), "2".into(), "3".into()]], above), "{text:?}");
