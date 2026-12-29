@@ -337,7 +337,7 @@ impl App {
             },
             // Esc leaves it; what the thread reads is dropped.
             Mode::PluginReading(_) if esc => {}
-            m @ (Mode::PluginReading(_) | Mode::PluginInstalling(_)) => s.mode = m,
+            m @ Mode::PluginReading(_) => s.mode = m,
             Mode::PluginShown(p) => match key.code {
                 _ if esc => s.said = Some((t!("plugin.cancelled"), false)),
                 // Not Enter, which started it: one Enter too many would install it unread. A

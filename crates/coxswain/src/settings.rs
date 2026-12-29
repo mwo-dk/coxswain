@@ -3175,6 +3175,7 @@ mod tests {
             while matches!(settings(app).mode, Mode::PluginInstalling(_)) {
                 assert!(std::time::Instant::now() < until, "the plugin was never installed");
                 key(app, KeyCode::Esc);
+                key(app, KeyCode::F(1));
                 app.plugin_poll();
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }

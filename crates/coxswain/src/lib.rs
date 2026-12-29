@@ -5346,6 +5346,11 @@ impl App {
         let action = self.keymap.get(&key).copied();
         let ch = typed(&key);
         let esc = key.code == KeyCode::Esc || action == Some(Action::Quit);
+        // A plugin on its way in: every key waits, F1 and Quit too, so it is never cut short.
+        #[cfg(feature = "plugins")]
+        if matches!(&self.dialog, Some(Dialog::Settings(s)) if matches!(s.mode, settings::Mode::PluginInstalling(_))) {
+            return;
+        }
         let Some(dialog) = self.dialog.take() else { return };
         // F1 in a preview in blocks: "This preview", its keys and buttons.
         // Not while it waits for its own answer (a question, a line, a link): F1 then goes to it.

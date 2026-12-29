@@ -4857,7 +4857,7 @@ fn copy_entries(
         }
         drop(f);
         if again.is_some() {
-            crate::fs::while_held(1, || std::fs::rename(&tmp, path))
+            crate::fs::while_held(crate::fs::SHORT, || std::fs::rename(&tmp, path))
         } else {
             crate::fs::put(&tmp, path)
         }
@@ -5881,7 +5881,7 @@ fn rewrite(
                 .and_then(|_| crate::stop::check())
                 .and_then(|_| still_there(archive, &real, was))
                 // A new one never over what came at its name while it was written.
-                .and_then(|_| if exists { crate::fs::while_held(2, || std::fs::rename(&tmp, &real)) } else { crate::fs::put(&tmp, &real) })
+                .and_then(|_| if exists { crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&tmp, &real)) } else { crate::fs::put(&tmp, &real) })
                 .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
                 .inspect(|_| crate::fs::sync_dir(real.parent().unwrap_or(Path::new(""))))
         }

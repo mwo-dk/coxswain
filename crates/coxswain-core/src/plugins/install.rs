@@ -800,7 +800,7 @@ fn aside(root: &Path, id: &str) -> PathBuf {
 
 /// `from`, a plugin's folder, renamed to `to`: one just written may still be read by a virus scanner.
 fn renamed(from: &Path, to: &Path) -> std::io::Result<()> {
-    crate::fs::while_held(2, || fs::rename(from, to))
+    crate::fs::while_held(crate::fs::LONG, || fs::rename(from, to))
 }
 
 /// A replace stopped halfway: the old copy whose place is empty is put back. Under the lock.

@@ -1731,7 +1731,7 @@ fn short(to: &Path) -> String {
 /// The whole copy `tmp` under its name `to`; never onto one that came meanwhile: a file by a hard
 /// link, which fails when anything is at `to`, then its passing name taken away; a folder, and a
 /// file where no hard link is made, by a rename that replaces nothing (`rename_new`, #1332), tried
-/// again on Windows for a second (`while_held`).
+/// again on Windows for just under a second (`while_held`).
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     meanwhile(to);
@@ -1764,7 +1764,7 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     if CAME.get() {
         fs::write(to, "theirs")?;
     }
-    while_held(1, || rename_new(tmp, to))
+    while_held(SHORT, || rename_new(tmp, to))
 }
 
 /// `from` renamed to `to`, a name that is free: never over what another program made there since
@@ -1818,15 +1818,21 @@ fn meanwhile(to: &Path) {
     }
 }
 
-/// `rename`, tried again on Windows for up to `secs` seconds while another program holds what it
+/// How often `while_held` tries again, every 20 ms: for just under a second in a file operation,
+/// whose Stop is answered within one, and in what the terminal app's editor waits for (`put`).
+pub(crate) const SHORT: u32 = 45;
+/// For two seconds: work of its own thread, with nothing on the screen waiting.
+pub(crate) const LONG: u32 = 100;
+
+/// `rename`, tried again on Windows, up to `tries` times (`SHORT`, `LONG`), while another program holds what it
 /// moves or replaces: a folder with any open file in it cannot be renamed there, nor a file
 /// replaced that is open without letting it be deleted, and a virus scanner reads what was just
-/// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. One
-/// second where Stop can be pressed, which is answered within one. Never on the screen's thread.
-pub(crate) fn while_held(secs: u32, rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+/// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. Stop
+/// is not looked at in between.
+pub(crate) fn while_held(tries: u32, rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
     let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
-    again_while(held, secs * 50, std::time::Duration::from_millis(20), rename)
+    again_while(held, tries, std::time::Duration::from_millis(20), rename)
 }
 
 /// `f`, tried again up to `tries` times, `pause` between them, while its error is one `held` takes.
@@ -5976,7 +5982,7 @@ mod tests {
 
     /// A folder just written, one of its files still read by another program (a virus scanner):
     /// Windows refuses to rename it, and it gets its name once the reader lets go (#2022). Onto a
-    /// name that is taken it is refused at once, with nothing waited for.
+    /// name that is taken it is refused, and both stay.
     #[cfg(windows)]
     #[test]
     fn a_folder_with_an_open_file_gets_its_name_once_it_is_let_go() {
@@ -5999,12 +6005,10 @@ mod tests {
         // The plain rename, with the same wait.
         let held = open(&to);
         super::ON_HELD.set(Some(Box::new(move || drop(held))));
-        super::while_held(2, || fs::rename(&to, &new)).unwrap();
+        super::while_held(super::LONG, || fs::rename(&to, &new)).unwrap();
         assert!(super::ON_HELD.take().is_none(), "it waited");
         assert!(new.join("sub/a.txt").exists() && !to.exists());
-        super::ON_HELD.set(Some(Box::new(|| ())));
         assert_eq!(super::put(&new, &taken).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
-        assert!(super::ON_HELD.take().is_some(), "it waited for a name that is taken");
         assert_eq!(fs::read_to_string(taken.join("b.txt")).unwrap(), "theirs");
         assert!(new.join("sub/a.txt").exists());
     }

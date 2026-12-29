@@ -305,7 +305,7 @@ fn container(dir: &Path, entry: &Path) -> io::Result<(Sid, RunCopy)> {
             }
             std::fs::copy(dir.join(rel), &to)?;
         }
-        crate::fs::while_held(2, || std::fs::rename(&new, &run))?;
+        crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&new, &run))?;
         hold_tree(&run, &sid, &locks, true).map_err(held)?;
     }
     let in_use = lock_file(&locks, &key)?;

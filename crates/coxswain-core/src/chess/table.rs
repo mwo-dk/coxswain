@@ -279,7 +279,7 @@ impl Table {
         let mut f = File::create(&part)?;
         f.write_all(&serde_json::to_vec(&done).map_err(io::Error::other)?)?;
         f.sync_all()?;
-        crate::fs::while_held(2, || std::fs::rename(&part, self.dir.join("done")))?;
+        crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, self.dir.join("done")))?;
         self.whole.store(true, Ordering::Relaxed);
         Ok(())
     }

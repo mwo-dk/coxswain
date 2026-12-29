@@ -562,7 +562,7 @@ fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted
     record.downloaded = now();
     let part = dir.join(format!("{RECORD}.part"));
     std::fs::write(&part, serde_json::to_vec_pretty(&record).map_err(io::Error::other)?)?;
-    crate::fs::while_held(2, || std::fs::rename(&part, dir.join(RECORD)))?;
+    crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, dir.join(RECORD)))?;
     Ok((dir, record))
 }
 
