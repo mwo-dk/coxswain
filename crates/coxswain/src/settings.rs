@@ -103,9 +103,10 @@ pub enum Row {
     #[cfg(feature = "plugins")]
     PluginText(String, bool),
     /// Plugins: whether a program plugin (its id) is trusted to run unsandboxed (Space turns it;
-    /// trusting asks first).
+    /// trusting asks first); none when the check of its files ended without an answer (Space
+    /// checks again).
     #[cfg(feature = "plugins")]
-    PluginTrust(String, bool),
+    PluginTrust(String, Option<bool>),
     /// Plugins: *Install from file*.
     #[cfg(feature = "plugins")]
     PluginInstall,
@@ -2241,6 +2242,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 #[cfg(feature = "plugins")]
                 Row::Plugin(p) => {
                     let kind = match (p.program, p.trusted, p.sandboxed) {
+                        _ if p.checking => t!("plugins.program_short"),
                         (true, true, _) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.trusted_short")),
                         (true, false, true) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.sandboxed_short")),
                         (true, false, false) => format!("{} · {}", t!("plugins.program_short"), t!("plugins.untrusted_short")),
@@ -2251,7 +2253,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
                 #[cfg(feature = "plugins")]
                 Row::PluginPart(_, label, on) => lines.push(Line::from(Span::styled(fit(&format!("   [{}] {label}", if *on { "x" } else { " " }), w), st))),
                 #[cfg(feature = "plugins")]
-                Row::PluginTrust(_, on) => lines.push(Line::from(Span::styled(fit(&format!("   [{}] {}", if *on { "x" } else { " " }, t!("plugins.trust")), w), st))),
+                Row::PluginTrust(_, Some(on)) => lines.push(Line::from(Span::styled(fit(&format!("   [{}] {}", if *on { "x" } else { " " }, t!("plugins.trust")), w), st))),
+                #[cfg(feature = "plugins")]
+                Row::PluginTrust(_, None) => lines.push(Line::from(Span::styled(fit(&format!("   [?] {} · {}", t!("plugins.trust"), t!("common.try_again")), w), st))),
                 #[cfg(feature = "plugins")]
                 Row::PluginText(_, on) => lines.push(Line::from(Span::styled(fit(&format!("       [{}] {}", if *on { "x" } else { " " }, t!("plugins.text_too")), w), st))),
                 #[cfg(feature = "plugins")]
