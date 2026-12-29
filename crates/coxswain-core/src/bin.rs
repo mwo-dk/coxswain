@@ -434,6 +434,8 @@ pub(crate) mod fd {
         pub(crate) static EXDEV: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// A test's count of the looks at an item (`item`, `id`): Empty's work, counted.
         pub(crate) static LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// A test's far disks, in place of this machine's (`far_looks`).
+        pub(crate) static FAR_LOOKS: std::cell::Cell<Option<&'static Far>> = const { std::cell::Cell::new(None) };
     }
 
     pub(crate) fn midway() {
@@ -629,16 +631,9 @@ pub(crate) mod fd {
             .collect();
         #[allow(unused_mut)]
         let mut far: Vec<FarTop> = vec![];
-        // The disks' bins, at each mount point's top; never in tests, which have a home of
-        // their own and must not look at the machine's disks. A Flatpak sees only its own.
-        #[cfg(all(
-            not(any(test, feature = "test-home")),
-            unix,
-            not(target_os = "macos"),
-            not(target_os = "ios"),
-            not(target_os = "android")
-        ))]
-        if crate::tools::flatpak().is_none() {
+        // The disks' bins, at each mount point's top. A Flatpak sees only its own.
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+        if lists_disks() && crate::tools::flatpak().is_none() {
             let (near, f) = split_far(bin_tops(crate::machine::mount_table()));
             dirs.extend(disk_candidates(near.into_iter()));
             far = f;
@@ -647,6 +642,16 @@ pub(crate) mod fd {
         *UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()) = refused;
         *SILENT.lock().unwrap_or_else(|e| e.into_inner()) = looked.silent.clone();
         looked
+    }
+
+    /// Never in tests, which have a home of their own and must not look at the machine's disks:
+    /// only at those of the mount table a test made itself (`machine::TABLE`).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    fn lists_disks() -> bool {
+        #[cfg(all(test, not(any(target_os = "illumos", target_os = "solaris"))))]
+        return crate::machine::TABLE.with_borrow(Option::is_some);
+        #[cfg(not(all(test, not(any(target_os = "illumos", target_os = "solaris")))))]
+        !cfg!(any(test, feature = "test-home"))
     }
 
     /// The bins of `dirs` (on this machine's own disks) and of the far disks `far`, each of
@@ -681,7 +686,6 @@ pub(crate) mod fd {
     /// as a look at it may reach that one, and so is one mounted under a far disk, reached
     /// through it; each top once, with its last mount's identity, the one in sight.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
-    #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
     pub(crate) fn split_far(tops: Vec<(PathBuf, String, String)>) -> (Vec<PathBuf>, Vec<FarTop>) {
         let far_points: std::collections::HashSet<PathBuf> = tops.iter().filter(|t| crate::machine::is_network(&t.1)).map(|t| t.0.clone()).collect();
         // A disk mounted under a far one is reached through it: far too.
@@ -717,6 +721,10 @@ pub(crate) mod fd {
 
     /// The looks at the far disks of this machine.
     pub(crate) fn far_looks() -> &'static Far {
+        #[cfg(test)]
+        if let Some(far) = FAR_LOOKS.get() {
+            return far;
+        }
         static FAR: std::sync::LazyLock<Far> = std::sync::LazyLock::new(|| Far::new(FAR_LIMIT, FAR_SLOW_LIMIT, std::sync::Arc::new(far_look)));
         &FAR
     }
@@ -860,6 +868,15 @@ pub(crate) mod fd {
             until.is_some_and(|u| std::time::Instant::now() >= u)
         }
 
+        /// Far disks of a test whose looks at `tops` never answer: silent, by the state of the
+        /// look and no clock. Its threads wait for the end of the tests.
+        #[cfg(all(test, unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+        pub(crate) fn hung(tops: &[&Path]) -> &'static Far {
+            let far = Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, std::sync::Arc::new(|_: &Path| loop { std::thread::park() }));
+            let _ = far.answers(&tops.iter().map(|t| (t.to_path_buf(), String::new())).collect::<Vec<_>>());
+            Box::leak(Box::new(far))
+        }
+
         #[cfg(test)]
         pub(crate) fn started(&self, top: &FarTop) -> usize {
             self.disk(top).state.lock().unwrap().started
@@ -956,7 +973,7 @@ pub(crate) mod fd {
     /// Where these disks' tops may have a bin of this user's, whether or not it passes `real`:
     /// for `usable`, which judges them and names a refused one with items in the notice.
     #[cfg(unix)]
-    #[cfg_attr(any(test, feature = "test-home", target_os = "android"), allow(dead_code))]
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn disk_candidates(tops: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
@@ -970,13 +987,29 @@ pub(crate) mod fd {
 
     /// The tops of the disks in the mount `table` that may hold a bin, with their file system's
     /// type: never the kernel's own file systems, which hold no file of the user's (`/proc`,
-    /// `/sys`, cgroups) or would mount what an automounter serves when looked into. The put
+    /// `/sys`, cgroups) or would mount what an automounter serves when looked into, nor one that is
+    /// out of sight under a later mount. The put
     /// looks for its disk's top among the same (`fs::put_bin`), and leaves out a far disk the
     /// listing finds silent (`Far::silent`), so no put goes into a bin a listing leaves out.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
-    #[cfg_attr(all(any(target_os = "illumos", target_os = "solaris"), any(test, feature = "test-home")), allow(dead_code))]
     pub(crate) fn bin_tops(table: Vec<(PathBuf, String, String)>) -> Vec<(PathBuf, String, String)> {
-        table.into_iter().filter(|(_, fstype, _)| !crate::machine::kernel_fs(fstype)).collect()
+        // One under a folder that another disk was mounted over later is out of sight: a path there
+        // is on that later disk. Told by the order of the mounts, as is the one in sight of several
+        // at one top (`split_far`): asking for its device would hang on a dead share. Not by a later
+        // `/`, which a system started from a boot image has.
+        // shortcut: a mount moved (`mount --move`) under a later one, or one whose parent was
+        // mounted beneath another since (`MOVE_MOUNT_BENEATH`), reads as out of sight, so no bin
+        // there is used; tell it by Linux's parent mount ids when one is met.
+        let mut later: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+        let mut tops: Vec<_> = (table.into_iter().rev())
+            .filter(|t| {
+                let hidden = t.0.ancestors().skip(1).any(|a| a.parent().is_some() && later.contains(a));
+                later.insert(t.0.clone());
+                !hidden && !crate::machine::kernel_fs(&t.1)
+            })
+            .collect();
+        tops.reverse();
+        tops
     }
 
     /// The bins' `info` folders: what changes when something goes in or comes out.
@@ -3031,6 +3064,13 @@ mod tests {
         let (near, far) = split_far(bin_tops(table));
         assert_eq!(near, ["/", "/media/stick"].map(PathBuf::from));
         assert_eq!(far, vec![(PathBuf::from("/srv"), "4".to_string())]);
+        // A disk mounted later over a share's parent hides it; one mounted over a folder beside it,
+        // and the root after them all, do not.
+        let table = [("/mnt/a/nas", "nfs", "1"), ("/srv/nas", "nfs", "2"), ("/mnt/a", "ext4", "3"), ("/srv/nas2", "ext4", "4"), ("/", "ext4", "5"), ("/mnt/a/new", "nfs", "6")]
+            .iter()
+            .map(|(p, t, i)| (PathBuf::from(p), t.to_string(), i.to_string()))
+            .collect();
+        assert_eq!(bin_tops(table).iter().map(|t| t.2.as_str()).collect::<Vec<_>>(), ["2", "3", "4", "5", "6"]);
         // A disk mounted under a share is reached through it: far.
         let table = [("/", "ext4", "1"), ("/mnt/nas", "nfs", "2"), ("/mnt/nas/usb", "ext4", "3"), ("/mnt/nasty", "ext4", "4")]
             .iter()

@@ -202,6 +202,8 @@ fn the_tree_by_range_with_ratings_details_and_filters() {
         ),
         Err(Error::Stale)
     ));
+    assert!(!crate::preview::host::searched(&mut open(&fixture("cbomkit/keycloak.cdx.json"))).is_empty());
+
 }
 
 #[test]

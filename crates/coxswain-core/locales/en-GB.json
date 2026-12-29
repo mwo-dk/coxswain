@@ -5275,6 +5275,7 @@
  "notice.bin_mac": "macOS: Coxswain lists the bin only with Full Disk Access (System Settings → Privacy & Security → Full Disk Access); without it the bin opens in Finder. Files cannot be put back from Coxswain, only deleted for good.",
  "notice.bin_flatpak": "In the Flatpak, Coxswain sees only its own bin, not the system's: what other apps, and Coxswain's Delete, put in the bin is not listed there.",
  "notice.bin_shadowed": "A real folder named @bin in your home ({path}) hides the bin: Bin opens that folder instead. Rename or move it to see the bin again.",
+ "bin.disk_silent": "The disk {path} did not answer in time (a network share whose server is gone?): left as it was. Try again once the disk answers.",
  "notice.bin_silent": "The disk {path} did not answer in time (a network share whose server is gone?): its bin is not listed, put back from or emptied until it answers again.",
  "notice.bin_untrusted": "The bin {path} is not yours alone: another user may have made it, or may change it. Its items are not listed, put back or emptied. Check who owns it and its files and info folders.",
  "notice.plugin_cache": "Compiled plugins cannot be kept in {path}: {why}. Until that is put right, each plugin is compiled again whenever Coxswain starts, and a large one does not load.",
