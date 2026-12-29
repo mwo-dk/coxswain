@@ -64,20 +64,22 @@ question it reads. A chat model is let go by itself five minutes after its last 
 |---|---|---|---|
 | Show its folder | **Show in panel** | **Enter** on its row | Settings closes; the active panel opens the folder |
 | Unload now | **Unload now** | **U** on its row | The helper lets the chat model go at once: *Qwen3 14B is unloaded: its memory is free.* The next question loads it again. The embedding model stays loaded while search by meaning uses it: *It stays loaded while search by meaning uses it.* |
-| Delete | **Delete** (a second click on the one in use: *Click again to delete Qwen3 14B*) | **Delete** on its row (the one in use asks: *Qwen3 14B is in use. Delete it anyway? Enter deletes it, Esc keeps it*) | The folder goes: *Deleted Qwen3 14B: 8.4 GB freed.* A chat model is unloaded first |
+| Delete | **Delete** (the one in use says what follows and takes a second click: *Click again to delete Qwen3 14B*) | **Delete** on its row (the one in use asks: *Qwen3 14B is in use. Delete it anyway? Ask then uses Qwen3 4B. Enter deletes it, Esc keeps it*) | The folder goes: *Deleted Qwen3 14B: 8.4 GB freed.* A chat model is unloaded first |
 | Download a newer version (a model you named from Hugging Face) | **Download a newer version** | **N** on its row (it runs `coxswain --models update` on the plain terminal) | Asks the Hub for the file's newest revision. A newer file goes into a folder of its own and is used from then on: *A newer version of … is downloaded and used; the older one stays under Built-in models until you delete it.* The older one is listed as *an older version*. A model for the vectors is the exception: its newer version is downloaded beside the one in use and **not** used, since using another model makes every file's vectors again; you choose it in Settings, which asks first (*A newer version of … is downloaded beside the one in use. Nothing is read again: …*) The same file: *… is the newest version already: nothing was downloaded.* Nothing is ever checked by itself ([Any model from Hugging Face](ask-builtin.md#any-model-from-hugging-face)) |
 | Delete all not in use | **Delete all not in use (size)** | **Enter** on **[ Delete all not in use (size) ]** | Every model not in use goes, leftovers included: *Deleted 2 not in use: 9.4 GB freed.* |
 
 ## Deleting the model in use
 
-You are asked first. Then the setting gives way to the recommended choice and the line says
-which:
+You are asked first, and the question says what follows. Until you say yes, nothing is deleted and
+no setting changes. The desktop app shows it under the model, and in *Disk use* on its row. A
+server's model never takes over by itself, since it would be sent the text of your files; you
+choose one in Settings:
 
-| Deleted | Then | You see |
+| Deleted | What follows | The question says |
 |---|---|---|
-| Ask's built-in chat model | Ask takes a server's chat model on the graphics card when one answers (Ollama here with the built-in vectors, else the server that makes them), else another built-in chat model that is downloaded, else Ask is off | *Qwen3 14B was Ask's model: Ask now uses qwen3:8b.* or *… Ask is off until you choose another.* |
-| *Whisper*, while transcribing is on | *Transcribe speech with Whisper* (`[search] whisper`) is turned off; the transcripts made stay | *Whisper's models are deleted, and Transcribe speech is off. Turned on again, it downloads the model again.* |
-| The embedding model, while search by meaning uses it | A server's embedding model on the graphics card, when one answers; every file's meaning is read again. Else search by meaning is off (and Ask with it) | *multilingual-e5-small read the meaning of your files: bge-m3:latest reads it now, every file again.* or *… search by meaning is off until you choose a model.* |
+| Ask's built-in chat model | Ask takes another built-in chat model that is downloaded, else Ask is off | *Ask then uses Qwen3 4B.* or *Ask is then off until you choose another model.* |
+| *Whisper*, while transcribing is on | *Transcribe speech with Whisper* (`[search] whisper`) is turned off; the transcripts made stay | *Transcribe speech is then off.* |
+| The embedding model, while search by meaning uses it | Search by meaning is off, and Ask with it, until you choose a model; the vectors made so far are kept | *Search by meaning, and Ask with it, is then off until you choose a model. What was read is kept: with the same model it goes on from there, with another every file is read again.* |
 
 ## On the command line
 
@@ -90,8 +92,8 @@ coxswain --models update NAME         # a newer version of a model named from Hu
 
 `coxswain --models` prints each model's folder name, its name, its line and its folder, then
 *Delete all not in use (8.4 GB): coxswain --models delete unused* when there is something to
-free. Deleting the one in use asks *Qwen3 14B is in use. Delete it anyway? [y/N]* and says what
-comes instead. A name that matches nothing: *No built-in model is called …: coxswain --models
+free. Deleting the one in use asks *Qwen3 14B is in use. Delete it anyway? Ask then uses Qwen3 4B.
+[y/N]*; anything but **y** leaves the model and the settings as they were. A name that matches nothing: *No built-in model is called …: coxswain --models
 lists them.*, with exit status 1. It works in the desktop app's package too, as `coxswain` is the
 terminal app.
 
@@ -136,8 +138,8 @@ Both list the same models from `coxswain_core::models` and ask the same helper w
 The desktop app shows the folder with a **Show in panel** link and asks for a second click on
 the model in use; the terminal app uses keys on the row and asks on its bottom line. Only the
 terminal app has `coxswain --models`. The list is what is on the disk, so its only `config.toml` key is
-`model_mirror` ([above](#where-models-come-from)); and deleting the model in use changes `ask_model`, `meaning_engine`, `meaning_url`,
-`meaning_model` or `search_meaning` as the table above says.
+`model_mirror` ([above](#where-models-come-from)); and deleting the model in use changes `ask_model`, `ask_code_model`,
+`meaning` or `whisper` as the table above says.
 
 ## Questions
 
@@ -164,9 +166,10 @@ meaning is on; turn search by meaning off, or choose a server for it, to free it
 
 #### What happens when I delete the model in use?
 
-You are asked first. Ask, or search by meaning, then takes the recommended choice: a server's
-model on the graphics card when one answers, else another built-in chat model you have, else it
-turns off. The line after the delete says which ([the table](#deleting-the-model-in-use)).
+You are asked first, and told what follows ([the table](#deleting-the-model-in-use)). Ask takes
+another built-in chat model you have, else it turns off. Search by meaning turns off and keeps the
+vectors it has: download the same model again and it goes on from there. A server's model is never
+taken by itself: choose it in Settings, or in the setup guide.
 
 #### What is "an older version" or "an unfinished download"?
 

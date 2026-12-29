@@ -303,3 +303,12 @@ test("the setup guide asks before it changes the vectors' model, with search by 
     assert.doesNotMatch(body, /s\.search_meaning/, name);
   }
 });
+
+test("deleting a model in use sends what the page said follows", () => {
+  const page = readFileSync(new URL("./Settings.svelte", import.meta.url), "utf8");
+  // The command refuses to delete it otherwise (`Entry::ask_first`).
+  const calls = page.match(/invoke\("models_action", \{[^}]*\}/g);
+  assert.equal(calls.length, 2);
+  for (const c of calls) assert.match(c, /said: (e\.instead|d\.cost)/);
+  assert.match(page, /\{#if deleting === e\.id\}<p role="alert">.*e\.instead/, "and shows it before the second click");
+});

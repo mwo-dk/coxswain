@@ -7318,9 +7318,9 @@ fn models(rest: &[String]) {
         }
         (Some("delete"), Some(name)) => {
             let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
-            let instead = models::instead(&cfg.search, e, coxswain_core::setup::look(true).as_deref());
-            if instead.is_some() {
-                print!("{} [y/N] ", t!("models.confirm", "model" => e.name.as_str()));
+            // What follows is said before anything is deleted or saved.
+            if let Some(why) = e.ask_first("") {
+                print!("{why} [y/N] ");
                 let _ = std::io::stdout().flush();
                 let mut answer = String::new();
                 let _ = std::io::stdin().read_line(&mut answer);
@@ -7328,13 +7328,14 @@ fn models(rest: &[String]) {
                     return;
                 }
             }
-            if let Some((changes, _)) = &instead {
-                coxswain_core::settings::save(changes).unwrap_or_else(|err| fail(err, 1));
+            let instead = models::instead(&cfg.search, e);
+            if let Some(i) = &instead {
+                coxswain_core::settings::save(&i.changes).unwrap_or_else(|err| fail(err, 1));
             }
             models::delete(e, &client).unwrap_or_else(|err| fail(format!("{}: {err}", e.folder.display()), 1));
             println!("{}", t!("models.deleted", "model" => e.name.as_str(), "size" => human(e.bytes)));
-            if let Some((_, said)) = instead {
-                println!("{said}");
+            if let Some(i) = instead {
+                println!("{}", i.after);
                 client.restart_now();
             }
         }

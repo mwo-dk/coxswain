@@ -299,13 +299,13 @@ pub fn folder() -> Option<PathBuf> {
 }
 
 /// The files that have vectors and their passages, in this user's store (`store::vectors_kept`).
-pub fn vectors_kept() -> Option<(usize, usize)> {
+pub fn vectors_kept() -> Option<crate::store::Kept> {
     vectors_in(folder().as_deref())
 }
 
 /// `vectors_kept` of the store in `dir`; without a cache folder nothing is kept.
-fn vectors_in(dir: Option<&Path>) -> Option<(usize, usize)> {
-    dir.map_or(Some((0, 0)), |d| crate::store::vectors_kept(&d.join("search.db")))
+fn vectors_in(dir: Option<&Path>) -> Option<crate::store::Kept> {
+    dir.map_or_else(|| Some(Default::default()), |d| crate::store::vectors_kept(&d.join("search.db")))
 }
 
 /// Whether a helper runs now: it holds `index.lock` for as long as it does.
@@ -1435,7 +1435,7 @@ impl Client {
     /// The files that have vectors and their passages, for `meaning::change_notice`: read from
     /// the store itself, so a helper not answered yet, or none, hides no vectors. Not from the
     /// screen's thread: a large store takes a while to count.
-    pub fn vectors_kept(&self) -> Option<(usize, usize)> {
+    pub fn vectors_kept(&self) -> Option<crate::store::Kept> {
         vectors_in(self.dir.as_deref())
     }
 

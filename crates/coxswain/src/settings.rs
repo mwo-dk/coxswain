@@ -194,8 +194,9 @@ pub enum Mode {
     /// What a change costs is being worked out on a thread (`settings_change`): the change, and
     /// the notice on its way. `Confirm` follows, or the save.
     Costing(Map<String, Value>, mpsc::Receiver<Option<String>>),
-    /// A built-in model in use is to be deleted: its folder's name, waiting for a yes.
-    ConfirmDelete(String),
+    /// A built-in model in use is to be deleted: its folder's name and the question, which says
+    /// what follows, waiting for a yes.
+    ConfirmDelete(String, String),
     /// A row of Disk use is to be cleared (its id; `CLEAR_ALL` for everything that can be built
     /// again), waiting for a yes.
     ConfirmClear(String),
@@ -1029,7 +1030,7 @@ impl App {
                     Some(Row::PreviewTool(r)) if details_on_delete(r) => s.said = failed_state(r).and_then(|f| f.details().map(|d| (d.split_whitespace().collect::<Vec<_>>().join(" "), true))),
                     Some(Row::PreviewTool(r)) => self.tool_remove(&mut s, r),
                     Some(Row::EngineOpt(o)) => return self.engine_option(s, &o.option.name.clone(), None),
-                    Some(Row::Model(e)) => return self.model_delete(s, &e.id.clone()),
+                    Some(Row::Model(e)) => return self.model_delete(s, &e.id.clone(), ""),
                     Some(Row::Disk(i)) if i.bytes > 0 && i.clear => s.mode = Mode::ConfirmClear(i.id.clone()),
                     #[cfg(feature = "plugins")]
                     Some(Row::Plugin(p)) => s.mode = Mode::PluginRemove(p.id.clone()),
@@ -1408,10 +1409,10 @@ impl App {
             // Esc leaves the change unsaved; what the thread works out is dropped.
             Mode::Costing(..) if esc => {}
             m @ Mode::Costing(..) => s.mode = m,
-            Mode::ConfirmDelete(id) => match key.code {
-                KeyCode::Enter => return self.model_delete(s, &id),
+            Mode::ConfirmDelete(id, why) => match key.code {
+                KeyCode::Enter => return self.model_delete(s, &id, &why),
                 _ if esc => {}
-                _ => s.mode = Mode::ConfirmDelete(id),
+                _ => s.mode = Mode::ConfirmDelete(id, why),
             },
             Mode::ConfirmClear(id) => match key.code {
                 KeyCode::Enter => return self.disk_clear(s, &id),
@@ -1599,15 +1600,20 @@ impl App {
         self.dialog = Some(Dialog::Settings(s));
     }
 
-    /// Delete a built-in model; the one in use first gives way to the recommended choice, saved,
+    /// Delete a built-in model. The one in use is asked about first, with what follows, unless
+    /// `said`, the question answered with yes, says so; then the settings that follow are saved,
     /// and the line says which.
-    fn model_delete(&mut self, mut s: Box<Settings>, id: &str) {
+    fn model_delete(&mut self, mut s: Box<Settings>, id: &str, said: &str) {
         use coxswain_core::models;
         let all = models::list(&self.cfg.search, &self.index.loaded());
         let Some(e) = all.iter().find(|e| e.id == id) else { return self.dialog = Some(Dialog::Settings(s)) };
-        let instead = models::instead(&self.cfg.search, e, coxswain_core::setup::look(false).as_deref());
-        if let (Some((changes, _)), Some(path)) = (&instead, s.path.clone())
-            && let Err(err) = self.save_options(&path, changes)
+        if let Some(why) = e.ask_first(said) {
+            s.mode = Mode::ConfirmDelete(id.into(), why);
+            return self.dialog = Some(Dialog::Settings(s));
+        }
+        let instead = models::instead(&self.cfg.search, e);
+        if let (Some(i), Some(path)) = (&instead, s.path.clone())
+            && let Err(err) = self.save_options(&path, &i.changes)
         {
             s.said = Some((err, true));
             return self.dialog = Some(Dialog::Settings(s));
@@ -1615,8 +1621,8 @@ impl App {
         s.said = Some(match models::delete(e, &self.index) {
             Ok(()) => {
                 let mut said = t!("models.deleted", "model" => e.name.as_str(), "size" => cs::human(e.bytes));
-                if let Some((_, then)) = instead {
-                    said = format!("{said} {then}");
+                if let Some(i) = instead {
+                    said = format!("{said} {}", i.after);
                 }
                 (said, false)
             }
@@ -1639,7 +1645,7 @@ impl App {
             });
         } else if let Some(i) = s.disk.iter().find(|i| i.id == id).cloned() {
             if i.kind == disk::Kind::Model {
-                self.model_delete(s, id);
+                self.model_delete(s, id, &i.cost);
                 let Some(Dialog::Settings(mut s)) = self.dialog.take() else { return };
                 s.load_disk(self);
                 return self.dialog = Some(Dialog::Settings(s));
@@ -1882,13 +1888,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
         Mode::Confirm(why, changes) if changes.keys().any(|k| k.starts_with("long_files") || k.starts_with("search_commit_changes")) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("common.apply"), t!("common.cancel")), red)),
         Mode::Costing(..) => text.push(Span::styled(format!("{} Esc: {}", t!("changes.costing"), t!("common.cancel")), red)),
         Mode::Confirm(why, _) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("settings.meaning_change_go"), t!("settings.meaning_change_keep")), red)),
-        Mode::ConfirmDelete(id) => {
-            let name = rows.iter().find_map(|r| match r {
-                Row::Model(e) if e.id == *id => Some(e.name.clone()),
-                _ => None,
-            });
-            text.push(Span::styled(format!("{} {}", t!("models.confirm", "model" => name.unwrap_or_default()), t!("models.confirm_tui")), red));
-        }
+        Mode::ConfirmDelete(_, why) => text.push(Span::styled(format!("{why} {}", t!("models.confirm_tui")), red)),
         // What goes, exactly, before it goes.
         Mode::ConfirmClear(id) => {
             let goes: Vec<String> = if id == CLEAR_ALL {
@@ -1896,7 +1896,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             } else {
                 s.disk.iter().filter(|i| i.id == *id).map(|i| format!("{} ({}) · {}", i.paths.first().map(|p| p.display().to_string()).unwrap_or_else(|| i.name.clone()), cs::human(i.bytes), i.cost)).collect()
             };
-            text.push(Span::styled(format!("{} {}. {}", t!("disk.confirm"), goes.join(", "), t!("disk.confirm_tui")), red));
+            text.push(Span::styled(format!("{} {}. {}", t!("disk.confirm"), goes.join(", ").trim_end_matches('.'), t!("disk.confirm_tui")), red));
         }
         Mode::Find { query, at } => {
             if let Some(o) = find(query).get(*at) {
@@ -2636,6 +2636,41 @@ mod tests {
         // The thread gone without an answer asks too.
         let changes = Map::from_iter([("meaning_model".to_string(), Value::from("m"))]);
         assert_eq!(cost_unknown(&changes), t!("search.meaning_change_unknown"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Delete on a built-in model in use says what follows and waits: Esc leaves the model and the
+    /// settings as they were, Enter turns off what used it and deletes it; from Disk use too.
+    #[test]
+    fn deleting_a_model_in_use_asks_first() {
+        let d = crate::test_dir("model-delete");
+        // An empty stand-in, in the tests' own cache folder.
+        let folder = coxswain_core::models::folder().unwrap().join(coxswain_core::transcribe::FOLDER);
+        assert!(folder.starts_with(std::env::temp_dir()), "{}", folder.display());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("stand-in"), "x").unwrap();
+        let mut app = app(&d);
+        app.cfg.search.whisper = true;
+        std::fs::write(d.join("config.toml"), "[search]\nwhisper = true\n").unwrap();
+        let mut s = Settings::open(&app, "models");
+        s.path = Some(d.join("config.toml"));
+        s.cursor = rows(&app, &s).iter().position(|r| matches!(r, Row::Model(e) if e.folder == folder)).unwrap();
+        app.dialog = Some(Dialog::Settings(Box::new(s)));
+        let asked = |app: &App| matches!(&settings(app).mode, Mode::ConfirmDelete(_, why) if why.contains(&t!("models.delete_whisper_off")));
+        for no in [KeyCode::Esc, KeyCode::Delete] {
+            key(&mut app, KeyCode::Delete);
+            assert!(asked(&app));
+            assert!(screen(&mut app, 160, 40).iter().any(|l| l.contains("Transcribe speech is then off")));
+            key(&mut app, no);
+            assert!(folder.exists() && app.cfg.search.whisper, "nothing deleted, nothing saved");
+            assert_eq!(std::fs::read_to_string(d.join("config.toml")).unwrap(), "[search]\nwhisper = true\n");
+        }
+        // Disk use shows what follows; a yes to a question that did not say it asks again.
+        let Some(Dialog::Settings(s)) = app.dialog.take() else { panic!("settings closed") };
+        app.model_delete(s, coxswain_core::transcribe::FOLDER, "downloaded again when needed");
+        assert!(asked(&app) && folder.exists());
+        key(&mut app, KeyCode::Enter);
+        assert!(!folder.exists() && !app.cfg.search.whisper);
         let _ = std::fs::remove_dir_all(d);
     }
 

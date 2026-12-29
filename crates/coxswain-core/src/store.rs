@@ -5788,24 +5788,36 @@ pub fn repositories(path: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Files that have their vectors and the passages of all of them, in the store at `path`, read
-/// without writing anything and without a helper: what a change of model makes again
-/// (`meaning::change_notice`). None when the store is there and cannot be read.
-pub fn vectors_kept(path: &Path) -> Option<(usize, usize)> {
+/// The vectors a store keeps, for `meaning::change_notice`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    /// Files that have them.
+    pub files: usize,
+    pub passages: usize,
+    /// The model they were made with, as `meaning::config_id` names it, and its weights' digest.
+    pub model: String,
+    pub digest: Option<String>,
+}
+
+/// The vectors in the store at `path`, read without writing anything and without a helper: what
+/// a change of model makes again. None when the store is there and cannot be read.
+pub fn vectors_kept(path: &Path) -> Option<Kept> {
     match std::fs::metadata(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some((0, 0)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Kept::default()),
         Err(_) => return None,
         Ok(_) => {}
     }
-    let read = || -> rusqlite::Result<(usize, usize)> {
+    let read = || -> rusqlite::Result<Kept> {
         let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         db.busy_timeout(Duration::from_secs(10))?;
         let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).map(|n| n as usize);
         // A store just made, or from before search by meaning, has no such column.
         if count("SELECT count(*) FROM pragma_table_info('files') WHERE name = 'embedded'")? == 0 {
-            return Ok((0, 0));
+            return Ok(Kept::default());
         }
-        Ok((count(WITH_VECTORS)?, count(PASSAGES)?))
+        // The model first: its vectors may go while they are counted, never come.
+        let (model, digest) = (meta_value(&db, "meaning_model").unwrap_or_default(), meta_value(&db, "meaning_digest"));
+        Ok(Kept { files: count(WITH_VECTORS)?, passages: count(PASSAGES)?, model, digest })
     };
     read().ok()
 }
@@ -9171,21 +9183,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let path = d.join("search.db");
-        assert_eq!(vectors_kept(&path), Some((0, 0)), "no store");
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "no store");
         assert!(!path.exists(), "none made by looking");
         Connection::open(&path).unwrap().execute_batch("CREATE TABLE files(id INTEGER PRIMARY KEY)").unwrap();
-        assert_eq!(vectors_kept(&path), Some((0, 0)), "from before search by meaning");
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "from before search by meaning");
         std::fs::remove_file(&path).unwrap();
         drop(Store::open(&path).unwrap());
-        assert_eq!(vectors_kept(&path), Some((0, 0)), "no vectors");
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "no vectors");
         Connection::open(&path)
             .unwrap()
             .execute_batch(
                 "INSERT INTO files(id, path, size, modified, embedded) VALUES (1, 'a', 1, 1, 1), (2, 'b', 1, 1, 1), (3, 'c', 1, 1, NULL);
-                 INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (1, 1, x'00'), (2, 0, x'00'), (-3, 0, x'00');",
+                 INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (1, 1, x'00'), (2, 0, x'00'), (-3, 0, x'00');
+                 INSERT INTO meta(key, value) VALUES ('meaning_model', 'ollama:m'), ('meaning_digest', 'd');",
             )
             .unwrap();
-        assert_eq!(vectors_kept(&path), Some((2, 3)), "with no helper and nothing open");
+        assert_eq!(vectors_kept(&path), Some(Kept { files: 2, passages: 3, model: "ollama:m".into(), digest: Some("d".into()) }), "with no helper and nothing open");
         for f in ["search.db-wal", "search.db-shm"] {
             let _ = std::fs::remove_file(d.join(f));
         }
@@ -9224,7 +9237,9 @@ mod tests {
         store.quiet.store(0, Ordering::Relaxed);
         scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
         assert_eq!(store.meaning_counts(), (0, 149), "all but the refused one");
-        assert_eq!(vectors_kept(&d.join("search.db")), Some((149, store.passage_count())), "counted beside the helper that writes");
+        let kept = vectors_kept(&d.join("search.db")).unwrap();
+        assert!(crate::meaning::same_model(&kept.model, &crate::meaning::config_id(&cfg)), "{kept:?}");
+        assert_eq!((kept.files, kept.passages), (149, store.passage_count()), "counted beside the helper that writes");
         // Each file's vectors are the ones it gets alone, in its passages' order.
         let engine = store.engine().unwrap();
         let rows: Vec<(i64, String, String, Option<i64>)> = {

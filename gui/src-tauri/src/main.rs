@@ -1610,11 +1610,12 @@ async fn own_store(path: PathBuf) -> Res<Option<coxswain_core::disk::Report>> {
     blocking(move || Ok(coxswain_core::disk::describe(&path))).await
 }
 
-/// "unload" the built-in chat model; "delete" the model `id` (the one in use gives way to the
-/// recommended choice, saved: the page hears `config-changed`); "unused": delete all not in
+/// "unload" the built-in chat model; "delete" the model `id` (the one in use only when `said`,
+/// what the page showed before the yes, says what follows; the settings that follow are saved:
+/// the page hears `config-changed`); "unused": delete all not in
 /// use. What was done, in words.
 #[tauri::command]
-async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<String> {
+async fn models_action(what: String, id: String, said: Option<String>, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<String> {
     use coxswain_core::models;
     let (index, cfg) = (ctx.index.clone(), ctx.cfg().search.clone());
     let all = blocking({
@@ -1655,13 +1656,12 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
         }
         _ => {
             let e = all.into_iter().find(|e| e.id == id).ok_or_else(|| coxswain_core::t!("models.no_such", "name" => id))?;
-            let instead = blocking({
-                let (cfg, e) = (cfg.clone(), e.clone());
-                move || Ok(models::instead(&cfg, &e, coxswain_core::setup::look(true).as_deref()))
-            })
-            .await?;
-            if let Some((changes, _)) = &instead {
-                save_settings(changes.clone(), app.clone()).await?;
+            if let Some(why) = e.ask_first(said.as_deref().unwrap_or_default()) {
+                return Err(why);
+            }
+            let instead = models::instead(&cfg, &e);
+            if let Some(i) = &instead {
+                save_settings(i.changes.clone(), app.clone()).await?;
                 let _ = app.emit("config-changed", ());
             }
             let said = blocking({
@@ -1670,7 +1670,7 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
             })
             .await
             .map(|()| coxswain_core::t!("models.deleted", "model" => e.name.as_str(), "size" => human(e.bytes)))?;
-            Ok(instead.map_or(said.clone(), |(_, then)| format!("{said} {then}")))
+            Ok(instead.map_or(said.clone(), |i| format!("{said} {}", i.after)))
         }
     }
 }

@@ -1215,24 +1215,28 @@ pub fn config_id(cfg: &crate::config::SearchConfig) -> String {
 }
 
 /// What a change of the vectors' model costs, for the user to confirm before it is saved:
-/// None when the vectors stay (the same model, or the same weights under another name) or
-/// there are none; else how many files are read again, and about how long that takes here:
-/// the time the new model takes for one passage, times the passages the store has. `kept` is the
-/// files that have vectors and their passages (`store::vectors_kept`); None, a count that is not
+/// None when the vectors stay (the same model, or the same weights under another name; the model
+/// they were made with, chosen again) or there are none; else how many files are read again, and about how long that takes here:
+/// the time the new model takes for one passage, times the passages the store has. `kept` is what
+/// the store has (`store::vectors_kept`); None, a count that is not
 /// known, asks without a number: it never skips the question.
 pub fn change_notice(
     old: &crate::config::SearchConfig,
     new: &crate::config::SearchConfig,
-    kept: Option<(usize, usize)>,
+    kept: Option<crate::store::Kept>,
 ) -> Option<String> {
-    if kept.is_some_and(|(done, _)| done == 0) || same_model(&config_id(old), &config_id(new)) {
+    let id = config_id(new);
+    if kept.as_ref().is_some_and(|k| k.files == 0 || same_model(&k.model, &id)) || same_model(&config_id(old), &id) {
         return None;
     }
+    // As `Store::model_is` keeps them.
     let digest = |cfg| Engine::from_config(cfg).and_then(|e| e.digest());
-    if matches!((digest(old), digest(new)), (Some(a), Some(b)) if a == b) {
+    if let Some(d) = digest(new)
+        && (kept.as_ref().is_some_and(|k| k.digest.as_ref() == Some(&d)) || digest(old) == Some(d))
+    {
         return None;
     }
-    let Some((done, passages)) = kept else {
+    let Some(crate::store::Kept { files: done, passages, .. }) = kept else {
         return Some(crate::t!("search.meaning_change_unknown"));
     };
     const SAMPLE: usize = 8;
@@ -3091,6 +3095,11 @@ mod tests {
         url
     }
 
+    /// Vectors of a model no test names.
+    fn kept(files: usize, passages: usize) -> Option<crate::store::Kept> {
+        Some(crate::store::Kept { files, passages, model: "another".into(), digest: None })
+    }
+
     /// A model named from Hugging Face is its repository and revision, whatever else is
     /// downloaded; choosing it (or going back to the default) is a change that asks, a newer
     /// download of the same repository is none, and nothing to ask when there are no vectors.
@@ -3101,12 +3110,17 @@ mod tests {
         assert_eq!(config_id(&cfg("org/bge@aaaaaaaa")), "builtin:org/bge@aaaaaaaa");
         assert!(!same_model(&config_id(&cfg("")), &config_id(&cfg("org/bge@aaaaaaaa"))));
         assert!(!same_model(&config_id(&cfg("org/bge@aaaaaaaa")), &config_id(&cfg("org/bge@bbbbbbbb"))), "a newer revision is chosen, then it asks");
-        assert!(change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), Some((0, 0))).is_none(), "no vectors yet: nothing to lose");
-        let said = change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), Some((120, 900))).unwrap();
+        assert!(change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), kept(0, 0)).is_none(), "no vectors yet: nothing to lose");
+        let said = change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), kept(120, 900)).unwrap();
         assert!(said.contains("120"), "{said}");
-        assert!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg("org/bge@aaaaaaaa"), Some((120, 900))).is_none());
-        let back = change_notice(&cfg("org/bge@aaaaaaaa"), &cfg(""), Some((120, 900)));
+        assert!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg("org/bge@aaaaaaaa"), kept(120, 900)).is_none());
+        let back = change_notice(&cfg("org/bge@aaaaaaaa"), &cfg(""), kept(120, 900));
         assert!(back.is_some(), "back to the default reads every file again too");
+        // Changed with search by meaning off, the vectors are still the first model's: back to
+        // it, nothing is redone; on to a third, all is.
+        let first = Some(crate::store::Kept { model: config_id(&cfg("")), ..kept(120, 900).unwrap() });
+        assert_eq!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg(""), first.clone()), None);
+        assert!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg("org/other@cccccccc"), first).is_some());
     }
 
     /// An embedding model is not offered for Ask, and one set by hand is named as such.
@@ -3149,7 +3163,7 @@ mod tests {
             meaning_model: "bge-m3:latest".into(),
             ..old.clone()
         };
-        assert_eq!(change_notice(&old, &tagged, Some((3437, 3437))), None);
+        assert_eq!(change_notice(&old, &tagged, kept(3437, 3437)), None);
         let vectors = format!(
             "{{\"data\":[{}]}}",
             ["{\"embedding\":[0.6,0.8]}"; 8].join(",")
@@ -3162,14 +3176,14 @@ mod tests {
             ..old.clone()
         };
         assert_eq!(
-            change_notice(&old, &other, Some((0, 0))),
+            change_notice(&old, &other, kept(0, 0)),
             None,
             "no vectors, nothing to lose"
         );
         let said = change_notice(&old, &other, None).unwrap();
         assert_eq!(said, crate::t!("search.meaning_change_unknown"), "not known: asked without a number");
         assert_eq!(change_notice(&old, &tagged, None), None, "the same model is no change, counted or not");
-        let said = change_notice(&old, &other, Some((3437, 3437))).unwrap();
+        let said = change_notice(&old, &other, kept(3437, 3437)).unwrap();
         assert!(said.contains("3437") && said.contains("about"), "{said}");
         assert!(server.join().unwrap().starts_with("POST /embeddings"));
     }

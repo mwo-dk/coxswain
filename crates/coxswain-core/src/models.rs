@@ -49,9 +49,19 @@ pub struct Entry {
     /// A download of a model the user named from Hugging Face: a newer version can be asked for.
     #[serde(default)]
     pub named: bool,
+    /// What follows when it is deleted while in use (`Instead::before`).
+    #[serde(default)]
+    pub instead: Option<String>,
 }
 
 impl Entry {
+    /// What to ask before it is deleted: nothing when it is not in use, or when `said`, what the
+    /// user has been shown and said yes to, holds what follows.
+    pub fn ask_first(&self, said: &str) -> Option<String> {
+        let what = self.instead.as_deref().filter(|w| !said.contains(w))?;
+        Some(format!("{} {what}", t!("models.confirm", "model" => self.name.as_str())))
+    }
+
     /// "2026-10-08", or "not used yet".
     pub fn used_text(&self) -> String {
         match self.used {
@@ -160,6 +170,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                 loaded: None,
                 summary: String::new(),
                 named: false,
+                instead: None,
             };
             if id == crate::transcribe::FOLDER {
                 entry.name = "Whisper".into();
@@ -263,6 +274,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                 });
             }
             entry.summary = entry.line();
+            entry.instead = instead(cfg, &entry).map(|i| i.before);
             entry
         })
         .collect();
@@ -289,30 +301,42 @@ pub fn unused_bytes(entries: &[Entry]) -> u64 {
     entries.iter().filter(|e| !e.in_use).map(|e| e.bytes).sum()
 }
 
-/// What deleting a model does to the settings, when it is in use: the options to save, and
-/// what to tell the user. `look`: the servers asked, for the recommended choice.
-pub fn instead(
-    cfg: &SearchConfig,
-    entry: &Entry,
-    look: Option<&crate::setup::Look>,
-) -> Option<(serde_json::Map<String, serde_json::Value>, String)> {
+/// What deleting a model in use does to the settings.
+pub struct Instead {
+    /// The options to save.
+    pub changes: serde_json::Map<String, serde_json::Value>,
+    /// What follows, said before anything is deleted or saved.
+    pub before: String,
+    /// The same once it is done.
+    pub after: String,
+}
+
+/// What deleting `entry` does to the settings, when it is in use. Another built-in model that is
+/// downloaded may take over for Ask; a server's never does, since it would be sent the text of
+/// the user's files: only the user chooses one.
+pub fn instead(cfg: &SearchConfig, entry: &Entry) -> Option<Instead> {
     if !entry.in_use {
         return None;
     }
+    let model = entry.name.as_str();
     let mut changes = serde_json::Map::new();
-    match entry.what {
+    let (before, after) = match entry.what {
         For::Ask => {
+            let now = |next: &str| {
+                let next = crate::chat::shown(next);
+                (t!("models.delete_ask_now", "next" => next.as_str()), t!("models.deleted_ask_now", "model" => model, "next" => next.as_str()))
+            };
             // The model for code goes back to Ask's own when it is this one.
             let key = entry_key(entry);
             if key.is_some() && key == model_key(&cfg.ask_code_model) {
                 changes.insert("ask_code_model".into(), String::new().into());
                 if key != model_key(&cfg.ask_model) {
-                    let said = t!("models.deleted_ask_now", "model" => entry.name.as_str(), "next" => crate::chat::shown(&cfg.ask_model));
-                    return Some((changes, said));
+                    let (before, after) = now(&cfg.ask_model);
+                    return Some(Instead { changes, before, after });
                 }
             }
-            // The recommended one, if it is at hand: a server's, or another built-in one downloaded.
-            let next = crate::setup::recommend_ask(cfg, look);
+            // The recommended one, if it is at hand, else another built-in one downloaded.
+            let next = crate::setup::recommend_ask(cfg, None);
             let next = match crate::chat::of(&next) {
                 Some(m) if m.key() == cfg.ask_model || !m.installed() => crate::chat::MODELS
                     .iter()
@@ -327,39 +351,20 @@ pub fn instead(
                 _ => next,
             };
             changes.insert("ask_model".into(), next.clone().into());
-            let said = if next.is_empty() {
-                t!("models.deleted_ask_off", "model" => entry.name.as_str())
-            } else {
-                t!("models.deleted_ask_now", "model" => entry.name.as_str(), "next" => crate::chat::shown(&next))
-            };
-            Some((changes, said))
+            if next.is_empty() { (t!("models.delete_ask_off"), t!("models.deleted_ask_off", "model" => model)) } else { now(&next) }
         }
+        // Off, not another model: that would read every file again. The vectors stay.
         For::Meaning => {
-            let better = look.and_then(|l| {
-                crate::setup::better_meaning(false, &l.gpu_servers())
-                    .map(|(f, m, _)| (f.engine.clone(), f.url.clone(), m))
-            });
-            let said = match better {
-                Some((engine, url, model)) => {
-                    let said = t!("models.deleted_meaning_now", "model" => entry.name.as_str(), "next" => model.as_str());
-                    changes.insert("meaning_engine".into(), engine.into());
-                    changes.insert("meaning_url".into(), url.into());
-                    changes.insert("meaning_model".into(), model.into());
-                    said
-                }
-                None => {
-                    changes.insert("search_meaning".into(), false.into());
-                    t!("models.deleted_meaning_off", "model" => entry.name.as_str())
-                }
-            };
-            Some((changes, said))
+            changes.insert("search_meaning".into(), false.into());
+            (t!("models.delete_meaning_off"), t!("models.deleted_meaning_off", "model" => model))
         }
         For::Transcripts => {
             changes.insert("search_whisper".into(), false.into());
-            Some((changes, t!("models.deleted_whisper_off")))
+            (t!("models.delete_whisper_off"), t!("models.deleted_whisper_off"))
         }
-        For::Leftover => None,
-    }
+        For::Leftover => return None,
+    };
+    Some(Instead { changes, before, after })
 }
 
 /// The entry `name` names: its folder's name, its model's id or `ask_model`, or its name.
@@ -471,7 +476,7 @@ mod tests {
             "an unfinished download is not in use"
         );
         assert_eq!(unused_bytes(&all), 6000);
-        assert!(instead(&cfg, e, None).is_none());
+        assert!(instead(&cfg, e).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -515,6 +520,7 @@ mod tests {
         // Chosen by the settings, the newer revision is the one in use.
         let cfg = SearchConfig { meaning_builtin: "org/bge@bbbbbbbb".into(), ..cfg };
         let all = list_in(&dir, &cfg, &Loaded::default());
+        assert_eq!(all.iter().find(|e| e.folder == e2).unwrap().instead, Some(t!("models.delete_meaning_off")), "said on the list already");
         assert!(all.iter().find(|e| e.folder == e2).unwrap().in_use && !all.iter().find(|e| e.folder == e1).unwrap().in_use);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -540,7 +546,7 @@ mod tests {
         let e = all.iter().find(|e| e.folder == folder).unwrap();
         assert_eq!((e.what, e.in_use), (For::Ask, true), "{all:?}");
         assert_eq!(unused_bytes(&all), 0);
-        let (changes, said) = instead(&cfg, e, None).unwrap();
+        let Instead { changes, after: said, .. } = instead(&cfg, e).unwrap();
         assert_eq!(changes.get("ask_code_model").and_then(|v| v.as_str()), Some(""));
         assert!(!changes.contains_key("ask_model") && said.contains(e.name.as_str()), "{changes:?} {said}");
         // Neither setting names it: not in use.
@@ -564,12 +570,13 @@ mod tests {
             loaded: None,
             summary: String::new(),
             named: false,
+            instead: None,
         };
         let cfg = SearchConfig {
             ask_model: "builtin:qwen3-14b".into(),
             ..SearchConfig::default()
         };
-        let (changes, said) = instead(&cfg, &e, None).unwrap();
+        let Instead { changes, before, after: said } = instead(&cfg, &e).unwrap();
         assert!(
             changes["ask_model"]
                 .as_str()
@@ -577,11 +584,17 @@ mod tests {
             "{changes:?}"
         );
         assert!(said.contains("Qwen3 14B"), "{said}");
+        // Asked with what follows, until that has been shown.
+        let e = Entry { instead: Some(before.clone()), ..e };
+        assert_eq!(e.ask_first(""), Some(format!("{} {before}", t!("models.confirm", "model" => "Qwen3 14B"))));
+        assert_eq!(e.ask_first(&e.ask_first("").unwrap()), None);
+        assert!(e.ask_first("Something else follows.").is_some(), "what follows has changed: asked again");
         let meaning = Entry {
             what: For::Meaning,
             ..e
         };
-        let (changes, _) = instead(&cfg, &meaning, None).unwrap();
-        assert_eq!(changes["search_meaning"], false);
+        let Instead { changes, before, .. } = instead(&cfg, &meaning).unwrap();
+        assert_eq!(serde_json::Value::from(changes), serde_json::json!({ "search_meaning": false }), "off, and no other model put in its place");
+        assert_eq!(before, t!("models.delete_meaning_off"));
     }
 }

@@ -450,8 +450,8 @@ the choice does: choose another model, or keep this one and read past it.
 
 When Ollama (or Lemonade, LM Studio, llama.cpp) runs a chat model on your graphics card, it
 answers in seconds where a built-in model on the processor takes a minute or more. So the guide's
-step 4, *Settings → Ask* with Ask off, and deleting the built-in model in use all take the
-server's model first. On a Mac the built-in models run on the GPU and stay a good first choice
+step 4 and *Settings → Ask* with Ask off suggest the server's model first. Deleting the built-in
+model in use never takes it by itself: you choose it. On a Mac the built-in models run on the GPU and stay a good first choice
 when no server answers; when one does, its models are listed first, and a larger one is a tip.
 
 #### On my Mac, Settings shows a grey line about Ollama or LM Studio. What is it?

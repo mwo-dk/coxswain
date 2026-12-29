@@ -70,7 +70,8 @@ themselves. The *Server* field is the base URL: Coxswain adds `/api/embed` for O
   helper has not answered yet or does not run, and when search by meaning is off but vectors of an
   earlier model are kept. A store that cannot be read is asked about without a number: *…re-reads
   the meaning of all files read for it so far. How many there are cannot be said now.* With no
-  vectors stored, nothing is asked. The same model written another way (`bge-m3` and `bge-m3:latest`), or the same weights
+  vectors stored, or going back to the model they were made with, nothing is asked: nothing is read
+  again. The same model written another way (`bge-m3` and `bge-m3:latest`), or the same weights
   under another name on Ollama, is no change: the vectors stay.
 - **A server that does not answer** pauses search by meaning: Settings (*Meaning has stopped: …*), the terminal app's
   Find and a [notice](../panels/notices.md) (*Search by meaning cannot read what files are about: …*) show

@@ -484,7 +484,7 @@
     // Deleting the one in use takes a second click.
     if (what === "delete" && e.in_use && deleting !== e.id) return (deleting = e.id);
     deleting = "";
-    modelsSaid = await invoke("models_action", { what, id: e.id }).catch((err) => String(err));
+    modelsSaid = await invoke("models_action", { what, id: e.id, said: e.instead }).catch((err) => String(err));
     loadModels();
     loadChat();
     loadIndex();
@@ -685,7 +685,7 @@
     const id = d?.id ?? "";
     if (clearing !== (id || "*")) return (clearing = id || "*");
     clearing = "";
-    diskSaid = await (d?.kind === "model" ? invoke("models_action", { what: "delete", id }) : invoke("disk_clear", { id, models: also.models, outside: also.outside })).catch((e) => String(e));
+    diskSaid = await (d?.kind === "model" ? invoke("models_action", { what: "delete", id, said: d.cost }) : invoke("disk_clear", { id, models: also.models, outside: also.outside })).catch((e) => String(e));
     disk = null;
     loadDisk();
     loadIndex();
@@ -1251,6 +1251,7 @@
                   {#if e.loaded && e.what === "meaning"}<span class="hint">{t("models.stays_loaded")}</span>{/if}
                   <button class="danger" onclick={() => modelAction("delete", e)} onblur={() => (deleting = "")}>{deleting === e.id ? t("models.confirm_again", { model: e.name }) : t("common.delete")}</button>
                 </div>
+                {#if deleting === e.id}<p role="alert"><strong>{t("models.confirm", { model: e.name })} {e.instead}</strong></p>{/if}
               </div>
             {:else}
               <p class="hint">{t("models.none")}</p>

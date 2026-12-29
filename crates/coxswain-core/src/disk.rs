@@ -200,7 +200,7 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
             id: e.id.clone(),
             name: e.name.clone(),
             what: e.summary.clone(),
-            cost: t!("disk.model.cost"),
+            cost: std::iter::once(t!("disk.model.cost")).chain(e.instead.clone()).collect::<Vec<_>>().join(" · "),
             bytes: e.bytes,
             paths: vec![e.folder.clone()],
             kind: Kind::Model,
