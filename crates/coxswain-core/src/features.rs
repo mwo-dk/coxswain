@@ -154,6 +154,7 @@ pub const FEATURES: &[Feature] = &[
     f("ask_builtin", "search/ask-builtin.md", &[Ask]),
     f("models", "search/models.md", &[Settings]),
     f("helper", "search/helper.md", &[]),
+    f("idle_reading", "search/idle-reading.md", &[PauseReading, ActionMenu, Settings]),
     f("battery", "search/battery.md", &[]),
     f("search_settings", "search/settings.md", &[Settings]),
     // previews

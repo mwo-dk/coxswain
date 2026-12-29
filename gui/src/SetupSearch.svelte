@@ -23,6 +23,9 @@
     }
   }
 
+  /** When the backlog is read; anything else written there is the default. */
+  const background = $derived(["gentle", "full"].includes(s.search_background) ? s.search_background : "idle");
+
   // What the helper and the built-in model are doing, for the statuses.
   let index = $state(null);
   let meaning = $state(null);
@@ -277,6 +280,11 @@
       <h3>{t("setup.step_service")} <span class="state" class:ok={index?.service}>{index?.service ? t("setup.on") : t("setup.off")}</span></h3>
       <p class="hint">{t("setup.service_hint")}</p>
       <label class="check"><input type="checkbox" checked={index?.service} disabled={!index} onchange={(e) => service(e.currentTarget.checked)} /> {t("setup.service_on")}</label>
+      <h4>{t("setting.search_background")}</h4>
+      <p class="hint">{t("setting.search_background.hint")}</p>
+      {#each ["idle", "gentle", "full"] as mode (mode)}
+        <label class="check"><input type="radio" name="background" checked={background === mode} onchange={() => set({ search_background: mode })} /> {t(`settings.background.${mode}`)}</label>
+      {/each}
     </section>
 
     <section>
@@ -285,6 +293,7 @@
         <li>{t("setup.sum_text", { state: s.search_text ? t("setup.on") : t("setup.off") })}</li>
         <li>{t("setup.sum_meaning", { state: meaningNow || t("setup.off") })}</li>
         <li>{t("setup.sum_ask", { state: s.ask_model ? ui.cfg.ask_name : t("setup.off") })}</li>
+        <li>{t("setting.search_background")}: {t(`settings.background.${background}`)}</li>
         <li>{t("setup.sum_service", { state: index?.service ? t("setup.on") : t("setup.off") })}</li>
       </ul>
       <button class="primary" onclick={close}>{t("setup.done")}</button>

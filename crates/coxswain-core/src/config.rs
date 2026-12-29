@@ -327,6 +327,8 @@ actions! {
     // What search keeps of a folder's long files, Sample or Everything (`long_files`): from
     // the action menu on a folder and F9, no key of its own.
     LongFiles = "long_files", "Long files: sample or everything…", Search, [];
+    // The search helper reads nothing until told, or for a time (`gentle::pause`).
+    PauseReading = "pause_reading", "Pause background reading…", Search, [];
     // Git, the most used first.
     History = "history", "Git history", Git, ["Ctrl+G"];
     // In a history: every branch's commits in the graph, or this branch's again. A for all.
@@ -1579,9 +1581,10 @@ impl UserCommand {
                 return Err(crate::t!("usermenu.unfollowed", "placeholder" => self.command[i..i + 2].to_string()));
             }
         }
-        // A name that is not UTF-8 (on Windows, not UTF-16) would be passed on and shown with
-        // `�` in it: another name. (There `%d` is `.`, whatever the folder's name.)
-        if file.into_iter().chain(selected.iter().map(PathBuf::as_path)).chain((!cfg!(windows)).then_some(dir)).any(|p| p.to_str().is_none()) {
+        // On Windows a name that is no valid text (UTF-16) is refused: a program may read it as
+        // another. (`%d` is `.` there, whatever the folder's name.) Elsewhere it goes to the
+        // program byte for byte.
+        if cfg!(windows) && file.into_iter().chain(selected.iter().map(PathBuf::as_path)).any(|p| p.to_str().is_none()) {
             return Err(crate::t!("usermenu.bad_name"));
         }
         let mut line = crate::tools::Line { ask: !crate::menu_rule::at_once(&self.command), ..Default::default() };
@@ -1594,25 +1597,27 @@ impl UserCommand {
         // The name as a word of its own (`vim %f`), and inside one (`small_%f`).
         let (file_q, file_in) = file
             .map(|f| {
-                let name = f.file_name().map(|n| n.to_string_lossy()).unwrap_or_else(|| f.to_string_lossy());
+                let name = f.file_name().unwrap_or(f.as_os_str());
+                let bytes = name.as_encoded_bytes();
                 // A name that starts like an option or an operator is no option to the program,
                 // and one run as the program is no program of the same name on PATH.
                 // (With a `:` a name may be a host or a protocol: `tar xf host:x`, `mpv http:…`; with a `=`, an awk variable.)
                 // Inside a plain word (`small_%f`) it starts no option and is no program, and `./`
                 // would land in its middle; a `:` or `=` still makes the word a host or a variable.
-                let dotted = format!(".{}{name}", std::path::MAIN_SEPARATOR);
-                if name.contains([':', '=']) {
+                let mut dotted = std::ffi::OsString::from(format!(".{}", std::path::MAIN_SEPARATOR));
+                dotted.push(name);
+                if bytes.iter().any(|b| b":=".contains(b)) {
                     let q = line.var(&dotted);
                     (q.clone(), q)
-                } else if runs || name.starts_with(['-', '+', '!', '(', ')', '@', '|', '\\', '&', '~']) {
-                    (line.var(&dotted), line.var(&name))
+                } else if runs || bytes.first().is_some_and(|b| b"-+!()@|\\&~".contains(b)) {
+                    (line.var(&dotted), line.var(name))
                 } else {
-                    let q = line.var(&name);
+                    let q = line.var(name);
                     (q.clone(), q)
                 }
             })
             .unwrap_or_default();
-        let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.var(&p.to_string_lossy())).collect::<Vec<_>>().join(" ") };
+        let sel = if selected.is_empty() { file_q.clone() } else { selected.iter().map(|p| line.var(p)).collect::<Vec<_>>().join(" ") };
         let sel_in = if selected.is_empty() { file_in.clone() } else { sel.clone() };
         // Whether the placeholder at `i` stands inside a plain word (`small_%f`, `"a""%f"`),
         // where `./` would land in the middle: its word holds something before it, and is no
@@ -1623,7 +1628,7 @@ impl UserCommand {
             let word: String = head.rsplit(|c: char| c.is_whitespace() || ";|&<>()".contains(c)).next().unwrap_or(head).chars().filter(|c| !matches!(c, '"' | '\'')).collect();
             !word.is_empty() && !word.starts_with(['-', '+']) && !word.contains(['=', ':'])
         };
-        let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(&dir.to_string_lossy()) };
+        let dir_q = if cfg!(windows) { ".".to_string() } else { line.var(dir) };
         // Inside the template's own `"…"` they are closed before a value and opened again after
         // it, so the value keeps its own quotes (`"Update ""${COXSWAIN_0}"""`).
         let bare = |q: &str| format!("\"{q}\"");
@@ -1747,6 +1752,11 @@ pub struct SearchConfig {
     pub max_results: usize,
     /// Follow changes live (inotify / FSEvents / ReadDirectoryChanges). Off = hourly rebuild only.
     pub watch: bool,
+    /// When the search helper works through what is still to be read, hashed, given vectors or
+    /// transcribed: "idle" (only while other programs leave the machine alone), "gentle" (all
+    /// the time, resting as long as it works) or "full" (all the time, without rests). A file
+    /// just saved is read within a minute whichever it is (`gentle::Background`).
+    pub background: String,
     /// Keep the text of files, to search in it (Find file, Tab).
     pub text: bool,
     /// The folders whose text is kept. Empty = the home folder.
@@ -1869,6 +1879,7 @@ impl Default for SearchConfig {
             exclude: kernel_trees().iter().copied().chain(["/tmp/.X11-unix"]).map(String::from).collect(),
             max_results: 10_000,
             watch: true,
+            background: "idle".into(),
             text: true,
             text_roots: vec![],
             text_exclude: ["node_modules", "target", "build", "dist", "out", "obj", "vendor", "__pycache__", "Trash"].map(String::from).to_vec(),
@@ -2777,7 +2788,7 @@ pub fn edit_command(editor: &str, file: &std::path::Path, line: Option<usize>) -
     let plus = ["vi", "vim", "nvim", "gvim", "view", "nano", "pico", "emacs", "emacsclient", "micro", "mg", "joe", "jed", "ne", "kak", "mcedit"].contains(&name.as_str());
     let at = line.filter(|_| plus).map(|n| format!(" +{n}")).unwrap_or_default();
     let mut l = crate::tools::Line::default();
-    l.cmd = format!("{editor}{at} {}", l.word(&file.to_string_lossy()));
+    l.cmd = format!("{editor}{at} {}", l.word(file));
     l
 }
 
@@ -3302,7 +3313,7 @@ mod tests {
 
     /// Where Coxswain cannot follow how sh reads a line (a here-document with a quote in it, a
     /// quote left open, a name inside `'…'` or after `\`), it would show one thing and run
-    /// another: such an entry does not run, nor one with a name that is not UTF-8 (#1871).
+    /// another: such an entry does not run (#1871).
     #[cfg(unix)]
     #[test]
     fn config_user_command_runs_no_line_it_cannot_follow() {
@@ -3330,10 +3341,72 @@ mod tests {
         // A here-document with no name after it, and a quote inside one's own `"…"`, still run.
         assert!(user("cat <<EOF\nit's\nEOF").expand(&dir, None, &[]).is_ok());
         assert!(user("echo \"it's\" %f").expand(&dir, Some(&name), &[]).is_ok());
-        let bad = dir.join(std::ffi::OsStr::from_bytes(b"a\xffb"));
-        assert_eq!(user("vim %f").expand(&dir, Some(&bad), &[]).unwrap_err(), crate::t!("usermenu.bad_name"));
-        assert_eq!(user("vim %s").expand(&dir, Some(&name), &[bad]).unwrap_err(), crate::t!("usermenu.bad_name"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A name that is no valid text reaches the command byte for byte, and never as the file
+    /// whose name it is shown as (`a\xffb` and `a\u{fffd}b`), which may be there too (#2000).
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn config_user_command_and_editor_get_the_very_file() {
+        use std::os::unix::ffi::OsStrExt;
+        let top = std::env::temp_dir().join(format!("coxswain-very-file-{}", std::process::id()));
+        let raw = |b: &[u8]| PathBuf::from(std::ffi::OsStr::from_bytes(b));
+        // The folder's name is no text either, and has a look-alike beside it.
+        let (dir, other) = (top.join(raw(b"d\xff")), top.join("d\u{fffd}"));
+        let (bad, alike) = (raw(b"a\xffb"), "a\u{fffd}b");
+        let user = |command: &str| UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
+        let marked = [dir.join(&bad), dir.join(raw(b"-\xfe'x"))];
+        let file = dir.join(&bad);
+        let lines: Vec<(&str, crate::tools::Line)> = ["rm %f", "rm \"%f\"", "rm %d/a*b", "rm \"%d\"/%f", "x=%f; rm \"$x\"", "cd / && rm %s", "rm %s"]
+            .iter()
+            .map(|t| (*t, user(t).expand(&dir, Some(&file), if t.contains("%s") { &marked } else { &[] }).unwrap()))
+            .chain([("editor", edit_command("rm", &file, Some(7)))])
+            .collect();
+        for (template, line) in lines {
+            let _ = std::fs::remove_dir_all(&top);
+            for d in [&dir, &other] {
+                std::fs::create_dir_all(d).unwrap();
+                std::fs::write(d.join(&bad), "").unwrap();
+                std::fs::write(d.join(raw(b"-\xfe'x")), "").unwrap();
+            }
+            // (`rm %d/a*b` would take it as well, as it says.)
+            if !template.contains('*') {
+                std::fs::write(dir.join(alike), "").unwrap();
+            }
+            std::fs::write(other.join(alike), "").unwrap();
+            let out = line.command().current_dir(&dir).output().unwrap();
+            assert!(out.status.success(), "{template}: {}", String::from_utf8_lossy(&out.stderr));
+            assert!(!file.exists(), "{template}: the file asked for is the one that goes");
+            assert_eq!(marked[1].exists(), !template.contains("%s"), "{template}");
+            assert!(template.contains('*') || dir.join(alike).exists(), "{template}: the look-alike stays");
+            assert_eq!(std::fs::read_dir(&other).unwrap().count(), 3, "{template}: nothing in the look-alike folder is touched");
+        }
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// Every byte a name can hold comes through sh as it is, before a quote and after one too:
+    /// no shell takes a broken character together with what follows it.
+    #[cfg(unix)]
+    #[test]
+    fn config_user_command_hands_on_every_byte() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir();
+        let names: Vec<Vec<u8>> = (1..=255u8).filter(|b| *b != b'/').flat_map(|b| [vec![b], vec![b'x', b, b'\'', b';', b'e', b'c', b'h', b'o', b' ', b'I', b';', b'\''], vec![b, b'"', b'$', b'(', b'e', b')', b], vec![b, b'\\', b'`']]).collect();
+        let paths: Vec<PathBuf> = names.iter().map(|n| std::path::Path::new("/w").join(std::ffi::OsStr::from_bytes(n))).collect();
+        for command in ["printf '%%s\\0' %s", "for f in %s; do printf '%%s\\0' \"$f\"; done"] {
+            let u = UserCommand { key: "x".into(), label: "x".into(), command: command.into(), wait: false, when: None };
+            let out = u.expand(&dir, None, &paths).unwrap().command().current_dir(&dir).output().unwrap();
+            let got: Vec<&[u8]> = out.stdout.split(|b| *b == 0).collect();
+            assert_eq!(got.len(), paths.len() + 1, "{command}: {}", String::from_utf8_lossy(&out.stderr));
+            for (g, p) in got.iter().zip(&paths) {
+                assert_eq!(*g, p.as_os_str().as_bytes(), "{command}");
+            }
+        }
+        // The arguments the names come in are gone before the entry's own line runs.
+        let u = UserCommand { key: "x".into(), label: "x".into(), command: "printf '%%s' \"$0:$#:$*\" # %s".into(), wait: false, when: None };
+        assert_eq!(u.expand(&dir, None, &paths).unwrap().command().output().unwrap().stdout, b"sh:0:");
     }
 
     /// Run through sh with names made to run something: every line that runs at once leaves

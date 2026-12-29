@@ -4,7 +4,7 @@
 
 use crate::settings::{Mode, Row, Settings};
 use crate::{App, Dialog};
-use coxswain_core::config::{Key, KeyCode};
+use coxswain_core::config::{Config, Key, KeyCode};
 use coxswain_core::plugins::install::{self, Asked, Field, Package};
 use coxswain_core::plugins::registry::{self, COXSWAIN, FileType};
 use coxswain_core::t;
@@ -26,6 +26,25 @@ pub struct Listing {
 /// A package read and loaded on a thread for *Install from file*, with what installing it
 /// changes, or why it cannot be installed.
 pub type Read = Result<Box<(Package, Asked)>, String>;
+
+/// What came of an install or a remove: what is said (and whether it is an error), whether a
+/// plugin came or went, and the config without the choices of one that went.
+pub struct Worked {
+    said: (String, bool),
+    changed: bool,
+    cfg: Option<Config>,
+}
+
+/// The plugin `id` removed, and its choices in `path`: none comes back for another of that id.
+fn removed(id: &str, path: Option<&std::path::Path>) -> Worked {
+    if let Err(e) = install::remove(id) {
+        return Worked { said: (e, true), changed: false, cfg: None };
+    }
+    match path.map(|p| registry::forget(p, id)) {
+        Some(Err(e)) => Worked { said: (e, true), changed: true, cfg: None },
+        cfg => Worked { said: (t!("plugin.removed", "id" => id), false), changed: true, cfg: cfg.and_then(Result::ok) },
+    }
+}
 
 /// The choices of `path`, the config.toml Settings writes them to, read again (a change in the
 /// other app is seen); `registry::now`'s when it cannot be read or has a mistake. In the app that
@@ -179,7 +198,7 @@ pub fn explain_mode(s: &Settings) -> Option<String> {
             let p = s.plugins.plugins.iter().find(|p| p.id == *id)?;
             Some(format!("{} {}", t!("plugins.trust_confirm", "name" => p.name), t!("plugins.tui_trust_confirm")))
         }
-        Mode::PluginReading(_) | Mode::PluginInstalling(_) => Some(t!("common.loading")),
+        Mode::PluginReading(_) | Mode::PluginWorking => Some(t!("common.loading")),
         Mode::PluginPath(_) => Some(t!("plugins.install_hint")),
         _ => None,
     }
@@ -220,25 +239,37 @@ pub fn poll(s: &mut Settings) {
 }
 
 impl App {
-    /// The install of the package shown has ended on its thread.
+    /// `job` on a thread: it waits for another install, and on Windows for what holds a file.
+    fn plugin_work(&mut self, s: &mut Settings, job: impl FnOnce() -> Worked + Send + 'static) {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || tx.send(job()));
+        self.plugin_rx = Some(rx);
+        s.mode = Mode::PluginWorking;
+    }
+
+    /// The install or remove has ended on its thread: said in Settings, or in a
+    /// message of its own when another dialog took its place.
     pub(crate) fn plugin_poll(&mut self) {
-        let Some(Dialog::Settings(s)) = &mut self.dialog else { return };
-        let Mode::PluginInstalling(rx) = &s.mode else { return };
-        let got = match rx.try_recv() {
-            Ok(got) => got,
+        let Some(rx) = &self.plugin_rx else { return };
+        let done = match rx.try_recv() {
+            Ok(done) => done,
             Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => Err(t!("plugin.cancelled")),
+            Err(mpsc::TryRecvError::Disconnected) => Worked { said: (t!("plugin.cancelled"), true), changed: false, cfg: None },
         };
-        s.mode = Mode::Browse;
-        s.said = Some(match got {
-            Ok(at) => {
-                // Find and Ask read its types of file, once Settings closes.
-                self.plugins_changed = true;
-                (t!("plugin.installed", "path" => at.display()), false)
-            }
-            Err(e) => (e, true),
-        });
-        s.plugins = load(s.path.as_deref());
+        self.plugin_rx = None;
+        // Find and Ask read its types of file, once Settings closes.
+        self.plugins_changed |= done.changed;
+        if let Some(cfg) = done.cfg {
+            registry::set(&cfg.plugins);
+            self.cfg.plugins = cfg.plugins;
+        }
+        if let Some(Dialog::Settings(s)) = &mut self.dialog {
+            s.mode = Mode::Browse;
+            s.said = Some(done.said);
+            s.plugins = load(s.path.as_deref());
+        } else {
+            self.waiting.push(Dialog::Message { title: t!("settings.area.plugins"), text: done.said.0 });
+        }
     }
 
     /// Settings left with a plugin changed, by whatever way (Esc, F1, the guide, setup): the
@@ -372,11 +403,11 @@ impl App {
                 // Not Enter, which started it: one Enter too many would install it unread. A
                 // function key, so it is the same on every keyboard.
                 KeyCode::F(2) => {
-                    // On a thread: it waits for another install, and on Windows for a scanner.
-                    let (tx, rx) = mpsc::channel();
                     let config = s.path.clone();
-                    std::thread::spawn(move || tx.send(p.0.install(p.1.old.is_some(), config.as_deref())));
-                    s.mode = Mode::PluginInstalling(rx);
+                    self.plugin_work(&mut s, move || match p.0.install(p.1.old.is_some(), config.as_deref()) {
+                        Ok(at) => Worked { said: (t!("plugin.installed", "path" => at.display()), false), changed: true, cfg: None },
+                        Err(e) => Worked { said: (e, true), changed: false, cfg: None },
+                    });
                 }
                 _ => s.mode = Mode::PluginShown(p),
             },
@@ -393,23 +424,8 @@ impl App {
                 _ if esc => {}
                 // Not Enter, which asked: a second Enter is not an answer.
                 KeyCode::Char('y' | 'Y') if !key.ctrl && !key.alt => {
-                    s.said = Some(match install::remove(&id) {
-                        Ok(()) => {
-                            self.plugins_changed = true;
-                            // Its choices go with it: none comes back for another plugin of that id.
-                            match s.path.as_ref().map(|p| registry::forget(p, &id)) {
-                                Some(Ok(cfg)) => {
-                                    registry::set(&cfg.plugins);
-                                    self.cfg = cfg;
-                                    (t!("plugin.removed", "id" => id), false)
-                                }
-                                Some(Err(e)) => (e, true),
-                                None => (t!("plugin.removed", "id" => id), false),
-                            }
-                        }
-                        Err(e) => (e, true),
-                    });
-                    s.plugins = load(s.path.as_deref());
+                    let config = s.path.clone();
+                    self.plugin_work(&mut s, move || removed(&id, config.as_deref()));
                 }
                 _ => s.mode = Mode::PluginRemove(id),
             },

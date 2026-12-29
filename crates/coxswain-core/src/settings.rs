@@ -244,6 +244,7 @@ pub const OPTIONS: &[Opt] = &[
     opt("name_roots", &["search", "name_roots"], Search, &[]),
     opt("name_exclude", &["search", "name_exclude"], Search, &[]),
     opt("watch", &["search", "watch"], Search, &[Cpu]),
+    opt("search_background", &["search", "background"], Search, &[Cpu, Disk]),
     opt("meaning_engine", &["search", "meaning_engine"], Search, &[]),
     opt("meaning_url", &["search", "meaning_url"], Search, &[Leaves]),
     opt("meaning_model", &["search", "meaning_model"], Search, &[]),
@@ -379,6 +380,7 @@ pub const GROUPS: &[Group] = &[
     group(Search, "folders", Some("settings.group.folders"), &["text_roots", "names_only", "text_exclude", "name_roots", "name_exclude", "watch"]),
     group(Search, "meaning", Some("settings.group.meaning"), &["search_meaning", "meaning_engine", "meaning_builtin", "meaning_url", "meaning_model", "meaning_key_env", "meaning_device", "long_files", "long_files_everything", "long_files_sample"]),
     group(Search, "ask", Some("settings.group.ask"), &["ask_model", "ask_url", "ask_engine", "ask_key_env", "ask_code_model", "ask_think", "ask_context"]),
+    group(Search, "background", Some("settings.group.background"), &["search_background"]),
     group(Previews, "previews_general", Some("settings.group.general"), &["preview_prefer", "preview_timeout"]),
     group(Previews, "documents", Some("settings.group.documents"), &["latex_auto", "drawio"]),
     group(Previews, "images", Some("settings.group.images"), &["preview_container", "latex_image", "image_updates", "image_prune"]),
@@ -704,6 +706,9 @@ pub enum Step {
     Start,
     /// Read what waits, at full speed.
     ReadNow,
+    /// Pause all reading by hand, for a time that is asked for, or go on.
+    PauseReading,
+    ResumeReading,
     /// Open the search setup guide.
     SetUp,
     /// Ask the chat model a test question.
@@ -725,6 +730,8 @@ impl Step {
             Step::TurnOn => "settings.step.turn_on",
             Step::Start => "settings.step.start",
             Step::ReadNow => "settings.step.read_now",
+            Step::PauseReading => "settings.step.pause_reading",
+            Step::ResumeReading => "settings.step.resume_reading",
             Step::SetUp => "settings.step.set_up",
             Step::TryIt => "settings.step.try_it",
             Step::Bench => "settings.step.bench",
@@ -1070,11 +1077,19 @@ pub fn status(
         if let Some(why) = &st.error {
             text.note = Some(t!("settings.status.text_error", "why" => why));
             text.bad = true;
+        } else if let Some(until) = st.by_hand {
+            text.note = Some(crate::gentle::pause::text(until));
         } else if st.paused {
             text.note = Some(t!("settings.status.paused"));
+        } else if st.idle_wait {
+            text.note = Some(t!("settings.status.idle_wait"));
         }
-        if st.pending > 0 {
-            text.step = Some(Step::ReadNow);
+        // Read now also for what waits besides text: vectors, checksums.
+        let hand = if st.by_hand.is_some() { Step::ResumeReading } else { Step::PauseReading };
+        if st.pending > 0 || st.by_hand.is_none() && st.idle_wait {
+            (text.step, text.also) = (Some(Step::ReadNow), Some(hand));
+        } else {
+            text.step = Some(hand);
         }
         // The changes of commits being read, or what taking them out freed (for ten minutes).
         if text.note.is_none() && st.changes_left > 0 {
@@ -1169,6 +1184,7 @@ pub fn status(
         if let Some(ts) = st.transcripts.as_ref().filter(|_| helper) {
             w.text = t!("settings.status.whisper_counts", "done" => count(ts.done), "waiting" => count(ts.waiting));
             match &ts.state {
+                State::Idle if st.by_hand.is_none() && ts.idle_wait => w.note = Some(t!("settings.status.idle_wait")),
                 State::Idle => {}
                 State::Working => {
                     if let Some((path, pct)) = &ts.current {
@@ -1710,6 +1726,9 @@ mod tests {
             pending: 0,
             bytes: 0,
             paused: false,
+            idle_wait: false,
+            by_hand: None,
+            waits_since: None,
             roots: vec![],
             gone: vec![],
             tools: vec![("tesseract".into(), false)],
@@ -1836,6 +1855,9 @@ mod tests {
             chat_loaded: None,
             error: None,
             paused: true,
+            idle_wait: false,
+            by_hand: None,
+            waits_since: None,
             roots: vec![],
             gone: vec![],
             tools: vec![],

@@ -17,6 +17,7 @@ Both apps also open their Settings from the command line (`--settings`). For the
 - [`--setup-search`](#--setup-search)
 - [`--meaning`](#--meaning)
 - [`--index-service`](#--index-service)
+- [`--reading`](#--reading)
 - [The desktop app: `coxswain-gui`](#the-desktop-app-coxswain-gui)
 - [The helper: `--index-helper`](#the-helper---index-helper)
 - [What you see](#what-you-see)
@@ -64,6 +65,9 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
   --setup-search  set up search inside files, by meaning and Ask, step by step: finds the model
                   servers on this machine and what suits it
   --index-service on|off   start the search helper with your session, or stop doing so
+  --reading pause [2h|90m|tomorrow]  the search helper reads nothing for that long, or until
+                           --reading resume; for a benchmark, say
+  --reading                whether background reading is paused, and until when
   --meaning on|off|delete  search by meaning: download the model and turn it on, turn it off,
                            or turn it off and delete the model
   --meaning ollama [MODEL] meaning read by Ollama here (bge-m3 unless named; pulled if missing)
@@ -111,6 +115,7 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
 | `--paths` | Prints where everything is kept, one line each: `config`, `state`, `cache`, `name index`, `search store`, `models` (the folder of the built-in models), `previews`, `archive looks`. See [Where things are kept](where-things-are-kept.md) |
 | `--setup-search` | The guided setup of search inside files, by meaning and Ask: see [below](#--setup-search) |
 | `--index-service [on\|off]` | The search helper with your session: see [below](#--index-service) |
+| `--reading [pause [TIME]\|resume]` | Pauses the search helper's reading, for a benchmark, say: see [below](#--reading) |
 | `--meaning [on\|off\|delete\|ollama\|server\|builtin\|cpu\|auto\|ask\|bench]` | Search by meaning: see [below](#--meaning) |
 | `--models` | Lists the [built-in models](../search/models.md) on the disk, leftovers too: for each its folder's name, its name, *for Ask · 8.4 GB · in use · loaded on the CPU, about 8.4 GB of memory · last used 2026-10-08*, and its folder; then *Delete all not in use (…): coxswain --models delete unused* when there is something to free |
 | `--models delete NAME` | Deletes one, named by its folder's name, its id (`qwen3-14b`) or its name; the one in use asks *[y/N]* first and says what comes instead (*Ask now uses qwen3:8b.*). No such model: exit status 1 |
@@ -192,12 +197,24 @@ chooses, **Enter** takes the default (marked `*`), **s** skips; downloads ask *[
 
 See [The search helper](../search/helper.md).
 
+### `--reading`
+
+| Flag | Does |
+|---|---|
+| `--reading` | Prints whether background reading is paused, and until when |
+| `--reading pause` | Pauses it until `--reading resume`; nothing is read, files just saved included |
+| `--reading pause TIME` | For a time: `90m`, `2h`, `1d` (a bare number is minutes), or `tomorrow` (06:00). It ends by itself |
+| `--reading resume` | Goes on |
+
+No helper is started for it; one that runs stops within seconds, and one that starts later finds the
+pause. See [Reading when the machine is idle](../search/idle-reading.md#will-it-disturb-a-benchmark).
+
 ### Exit status
 
 | Status | When |
 |---|---|
 | `0` | Done, or the app quit normally |
-| `1` | `--pick` was cancelled; or a flag's work failed (`--meaning`, `--index-service`, `--models delete`, `--disk clear`, `--hints reset`), or `--models delete` names no such model; it prints `coxswain: …` with the reason |
+| `1` | `--pick` was cancelled; or a flag's work failed (`--meaning`, `--index-service`, `--reading`, `--models delete`, `--disk clear`, `--hints reset`), or `--models delete` names no such model; it prints `coxswain: …` with the reason |
 | `2` | An option, value or folder it does not know (`coxswain --model`, `--meaning of`, `coxswain nowhere`), or a name `--disk clear` does not take; or `config.toml` could not be read at all (no permission): `coxswain: config: …`. The app does not start. A mistake inside the file does not stop it: see [Mistakes](configuration.md#the-file) |
 
 ## The desktop app: `coxswain-gui`
