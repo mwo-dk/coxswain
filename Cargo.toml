@@ -57,6 +57,19 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.wasmi_ir]
 opt-level = 3
+# Parquet and its codecs: tests/parquet_memory.rs unpacks hundreds of crafted files, the slowest test
+# program there is unoptimised (222 s on OpenBSD's slowest run). Optimised it takes about a quarter
+# of the time, for some 20 s more of one core's compiling.
+[profile.dev.package.parquet]
+opt-level = 3
+[profile.dev.package.brotli]
+opt-level = 3
+[profile.dev.package.brotli-decompressor]
+opt-level = 3
+[profile.dev.package.snap]
+opt-level = 3
+[profile.dev.package.lz4_flex]
+opt-level = 3
 
 [patch.crates-io]
 # candle-core 0.11.0 needs zip 8, which has three advisories (RUSTSEC-2026-0367, -0368, -0369) and
