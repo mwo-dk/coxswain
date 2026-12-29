@@ -1,0 +1,1 @@
+| **Both apps start on every Windows again.** Since 3.1.0 they stopped at once, asking for *MSVCP140.dll*, on a PC without Microsoft's Visual C++ runtime, x64 and ARM: the C++ library is now inside the programs, and every release file is checked for it. SQL works as before. | [Windows](systems/windows-arm.md#the-app-does-not-start-msvcp140dll-was-not-found-what-now) |
