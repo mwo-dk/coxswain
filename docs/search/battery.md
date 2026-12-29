@@ -69,6 +69,14 @@ them, making vectors and transcribing speech wait.
 
 Until the backlog is done. After that, new files wait for the mains again.
 
+#### Does a file it cannot read keep it paused?
+
+No. Whether anything waits is asked when the pause begins (and again
+after a change the watcher followed), and after that only whether the mains is back. A file
+dated in the future, or one that cannot be opened to make its hash, does not count: with
+nothing else to do, the *Paused while the machine runs on its battery.* line goes away. It is
+tried again with the next scan once the mains is back.
+
 #### Does the file watcher still follow changes on battery?
 
 Yes, for names: a new file is found by name within a second. Its text is read once the mains is

@@ -366,7 +366,7 @@ fn xml_with_a_doctype_is_refused() {
 #[test]
 fn malformed_xml_says_where() {
     let err = parse("<bom>\n  <components>\n</bom>", None).unwrap_err();
-    assert!(matches!(err, Error::InvalidXml { line: 3, .. }), "{err:?}");
+    assert!(matches!(&err, Error::InvalidXml { line: 3, message } if message.contains("components")), "{err:?}");
     assert!(matches!(
         parse("<bom>\n<components>", None),
         Err(Error::InvalidXml { .. })

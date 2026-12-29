@@ -137,9 +137,12 @@ enum Request {
         hash: u64,
         max: usize,
     },
-    /// What keeping long files as `rule` says would cost (`Store::long_files_cost`).
+    /// What keeping long files as `rule` says would cost (`Store::long_files_cost`), of the
+    /// files below `under` when given.
     LongFiles {
         rule: crate::long_files::Rule,
+        #[serde(default)]
+        under: Option<PathBuf>,
     },
 }
 
@@ -990,8 +993,8 @@ fn answer(
             Request::Positions { hash, max } => Reply::Games {
                 games: store.and_then(|s| s.games_at(hash, max).ok()),
             },
-            Request::LongFiles { rule } => Reply::LongFiles {
-                cost: store.and_then(|s| s.long_files_cost(&rule).ok()),
+            Request::LongFiles { rule, under } => Reply::LongFiles {
+                cost: store.and_then(|s| s.long_files_cost(&rule, under.as_deref()).ok()),
             },
             Request::Size { path } => Reply::Size {
                 size: store.and_then(|s| s.size(&path)),
@@ -1409,10 +1412,11 @@ impl Client {
         }
     }
 
-    /// What keeping long files as `rule` says would cost, from the store; `None` without it
-    /// (no helper, or words in files off).
-    pub fn long_files_cost(&self, rule: &crate::long_files::Rule) -> Option<crate::long_files::Cost> {
-        match self.ask(&Request::LongFiles { rule: rule.clone() }) {
+    /// What keeping long files as `rule` says would cost, from the store, of the files below
+    /// `under` when given (a folder's choice); `None` without it (no helper, or words in files
+    /// off).
+    pub fn long_files_cost(&self, rule: &crate::long_files::Rule, under: Option<&Path>) -> Option<crate::long_files::Cost> {
+        match self.ask(&Request::LongFiles { rule: rule.clone(), under: under.map(Path::to_path_buf) }) {
             Some(Reply::LongFiles { cost }) => cost,
             _ => None,
         }
