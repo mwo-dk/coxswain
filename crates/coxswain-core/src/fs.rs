@@ -62,8 +62,15 @@ pub(crate) fn read_small(path: &Path, cap: u64) -> io::Result<String> {
 
 /// `read_small`'s bytes, whatever their encoding.
 pub(crate) fn read_small_bytes(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
+    read_capped(open_regular(path)?, cap)
+}
+
+/// All of `from` when it holds at most `cap` bytes; else an error (`InvalidData`) after `cap`
+/// and one more are read, never read to its end. Every capped read of a whole file goes
+/// through here, opened as its caller needs (`read_small_bytes`: through `open_regular`).
+pub(crate) fn read_capped(from: impl io::Read, cap: u64) -> io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    io::Read::read_to_end(&mut io::Read::take(open_regular(path)?, cap.saturating_add(1)), &mut buf)?;
+    io::Read::read_to_end(&mut io::Read::take(from, cap.saturating_add(1)), &mut buf)?;
     if buf.len() as u64 > cap {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
     }

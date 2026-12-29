@@ -13,7 +13,6 @@
 //! What Tika says is someone else's file's text: kept to `MAX_TEXT`, tidied like every
 //! reader's, and passed to Ask only through the store's passages, as any other text is.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -190,21 +189,10 @@ pub fn text(path: &Path, max: u64) -> Option<String> {
     if !PULLED.load(Ordering::Relaxed) {
         return None;
     }
-    let bytes = read_most(path, max)?;
+    let bytes = crate::fs::read_small_bytes(path, max).ok()?;
     let text = read(t, &bytes, path)?;
     used_daily(&t.image);
     Some(text)
-}
-
-/// The file, if it is no larger than `max`.
-fn read_most(path: &Path, max: u64) -> Option<Vec<u8>> {
-    let mut bytes = vec![];
-    std::fs::File::open(path)
-        .ok()?
-        .take(max.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= max).then_some(bytes)
 }
 
 /// When the server last answered, or started: while it is this fresh it is taken to run.
