@@ -631,16 +631,9 @@ pub(crate) mod fd {
             .collect();
         #[allow(unused_mut)]
         let mut far: Vec<FarTop> = vec![];
-        // The disks' bins, at each mount point's top; never in tests, which have a home of
-        // their own and must not look at the machine's disks. A Flatpak sees only its own.
-        #[cfg(all(
-            not(any(test, feature = "test-home")),
-            unix,
-            not(target_os = "macos"),
-            not(target_os = "ios"),
-            not(target_os = "android")
-        ))]
-        if crate::tools::flatpak().is_none() {
+        // The disks' bins, at each mount point's top. A Flatpak sees only its own.
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+        if lists_disks() && crate::tools::flatpak().is_none() {
             let (near, f) = split_far(bin_tops(crate::machine::mount_table()));
             dirs.extend(disk_candidates(near.into_iter()));
             far = f;
@@ -649,6 +642,16 @@ pub(crate) mod fd {
         *UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()) = refused;
         *SILENT.lock().unwrap_or_else(|e| e.into_inner()) = looked.silent.clone();
         looked
+    }
+
+    /// Never in tests, which have a home of their own and must not look at the machine's disks:
+    /// only at those of the mount table a test made itself (`machine::TABLE`).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    fn lists_disks() -> bool {
+        #[cfg(all(test, not(any(target_os = "illumos", target_os = "solaris"))))]
+        return crate::machine::TABLE.with_borrow(Option::is_some);
+        #[cfg(not(all(test, not(any(target_os = "illumos", target_os = "solaris")))))]
+        !cfg!(any(test, feature = "test-home"))
     }
 
     /// The bins of `dirs` (on this machine's own disks) and of the far disks `far`, each of
@@ -683,7 +686,6 @@ pub(crate) mod fd {
     /// as a look at it may reach that one, and so is one mounted under a far disk, reached
     /// through it; each top once, with its last mount's identity, the one in sight.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
-    #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
     pub(crate) fn split_far(tops: Vec<(PathBuf, String, String)>) -> (Vec<PathBuf>, Vec<FarTop>) {
         let far_points: std::collections::HashSet<PathBuf> = tops.iter().filter(|t| crate::machine::is_network(&t.1)).map(|t| t.0.clone()).collect();
         // A disk mounted under a far one is reached through it: far too.
@@ -971,7 +973,7 @@ pub(crate) mod fd {
     /// Where these disks' tops may have a bin of this user's, whether or not it passes `real`:
     /// for `usable`, which judges them and names a refused one with items in the notice.
     #[cfg(unix)]
-    #[cfg_attr(any(test, feature = "test-home", target_os = "android"), allow(dead_code))]
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     pub fn disk_candidates(tops: impl Iterator<Item = PathBuf>) -> Vec<PathBuf> {
         // SAFETY: getuid cannot fail.
         let uid = unsafe { libc::getuid() };
@@ -990,7 +992,6 @@ pub(crate) mod fd {
     /// looks for its disk's top among the same (`fs::put_bin`), and leaves out a far disk the
     /// listing finds silent (`Far::silent`), so no put goes into a bin a listing leaves out.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
-    #[cfg_attr(all(any(target_os = "illumos", target_os = "solaris"), any(test, feature = "test-home")), allow(dead_code))]
     pub(crate) fn bin_tops(table: Vec<(PathBuf, String, String)>) -> Vec<(PathBuf, String, String)> {
         // One under a folder that another disk was mounted over later is out of sight: a path there
         // is on that later disk. Told by the order of the mounts, as is the one in sight of several

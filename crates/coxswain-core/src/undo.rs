@@ -2151,6 +2151,51 @@ mod tests {
         assert!(fs::symlink_metadata(&info).is_err());
     }
 
+    /// Undo of a delete on a disk whose mount point is not UTF-8: out of that disk's bin, never out
+    /// of the bin of the disk whose name is what the odd one shows as (#2046). Named by its own
+    /// path, and through a link with a plain name.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_trash_on_a_disk_whose_mount_point_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = crate::fs::Scratch::named("undo-latin1");
+        let d = fs::canonicalize(&*d).unwrap();
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let disk = d.join(std::ffi::OsStr::from_bytes(b"dr\xefve"));
+        let shown = PathBuf::from(disk.to_string_lossy().into_owned());
+        for top in [&disk, &shown] {
+            fs::create_dir(top).unwrap();
+            fs::set_permissions(top, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        }
+        std::os::unix::fs::symlink(&disk, d.join("link")).unwrap();
+        crate::machine::TABLE.set(Some(vec![disk.clone(), shown.clone()]));
+        cfs::OFF_HOME.set(true);
+        let mut got = Vec::new();
+        for at in [disk.join("a.txt"), d.join("link/b.txt")] {
+            let name = at.file_name().unwrap();
+            // The other disk's bin has an entry of that name, from the same place on its disk.
+            fs::write(shown.join(name), "other").unwrap();
+            let theirs = super::run(Op::Trash, &[shown.join(name)], Path::new(""), None, &Default::default(), |_| {});
+            fs::write(&at, "mine").unwrap();
+            let ran = super::run(Op::Trash, std::slice::from_ref(&at), Path::new(""), None, &Default::default(), |_| {});
+            let binned = disk.join(format!(".Trash-{uid}/files")).join(name).exists() && !at.exists();
+            let mut h = History::default();
+            h.push(ran.rec);
+            let u = h.pop().map(|r| r.undo_until(&Default::default(), |_| {}));
+            got.push((at, theirs.failed, ran.failed, binned, u));
+        }
+        crate::machine::TABLE.set(None);
+        cfs::OFF_HOME.set(false);
+        for (at, theirs, failed, binned, u) in got {
+            assert!(theirs.is_empty() && failed.is_empty() && binned, "{at:?}: {theirs:?} {failed:?} {binned}");
+            let u = u.expect("kept for undo");
+            assert_eq!((u.done, fs::read_to_string(&at).ok().as_deref()), (1, Some("mine")), "{at:?}: {u:?}");
+            let name = at.file_name().unwrap();
+            assert!(shown.join(format!(".Trash-{uid}/files")).join(name).exists() && !shown.join(name).exists(), "the other disk's stays");
+        }
+    }
+
     /// Undo of a delete whose put named no info file (a Flatpak's `gio trash`): found in the
     /// bins by its place and time, and put back; one deleted before the undo's time is not.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
