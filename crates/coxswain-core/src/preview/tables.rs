@@ -1588,8 +1588,8 @@ mod tests {
         std::fs::write(&p, file).unwrap();
         let s = open(&p, "parquet");
         let Data::Parquet(all, file) = &s.data else { panic!("not Parquet") };
-        let e = super::super::parquet_rows::cells(file, all.row_group(0), &[0], 9, 1 << 30).unwrap_err().to_string();
-        assert_eq!(e, crate::t!("preview.parquet_damaged"));
+        let got = super::super::parquet_rows::cells(file, all.row_group(0), &[0], 9, 1 << 30).unwrap();
+        assert_eq!(got, [["\u{fffd}", "Aarhus"]], "the page is refused, the other column shown");
         // The same file through SQL: DuckDB, in its child, refuses it or reads it within its
         // bounds, and the app goes on.
         if crate::sql::BUILT {
