@@ -241,6 +241,7 @@ struct UiConfig {
 /// are, and whether video and sound can play here (looked up only when `get_config` is asked). Sent
 /// once; the page keeps it.
 #[derive(Serialize)]
+#[cfg_attr(test, derive(Default))]
 struct UiFixed {
     /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
     builtin_themes: Vec<(&'static str, &'static str)>,
@@ -313,6 +314,19 @@ struct UiFixed {
     plugins: bool,
 }
 
+impl UiFixed {
+    /// Its paths as the page gets them (`names`): one that is no text would keep the whole config
+    /// from being sent.
+    fn marked(mut self) -> Self {
+        let pick = self.pick.iter_mut().flat_map(|r| r.start.iter_mut().chain(&mut r.out));
+        let kept = self.paths.iter_mut().filter_map(|(_, p)| p.as_mut());
+        for p in self.start.iter_mut().chain(self.duplicates.iter_mut().flatten()).chain(pick).chain(kept).chain(&mut self.config_path).chain([&mut self.home]) {
+            *p = names::path(p);
+        }
+        self
+    }
+}
+
 fn css(c: &str) -> Option<String> {
     color_to_rgb(c).map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
 }
@@ -346,9 +360,9 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
     coxswain_core::plugins::registry::now();
     ui_from(&cfg, ctx.pick.as_ref(), coxswain_core::i18n::language(), language_was, || UiFixed {
         builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
-        start: ctx.start.each_ref().map(|p| names::path(p)),
-        duplicates: ctx.duplicates.as_ref().map(|d| d.iter().map(|p| names::path(p)).collect()),
-        pick: ctx.pick.clone().map(|r| coxswain_core::pick::Request { start: r.start.as_deref().map(names::path), out: r.out.as_deref().map(names::path), ..r }),
+        start: ctx.start.clone(),
+        duplicates: ctx.duplicates.clone(),
+        pick: ctx.pick.clone(),
         pick_key: coxswain_core::pick::SHOW_ALL_KEY,
         pick_refused: Action::ALL.iter().filter(|a| coxswain_core::pick::changes_files(**a)).map(|a| a.name()).collect(),
         open_settings: ctx.open_settings.clone(),
@@ -357,9 +371,9 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
         options: coxswain_core::settings::OPTIONS,
         sections: coxswain_core::settings::sections(),
         update_host: coxswain_core::update::host(),
-        paths: Config::paths().into_iter().map(|(what, p)| (what, p.map(|p| names::path(&p)))).collect(),
-        config_path: Config::path().map(|p| names::path(&p)),
-        home: names::path(&coxswain_core::dirs::home_dir().unwrap_or_default()),
+        paths: Config::paths(),
+        config_path: Config::path(),
+        home: coxswain_core::dirs::home_dir().unwrap_or_default(),
         sep: std::path::MAIN_SEPARATOR,
         version: coxswain_core::update::VERSION,
         media_missing: coxswain_core::tools::media_missing(),
@@ -430,7 +444,7 @@ fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language: 
         guide_steps: coxswain_core::guide::plan(&cfg),
         ask_name: coxswain_core::chat::shown(&cfg.search.ask_model),
         strings: texts(language, language_was),
-        fixed: language_was.is_none().then(fixed),
+        fixed: language_was.is_none().then(|| fixed().marked()),
     })
 }
 
@@ -2187,6 +2201,14 @@ enum AskEvent {
     Piece { text: String, view: Option<(usize, Vec<coxswain_core::answer::Block>)> },
 }
 
+impl AskEvent {
+    /// The sources, their paths as the page gets them (`names`): one that is no text would keep
+    /// all of them from being sent.
+    fn sources(paths: &[PathBuf], similar: Vec<usize>, read: String, away: Vec<Option<(coxswain_core::store::Away, String)>>) -> Self {
+        AskEvent::Sources { paths: paths.iter().map(|p| names::path(p)).collect(), similar, read, away }
+    }
+}
+
 /// Ask: `question` answered by the user's chat model from the closest excerpts (an overview of
 /// the folder too, `here` without a scope, for a question about it as a whole), with the
 /// questions and answers `earlier` in this Find file. Nothing is kept.
@@ -2202,7 +2224,7 @@ async fn ask(question: String, earlier: Vec<(String, String)>, scope: Option<Pat
         let (sources, similar) = coxswain_core::ask::sources(|q, s, b| index.passages(q, s, b, away), &cfg, &earlier, &question, scope.as_deref(), &here)?;
         let paths: Vec<PathBuf> = sources.iter().map(|(p, _)| p.clone()).collect();
         let away = index.away(&paths).into_iter().map(|a| a.map(|a| { let mark = a.mark(); (a, mark) })).collect();
-        let _ = on_event.send(AskEvent::Sources { paths: paths.iter().map(|p| names::path(p)).collect(), similar, read: coxswain_core::ask::read(&sources), away });
+        let _ = on_event.send(AskEvent::sources(&paths, similar, coxswain_core::ask::read(&sources), away));
         // Stopped while searching: the model is not asked (a request it would work on alone).
         if asking.load(Ordering::SeqCst) != me {
             return Ok(());
@@ -4350,6 +4372,41 @@ mod tests {
             assert!(names::refused(cmd, &serde_json::json!({ "paths": texts })).is_none(), "the look-alike itself is a file as any");
         }
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Started from a home or in a folder whose name is no text, the page gets its config whole,
+    /// each such path marked.
+    #[cfg(unix)]
+    #[test]
+    fn the_config_is_sent_with_paths_that_are_no_text() {
+        let odd = PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/d/a\xffb"));
+        let fixed = || UiFixed {
+            start: [odd.clone(), "/ok".into()],
+            duplicates: Some(vec![odd.clone()]),
+            pick: Some(coxswain_core::pick::Request { start: Some(odd.clone()), out: Some(odd.join("out.txt")), ..Default::default() }),
+            paths: vec![("config", Some(odd.clone())), ("cache", None)],
+            config_path: Some(odd.join("config.toml")),
+            home: odd.clone(),
+            ..Default::default()
+        };
+        let sent = serde_json::to_value(ui_from(&Config::default(), None, coxswain_core::i18n::language(), None, fixed).unwrap()).expect("the config is sent");
+        let marked = "/d/a\u{FFFD}b\0";
+        assert_eq!(sent["home"], marked);
+        assert_eq!(sent["start"], serde_json::json!([marked, "/ok"]));
+        assert_eq!(sent["duplicates"], serde_json::json!([marked]));
+        assert_eq!(sent["pick"]["start"], marked);
+        assert_eq!(sent["pick"]["out"], format!("{marked}/out.txt"));
+        assert_eq!(sent["paths"], serde_json::json!([["config", marked], ["cache", null]]));
+        assert_eq!(sent["config_path"], format!("{marked}/config.toml"));
+    }
+
+    /// One source of an answer whose path is no text does not keep the others from the page.
+    #[cfg(unix)]
+    #[test]
+    fn asks_sources_are_sent_with_a_path_that_is_no_text() {
+        let odd = PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/d/a\xffb"));
+        let sent = serde_json::to_value(AskEvent::sources(&["/d/ok".into(), odd], vec![], String::new(), vec![None, None])).expect("the sources are sent");
+        assert_eq!(sent["paths"], serde_json::json!(["/d/ok", "/d/a\u{FFFD}b\0"]));
     }
 
     /// Pasted from another file manager: the very file, never its look-alike, and as its name
