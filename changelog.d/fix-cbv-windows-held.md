@@ -1,1 +1,0 @@
-| **ChessBase archives open on Windows while a virus scanner still reads them.** A `.cbv` could show *Access is denied* and no games when the scanner held a file that had just been unpacked. | [Chess games](previews/chess.md) |

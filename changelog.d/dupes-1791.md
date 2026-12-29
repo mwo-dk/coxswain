@@ -1,1 +1,0 @@
-| **Find duplicates is safer and faster.** Files the store already knows are read at both ends (small ones whole) before they are called copies, and many files of one size are read on all cores. A checksum list too large to be one is refused. | [Find duplicates](files/duplicates.md) |

@@ -1,1 +1,0 @@
-| **Nix: no Intel Macs any more.** nixpkgs has dropped them, so the flake's `coxswain` no longer built there; it now says so by offering Apple silicon and Linux only. On an Intel Mac, install with Homebrew. | [Nix](systems/nix.md) |
