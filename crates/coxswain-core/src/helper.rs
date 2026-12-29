@@ -1428,7 +1428,7 @@ impl Client {
             && self.restart_wanted.swap(false, Ordering::SeqCst)
         {
             let _ = exchange(l, &Request::Restart);
-            *self.status.lock().unwrap() = None;
+            self.restarted();
             line = self.connect();
         }
         let Some((mut from, mut to)) = line else {
@@ -1567,8 +1567,16 @@ impl Client {
     /// request, or from a thread of its own (`reconnect`).
     pub fn restart(&self) {
         self.restart_wanted.store(true, Ordering::SeqCst);
-        *self.status.lock().unwrap() = None;
+        self.restarted();
         self.reconnect();
+    }
+
+    /// The status known, for a helper on its way again: nothing is loaded in it yet, but what is
+    /// stored stays counted, or a change of model made now would not ask before all is read again.
+    fn restarted(&self) {
+        if let Some((_, s)) = self.status.lock().unwrap().as_mut() {
+            (s.state, s.chat_loaded, s.meaning_runs) = (State::Building, None, None);
+        }
     }
 
     /// A restart still wanted is sent now, waiting for the line: for an app that quits, so a
@@ -1586,7 +1594,7 @@ impl Client {
         self.restart_wanted.store(false, Ordering::SeqCst);
         let _ = self.ask_on(&mut line, &Request::Restart, true);
         *line = None;
-        *self.status.lock().unwrap() = None;
+        self.restarted();
     }
 
     /// A wanted restart sent on `line`: on the open line, else to a helper that answers one dial
@@ -1608,7 +1616,7 @@ impl Client {
             let _ = exchange(l, &Request::Restart);
         }
         *line = None;
-        *self.status.lock().unwrap() = None;
+        self.restarted();
     }
 
     /// A thread of its own connects (and sends a wanted restart first), as at the start: it may
@@ -3362,8 +3370,10 @@ mod tests {
         assert!(c.shared());
         // The line held, as by a Find: restart and status still return at once.
         let held = c.line.lock().unwrap();
+        *c.status.lock().unwrap() = Some((Instant::now(), Status { meaning_done: 7, ..c.status() }));
         c.restart();
         assert_eq!(c.status().state, State::Building, "restarted: on its way again");
+        assert_eq!(c.status().meaning_done, 7, "a change of model still asks first");
         drop(held);
         ready(&c);
         assert!(c.shared(), "served by the new helper");
