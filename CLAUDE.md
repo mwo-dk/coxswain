@@ -190,7 +190,8 @@ machine runs the check first. It must provide:
 
 - **Rust** through rustup: stable as the default, with the `x86_64-unknown-linux-musl` and
   `wasm32-unknown-unknown` targets, and the Rust OpenBSD and NetBSD package as a toolchain of its own
-  (the versions in `tools/msrv-check.py`), so a crate that check flags can be built with it;
+  (the versions in `tools/msrv-check.py`) with its `rust-src`, so a crate that check flags can be
+  built with it and `tools/msrv-check.py --code` can run (it installs what is missing);
 - **Node** 24 or newer (CI's version) and npm;
 - **podman**, rootless, with the images the pictures need (draw.io, Kroki, OCRmyPDF) at the
   digests `crates/coxswain-core/src/preview_tools.rs` pins; those stay, and any other image
@@ -241,7 +242,12 @@ needs it, and into this list.
 - **The BSDs build with their packaged Rust** (OpenBSD has no rustup), which can be a few
   releases old. `tools/msrv-check.py` (in the docs job) fails a lock file that a system cannot
   build with it; keep that one crate at its older version until the system's packages catch up,
-  then raise its line in the script. Nothing else is held back.
+  then raise its line in the script. Nothing else is held back. Our own code is held to the same
+  Rust: CI's *The BSDs' Rust* job runs `python3 tools/msrv-check.py --code` on every pull request
+  that changes code, a type check of both apps and their tests for OpenBSD and NetBSD, each with
+  its packaged Rust (their `cfg` code too; it links and runs nothing; about 11 minutes, not
+  cached). Run it before pushing code that uses a recent Rust feature; it needs `gui/dist` to
+  exist (an empty folder will do).
 - **The terminal app ships as a static musl binary.** A dependency that compiles C must build
   for `x86_64-unknown-linux-musl` too; CI checks it. Prefer pure-Rust crates.
 
