@@ -507,7 +507,7 @@ pub fn run(
     if meaning.is_empty() && !found.off.contains(&Off::MeaningOff) {
         let read = || store.meaning_counts().1;
         let why = store.meaning_error.lock().unwrap().clone();
-        found.off.extend(match store.held() {
+        found.off.extend(match store.vectors_held() {
             Some(crate::store::Held::Changed(_)) => Some(Off::MeaningChanged(store.engine_id().unwrap_or_default(), read())),
             // Known from the store before a new helper has asked the server.
             Some(crate::store::Held::Unsaid) => Some(Off::MeaningError(why.unwrap_or_else(|| crate::meaning::unsaid_text(read())))),

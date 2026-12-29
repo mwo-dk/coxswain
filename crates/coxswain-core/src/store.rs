@@ -3004,7 +3004,7 @@ impl Store {
 
     /// Why the vectors are kept but neither searched nor added to, until the user has every file
     /// read again (`read_again`) or the server says they are the model's after all.
-    pub fn held(&self) -> Option<Held> {
+    pub fn vectors_held(&self) -> Option<Held> {
         let id = self.engine_id()?;
         if self.made_by(&id) || !self.has_vectors() {
             return None;
@@ -3020,9 +3020,9 @@ impl Store {
     }
 
     /// The user has every file read again with the model in use, whatever its server says of its
-    /// weights. Nothing when the vectors are not `held`.
+    /// weights. Nothing when the vectors are not `vectors_held`.
     pub fn read_again(&self) -> rusqlite::Result<()> {
-        let Some(id) = self.engine_id().filter(|_| self.held().is_some()) else { return Ok(()) };
+        let Some(id) = self.engine_id().filter(|_| self.vectors_held().is_some()) else { return Ok(()) };
         self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN ('meaning_model', 'meaning_digest', 'meaning_server')", [])?;
         self.model_is(&id, None)?;
         *self.meaning_error.lock().unwrap() = None;
@@ -5139,7 +5139,7 @@ const LONG_MARGIN: usize = 64 << 10;
 const DOCUMENT_MARGIN: usize = crate::extract::MAX_TEXT / 4;
 
 /// The vectors in the store made this engine's, or gone (`Store::model_is`); false while they are
-/// `Store::held`: its server does not say whether they are its, or says the weights are others.
+/// `Store::vectors_held`: its server does not say whether they are its, or says the weights are others.
 fn settle_model(store: &Store, engine: &crate::meaning::Engine) -> rusqlite::Result<bool> {
     let (digest, unsaid) = match engine.digest() {
         Ok(d) => (d, None),
@@ -5883,7 +5883,7 @@ pub fn repositories(path: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Why the vectors in a store are kept and not searched (`Store::held`).
+/// Why the vectors in a store are kept and not searched (`Store::vectors_held`).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Held {
@@ -9920,7 +9920,7 @@ mod tests {
         // `began`: the scan's start alone, as far as one on battery comes with the vectors.
         let go = |store: &Store, model: &str, began: bool| {
             scan(store, &cfg(model), &AtomicBool::new(began)).unwrap();
-            (store.meaning_counts(), store.similar("zebra quartz", None, 10).len(), store.held())
+            (store.meaning_counts(), store.similar("zebra quartz", None, 10).len(), store.vectors_held())
         };
         let digest = || vectors_kept(&d.join("search.db")).unwrap().digest;
         let changed = || Some(Held::Changed("2".into()));
@@ -9934,7 +9934,7 @@ mod tests {
         drop(store);
         // So it stays in a new helper, before it has asked the server and when that is down.
         let store = open("fake");
-        assert_eq!((store.similar("zebra quartz", None, 10).len(), store.held()), (0, changed()));
+        assert_eq!((store.similar("zebra quartz", None, 10).len(), store.vectors_held()), (0, changed()));
         *tags.lock().unwrap() = None;
         assert_eq!(go(&store, "fake", false), ((1, 1), 0, changed()));
         // The old weights are back: as if nothing had been.
@@ -9946,7 +9946,7 @@ mod tests {
         *tags.lock().unwrap() = says("2");
         assert_eq!(go(&store, "fake", false), ((0, 2), 0, changed()));
         store.read_again().unwrap();
-        assert_eq!((store.meaning_counts(), store.held()), ((2, 0), None));
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((2, 0), None));
         assert_eq!(go(&store, "fake", false), ((0, 2), 2, None));
         assert_eq!(digest().as_deref(), Some("2"));
         // Another name, and a server that never says: held until the yes, then made without it.
@@ -9965,15 +9965,15 @@ mod tests {
         let elsewhere = SearchConfig { meaning_url: fake_ollama_server(Arc::default()), ..cfg("renamed") };
         store.set_engine(crate::meaning::Engine::from_config(&elsewhere));
         scan(&store, &elsewhere, &AtomicBool::new(false)).unwrap();
-        assert_eq!((store.meaning_counts(), store.held()), ((0, 2), Some(Held::Unsaid)));
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((0, 2), Some(Held::Unsaid)));
         // Nor does a list that does not name the model say anything.
         let unlisted = SearchConfig { meaning_url: fake_ollama_server(Arc::new(Mutex::new(Some(r#"{"models":[]}"#.into())))), ..cfg("renamed") };
         store.set_engine(crate::meaning::Engine::from_config(&unlisted));
         scan(&store, &unlisted, &AtomicBool::new(false)).unwrap();
-        assert_eq!((store.meaning_counts(), store.held()), ((0, 2), Some(Held::Unsaid)));
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((0, 2), Some(Held::Unsaid)));
         drop(store);
         let store = open("renamed");
-        assert_eq!(store.held(), Some(Held::Unsaid));
+        assert_eq!(store.vectors_held(), Some(Held::Unsaid));
         *tags.lock().unwrap() = None;
         assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None), "the first server, not answering now, is still the one they were made with");
         *tags.lock().unwrap() = says("3");
