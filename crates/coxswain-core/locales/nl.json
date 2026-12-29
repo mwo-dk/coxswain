@@ -395,8 +395,11 @@
   "one": "{n} fragment",
   "other": "{n} fragmenten"
  },
+ "ask.helper_none": "het ingebouwde chatmodel draait alleen in de zoekhulp, die niet is gestart: vraag het over een ogenblik opnieuw",
  "ask.helper_odd_reply": "de zoekhulp antwoordde iets anders",
- "ask.helper_stopped": "de zoekhulp is gestopt",
+ "ask.helper_outdated": "Coxswain is bijgewerkt naar {version}: start het opnieuw om het ingebouwde chatmodel te vragen",
+ "ask.helper_slow": "de zoekhulp heeft tien minuten niet geantwoord: misschien is hij bezig met een ander antwoord; vraag het later opnieuw",
+ "ask.helper_stopped": "de zoekhulp is tijdens het antwoord gestopt: vraag het opnieuw en hij start opnieuw",
  "ask.poor_cpu": "{model} draait hier op de processor: ongeveer {seconds} s tot het eerste woord.",
  "ask.poor_cpu_unknown": "{model} draait hier op de processor, traag.",
  "ask.poor_none": "Een modelserver op een grafische kaart antwoordt veel sneller: Instellen… vindt er een.",

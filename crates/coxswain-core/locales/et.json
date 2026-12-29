@@ -395,8 +395,11 @@
   "one": "{n} katkend",
   "other": "{n} katkendit"
  },
+ "ask.helper_none": "sisseehitatud vestlusmudel töötab ainult otsinguabilises, mis ei käivitunud: küsi hetke pärast uuesti",
  "ask.helper_odd_reply": "otsinguabiline vastas midagi muud",
- "ask.helper_stopped": "otsinguabiline lõpetas",
+ "ask.helper_outdated": "Coxswain uuendati versioonile {version}: taaskäivita see, et sisseehitatud vestlusmudelilt küsida",
+ "ask.helper_slow": "otsinguabiline ei vastanud kümme minutit: see võib olla hõivatud teise vastusega; küsi hiljem uuesti",
+ "ask.helper_stopped": "otsinguabiline lõpetas vastamise ajal: küsi uuesti ja see käivitub uuesti",
  "ask.poor_cpu": "{model} töötab siin protsessoril: umbes {seconds} s esimese sõnani.",
  "ask.poor_cpu_unknown": "{model} töötab siin protsessoril, aeglaselt.",
  "ask.poor_none": "Mudeliserver videokaardil vastab palju varem: Seadista… leiab selle.",

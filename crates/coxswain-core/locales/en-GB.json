@@ -365,8 +365,11 @@
   "one": "{n} excerpt",
   "other": "{n} excerpts"
  },
+ "ask.helper_none": "the built-in chat model runs only in the search helper, which did not start: ask again in a moment",
  "ask.helper_odd_reply": "the search helper answered something else",
- "ask.helper_stopped": "the search helper stopped",
+ "ask.helper_outdated": "Coxswain was updated to {version}: restart it to ask the built-in chat model",
+ "ask.helper_slow": "the search helper gave no answer for ten minutes: it may be busy with another answer; ask again later",
+ "ask.helper_stopped": "the search helper stopped during the answer: ask again and it starts anew",
  "ask.poor_cpu": "{model} runs on the processor here: about {seconds} s to the first word.",
  "ask.poor_cpu_unknown": "{model} runs on the processor here, slowly.",
  "ask.poor_none": "A model server on a graphics card answers far sooner: Set up… finds one.",

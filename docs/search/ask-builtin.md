@@ -168,9 +168,18 @@ The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen
 
 ## How it runs
 
-- **In the search helper.** The [search helper](helper.md) loads the model on the first
-  question, so every window and every terminal app share one copy in memory. Without a helper
-  (it could not start) the app loads it itself.
+- **In the search helper, never in the app.** The [search helper](helper.md) loads the model on
+  the first question, so every window and every terminal app share one copy in memory. Translating
+  a page of the guide (*Translate this page*) runs there too. A model file is read and run only
+  in the helper: should one bring its process down, it takes the helper with it, never the window
+  you are working in. Ask then says *the search helper stopped during the answer: ask again and
+  it starts anew*, and the next question starts a new helper. When no helper can be started at
+  all, Ask says *the built-in chat model runs only in the search helper, which did not start: ask
+  again in a moment*, and the app goes on without it ([why a helper may not start](helper.md)).
+  After an update, while a newer helper runs that this app cannot talk to, it says *Coxswain
+  was updated to … : restart it to ask the built-in chat model*. A helper busy with another
+  window's long answer that sends nothing for ten minutes: *the search helper gave no answer for
+  ten minutes: it may be busy with another answer; ask again later*.
 - **Let go when idle.** Five minutes after the last answer the model is dropped and its memory
   freed; the next question loads it again (a second or two from disk).
 - **On a Mac** it runs on the GPU through Metal. If the GPU cannot load it, or fails before the
@@ -506,6 +515,16 @@ the answer needs room too. Ask leaves out older turns and the last sources until
 fits, but a question pasted at great length can be too long on its own. It is then said, with
 the count: *The question and its sources come to 9214 tokens, more than the model takes (3072).*
 Ask a shorter question, or paste less.
+
+#### Ask said the search helper stopped during the answer. What happened?
+
+The helper, the program that runs the built-in model, ended while it answered: most likely the
+model file made it fail, or the machine ran out of memory. Your window stays open; the answer so
+far stays on screen. Ask again (**Ctrl+Enter** in the desktop app, **Alt+Enter** in the terminal app)
+and a new helper starts and answers.
+When it happens with one model file every time, try another file of that model, or another
+model. Why it ended may be in `helper.log` in the cache folder (a process the system ends for
+want of memory leaves no line there) ([the helper's log](helper.md)).
 
 #### How do I free the memory or the disk?
 

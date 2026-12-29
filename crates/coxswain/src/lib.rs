@@ -2705,10 +2705,10 @@ impl App {
         self.translate_sure = None;
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
-        let (cfg, p, l, halt) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone());
+        let (cfg, p, l, halt, index) = (self.cfg.search.clone(), path.clone(), lang.to_string(), stop.clone(), self.index.clone());
         std::thread::spawn(move || {
             let send = tx.clone();
-            let done = manual::translate(&cfg, &p, &l, |i, so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(i, so_far.to_string())).is_ok()));
+            let done = manual::translate(&cfg, &index, &p, &l, |i, so_far| !halt.load(std::sync::atomic::Ordering::Relaxed) && (so_far.is_empty() || send.send(Translated::SoFar(i, so_far.to_string())).is_ok()));
             let _ = tx.send(Translated::Done(done));
         });
         v.say(t!("manual.translating", "model" => model));

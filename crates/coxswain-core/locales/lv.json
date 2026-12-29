@@ -401,8 +401,11 @@
   "one": "{n} fragments",
   "other": "{n} fragmenti"
  },
+ "ask.helper_none": "iebūvētais tērzēšanas modelis darbojas tikai meklēšanas palīgā, kas nepalaidās: pēc brīža jautājiet vēlreiz",
  "ask.helper_odd_reply": "meklēšanas palīgs atbildēja ko citu",
- "ask.helper_stopped": "meklēšanas palīgs apstājās",
+ "ask.helper_outdated": "Coxswain tika atjaunināts uz {version}: restartējiet to, lai jautātu iebūvētajam tērzēšanas modelim",
+ "ask.helper_slow": "meklēšanas palīgs desmit minūtes neatbildēja: varbūt tas ir aizņemts ar citu atbildi; jautājiet vēlāk vēlreiz",
+ "ask.helper_stopped": "meklēšanas palīgs apstājās atbildes laikā: jautājiet vēlreiz, un tas palaidīsies no jauna",
  "ask.poor_cpu": "{model} šeit darbojas uz procesora: apmēram {seconds} s līdz pirmajam vārdam.",
  "ask.poor_cpu_unknown": "{model} šeit darbojas uz procesora, lēni.",
  "ask.poor_none": "Modeļu serveris uz grafikas kartes atbild daudz ātrāk: Iestatīt… to atradīs.",

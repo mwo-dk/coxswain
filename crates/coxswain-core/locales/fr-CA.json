@@ -8,6 +8,7 @@
  },
  "archive.pack_password": "Mot de passe (vide : aucun; gardé en mémoire tant que l’app tourne, jamais enregistré) :",
  "ask.builtin_slow": "trop lent pour être recommandé; un serveur de modèles répond plus vite",
+ "ask.helper_slow": "l’assistant de recherche n’a pas répondu pendant dix minutes : il est peut-être occupé par une autre réponse; reposez la question plus tard",
  "ask.hub_login": "{repo} demande une connexion sur Hugging Face; les modèles intégrés ne téléchargent que ce que tout le monde peut obtenir.",
  "ask.hub_split": "{file} est une partie d’un modèle réparti sur plusieurs fichiers; les modèles intégrés lisent un modèle en un seul fichier. Choisissez un autre fichier.",
  "ask.poor_smaller": "{model} répond plus tôt ici (environ {seconds} s); un serveur de modèles sur une carte graphique, plus tôt encore.",

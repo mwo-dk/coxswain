@@ -401,8 +401,11 @@
   "many": "{n} di estratti",
   "other": "{n} estratti"
  },
+ "ask.helper_none": "il modello di chat integrato funziona solo nell’assistente di ricerca, che non si è avviato: richiedi tra un momento",
  "ask.helper_odd_reply": "l’assistente di ricerca ha risposto altro",
- "ask.helper_stopped": "l’assistente di ricerca si è fermato",
+ "ask.helper_outdated": "Coxswain è stato aggiornato alla {version}: riavvialo per chiedere al modello di chat integrato",
+ "ask.helper_slow": "l’assistente di ricerca non ha risposto per dieci minuti: forse è occupato con un’altra risposta; richiedi più tardi",
+ "ask.helper_stopped": "l’assistente di ricerca si è fermato durante la risposta: richiedi e ripartirà",
  "ask.poor_cpu": "{model} qui gira sul processore: circa {seconds} s alla prima parola.",
  "ask.poor_cpu_unknown": "{model} qui gira sul processore, lentamente.",
  "ask.poor_none": "Un server di modelli su una scheda grafica risponde molto prima: Configura… ne trova uno.",

@@ -93,7 +93,8 @@ Nothing of its own while it works. Signs of it:
 - **Mixed versions across that change.** A 3.3.0 app that finds a helper of before 3.3.0 still
   running (on TCP) asks it to leave, and starts its own. When an older app that is still open
   starts its helper again each time, the 3.3.0 app stops asking after three and searches names by
-  itself: close the older app, then start the 3.3.0 one again. An app of before 3.3.0 cannot reach a
+  itself, and Ask's built-in chat model does not answer in it: close the older app, then start the
+  3.3.0 one again. An app of before 3.3.0 cannot reach a
   newer helper: it searches names by itself, as with no helper, until it is restarted on the new
   version. Meanwhile it may try to start a helper (each leaves at once, with a line in
   `helper.log`), and with *Start with my session* on it may say the system did not start the

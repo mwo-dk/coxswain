@@ -116,7 +116,7 @@ pub(crate) fn used(dir: &Path) {
     let _ = std::fs::write(dir.join(USED), "");
 }
 
-/// What is loaded in the search helper (or in this app, when it runs without one): the chat
+/// What is loaded in the search helper: the chat
 /// model's id and whether on a Mac's GPU; where the embedding model runs, when it does.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Loaded {
@@ -455,7 +455,7 @@ pub fn update(entry: &Entry, p: &crate::meaning::Progress) -> Result<String, Str
     }
 }
 
-/// Delete a model's folder; a chat model is let go of first, here and in the helper.
+/// Delete a model's folder; a chat model is let go of first, in the helper.
 pub fn delete(entry: &Entry, helper: &crate::helper::Client) -> std::io::Result<()> {
     if entry.what == For::Ask {
         helper.unload();

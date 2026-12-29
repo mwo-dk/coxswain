@@ -389,8 +389,11 @@
  "ask.excerpts": {
   "other": "발췌 {n}개"
  },
+ "ask.helper_none": "내장 채팅 모델은 검색 도우미 안에서만 실행되는데, 도우미가 시작되지 않았습니다. 잠시 후 다시 질문하세요",
  "ask.helper_odd_reply": "검색 도우미가 다른 응답을 보냈습니다",
- "ask.helper_stopped": "검색 도우미가 멈췄습니다",
+ "ask.helper_outdated": "Coxswain이 {version}(으)로 업데이트되었습니다. 내장 채팅 모델에 질문하려면 다시 시작하세요",
+ "ask.helper_slow": "검색 도우미가 10분 동안 응답하지 않았습니다. 다른 답변으로 바쁠 수 있으니 나중에 다시 질문하세요",
+ "ask.helper_stopped": "답변 중에 검색 도우미가 멈췄습니다. 다시 질문하면 새로 시작됩니다",
  "ask.poor_cpu": "여기서는 {model}이(가) CPU에서 실행됩니다: 첫 단어까지 약 {seconds}초.",
  "ask.poor_cpu_unknown": "여기서는 {model}이(가) CPU에서 실행되어 느립니다.",
  "ask.poor_none": "그래픽 카드를 쓰는 모델 서버는 훨씬 빨리 답합니다: 설정…에서 찾을 수 있습니다.",

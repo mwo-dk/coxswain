@@ -395,8 +395,11 @@
   "one": "{n} uddrag",
   "other": "{n} uddrag"
  },
+ "ask.helper_none": "den indbyggede chatmodel kører kun i søgehjælperen, som ikke startede: spørg igen om et øjeblik",
  "ask.helper_odd_reply": "søgehjælperen svarede noget andet",
- "ask.helper_stopped": "søgehjælperen stoppede",
+ "ask.helper_outdated": "Coxswain blev opdateret til {version}: genstart det for at spørge den indbyggede chatmodel",
+ "ask.helper_slow": "søgehjælperen svarede ikke i ti minutter: den er måske optaget af et andet svar; spørg igen senere",
+ "ask.helper_stopped": "søgehjælperen stoppede under svaret: spørg igen, så starter den på ny",
  "ask.poor_cpu": "{model} kører på processoren her: omkring {seconds} s til første ord.",
  "ask.poor_cpu_unknown": "{model} kører på processoren her, langsomt.",
  "ask.poor_none": "En modelserver på et grafikkort svarer langt hurtigere: Sæt op… finder en.",

@@ -360,8 +360,11 @@
  "ask.excerpts": {
   "other": "{n} 段摘录"
  },
+ "ask.helper_none": "内置聊天模型只在搜索辅助程序中运行，而它没有启动：请稍后再问一次",
  "ask.helper_odd_reply": "搜索辅助程序返回了别的内容",
- "ask.helper_stopped": "搜索辅助程序已停止",
+ "ask.helper_outdated": "Coxswain 已更新到 {version}：请重新启动它，才能向内置聊天模型提问",
+ "ask.helper_slow": "搜索辅助程序十分钟没有回应：它可能正忙于另一个回答；请稍后再问",
+ "ask.helper_stopped": "搜索辅助程序在回答途中停止了：再问一次，它会重新启动",
  "ask.poor_cpu": "{model} 在这里的处理器上运行：约 {seconds} 秒出现第一个字。",
  "ask.poor_cpu_unknown": "{model} 在这里的处理器上运行，很慢。",
  "ask.poor_none": "用显卡的模型服务器回答快得多：“设置…”能帮你找到。",
