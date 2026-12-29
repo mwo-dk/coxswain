@@ -27,6 +27,22 @@ pub const ARCHITECTURES: &[&str] = &["qwen3", "qwen2", "llama", "phi3", "gemma3"
 
 /// The file in a model's folder that says what was downloaded.
 pub const RECORD: &str = "coxswain-model.json";
+/// The most a `RECORD` is read to: a larger one is no record of ours.
+const MOST_RECORD: u64 = 1 << 20;
+
+/// The `RECORD` in `dir`, of either kind of download (this module's `Record`, a model of
+/// `hub_models`): read through `fs::read_small_bytes`, at most `MOST_RECORD`.
+pub(crate) fn read_record<T: serde::de::DeserializeOwned>(dir: &Path) -> Option<T> {
+    serde_json::from_slice(&crate::fs::read_small_bytes(&dir.join(RECORD), MOST_RECORD).ok()?).ok()
+}
+
+/// `record` written to `dir`'s `RECORD` last, by a rename: a folder without it is an
+/// unfinished download.
+pub(crate) fn write_record<T: Serialize>(dir: &Path, record: &T) -> io::Result<()> {
+    let part = dir.join(format!("{RECORD}.part"));
+    std::fs::write(&part, serde_json::to_vec_pretty(record).map_err(io::Error::other)?)?;
+    crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, dir.join(RECORD)))
+}
 
 /// The start of every such folder's name.
 pub const FOLDER: &str = "hf--";
@@ -783,7 +799,7 @@ pub fn newest_in(models: &Path, repo: &str, file: &str) -> Option<(PathBuf, Reco
 /// The record of the download in `dir`, when it is whole: its record read, its files there
 /// at their lengths.
 pub fn whole(dir: &Path) -> Option<Record> {
-    let r: Record = serde_json::from_slice(&std::fs::read(dir.join(RECORD)).ok()?).ok()?;
+    let r: Record = read_record(dir)?;
     let there = |f: &Fetched| std::fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.len() == f.len);
     // A tokenizer without a file is the weights file's own (`gguf_tokenizer`).
     (there(&r.gguf) && (r.tokenizer.name.is_empty() || there(&r.tokenizer))).then_some(r)
@@ -1047,10 +1063,7 @@ pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, ne
         facts,
         downloaded: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
     };
-    // Written last, by a rename: a folder without it is an unfinished download.
-    let part = dir.join(format!("{RECORD}.part"));
-    std::fs::write(&part, serde_json::to_vec_pretty(&record).map_err(io::Error::other)?)?;
-    crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, dir.join(RECORD)))?;
+    write_record(&dir, &record)?;
     Ok(dir)
 }
 
@@ -1269,6 +1282,14 @@ pub(crate) mod tests {
         assert_ne!(dir, dir2);
         assert!(whole(&dir).is_some(), "the older version stays");
         assert_eq!(all_in(&models).len(), 2);
+        // A record grown past `MOST_RECORD` (spaces after it) is not read: no download there.
+        let mut grown = std::fs::read(dir.join(RECORD)).unwrap();
+        grown.resize(MOST_RECORD as usize + 1, b' ');
+        std::fs::write(dir.join(RECORD), &grown).unwrap();
+        assert!(whole(&dir).is_none(), "a record larger than MOST_RECORD");
+        grown.truncate(MOST_RECORD as usize);
+        std::fs::write(dir.join(RECORD), &grown).unwrap();
+        assert!(whole(&dir).is_some(), "one of MOST_RECORD bytes is read");
         std::fs::remove_dir_all(&models).unwrap();
     }
 

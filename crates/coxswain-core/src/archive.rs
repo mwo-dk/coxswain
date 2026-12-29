@@ -7431,6 +7431,31 @@ pub(crate) mod tests {
         ALONE.with(std::cell::Cell::get)
     }
 
+    /// How many files named one of `names` there are in this run's folders `subs` of copies of
+    /// archives inside archives (`nested`, `search-nested`), and their bytes. Other tests make
+    /// and remove copies there at the same time, so a test counts only its own archives'
+    /// copies, never the whole folder (#1884): their names must be used by no other test of
+    /// the binary. Earlier runs' folders (one killed may have left copies) are not looked at.
+    pub(crate) fn copies_named(subs: &[&str], names: &[&str]) -> (usize, u64) {
+        fn walk(p: &Path, names: &[&str], found: &mut (usize, u64)) {
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                let Ok(m) = e.metadata() else { continue };
+                if m.is_dir() {
+                    walk(&e.path(), names, found);
+                } else if names.iter().any(|n| e.file_name() == *n) {
+                    *found = (found.0 + 1, found.1 + m.len());
+                }
+            }
+        }
+        let mut found = (0, 0);
+        if let Some(f) = crate::helper::folder() {
+            for sub in subs {
+                walk(&f.join(sub).join(crate::spill::run()), names, &mut found);
+            }
+        }
+        found
+    }
+
     /// FAT keeps a file's time in steps of two seconds, exFAT in steps of 10 ms: an archive
     /// written anew within one step of the old one is still dated after it, so no list of the
     /// archive takes it for unchanged. CI makes such disks on Windows and names them in
@@ -7652,16 +7677,8 @@ pub(crate) mod tests {
         let (stored, packed) = (d.join("dataset.zip"), d.join("packed.zip"));
         zip_of(&stored, zip::CompressionMethod::Stored);
         zip_of(&packed, zip::CompressionMethod::Deflated);
-        // Bytes written to the cache's copies of archives inside archives, all of them.
-        let nested_bytes = || -> u64 {
-            fn walk(p: &Path) -> u64 {
-                std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| {
-                    let m = e.metadata().unwrap();
-                    if m.is_dir() { walk(&e.path()) } else { m.len() }
-                }).sum()
-            }
-            crate::helper::folder().map_or(0, |f| walk(&f.join("nested")) + walk(&f.join("search-nested")))
-        };
+        // Bytes written to the cache's copies of this test's archives inside archives.
+        let nested_bytes = || copies_named(&["nested", "search-nested"], &["ranks.7z", "2d.7z.001", "2d.7z.002"]).1;
         let before = nested_bytes();
         // Browsed, previewed, copied out: from the zip's own bytes.
         let (listed, _) = listing(&stored, "ranks.7z/games").unwrap();
