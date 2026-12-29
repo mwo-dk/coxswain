@@ -261,7 +261,9 @@ needs it, and into this list.
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
   fixed; each source or security review includes this. The *Dependencies* workflow audits every
   Cargo and npm lock file we build from, those of `fuzz/` and `plugins/` too, and runs when one
-  changes. Old code paths, compatibility shims, deprecated APIs and dead options are removed, not carried along.
+  changes. `fresh-build.yml` builds the published crates on Fridays with the newest version of each
+  library, as `cargo install` without `--locked` does (`tools/fresh-build.sh`). Old code paths,
+  compatibility shims, deprecated APIs and dead options are removed, not carried along.
 
 ## Every feature
 
