@@ -5,7 +5,8 @@
 Pictures show on a checkerboard with their camera facts, video and audio get a player, fonts
 show sample text, archives show what is inside as a tree, and a folder shows what it holds. Under many
 files the pane adds a short list of facts: EXIF for photos, tags for music, length, size and
-tracks for videos, the platform a program is built for. With ffmpeg or ImageMagick, installed
+tracks for videos, the platform a program is built for (the terminal app shows them in
+Properties, **Alt+Enter**). With ffmpeg or ImageMagick, installed
 or as a container image, it also shows the videos and sound the player cannot play, HEIC, GIMP
 and RAW photos, and thumbnails of videos.
 
@@ -236,9 +237,9 @@ pictures (the same terminals as [the game pieces](game-pieces.md#pictures-where-
 in half blocks (▀, two pixels a character) everywhere else. A picture larger than 64 MB is made
 by Coxswain no larger than 2,048 pixels a side first, as the desktop app's old pictures are; one
 of more than 64 million pixels says so instead. An AVIF or ICO file shows its name: the terminal
-app does not decode those. **F3** on a font says what it is and its size; the desktop app shows
+app does not decode those. A photo's EXIF facts show above it. **F3** on a font says what it is and its size; the desktop app shows
 its sample. **Esc** closes the view. **F3** on a video or a song shows its facts (length, size,
-tracks, by ffprobe) and ffmpeg's frame of the video or the song's waveform as a picture, made as
+tracks by ffprobe; a song's tags where Coxswain reads them, as in the desktop app) and ffmpeg's frame of the video or the song's waveform as a picture, made as
 in the desktop app; **F3** on a HEIC, GIMP or RAW photo shows ImageMagick's picture, with the
 *Render with* list, **Render**, **Pull its image** and **Try again** as buttons (in
 **Shift+F10** and **F9** too). A second tab, *Bytes*, shows the file in hex as the viewer did.
@@ -246,6 +247,9 @@ in the desktop app; **F3** on a HEIC, GIMP or RAW photo shows ImageMagick's pict
 and *Convert or edit pictures* work there as in the desktop app. Archives work as in the desktop app: **F3** shows the archive's tree full screen
 ([Archives](#archives)), **Enter** goes inside, **F5** copies out, **Ctrl+E** extracts, and the panel's title says
 *[archive]*. See [Archives as folders](../files/archives.md).
+
+**Alt+Enter** (Properties) lists the same facts as the desktop app's preview: a photo's EXIF,
+a song's tags, what a program is built for. A file inside an archive has none there.
 
 ## Questions
 
