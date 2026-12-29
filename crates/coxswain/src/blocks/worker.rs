@@ -224,7 +224,7 @@ impl Worker {
         self.generation = r.generation;
         if let Some(v) = &r.view {
             // What the view no longer shows at its revision is kept no more.
-            self.chunks.retain(|(b, rev, _, _)| v.blocks.iter().any(|p| p.id == *b && p.revision == *rev));
+            self.chunks.retain(|(b, rev, _, _)| v.shown().any(|p| p.id == *b && p.revision == *rev));
         }
         if r.view.is_some() {
             self.fresh = r.view;
@@ -465,29 +465,51 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
     }
 }
 
+/// What a block of a page holds, in bytes.
+fn block(b: &super::B) -> usize {
+    use super::B;
+    let strings = |v: &[String]| size_of_val(v) + v.iter().map(String::len).sum::<usize>();
+    let some = |s: &Option<String>| s.as_ref().map_or(0, String::len);
+    match b {
+        B::Note { lines } => all(lines),
+        B::Fields { pairs } => pairs.iter().map(|p| size_of_val(p) + p.0.len() + p.1.len()).sum(),
+        B::Text { language, header, .. } => language.len() + some(header),
+        B::Table { columns, query, .. } => strings(columns) + some(query),
+        B::Tree { columns, .. } => strings(columns),
+        B::Picture { alt, regions, .. } => alt.len() + regions.iter().map(|r| size_of_val(r) + r.tip.len()).sum::<usize>(),
+        B::Grid { cells, column_labels, row_labels, arrows, .. } => {
+            cells.iter().map(|c| size_of_val(c) + c.0.len()).sum::<usize>() + strings(column_labels) + strings(row_labels) + size_of_val(&arrows[..])
+        }
+        B::Buttons { buttons } => buttons.iter().map(|b| size_of_val(b) + b.id.len() + b.label.len() + b.prompt.len() + b.value.len() + b.tip.len()).sum(),
+        B::Choice { choice, label, options, .. } => choice.len() + label.len() + strings(options),
+        B::Media { mime, alt, .. } => mime.len() + alt.len(),
+        B::Tabs { labels, children, .. } => strings(labels) + size_of_val(&children[..]),
+        B::Split { children, shares, .. } => size_of_val(&children[..]) + shares.len(),
+        B::Web { entry } => entry.len(),
+        B::Bytes { .. } | B::Pager { .. } | B::Timeline { .. } => 0,
+    }
+}
+
+fn line(l: &super::Styled) -> usize {
+    size_of::<super::Styled>() + size_of_val(&l[..]) + l.iter().map(|r| r.text.len() + r.link.as_ref().map_or(0, String::len)).sum::<usize>()
+}
+
+fn all(lines: &[super::Styled]) -> usize {
+    lines.iter().map(line).sum()
+}
+
 /// What a kept chunk holds, in bytes: its texts and the records around them (#1510), not its
 /// tiles alone. A tile is shared, and counted where it is kept.
 fn size(c: &Chunk) -> usize {
     let Chunk { lines, rows, nodes, tile, page, hits, marks, numbers } = c;
-    let line = |l: &super::Styled| size_of::<super::Styled>() + size_of_val(&l[..]) + l.iter().map(|r| r.text.len() + r.link.as_ref().map_or(0, String::len)).sum::<usize>();
-    let all = |ls: &[super::Styled]| ls.iter().map(line).sum::<usize>();
     let strings = |v: &[String]| size_of_val(v) + v.iter().map(String::len).sum::<usize>();
     let page = page.as_ref().map_or(0, |v| {
-        all(&v.lines)
-            + strings(&v.texts)
-            + size_of_val(&v.blocks[..])
-            + v.pairs.iter().map(|(a, b)| 2 * size_of::<String>() + a.len() + b.len()).sum::<usize>()
-            + v.cells.iter().map(|c| size_of_val(c) + c.0.len()).sum::<usize>()
-            + v.regions.iter().map(|r| size_of_val(r) + r.tip.len()).sum::<usize>()
-            + v.buttons.iter().map(|b| size_of_val(b) + b.id.len() + b.label.len() + b.prompt.len() + b.value.len() + b.tip.len()).sum::<usize>()
-            + size_of_val(&v.roles[..])
-            + size_of_val(&v.arrows[..])
-            + size_of_val(&v.children[..])
+        size_of_val(&v.blocks[..])
+            + v.shown().map(|p| block(&p.block)).sum::<usize>()
             + size_of_val(&v.opens[..])
-            + v.shares.len()
             + v.title.len()
             + v.status.len()
-            + v.ask.as_ref().map_or(0, |(q, o)| q.len() + strings(o))
+            + v.ask.as_ref().map_or(0, |a| a.question.len() + strings(&a.options))
     });
     tile.len()
         + all(lines)
@@ -534,7 +556,8 @@ fn texts_kept_for_redraws_never_pass_their_bytes() {
     }
     assert_eq!(chunks.len(), 3, "three of 20 MiB in 64");
     for i in 0..10 {
-        let page = View { pairs: vec![("k".into(), "v".repeat(20 << 20))], ..View::default() };
+        let fields = super::B::Fields { pairs: vec![("k".into(), "v".repeat(20 << 20), Default::default())] };
+        let page = View { blocks: vec![Some(super::Placed { id: 1, revision: 0, block: fields })], ..View::default() };
         push_capped(&mut chunks, (1, 0, Want::Page(i), Chunk { page: Some(page), ..Chunk::default() }));
     }
     assert_eq!(chunks.len(), 3, "a page's fields too");

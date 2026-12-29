@@ -8,7 +8,7 @@
 
 use coxswain_core::config::{Config, Theme};
 use coxswain_core::mosaic::{self, Pieces, Set};
-use coxswain_core::preview::{GridOn, Marks, Tint};
+use coxswain_core::preview::{Marks, Tint};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -71,12 +71,12 @@ impl Boards {
     pub(super) fn draw(&mut self, buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), focused: bool, area: Rect) -> bool {
         let family = g.cells.iter().find_map(|(s, _, _)| s.split_once(':').map(|(f, _)| f).filter(|f| *f != "text"));
         let cursor = focused.then_some(cursor);
-        match (family, g.w, g.h, g.on) {
+        match (family, g.w, g.h, g.points) {
             (Some("chess"), ..) => self.squares_board(buf, pen, g, &mosaic::CHESS, true, cursor, area),
             (Some("draughts"), ..) => self.squares_board(buf, pen, g, &mosaic::DRAUGHTS, false, cursor, area),
-            (Some("xiangqi"), 9, 10, GridOn::Points) => self.xiangqi(buf, pen, g, cursor, area),
-            (Some("shogi"), 9, 9, GridOn::Cells) => self.shogi(buf, pen, g, cursor, area),
-            (Some("go") | None, _, _, GridOn::Points) => self.go(buf, pen, g, cursor, area),
+            (Some("xiangqi"), 9, 10, true) => self.xiangqi(buf, pen, g, cursor, area),
+            (Some("shogi"), 9, 9, false) => self.shogi(buf, pen, g, cursor, area),
+            (Some("go") | None, _, _, true) => self.go(buf, pen, g, cursor, area),
             _ => return false,
         }
         self.drew = true;

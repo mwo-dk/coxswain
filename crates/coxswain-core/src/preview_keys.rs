@@ -5,7 +5,7 @@
 //! button (`docs/plugins/interactive.md`, "The building blocks").
 
 use crate::config::{Key, KeyCode};
-use crate::preview::Block;
+use crate::preview::view::Block;
 use crate::t;
 
 /// The keys every preview in blocks has: as written on the keyboard, and the locale key of what
@@ -113,7 +113,7 @@ pub enum Act {
 
 /// What `key` does in `block`; `None` when the block has no use for it.
 pub fn act(block: &Block, key: &Key) -> Option<Act> {
-    use crate::preview::{GridKeys, Step};
+    use crate::preview::Step;
     use KeyCode::*;
     let letter = match key.code {
         Char(c) if !key.ctrl && !key.alt => Some(c),
@@ -184,7 +184,7 @@ pub fn act(block: &Block, key: &Key) -> Option<Act> {
             _ => None,
         },
         // A board that steps: the arrows walk the game, up and down to another variation.
-        Block::Grid { keys: GridKeys::Step, .. } => match key.code {
+        Block::Grid { steps: true, .. } => match key.code {
             Left => step(Step::By(-1)),
             Right => step(Step::By(1)),
             Up => step(Step::Aside(-1)),
@@ -291,16 +291,16 @@ mod tests {
     /// The keys the two apps had each of their own (#1827): one table now.
     #[test]
     fn keys_follow_the_focused_block() {
-        use crate::preview::{Count, GridKeys, GridOn, PictureSource, Step};
+        use crate::preview::{Count, Step};
         let does = |b: &Block, k: &str| act(b, &k.parse().unwrap());
         let n = Count::Exact(10);
-        let grid = |keys| Block::Grid { on: GridOn::Cells, keys, columns: 8, rows: 8, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 };
-        let (board, game) = (grid(GridKeys::Cursor), grid(GridKeys::Step));
-        let text = Block::Text { lines: n, language: 0, wrap: false, header: None };
-        let bytes = Block::Bytes { file: 0, range: 0..64 };
-        let table = |query| Block::Table { columns: 0..2, rows: n, sorted: None, query };
-        let tree = Block::Tree { columns: 0..0, roots: n, sorted: None };
-        let picture = |regions| Block::Picture { width: 9, height: 9, source: PictureSource::Tiles(None), alt: 0, regions };
+        let grid = |steps| Block::Grid { points: false, steps, columns: 8, rows: 8, cells: vec![], column_labels: vec![], row_labels: vec![], arrows: vec![] };
+        let (board, game) = (grid(false), grid(true));
+        let text = Block::Text { count: n, language: String::new(), wrap: false, header: None };
+        let bytes = Block::Bytes { file: 0, start: 0, end: 64 };
+        let table = |query: Option<&str>| Block::Table { columns: vec!["Name".into(), "Fuel".into()], count: n, sorted: None, query: query.map(Into::into) };
+        let tree = Block::Tree { columns: vec![], count: n, sorted: None };
+        let picture = |parts| Block::Picture { width: 9, height: 9, source: None, alt: String::new(), regions: vec![Default::default(); parts] };
         assert_eq!(does(&board, "Left"), Some(Act::Move(-1, 0)));
         assert_eq!((does(&board, "End"), does(&board, "PageUp")), (Some(Act::Edge(1, 0)), Some(Act::Edge(0, -1))));
         assert_eq!((does(&game, "Left"), does(&game, "Down")), (Some(Act::Step(Step::By(-1))), Some(Act::Step(Step::Aside(1)))));
@@ -308,12 +308,12 @@ mod tests {
         assert_eq!((does(&tree, "Down"), does(&tree, "Right"), does(&tree, "s")), (Some(Act::Move(0, 1)), Some(Act::Open(true)), None));
         assert_eq!((does(&table(None), "Right"), does(&table(None), "s")), (Some(Act::Column(1)), Some(Act::Sort)));
         assert_eq!((does(&table(None), "/"), does(&table(None), "n")), (None, None), "no query, no filter");
-        assert_eq!((does(&table(Some(0)), "/"), does(&table(Some(0)), "Shift+N")), (Some(Act::Filter), Some(Act::Hit(-1))));
+        assert_eq!((does(&table(Some("")), "/"), does(&table(Some("")), "Shift+N")), (Some(Act::Filter), Some(Act::Hit(-1))));
         assert_eq!((does(&text, "Right"), does(&text, "w"), does(&text, "G"), does(&text, "s")), (Some(Act::Side(1)), Some(Act::Wrap), Some(Act::Goto), None));
         assert_eq!((does(&bytes, "Left"), does(&bytes, "w"), does(&bytes, "Enter")), (Some(Act::Side(-1)), None, None));
-        assert_eq!(does(&Block::Pager { pages: n, current: 0 }, "Down"), Some(Act::Step(Step::By(1))));
-        assert_eq!(does(&Block::Timeline { steps: n, current: 0 }, "PageDown"), Some(Act::Steps(1)));
-        assert_eq!((does(&picture(0..2), "Up"), does(&picture(0..0), "Up")), (Some(Act::Move(-1, 0)), None));
+        assert_eq!(does(&Block::Pager { count: n, current: 0 }, "Down"), Some(Act::Step(Step::By(1))));
+        assert_eq!(does(&Block::Timeline { count: n, current: 0 }, "PageDown"), Some(Act::Steps(1)));
+        assert_eq!((does(&picture(2), "Up"), does(&picture(0), "Up")), (Some(Act::Move(-1, 0)), None));
         assert_eq!((does(&text, "ctrl+g"), does(&text, "alt+n")), (None, None));
         // As the page reads them.
         assert_eq!(serde_json::json!(acts(&table(None))), serde_json::json!([["s", "sort"], ["PageUp", {"screen": -1}], ["PageDown", {"screen": 1}], ["Shift+S", "sort"], ["Up", {"move": [0, -1]}], ["Down", {"move": [0, 1]}], ["Left", {"column": -1}], ["Right", {"column": 1}], ["Home", {"ends": false}], ["End", {"ends": true}], ["Enter", "pick"]]));
@@ -322,18 +322,18 @@ mod tests {
 
     #[test]
     fn a_block_takes_its_keys_only_where_it_uses_them() {
-        use crate::preview::{Count, GridKeys, GridOn};
+        use crate::preview::Count;
         let k = |s: &str| s.parse::<Key>().unwrap();
-        let text = Block::Text { lines: Count::Exact(10), language: 0, wrap: false, header: None };
-        let table = |query| Block::Table { columns: 0..2, rows: Count::Exact(3), sorted: None, query };
-        let grid = Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 8, rows: 8, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 };
-        let buttons = Block::Buttons { buttons: 0..0 };
+        let text = Block::Text { count: Count::Exact(10), language: String::new(), wrap: false, header: None };
+        let table = |query: Option<&str>| Block::Table { columns: vec!["Name".into()], count: Count::Exact(3), sorted: None, query: query.map(Into::into) };
+        let grid = Block::Grid { points: false, steps: false, columns: 8, rows: 8, cells: vec![], column_labels: vec![], row_labels: vec![], arrows: vec![] };
+        let buttons = Block::Buttons { buttons: vec![] };
         for key in ["g", "l", "w", "p", "/", "n", "N", "pgup", "pgdn"] {
             assert!(taken_by(&text, &k(key)), "{key}");
         }
         assert!(!taken_by(&text, &k("s")) && !taken_by(&text, &k("ctrl+g")));
         assert!(taken_by(&table(None), &k("s")) && !taken_by(&table(None), &k("/")) && !taken_by(&table(None), &k("n")));
-        assert!(taken_by(&table(Some(0)), &k("/")) && taken_by(&table(Some(0)), &k("N")) && !taken_by(&table(Some(0)), &k("g")));
+        assert!(taken_by(&table(Some("")), &k("/")) && taken_by(&table(Some("")), &k("N")) && !taken_by(&table(Some("")), &k("g")));
         for b in [&grid, &buttons] {
             for key in SCOPED {
                 assert!(!taken_by(b, &k(key)), "{key}");

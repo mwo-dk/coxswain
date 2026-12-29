@@ -1,0 +1,530 @@
+//! A view or a chunk copied out of the arena (#1827), so it outlives the call that wrote it:
+//! what the terminal app draws, and as JSON what the desktop app's page gets. Every text is cut,
+//! counted against one [`Budget`] and cleaned here, once for both apps.
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use serde::{Serialize, Serializer};
+
+use super::{Arena, Arrow, Budget, Count, Got, GridKeys, GridOn, LONGEST, LONGEST_LINK, MAX_HITS, MAX_LINES, MAX_NODES, MAX_ROWS, Marks, Open, PictureSource, Role, Target, Text, Tint};
+use crate::config::Key;
+use crate::preview_keys::{self, Act};
+
+/// How deep containers may nest.
+const DEEPEST: usize = 16;
+/// The most bytes of a tile.
+const TILE: usize = 32 << 20;
+/// The most marks of a chunk.
+const MOST_MARKS: usize = 100_000;
+/// The most columns and rows of a grid.
+const GRID: u32 = 64;
+
+/// A run of text in one role.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Run {
+    #[serde(rename = "t")]
+    pub text: String,
+    #[serde(rename = "r")]
+    pub role: Role,
+    #[serde(rename = "l", skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+}
+
+/// A line of runs.
+pub type Styled = Vec<Run>;
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Button {
+    /// The session's own, as it gave it.
+    pub id: String,
+    pub label: String,
+    /// Its key, when it may have it (`preview_keys::usable`).
+    #[serde(serialize_with = "written")]
+    pub key: Option<Key>,
+    pub enabled: bool,
+    pub prompt: String,
+    /// The line its prompt starts with: the value now.
+    pub value: String,
+    /// What it does: a tooltip, the status line, F1's list (#1358).
+    pub tip: String,
+}
+
+/// A part of a picture to point at or pick.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Region {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub tip: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Node {
+    #[serde(serialize_with = "as_text")]
+    pub id: u64,
+    pub label: Styled,
+    pub cells: Vec<String>,
+    pub count: Count,
+}
+
+/// Where a picture's pixels come from.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Pixels {
+    Tiles {
+        tiles: Option<u32>,
+    },
+    File {
+        #[serde(skip)]
+        file: u32,
+        /// Start and end in it.
+        #[serde(rename = "file")]
+        range: (u64, u64),
+        mime: String,
+        /// The whole file, on disk, for an app that shows it by its path.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        /// A picture a program drew (a diagram, a map), not the user's file.
+        made: bool,
+    },
+}
+
+/// A block with what it holds ([`super::Block`] says what each is).
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Block {
+    Note {
+        lines: Vec<Styled>,
+    },
+    /// Name, value and the value's role.
+    Fields {
+        pairs: Vec<(String, String, Role)>,
+    },
+    Text {
+        count: Count,
+        language: String,
+        wrap: bool,
+        header: Option<String>,
+    },
+    Bytes {
+        #[serde(skip)]
+        file: u32,
+        start: u64,
+        end: u64,
+    },
+    Table {
+        columns: Vec<String>,
+        count: Count,
+        sorted: Option<(u32, bool)>,
+        query: Option<String>,
+    },
+    Tree {
+        columns: Vec<String>,
+        count: Count,
+        sorted: Option<(u32, bool)>,
+    },
+    Picture {
+        width: u32,
+        height: u32,
+        /// None: the app cannot show it, its `alt` is.
+        source: Option<Pixels>,
+        alt: String,
+        regions: Vec<Region>,
+    },
+    Pager {
+        count: Count,
+        current: u64,
+    },
+    Timeline {
+        count: Count,
+        current: u64,
+    },
+    Grid {
+        points: bool,
+        /// The arrows walk the session's line ([`GridKeys::Step`]).
+        steps: bool,
+        columns: u32,
+        rows: u32,
+        cells: Vec<(String, Marks, Tint)>,
+        /// Empty, or one per column (row).
+        column_labels: Vec<String>,
+        row_labels: Vec<String>,
+        arrows: Vec<Arrow>,
+    },
+    Buttons {
+        buttons: Vec<Button>,
+    },
+    Choice {
+        /// The session's own id.
+        choice: String,
+        label: String,
+        options: Vec<String>,
+        chosen: u32,
+    },
+    Media {
+        #[serde(skip)]
+        file: u32,
+        start: u64,
+        end: u64,
+        mime: String,
+        alt: String,
+        /// The whole file, and its poster, on disk, for an app that shows them by their paths.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        poster: Option<String>,
+        #[serde(skip)]
+        poster_file: Option<u32>,
+    },
+    Tabs {
+        labels: Vec<String>,
+        /// Indexes of [`View::blocks`], each later than this block's own and named once.
+        children: Vec<u32>,
+        shown: u32,
+    },
+    Split {
+        across: bool,
+        children: Vec<u32>,
+        shares: Vec<u8>,
+    },
+    Web {
+        entry: String,
+    },
+}
+
+/// A block in a view, with the id fetches and events name it by and its revision. As JSON it
+/// brings what each key does in it (`keys`) and which of them it leaves to a button (`free`).
+#[derive(Clone, Debug)]
+pub struct Placed {
+    pub id: u32,
+    pub revision: u32,
+    pub block: Block,
+}
+
+impl Serialize for Placed {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Page<'a> {
+            id: u32,
+            revision: u32,
+            #[serde(flatten)]
+            block: &'a Block,
+            keys: std::collections::BTreeMap<&'static str, Act>,
+            free: Vec<&'static str>,
+        }
+        // Buttons and a choice are the page's own controls, with keys of their own.
+        let own = matches!(self.block, Block::Buttons { .. } | Block::Choice { .. });
+        let acts = if own { vec![] } else { preview_keys::acts(&self.block) };
+        let free = acts.iter().map(|a| a.0).filter(|k| k.parse().is_ok_and(|k| !preview_keys::taken_by(&self.block, &k))).collect();
+        Page { id: self.id, revision: self.revision, block: &self.block, keys: acts.into_iter().collect(), free }.serialize(to)
+    }
+}
+
+/// The thing focused when the view opens: its block's index in [`View::blocks`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Focus {
+    pub block: u32,
+    pub target: Target,
+}
+
+/// Where a tree's cursor goes: the tree's block id, the node's parent and its index there.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct Cursor {
+    pub block: u32,
+    #[serde(serialize_with = "maybe_text")]
+    pub parent: Option<u64>,
+    pub index: u64,
+}
+
+/// A question the view asks before anything else.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Ask {
+    pub question: String,
+    pub options: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct View {
+    pub title: String,
+    pub status: String,
+    pub busy: bool,
+    pub focus: Option<Focus>,
+    pub ask: Option<Ask>,
+    /// None: a block no other one shows.
+    pub blocks: Vec<Option<Placed>>,
+    /// Tree nodes to open and a tree's cursor, applied when `reveal` changes (#1358).
+    pub reveal: u32,
+    pub opens: Vec<Open>,
+    pub cursor: Option<Cursor>,
+    /// The session wants `Event::Point` when a tree's, table's or text's cursor moves.
+    pub follow: bool,
+}
+
+/// What a fetch brought: the one of these it asked for, and marks.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Chunk {
+    pub lines: Vec<Styled>,
+    /// The lines' own numbers (from 1), one per line; empty: numbered by row.
+    pub numbers: Vec<u64>,
+    pub rows: Vec<Vec<Styled>>,
+    pub nodes: Vec<Node>,
+    /// Shared: the terminal app keeps a picture's tiles for the draws that ask again.
+    #[serde(serialize_with = "base64")]
+    pub tile: Arc<[u8]>,
+    pub page: Option<View>,
+    pub hits: Vec<u64>,
+    pub marks: Vec<(Target, Marks)>,
+}
+
+impl View {
+    /// The view in `a`. `built_in`: Coxswain's own preview; a plugin's buttons get neither Esc
+    /// nor the ids that ask the app to act (`AppAction`). `most`: the items of one list the app
+    /// takes at once.
+    pub fn of(a: &Arena<'_>, built_in: bool, most: usize) -> View {
+        Copy { a, built_in, most, page: false, budget: Budget::new() }.view()
+    }
+
+    /// The block at `index`, when it is shown.
+    pub fn block(&self, index: usize) -> Option<&Placed> {
+        self.blocks.get(index)?.as_ref()
+    }
+
+    /// Every block shown.
+    pub fn shown(&self) -> impl Iterator<Item = &Placed> + Clone {
+        self.blocks.iter().flatten()
+    }
+
+    pub fn buttons(&self) -> impl Iterator<Item = &Button> {
+        self.shown().flat_map(|p| match &p.block {
+            Block::Buttons { buttons } => buttons.as_slice(),
+            _ => &[],
+        })
+    }
+}
+
+impl Chunk {
+    /// The chunk in `a`, as [`View::of`].
+    pub fn of(a: &Arena<'_>, built_in: bool, most: usize) -> Chunk {
+        let c = Copy { a, built_in, most, page: true, budget: Budget::new() };
+        let mut chunk = Chunk { marks: a.marks.iter().take(MOST_MARKS).copied().collect(), ..Chunk::default() };
+        match a.got {
+            Got::None => {}
+            Got::Lines => {
+                chunk.lines = a.lines.iter().take(MAX_LINES as usize).map(|l| c.spans(l)).collect();
+                if a.numbers.len() == a.lines.len() {
+                    chunk.numbers = a.numbers.iter().take(chunk.lines.len()).copied().collect();
+                }
+            }
+            Got::Rows => chunk.rows = a.rows.iter().take(MAX_ROWS as usize).map(|r| c.lines(r)).collect(),
+            Got::Nodes => chunk.nodes = a.nodes.iter().take(MAX_NODES as usize).map(|n| Node { id: n.id, label: c.spans(&n.label), cells: c.texts(&n.cells), count: n.children }).collect(),
+            Got::Tile(picture) if picture.len() <= TILE => chunk.tile = picture.into(),
+            Got::Tile(_) => {}
+            Got::Page => chunk.page = Some(c.view()),
+            Got::Hits => chunk.hits = a.hits.iter().take(MAX_HITS as usize).copied().collect(),
+        }
+        chunk
+    }
+}
+
+/// `v[r]`, or nothing when the range is not in `v`.
+fn part<'v, T>(v: &'v [T], r: &Range<u32>) -> &'v [T] {
+    v.get(r.start as usize..r.end as usize).unwrap_or(&[])
+}
+
+/// A text as both apps show it: control characters (but tab) and direction marks replaced, so
+/// a plugin or a file cannot make one text read as another.
+pub fn clean(s: &str) -> String {
+    let bad = |c: char| c != '\t' && c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}');
+    if s.contains(bad) { s.replace(bad, "\u{FFFD}") } else { s.into() }
+}
+
+struct Copy<'a, 'b> {
+    a: &'a Arena<'b>,
+    built_in: bool,
+    most: usize,
+    /// A pager's page: a pager inside it is dropped, so pages never nest.
+    page: bool,
+    budget: Budget,
+}
+
+impl Copy<'_, '_> {
+    /// A text as the session wrote it (an id, a link, a line to edit), cut to `most` bytes.
+    fn raw<'t>(&'t self, t: &'t Text<'_>, most: usize) -> &'t str {
+        // A range out of `made` is a wrong view, drawn empty.
+        let s = match t {
+            Text::Borrowed(s) => s,
+            Text::Made(r) => self.a.made.get(r.start as usize..r.end as usize).unwrap_or_default(),
+        };
+        self.budget.text(s, most)
+    }
+    fn text(&self, t: &Text<'_>) -> String {
+        clean(self.raw(t, LONGEST))
+    }
+    fn named(&self, i: u32) -> String {
+        self.a.texts.get(i as usize).map(|t| self.text(t)).unwrap_or_default()
+    }
+    fn named_raw(&self, i: u32) -> String {
+        self.a.texts.get(i as usize).map(|t| self.raw(t, LONGEST).to_string()).unwrap_or_default()
+    }
+    fn texts(&self, r: &Range<u32>) -> Vec<String> {
+        part(&self.a.texts, r).iter().take(self.most).take_while(|_| self.budget.take(1)).map(|t| self.text(t)).collect()
+    }
+    fn spans(&self, r: &Range<u32>) -> Styled {
+        part(&self.a.spans, r)
+            .iter()
+            .take(self.most)
+            .take_while(|_| self.budget.take(size_of::<Run>()))
+            .map(|s| Run {
+                text: self.text(&s.text),
+                role: s.role,
+                // A link longer than a link may be is left out: cut, it goes elsewhere.
+                link: s.link.as_ref().map(|l| self.raw(l, LONGEST_LINK + 1).to_string()).filter(|l| !l.is_empty() && l.len() <= LONGEST_LINK),
+            })
+            .collect()
+    }
+    fn lines(&self, r: &Range<u32>) -> Vec<Styled> {
+        part(&self.a.lines, r).iter().take(self.most).map(|l| self.spans(l)).collect()
+    }
+
+    /// Head and blocks. Only blocks reached from block 0 through children at later indexes are
+    /// kept, each once: no cycle can be drawn.
+    fn view(&self) -> View {
+        let (a, h) = (self.a, &self.a.head);
+        let n = a.blocks.len();
+        let mut depth: Vec<Option<usize>> = vec![None; n];
+        if n > 0 {
+            depth[0] = Some(0);
+        }
+        let mut blocks = Vec::with_capacity(n);
+        for (i, p) in a.blocks.iter().enumerate() {
+            let Some(d) = depth[i] else {
+                blocks.push(None);
+                continue;
+            };
+            let mut kids = vec![];
+            if let super::Block::Tabs { children, .. } | super::Block::Split { children, .. } = &p.block
+                && d < DEEPEST
+            {
+                for &c in part(&a.children, children).iter().take(self.most) {
+                    if c as usize > i && depth.get(c as usize) == Some(&None) {
+                        depth[c as usize] = Some(d + 1);
+                        kids.push(c);
+                    }
+                }
+            }
+            blocks.push(self.block(&p.block, kids).map(|block| Placed { id: p.id, revision: p.revision, block }));
+        }
+        View {
+            title: self.text(&h.title),
+            status: self.text(&h.status),
+            busy: h.busy,
+            // One not drawn is no focus.
+            focus: h.focus.filter(|&(b, _)| blocks.get(b as usize).is_some_and(Option::is_some)).map(|(block, target)| Focus { block, target }),
+            ask: h.ask.as_ref().map(|q| Ask { question: self.text(&q.question), options: self.texts(&q.options) }),
+            blocks,
+            reveal: h.reveal,
+            opens: a.opens.iter().take(self.most).copied().collect(),
+            cursor: h.cursor.map(|(block, parent, index)| Cursor { block, parent, index }),
+            follow: h.follow,
+        }
+    }
+
+    fn block(&self, b: &super::Block, children: Vec<u32>) -> Option<Block> {
+        use super::Block as B;
+        let a = self.a;
+        Some(match b {
+            B::Note { lines } => Block::Note { lines: self.lines(lines) },
+            B::Fields { pairs, roles } => {
+                let roles = part(&a.roles, roles);
+                Block::Fields { pairs: part(&a.pairs, pairs).iter().take(self.most).enumerate().map(|(i, (k, v))| (self.text(k), self.text(v), roles.get(i).copied().unwrap_or_default())).collect() }
+            }
+            B::Text { lines, language, wrap, header } => Block::Text { count: *lines, language: self.named(*language), wrap: *wrap, header: header.map(|h| self.named(h)) },
+            B::Bytes { file, range } => Block::Bytes { file: *file, start: range.start, end: range.end },
+            B::Table { columns, rows, sorted, query } => Block::Table { columns: self.texts(columns), count: *rows, sorted: *sorted, query: query.map(|q| self.named_raw(q)) },
+            B::Tree { columns, roots, sorted } => Block::Tree { columns: self.texts(columns), count: *roots, sorted: *sorted },
+            B::Picture { width, height, source, alt, regions } => Block::Picture {
+                width: *width,
+                height: *height,
+                source: Some(match source {
+                    PictureSource::Tiles(n) => Pixels::Tiles { tiles: *n },
+                    PictureSource::File { file, range, mime } => Pixels::File { file: *file, range: (range.start, range.end), mime: self.named(*mime), path: None, made: *file > 0 },
+                }),
+                alt: self.named(*alt),
+                regions: part(&a.regions, regions).iter().take(self.most).map(|r| Region { x: r.x, y: r.y, width: r.width, height: r.height, tip: self.text(&r.tip) }).collect(),
+            },
+            B::Pager { .. } if self.page => return None,
+            B::Pager { pages, current } => Block::Pager { count: *pages, current: *current },
+            B::Timeline { steps, current } => Block::Timeline { count: *steps, current: *current },
+            B::Grid { on, keys, columns, rows, cells, column_labels, row_labels, arrows } => {
+                let (columns, rows) = (*columns.min(&GRID), *rows.min(&GRID));
+                let labels = |r: &Range<u32>, n: u32| if r.len() == n as usize { self.texts(r) } else { vec![] };
+                Block::Grid {
+                    points: *on == GridOn::Points,
+                    steps: *keys == GridKeys::Step,
+                    columns,
+                    rows,
+                    cells: part(&a.cells, cells).iter().take((columns * rows) as usize).map(|c| (self.text(&c.symbol), c.marks, c.tint)).collect(),
+                    column_labels: labels(column_labels, columns),
+                    row_labels: labels(row_labels, rows),
+                    arrows: part(&a.arrows, arrows).iter().take(self.most).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).copied().collect(),
+                }
+            }
+            B::Buttons { buttons } => Block::Buttons {
+                buttons: part(&a.buttons, buttons)
+                    .iter()
+                    .take(self.most)
+                    .map(|b| Button {
+                        id: self.raw(&b.id, LONGEST).into(),
+                        label: self.text(&b.label),
+                        key: self.raw(&b.key, LONGEST).parse().ok().filter(|k| preview_keys::usable(k, self.built_in)),
+                        enabled: b.enabled,
+                        prompt: self.text(&b.prompt),
+                        value: self.raw(&b.value, LONGEST).into(),
+                        tip: self.text(&b.tip),
+                    })
+                    // Only Coxswain's own previews ask the app to act (`AppAction`).
+                    .filter(|b| self.built_in || !b.id.starts_with("app:"))
+                    .collect(),
+            },
+            B::Choice { id, label, options, chosen } => Block::Choice { choice: self.named_raw(*id), label: self.named(*label), options: self.texts(options), chosen: *chosen },
+            B::Media { file, range, mime, alt, poster } => {
+                Block::Media { file: *file, start: range.start, end: range.end, mime: self.named(*mime), alt: self.named(*alt), path: None, poster: None, poster_file: *poster }
+            }
+            B::Tabs { labels, shown, .. } => Block::Tabs { labels: self.texts(labels), children, shown: *shown },
+            B::Split { across, shares, .. } => Block::Split { across: *across, children, shares: part(&a.shares, shares).iter().take(self.most).copied().collect() },
+            B::Web { entry, .. } => Block::Web { entry: self.named(*entry) },
+        })
+    }
+}
+
+/// A node's id as text: a page's numbers are floats, which cannot hold every one.
+pub(super) fn as_text<S: Serializer>(id: &u64, to: S) -> Result<S::Ok, S::Error> {
+    to.collect_str(id)
+}
+
+pub(super) fn maybe_text<S: Serializer>(id: &Option<u64>, to: S) -> Result<S::Ok, S::Error> {
+    match id {
+        Some(id) => to.collect_str(id),
+        None => to.serialize_none(),
+    }
+}
+
+fn base64<S: Serializer>(b: &Arc<[u8]>, to: S) -> Result<S::Ok, S::Error> {
+    to.serialize_str(&as_base64(b))
+}
+
+/// Bytes as the page takes them.
+pub fn as_base64(b: &[u8]) -> String {
+    use ::base64::Engine;
+    ::base64::engine::general_purpose::STANDARD.encode(b)
+}
+
+/// A key as the apps write it.
+fn written<S: Serializer>(key: &Option<Key>, to: S) -> Result<S::Ok, S::Error> {
+    match key {
+        Some(k) => to.collect_str(k),
+        None => to.serialize_none(),
+    }
+}

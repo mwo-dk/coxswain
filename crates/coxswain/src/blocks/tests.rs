@@ -5,7 +5,7 @@
 #![allow(clippy::reversed_empty_ranges)]
 
 use super::*;
-use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridKeys, GridOn, Head, Kind, Arrow, Tint, Next, Node as PN, Offer, Preview, Region as PR, Role, Span, Want};
+use coxswain_core::preview::{Arena, Ask, Block as B, Button as PB, Cell, Count, Error, Event, Files, GridKeys, Got, GridOn, Head, Kind, Arrow, Tint, Next, Node as PN, Offer, PictureSource, Preview, Region as PR, Role, Span, Want};
 use std::cell::RefCell;
 
 thread_local! {
@@ -846,7 +846,7 @@ fn a_split_of_many_children_draws_no_more_than_fit_and_tab_does_not_stick() {
 #[test]
 fn a_view_of_aliased_ranges_is_copied_out_within_its_budget() {
     let v = viewer("alias", Files::default());
-    let bytes: usize = v.view.lines.iter().flatten().map(|r| r.text.len() + std::mem::size_of::<Run>()).sum();
+    let bytes: usize = v.view.shown().filter_map(|p| if let pv::view::Block::Note { lines } = &p.block { Some(lines) } else { None }).flatten().flatten().map(|r| r.text.len() + std::mem::size_of::<Run>()).sum();
     assert!(bytes <= pv::BUDGET, "{bytes}");
 }
 
@@ -958,10 +958,10 @@ fn text_has_the_viewers_keys_go_to_line_numbers_wrap_pager_and_edit() {
 /// A grid drawn by the games' art alone into a terminal of `w` × `h`, with `pieces`: the
 /// screen's text and its buffer.
 #[cfg(feature = "games")]
-fn board(cells: &[(String, Marks, Tint)], (cols, rows): (u32, u32), on: GridOn, labels: (&[&str], &[&str]), arrows: &[Arrow], pieces: coxswain_core::mosaic::Pieces, (w, h): (u16, u16)) -> (String, Buffer) {
+fn board(cells: &[(String, Marks, Tint)], (cols, rows): (u32, u32), points: bool, labels: (&[&str], &[&str]), arrows: &[Arrow], pieces: coxswain_core::mosaic::Pieces, (w, h): (u16, u16)) -> (String, Buffer) {
     let mut b = boards::Boards::of(["#f0d9b5".into(), "#b58863".into()], pieces, None);
     let (columns, ranks): (Vec<String>, Vec<String>) = (labels.0.iter().map(|s| s.to_string()).collect(), labels.1.iter().map(|s| s.to_string()).collect());
-    let g = GridView { on, w: cols, h: rows, cells, columns: &columns, rows: &ranks, arrows };
+    let g = GridView { points, w: cols, h: rows, cells, columns: &columns, rows: &ranks, arrows };
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
     term.draw(|f| {
         let area = f.area();
@@ -1014,7 +1014,7 @@ fn a_chess_grid_is_drawn_as_the_games_view_drew_its_board() {
     cells[36].1 = Marks::LAST;
     cells[56].2 = Tint::Red;
     let arrows = [Arrow { from: (3, 6), to: (3, 4), tint: Tint::Green }];
-    let (s, b) = board(&cells, (8, 8), GridOn::Cells, (&FILES, &RANKS), &arrows, Pieces::Figurines, (40, 12));
+    let (s, b) = board(&cells, (8, 8), false, (&FILES, &RANKS), &arrows, Pieces::Figurines, (40, 12));
     assert!(s.contains("♛") && s.contains("♚") && s.contains("♟"), "{s}");
     assert!(s.starts_with("8 ") && s.contains("1 "), "ranks beside: {s}");
     assert!(s.contains(" a  b  c "), "files below, one a square: {s}");
@@ -1028,7 +1028,7 @@ fn a_chess_grid_is_drawn_as_the_games_view_drew_its_board() {
     assert_eq!(find(&b, "♟").bg, mix(Color::Rgb(0xf6, 0xe0, 0x5a), light));
     assert!(b.content.iter().any(|c| c.bg == mix(Color::Rgb(220, 30, 30), Color::Rgb(0xb5, 0x88, 0x63))), "a1 red: {s}");
     // With room, drawn pieces on the board's own colours, and no figurine.
-    let (s, b) = board(&cells, (8, 8), GridOn::Cells, (&FILES, &RANKS), &arrows, Pieces::Mosaic(Glyphs::Halves), (120, 50));
+    let (s, b) = board(&cells, (8, 8), false, (&FILES, &RANKS), &arrows, Pieces::Mosaic(Glyphs::Halves), (120, 50));
     assert!(!s.contains("♚") && s.contains("▀"), "{s}");
     assert!(b.content.iter().any(|c| c.bg == Color::Rgb(0xf0, 0xd9, 0xb5)), "{s}");
 }
@@ -1040,7 +1040,7 @@ fn a_xiangqi_grid_has_its_river_palaces_and_characters() {
     let files = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
     let ranks = ["9", "8", "7", "6", "5", "4", "3", "2", "1", "0"];
     let cells = cells_with(90, &[(4, "xiangqi:bK"), (85, "xiangqi:rK"), (19, "xiangqi:bC")]);
-    let (s, b) = board(&cells, (9, 10), GridOn::Points, (&files, &ranks), &[], Pieces::Figurines, (30, 16));
+    let (s, b) = board(&cells, (9, 10), true, (&files, &ranks), &[], Pieces::Figurines, (30, 16));
     assert!(s.contains("將") && s.contains("帥") && s.contains("砲"), "{s}");
     assert!(s.contains("楚 河  漢 界"), "the river: {s}");
     assert!(s.contains("╳") && s.contains("┌─┬"), "palaces and lines: {s}");
@@ -1048,7 +1048,7 @@ fn a_xiangqi_grid_has_its_river_palaces_and_characters() {
     assert_eq!(find(&b, "帥").fg, Color::Rgb(200, 20, 30));
     assert_eq!(find(&b, "將").fg, Color::Rgb(0, 0, 0));
     // With room, discs with the characters on them, the river the gap in the lines.
-    let (s, _) = board(&cells, (9, 10), GridOn::Points, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Halves), (120, 60));
+    let (s, _) = board(&cells, (9, 10), true, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Halves), (120, 60));
     assert!(s.contains("帥") && s.contains("╳") && !s.contains("楚"), "{s}");
 }
 
@@ -1059,15 +1059,15 @@ fn a_shogi_grid_shows_kanji_gotes_marked_v_and_tiles_with_room() {
     let files = ["9", "8", "7", "6", "5", "4", "3", "2", "1"];
     let ranks = ["一", "二", "三", "四", "五", "六", "七", "八", "九"];
     let cells = cells_with(81, &[(4, "shogi:k"), (76, "shogi:K"), (10, "shogi:+r")]);
-    let (s, b) = board(&cells, (9, 9), GridOn::Cells, (&files, &ranks), &[], Pieces::Figurines, (40, 12));
+    let (s, b) = board(&cells, (9, 9), false, (&files, &ranks), &[], Pieces::Figurines, (40, 12));
     assert!(s.contains(" ９ ８") && s.contains(" 一"), "files above, ranks beside: {s}");
     assert!(s.contains("v王") && s.contains(" 玉") && s.contains("v龍") && s.contains(" ・"), "{s}");
     assert_eq!(find(&b, "v").fg, Color::Rgb(160, 20, 30));
     // Flipped, Sente's pieces are the ones at the top.
     let flipped: Vec<&str> = files.iter().rev().copied().collect();
-    let (s, _) = board(&cells, (9, 9), GridOn::Cells, (&flipped, &ranks), &[], Pieces::Figurines, (40, 12));
+    let (s, _) = board(&cells, (9, 9), false, (&flipped, &ranks), &[], Pieces::Figurines, (40, 12));
     assert!(s.contains("v玉") && s.contains(" 王"), "{s}");
-    let (s, _) = board(&cells, (9, 9), GridOn::Cells, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Halves), (120, 60));
+    let (s, _) = board(&cells, (9, 9), false, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Halves), (120, 60));
     assert!(s.contains("王") && !s.contains("・") && !s.contains("v王"), "tiles: {s}");
 }
 
@@ -1081,7 +1081,7 @@ fn a_go_grid_is_drawn_as_the_go_view_drew_its_board() {
     let mut cells = cells_with(81, &[(40, "go:b"), (22, "go:w"), (20, "go:+"), (24, "text:B"), (60, "go:+")]);
     cells[22].1 = Marks::LAST;
     cells[24].2 = Tint::Red;
-    let (s, b) = board(&cells, (9, 9), GridOn::Points, (&files, &ranks), &[], Pieces::Figurines, (40, 14));
+    let (s, b) = board(&cells, (9, 9), true, (&files, &ranks), &[], Pieces::Figurines, (40, 14));
     assert!(s.contains("A B C D E F G H J"), "the columns: {s}");
     assert!(s.contains("  9 ┌─┬") && s.contains("┘  1"), "rows at both sides, the corners: {s}");
     assert!(s.contains("╋") && s.contains("●") && s.contains("◉") && s.contains('B'), "{s}");
@@ -1089,10 +1089,10 @@ fn a_go_grid_is_drawn_as_the_go_view_drew_its_board() {
     assert_eq!(find(&b, "●").fg, Color::Rgb(0, 0, 0));
     assert!(b.content.iter().any(|c| c.symbol() == "B" && c.fg == Color::Rgb(180, 0, 0)), "the letter in red: {s}");
     // An empty board on points, with no stone yet, is a Go board too.
-    let (s, _) = board(&cells_with(25, &[]), (5, 5), GridOn::Points, (&files[..5], &ranks[4..]), &[], Pieces::Figurines, (30, 9));
+    let (s, _) = board(&cells_with(25, &[]), (5, 5), true, (&files[..5], &ranks[4..]), &[], Pieces::Figurines, (30, 9));
     assert!(s.contains("┌─┬") && s.contains("┼"), "{s}");
     // With room: discs of block characters on the lines, the last with a red dot.
-    let (s, b) = board(&cells, (9, 9), GridOn::Points, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Sextants), (160, 40));
+    let (s, b) = board(&cells, (9, 9), true, (&files, &ranks), &[], Pieces::Mosaic(Glyphs::Sextants), (160, 40));
     assert!(s.contains("╋") && s.contains("─┼─") && s.chars().any(|c| ('\u{1FB00}'..='\u{1FB3B}').contains(&c)), "{s}");
     assert_eq!(find(&b, "●").fg, Color::Rgb(200, 30, 30));
 }
@@ -1100,7 +1100,7 @@ fn a_go_grid_is_drawn_as_the_go_view_drew_its_board() {
 #[test]
 fn text_cells_are_as_wide_as_they_need_and_hearts_are_red() {
     let cells = vec![("text:♠AKQ ♥T98 ♦765 ♣432".to_string(), Marks::NONE, Tint::None), ("1NT".to_string(), Marks::NONE, Tint::None)];
-    let g = GridView { on: GridOn::Cells, w: 2, h: 1, cells: &cells, columns: &[], rows: &[], arrows: &[] };
+    let g = GridView { points: false, w: 2, h: 1, cells: &cells, columns: &[], rows: &[], arrows: &[] };
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 4)).unwrap();
     term.draw(|f| {
         let area = f.area();
@@ -1343,10 +1343,11 @@ fn a_slow_session_never_holds_the_keys() {
     // Keys are answered meanwhile, and a tick does not queue behind the call.
     v.key(key(KeyCode::Tab), None);
     assert_eq!(v.focus, Some(102));
-    assert!(v.view.cells.iter().all(|c| !c.1.contains(Marks::SELECTED)));
+    let cells = |v: &Viewer| v.view.shown().find_map(|p| if let pv::view::Block::Grid { cells, .. } = &p.block { Some(cells.clone()) } else { None }).unwrap();
+    assert!(cells(&v).iter().all(|c| !c.1.contains(Marks::SELECTED)));
     go.send(()).unwrap();
     settle(&mut v);
-    assert!(v.view.cells[0].1.contains(Marks::SELECTED), "the answer came in: the new view");
+    assert!(cells(&v)[0].1.contains(Marks::SELECTED), "the answer came in: the new view");
     let s = screen(&mut v, 100, 30);
     assert!(!s.contains("Working on"), "{s}");
 }
@@ -1838,7 +1839,7 @@ fn a_games_line_and_its_review_are_saved_as_new_files() {
     let mut host: Host<Session> = Host::open(Files::path(&p), kind, Offer::terminal("en-GB", 120, 40), Instant::now()).unwrap();
     // A file of one game opens on its board once it is read.
     let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
-    while host.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, B::Grid { .. }))).unwrap_or(true) {
+    while host.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, pv::view::Block::Grid { .. }))).unwrap_or(true) {
         assert!(Instant::now() < limit, "the game never showed");
         host.event(Event::Tick, Instant::now()).unwrap();
         std::thread::sleep(Duration::from_millis(2));
@@ -1906,7 +1907,7 @@ fn a_line_of_a_game_in_an_archive_asks_where_it_goes() {
     loop {
         settle(&mut v);
         screen(&mut v, 120, 40);
-        if v.view.blocks.iter().any(|b| matches!(b.block, B::Grid { .. })) && !v.view.busy {
+        if v.view.shown().any(|b| matches!(b.block, pv::view::Block::Grid { .. })) && !v.view.busy {
             break;
         }
         assert!(Instant::now() < limit, "the game never showed");
@@ -2371,7 +2372,7 @@ fn a_pickable_square_is_magenta_over_its_tint_with_a_shape() {
     cells[36].1 = Marks::PICKABLE;
     cells[44].1 = Marks::PICKABLE;
     cells[44].2 = Tint::Red;
-    let (s, b) = board(&cells, (8, 8), GridOn::Cells, (&FILES, &RANKS), &[], Pieces::Figurines, (40, 12));
+    let (s, b) = board(&cells, (8, 8), false, (&FILES, &RANKS), &[], Pieces::Figurines, (40, 12));
     assert_eq!(s.matches('▸').count(), 2, "one ▸ a pickable square: {s}");
     let row = |r: usize| b.content.chunks(b.area.width as usize).nth(r).unwrap().to_vec();
     let (plain, tinted) = (row(4), row(5));

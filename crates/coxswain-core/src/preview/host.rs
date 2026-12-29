@@ -112,6 +112,11 @@ impl<P: Preview> Host<P> {
         self.session.as_ref()
     }
 
+    /// Coxswain's own preview, not a plugin's; false while stopped.
+    pub fn built_in(&self) -> bool {
+        self.session().is_some_and(P::built_in)
+    }
+
     /// The session itself, when an app draws it with a renderer of its own (the terminal app's
     /// viewer and the text preview); none while stopped.
     pub fn into_session(self) -> Option<P> {

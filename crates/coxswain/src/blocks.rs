@@ -24,8 +24,8 @@ thread_local! {
 }
 
 /// What tabs with `labels` are known by in [`CHOSEN_TABS`].
-fn tabs_key(view: &View, labels: &Range<u32>) -> String {
-    view.texts(labels).join("\u{1}")
+fn tabs_key(labels: &[String]) -> String {
+    labels.join("\u{1}")
 }
 
 /// The tab shown: the one chosen in this view, else, in Coxswain's own previews (`remembered`),
@@ -36,8 +36,9 @@ fn tab_shown(chosen: Option<u32>, shown: u32, key: &str, remembered: bool) -> u3
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
-    self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Proposal, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
+    self as pv, Arrow, Count, Error, Event, Files, Host, Marks, Next, Preview, Proposal, Role, Source, Step, Stop, Target, Tint, Want,
 };
+use coxswain_core::preview::view::{Block as B, Button, Chunk, Cursor, Focus, Node, Pixels, Placed, Region, Run, Styled, View};
 use coxswain_core::preview::{place, propose, weblink};
 use coxswain_core::preview_keys::{self, Act};
 use coxswain_core::t;
@@ -73,7 +74,6 @@ mod boards {
     }
 }
 
-use pv::{Budget, LONGEST, LONGEST_LINK};
 /// How deep containers may nest.
 const DEEPEST: usize = 16;
 /// The most bytes of a picture file read to decode it.
@@ -102,204 +102,16 @@ const TICK: Duration = Duration::from_millis(250);
 
 // ---------------------------------------------------------------- the view, owned
 
-/// A run of text in one role.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Run {
-    pub text: String,
-    pub role: Role,
-    pub link: Option<String>,
-}
-
-/// A line of runs.
-pub type Styled = Vec<Run>;
-
-#[derive(Clone, Debug, Default)]
-pub struct Button {
-    pub id: String,
-    pub label: String,
-    pub key: Option<Key>,
-    pub enabled: bool,
-    pub prompt: String,
-    /// The line its prompt starts with: the value now.
-    pub value: String,
-    /// What it does, shown when it has the focus and in F1's list (#1358).
-    pub tip: String,
-}
-
-#[derive(Clone, Debug, Default)]
-struct Region {
-    rect: (u32, u32, u32, u32),
-    tip: String,
-}
-
-#[derive(Clone, Debug)]
-struct Node {
-    id: u64,
-    label: Styled,
-    cells: Vec<String>,
-    children: u64,
-}
-
-/// A view copied out of the arena, so it outlives the call that wrote it. Ranges in the blocks
-/// still index these vectors, and are checked whenever they are read.
-#[derive(Clone, Debug, Default)]
-pub struct View {
-    blocks: Vec<pv::Placed>,
-    texts: Vec<String>,
-    pairs: Vec<(String, String)>,
-    /// Fields' values' roles.
-    roles: Vec<Role>,
-    lines: Vec<Styled>,
-    cells: Vec<(String, Marks, Tint)>,
-    regions: Vec<Region>,
-    buttons: Vec<Button>,
-    arrows: Vec<Arrow>,
-    children: Vec<u32>,
-    shares: Vec<u8>,
-    title: String,
-    focus: Option<(u32, Target)>,
-    busy: bool,
-    ask: Option<(String, Vec<String>)>,
-    status: String,
-    /// Tree nodes to open and a tree's cursor, applied when `reveal` changes (#1358).
-    opens: Vec<pv::Open>,
-    reveal: u32,
-    cursor: Option<(u32, Option<u64>, u64)>,
-    /// The session wants `Event::Point` when a tree's, table's or text's cursor moves.
-    follow: bool,
-}
-
-/// What a fetch brought.
-#[derive(Default)]
-pub struct Chunk {
-    lines: Vec<Styled>,
-    rows: Vec<Vec<Styled>>,
-    nodes: Vec<Node>,
-    /// Shared: the worker keeps a picture's tiles for the draws that ask for them again.
-    tile: std::sync::Arc<[u8]>,
-    page: Option<View>,
-    hits: Vec<u64>,
-    marks: Vec<(Target, Marks)>,
-    /// The lines' own numbers (from 1), one per line; empty: numbered by row.
-    numbers: Vec<u64>,
-}
-
-/// `v[r]`, or nothing when the range is not in `v`.
-fn part<'a, T>(v: &'a [T], r: &Range<u32>) -> &'a [T] {
-    v.get(r.start as usize..r.end as usize).unwrap_or(&[])
-}
-
-/// The most items of each kind one view or chunk takes (the bytes: `pv::Budget`).
+/// The most items of one list a view or chunk takes (the bytes: `pv::Budget`).
 const MOST_ITEMS: usize = 100_000;
 
-/// A text of the arena, cut to `most` bytes on a character's edge, within the budget.
-fn text(a: &Arena<'_>, t: &pv::Text<'_>, most: usize, b: &Budget) -> String {
-    let s = match t {
-        pv::Text::Borrowed(s) => *s,
-        pv::Text::Made(r) => a.made.get(r.start as usize..r.end as usize).unwrap_or(""),
-    };
-    b.text(s, most).to_string()
-}
+/// A block, and the view it is in.
+struct At(Rc<View>, usize);
 
-fn styled(a: &Arena<'_>, r: &Range<u32>, b: &Budget) -> Styled {
-    part(&a.spans, r)
-        .iter()
-        .take_while(|_| b.take(std::mem::size_of::<Run>()))
-        .map(|s| Run { text: text(a, &s.text, LONGEST, b), role: s.role, link: s.link.as_ref().map(|l| text(a, l, LONGEST_LINK, b)) })
-        .collect()
-}
-
-fn lines(a: &Arena<'_>, b: &Budget) -> Vec<Styled> {
-    a.lines.iter().take(MOST_ITEMS).map(|r| styled(a, r, b)).collect()
-}
-
-impl View {
-    fn of(a: &Arena<'_>) -> View {
-        let b = Budget::new();
-        let s = |t: &pv::Text<'_>| text(a, t, LONGEST, &b);
-        View {
-            blocks: a.blocks.iter().take(MOST_ITEMS).cloned().collect(),
-            texts: a.texts.iter().take(MOST_ITEMS).map(s).collect(),
-            pairs: a.pairs.iter().take(MOST_ITEMS).map(|(n, v)| (s(n), s(v))).collect(),
-            roles: a.roles.iter().take(MOST_ITEMS).copied().collect(),
-            lines: lines(a, &b),
-            cells: a.cells.iter().take(MOST_ITEMS).map(|c| (s(&c.symbol), c.marks, c.tint)).collect(),
-            regions: a.regions.iter().take(MOST_ITEMS).map(|r| Region { rect: (r.x, r.y, r.width, r.height), tip: s(&r.tip) }).collect(),
-            buttons: a
-                .buttons
-                .iter()
-                .take(MOST_ITEMS)
-                .map(|b| Button {
-                    id: s(&b.id),
-                    label: s(&b.label),
-                    key: s(&b.key).parse().ok().filter(|k| preview_keys::usable(k, true)),
-                    enabled: b.enabled,
-                    prompt: s(&b.prompt),
-                    value: s(&b.value),
-                    tip: s(&b.tip),
-                })
-                .collect(),
-            arrows: a.arrows.iter().take(MOST_ITEMS).copied().collect(),
-            children: a.children.iter().take(MOST_ITEMS).copied().collect(),
-            shares: a.shares.iter().take(MOST_ITEMS).copied().collect(),
-            title: s(&a.head.title),
-            focus: a.head.focus,
-            busy: a.head.busy,
-            ask: a.head.ask.as_ref().map(|q| (s(&q.question), part(&a.texts, &q.options).iter().take(MOST_ITEMS).map(s).collect())),
-            status: s(&a.head.status),
-            opens: a.opens.iter().take(MOST_ITEMS).copied().collect(),
-            reveal: a.head.reveal,
-            cursor: a.head.cursor,
-            follow: a.head.follow,
-        }
-    }
-
-    fn text(&self, i: u32) -> &str {
-        self.texts.get(i as usize).map_or("", String::as_str)
-    }
-
-    fn texts(&self, r: &Range<u32>) -> &[String] {
-        part(&self.texts, r)
-    }
-
-    /// The view's blocks that are buttons, with the buttons themselves.
-    fn all_buttons(&self) -> impl Iterator<Item = &Button> {
-        self.blocks.iter().flat_map(|p| match &p.block {
-            B::Buttons { buttons } => part(&self.buttons, buttons),
-            _ => &[],
-        })
-    }
-}
-
-impl Chunk {
-    fn of(a: &Arena<'_>) -> Chunk {
-        let b = Budget::new();
-        let mut c = Chunk { marks: a.marks.iter().take(MOST_ITEMS).copied().collect(), ..Chunk::default() };
-        match a.got {
-            Got::None => {}
-            Got::Lines => {
-                c.lines = lines(a, &b);
-                // One per line, or none at all.
-                if a.numbers.len() == a.lines.len() {
-                    c.numbers = a.numbers.iter().take(c.lines.len()).copied().collect();
-                }
-            }
-            Got::Rows => c.rows = a.rows.iter().take(MOST_ITEMS).map(|r| part(&a.lines, r).iter().take(MOST_ITEMS).map(|l| styled(a, l, &b)).collect()).collect(),
-            Got::Nodes => {
-                c.nodes = a
-                    .nodes
-                    .iter()
-                    .take(MOST_ITEMS)
-                    .map(|n| Node { id: n.id, label: styled(a, &n.label, &b), cells: part(&a.texts, &n.cells).iter().take(64).map(|t| text(a, t, LONGEST, &b)).collect(), children: n.children.get() })
-                    .collect()
-            }
-            // A tile is at most 32 MiB.
-            Got::Tile(png) if png.len() <= 32 * 1024 * 1024 => c.tile = std::sync::Arc::from(png),
-            Got::Tile(_) => {}
-            Got::Page => c.page = Some(View::of(a)),
-            Got::Hits => c.hits = a.hits.iter().take(pv::MAX_HITS as usize).copied().collect(),
-        }
-        c
+impl std::ops::Deref for At {
+    type Target = Placed;
+    fn deref(&self) -> &Placed {
+        self.0.block(self.1).expect("found by `Viewer::placed`")
     }
 }
 
@@ -351,16 +163,25 @@ pub trait Driver {
 
 impl<P: Preview> Driver for Host<P> {
     fn view(&mut self) -> Option<View> {
-        Host::view(self, View::of)
+        {
+        let built_in = self.built_in();
+        Host::view(self, |a| View::of(a, built_in, MOST_ITEMS))
+    }
     }
     fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error> {
         Host::event(self, e, now)
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
-        Host::fetch(self, block, revision, want, now, Chunk::of)
+        {
+        let built_in = self.built_in();
+        Host::fetch(self, block, revision, want, now, |a| Chunk::of(a, built_in, MOST_ITEMS))
+    }
     }
     fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
-        Host::refetch(self, block, revision, want, Chunk::of)
+        {
+        let built_in = self.built_in();
+        Host::refetch(self, block, revision, want, |a| Chunk::of(a, built_in, MOST_ITEMS))
+    }
     }
     fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
         Host::picked(self, source, now)
@@ -770,23 +591,22 @@ impl Viewer {
                 *s = s.place(s.revision);
             }
         }
-        for p in &view.blocks {
+        for p in view.shown() {
             self.state(p.id, p.revision);
         }
         // Only the blocks of this view and of the pages shown in it are kept.
         let pages: Vec<u32> = view
-            .blocks
-            .iter()
+            .shown()
             .filter_map(|p| self.states.get(&p.id)?.page_shown.as_ref())
-            .flat_map(|(_, v)| v.blocks.iter().map(|b| b.id))
+            .flat_map(|(_, v)| v.shown().map(|b| b.id))
             .collect();
-        self.states.retain(|id, _| view.blocks.iter().any(|p| p.id == *id) || pages.contains(id));
+        self.states.retain(|id, _| view.shown().any(|p| p.id == *id) || pages.contains(id));
         // The focus the view asks for, when it asks anew: a busy view that keeps asking for the
         // same one does not pull the user back on each tick.
         let first = self.view.blocks.is_empty();
         if (first || view.focus != self.view.focus)
-            && let Some((i, target)) = view.focus
-            && let Some(p) = view.blocks.get(i as usize)
+            && let Some(Focus { block, target }) = view.focus
+            && let Some(p) = view.block(block as usize)
         {
             self.focus = Some(p.id);
             // The view moved the cursor: the user's next move is told even to the same place.
@@ -806,10 +626,9 @@ impl Viewer {
         // where it says. Only when `reveal` changes, so what the user opened stays.
         if first || view.reveal != self.view.reveal {
             let trees: Vec<(u32, u32, u64)> = view
-                .blocks
-                .iter()
+                .shown()
                 .filter_map(|p| match p.block {
-                    B::Tree { roots, .. } => Some((p.id, p.revision, roots.get())),
+                    B::Tree { count, .. } => Some((p.id, p.revision, count.get())),
                     _ => None,
                 })
                 .collect();
@@ -826,7 +645,7 @@ impl Viewer {
                     }
                 }
             }
-            if let Some((block, parent, index)) = view.cursor
+            if let Some(Cursor { block, parent, index }) = view.cursor
                 && let Some(&(id, rev, roots)) = trees.iter().find(|t| t.0 == block)
                 && parent.is_none_or(|p| self.states.get(&id).is_some_and(|s| s.open.contains_key(&p)))
             {
@@ -846,12 +665,12 @@ impl Viewer {
     /// What a tree's, table's or text's cursor is on, as a target of `Event::Point`; none while its
     /// node is not fetched.
     fn cursor_target(&mut self, id: u32) -> Option<Target> {
-        let p = self.view.blocks.iter().find(|p| p.id == id)?.clone();
-        match p.block {
+        let view = self.view.clone();
+        match view.shown().find(|p| p.id == id)?.block {
             B::Table { .. } | B::Text { .. } => Some(Target::Row(self.states.get(&id)?.cursor)),
-            B::Tree { roots, .. } => {
+            B::Tree { count, .. } => {
                 let s = self.states.get(&id)?;
-                let (parent, index, _) = locate(s, roots.get(), s.cursor)?;
+                let (parent, index, _) = locate(s, count.get(), s.cursor)?;
                 s.kids.get(&parent)?.get(index).map(|n| Target::Node(n.id))
             }
             _ => None,
@@ -976,7 +795,7 @@ impl Viewer {
         {
             self.hit_wanted = None;
             // Only while the view still has that block at that revision.
-            if self.view.blocks.iter().any(|p| p.id == id && p.revision == rev) {
+            if self.view.shown().any(|p| p.id == id && p.revision == rev) {
                 self.next_hit(id, rev, forward, 0);
             }
         }
@@ -1016,8 +835,7 @@ impl Viewer {
     /// The pages shown by the view's pagers, each the one its pager is on.
     fn pages(&self) -> Vec<Rc<View>> {
         self.view
-            .blocks
-            .iter()
+            .shown()
             .filter_map(|p| match p.block {
                 B::Pager { current, .. } => self.states.get(&p.id)?.page_shown.as_ref().filter(|(n, _)| *n == current).map(|(_, v)| v.clone()),
                 _ => None,
@@ -1041,15 +859,10 @@ impl Viewer {
         }
     }
 
-    /// A button's key as this view has it: Esc only in a built-in preview (`preview_keys::usable`).
-    fn key_of(&self, b: &Button) -> Option<Key> {
-        b.key.filter(|k| preview_keys::usable(k, self.plugin.is_none()))
-    }
-
     /// The button `key` presses, of the view or the page shown: an enabled one, else any.
     fn button_for(&self, key: Key) -> Option<(String, bool)> {
         let pages = self.pages();
-        let mut all: Vec<&Button> = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).filter(|b| self.key_of(b) == Some(key)).collect();
+        let mut all: Vec<&Button> = self.view.buttons().chain(pages.iter().flat_map(|p| p.buttons())).filter(|b| b.key == Some(key)).collect();
         all.sort_by_key(|b| !b.enabled);
         all.first().map(|b| (b.id.clone(), b.enabled))
     }
@@ -1057,29 +870,29 @@ impl Viewer {
     /// Whether `key` is the preview's own here: one it always keeps, or one the focused block
     /// uses (`preview_keys::taken_by`), and not a button's that shares it.
     pub fn takes(&self, key: Key) -> bool {
-        preview_keys::reserved(&key) || self.focused().is_some_and(|(_, p)| preview_keys::taken_by(&p.block, &key))
+        preview_keys::reserved(&key) || self.focused().is_some_and(|p| preview_keys::taken_by(&p.block, &key))
     }
 
     /// Whether the cursor of the focused text block is on a line with parts to pick.
     fn on_parts(&self) -> bool {
-        let Some((_, p)) = self.focused() else { return false };
+        let Some(p) = self.focused() else { return false };
         matches!(p.block, B::Text { .. }) && self.states.get(&p.id).is_some_and(|s| s.revision == p.revision && !pickable(s, s.cursor).is_empty())
     }
 
     /// Whether the focused block is text, whose keys (**g**, **l**, **w**) the menus then list.
     pub fn text_focused(&self) -> bool {
-        self.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. }))
+        self.focused().is_some_and(|p| matches!(p.block, B::Text { .. }))
     }
 
     /// Whether the focused block is a table, whose ← → scroll its columns sideways.
     pub fn table_focused(&self) -> bool {
-        self.focused().is_some_and(|(_, p)| matches!(p.block, B::Table { .. }))
+        self.focused().is_some_and(|p| matches!(p.block, B::Table { .. }))
     }
 
     /// Whether the focused text's or hex view's lines are cut at its edge (or scrolled
     /// sideways), so ← → have something to show.
     fn lines_cut(&self) -> bool {
-        self.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. } | B::Bytes { .. }) && self.states.get(&p.id).is_some_and(|s| s.revision == p.revision && s.cut))
+        self.focused().is_some_and(|p| matches!(p.block, B::Text { .. } | B::Bytes { .. }) && self.states.get(&p.id).is_some_and(|s| s.revision == p.revision && s.cut))
     }
 
     /// Whether the preview waits for an answer of its own (a question, a typed line, a link):
@@ -1104,20 +917,20 @@ impl Viewer {
     /// Gives the focus to the view's first tree, as Tab would.
     #[cfg(test)]
     pub(crate) fn focus_tree(&mut self) {
-        self.focus = self.view.blocks.iter().find(|p| matches!(p.block, B::Tree { .. })).map(|p| p.id);
+        self.focus = self.view.shown().find(|p| matches!(p.block, B::Tree { .. })).map(|p| p.id);
     }
 
     /// The tips of the buttons, by id: F1's list shows them (#1358).
     pub fn tips(&self) -> HashMap<String, String> {
         let pages = self.pages();
-        self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).filter(|b| !b.tip.is_empty()).map(|b| (b.id.clone(), b.tip.clone())).collect()
+        self.view.buttons().chain(pages.iter().flat_map(|p| p.buttons())).filter(|b| !b.tip.is_empty()).map(|b| (b.id.clone(), b.tip.clone())).collect()
     }
 
     pub fn buttons(&self) -> Vec<(String, String, String, bool)> {
         let pages = self.pages();
         let mut out = vec![];
-        for b in self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())) {
-            let key = self.key_of(b).map(|k| k.to_string()).unwrap_or_default();
+        for b in self.view.buttons().chain(pages.iter().flat_map(|p| p.buttons())) {
+            let key = b.key.map(|k| k.to_string()).unwrap_or_default();
             out.push((key, preview_keys::button_label(self.plugin.as_deref(), &b.label), b.id.clone(), b.enabled));
         }
         out
@@ -1157,7 +970,7 @@ impl Viewer {
             return;
         }
         let pages = self.pages();
-        let found = self.view.all_buttons().chain(pages.iter().flat_map(|p| p.all_buttons())).find(|b| b.id == id).cloned();
+        let found = self.view.buttons().chain(pages.iter().flat_map(|p| p.buttons())).find(|b| b.id == id).cloned();
         match found {
             Some(b) if !b.enabled => {}
             // Only Coxswain's own previews ask the app to act; a plugin's `app:` button is a press.
@@ -1280,9 +1093,9 @@ impl Viewer {
                     Some(Typing::Prompt { button, value, .. }) => self.send(Event::Press(&button, Some(&value))),
                     Some(Typing::Query { block, value }) => {
                         // Looked up before the event: a PDF page's text goes with the old revision.
-                        let text = self.placed(block).is_some_and(|(_, p)| matches!(p.block, B::Text { .. }));
+                        let text = self.placed(block).is_some_and(|p| matches!(p.block, B::Text { .. }));
                         self.send(Event::Query(Some(block), &value));
-                        if let Some(s) = self.view.blocks.iter().find(|p| p.id == block).map(|p| p.revision) {
+                        if let Some(s) = self.view.shown().find(|p| p.id == block).map(|p| p.revision) {
                             let s = self.state(block, s);
                             s.hits = None;
                             s.cursor = 0;
@@ -1293,7 +1106,7 @@ impl Viewer {
                         self.go_to_first_hit();
                     }
                     Some(Typing::Line { block, value }) => {
-                        let rev = self.placed(block).map(|(_, p)| p.revision);
+                        let rev = self.placed(block).map(|p| p.revision);
                         match (value.trim().parse::<u64>(), rev) {
                             (Ok(line), Some(rev)) => {
                                 let s = self.state(block, rev);
@@ -1322,7 +1135,7 @@ impl Viewer {
             }
             return Outcome::Stay;
         }
-        if let Some((_, options)) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
+        if let Some(pv::view::Ask { options, .. }) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
             let n = options.len();
             match key.code {
                 KeyCode::Up => self.asking = self.asking.saturating_sub(1),
@@ -1350,7 +1163,7 @@ impl Viewer {
         self.moved = true;
         // The file previewed, in the pager (p, a text block's) or the editor, as the built-in
         // viewer has them.
-        let pager = self.focused().is_some_and(|(_, p)| preview_keys::act(&p.block, &key) == Some(Act::Pager));
+        let pager = self.focused().is_some_and(|p| preview_keys::act(&p.block, &key) == Some(Act::Pager));
         if matches!(action, Some(Action::Edit | Action::EditHere)) || pager {
             return match self.file() {
                 Some(f) if pager => Outcome::Pager(f),
@@ -1381,7 +1194,7 @@ impl Viewer {
         }
         // A key the focused block uses is its own (`preview_keys::taken_by`); any other is the
         // button's that has it.
-        if !self.focused().is_some_and(|(_, p)| preview_keys::taken_by(&p.block, &key))
+        if !self.focused().is_some_and(|p| preview_keys::taken_by(&p.block, &key))
             && let Some((id, _)) = self.button_for(key)
         {
             self.press(&id);
@@ -1406,20 +1219,20 @@ impl Viewer {
     }
 
     /// The focused block, in the view or the page shown.
-    fn focused(&self) -> Option<(Rc<View>, pv::Placed)> {
+    fn focused(&self) -> Option<At> {
         self.placed(self.focus?)
     }
 
     /// A block by its id, in the view or a page shown, with the view it is in.
-    fn placed(&self, id: u32) -> Option<(Rc<View>, pv::Placed)> {
-        if let Some(p) = self.view.blocks.iter().find(|p| p.id == id) {
-            return Some((self.view.clone(), p.clone()));
-        }
-        self.pages().into_iter().find_map(|v| v.blocks.iter().find(|p| p.id == id).cloned().map(|p| (v.clone(), p)))
+    fn placed(&self, id: u32) -> Option<At> {
+        std::iter::once(self.view.clone()).chain(self.pages()).find_map(|v| {
+            let i = v.blocks.iter().position(|p| p.as_ref().is_some_and(|p| p.id == id))?;
+            Some(At(v, i))
+        })
     }
 
     fn block_key(&mut self, key: Key) {
-        let Some((view, p)) = self.focused() else { return };
+        let Some(p) = self.focused() else { return };
         // A tree's, table's or text's cursor that moves is told to the session after a pause
         // (#1358, #1452).
         if self.view.follow && matches!(p.block, B::Tree { .. } | B::Table { .. } | B::Text { .. }) {
@@ -1428,17 +1241,16 @@ impl Viewer {
         let (id, rev) = (p.id, p.revision);
         let act = preview_keys::act(&p.block, &key);
         match &p.block {
-            B::Text { lines, .. } => {
-                let n = lines.get();
+            B::Text { count, wrap: given, .. } => {
+                let n = count.get();
                 match act {
                     Some(Act::Filter) => return self.typing = Some(Typing::Query { block: id, value: String::new() }),
                     Some(Act::Hit(by)) => return self.next_hit(id, rev, by > 0, n),
                     Some(Act::Goto) => return self.typing = Some(Typing::Line { block: id, value: String::new() }),
                     Some(Act::Numbers) => return self.numbers = !self.numbers,
                     Some(Act::Wrap) => {
-                        let given = matches!(p.block, B::Text { wrap: true, .. });
                         let s = self.state(id, rev);
-                        s.wrap = Some(!s.wrap.unwrap_or(given));
+                        s.wrap = Some(!s.wrap.unwrap_or(*given));
                         s.left = 0;
                         return;
                     }
@@ -1477,27 +1289,27 @@ impl Viewer {
                     _ => text_key(s, act, n),
                 }
             }
-            B::Bytes { range, .. } => {
-                let n = range.end.saturating_sub(range.start).div_ceil(16);
+            B::Bytes { start, end, .. } => {
+                let n = end.saturating_sub(*start).div_ceil(16);
                 let s = self.state(id, rev);
                 match act {
                     Some(Act::Side(by)) => s.left = s.left.saturating_add_signed(by as isize * 8),
                     _ => rows_key(s, act, n),
                 }
             }
-            B::Table { rows, columns, sorted, query } => {
-                let n = rows.get();
+            B::Table { count, columns, sorted, query } => {
+                let n = count.get();
                 match act {
-                    Some(Act::Sort) => self.sort(id, view.texts(columns).len() as u32, *sorted),
+                    Some(Act::Sort) => self.sort(id, columns.len() as u32, *sorted),
                     // The query box starts with the query now.
-                    Some(Act::Filter) => self.typing = Some(Typing::Query { block: id, value: query.map(|q| view.text(q).to_string()).unwrap_or_default() }),
+                    Some(Act::Filter) => self.typing = Some(Typing::Query { block: id, value: query.clone().unwrap_or_default() }),
                     Some(Act::Hit(by)) => self.next_hit(id, rev, by > 0, n),
                     Some(Act::Pick) if n > 0 => {
                         let c = self.state(id, rev).cursor;
                         self.send(Event::Pick(id, Target::Row(c)));
                     }
                     Some(Act::Column(by)) => {
-                        let most = view.texts(columns).len().saturating_sub(1);
+                        let most = columns.len().saturating_sub(1);
                         let s = self.state(id, rev);
                         // Never further than the last column, but not back to it when a draw left it past.
                         s.left = if by > 0 { (s.left + 1).min(most) } else { s.left.saturating_sub(1) };
@@ -1505,15 +1317,15 @@ impl Viewer {
                     _ => rows_key(self.state(id, rev), act, n),
                 }
             }
-            B::Tree { roots, columns, sorted } => {
-                let n = tree_rows(self.state(id, rev), roots.get());
+            B::Tree { count, columns, sorted } => {
+                let roots = count.get();
+                let n = tree_rows(self.state(id, rev), roots);
                 match act {
-                    Some(Act::Sort) => self.sort(id, view.texts(columns).len() as u32, *sorted),
+                    Some(Act::Sort) => self.sort(id, columns.len() as u32, *sorted),
                     Some(Act::Pick | Act::Open(_)) => {
-                        let roots = roots.get();
                         let s = self.state(id, rev);
                         let Some((parent, index, _)) = locate(s, roots, s.cursor) else { return };
-                        let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.children)) else { return };
+                        let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.count.get())) else { return };
                         // A node the session does nothing with opens or closes (#1358).
                         if act == Some(Act::Pick) {
                             let alone = !self.driver.waiting();
@@ -1554,7 +1366,7 @@ impl Viewer {
                 }
             }
             B::Picture { regions, .. } => {
-                let n = part(&view.regions, regions).len() as u32;
+                let n = regions.len() as u32;
                 let s = self.state(id, rev);
                 match act {
                     Some(Act::Move(by, _)) if n > 0 => s.x = around(s.x, by, n),
@@ -1565,7 +1377,7 @@ impl Viewer {
                     _ => {}
                 }
             }
-            B::Pager { .. } | B::Timeline { .. } | B::Grid { keys: GridKeys::Step, .. } => {
+            B::Pager { .. } | B::Timeline { .. } | B::Grid { steps: true, .. } => {
                 let current = match p.block {
                     B::Pager { current, .. } | B::Timeline { current, .. } => current,
                     // Enter picks the position shown (a game: plays the engine line stepped through).
@@ -1582,7 +1394,7 @@ impl Viewer {
                 }
             }
             B::Grid { columns, rows, .. } => {
-                let (w, h) = ((*columns).min(64), (*rows).min(64));
+                let (w, h) = (*columns, *rows);
                 let s = self.state(id, rev);
                 let (right, low) = (w.saturating_sub(1), h.saturating_sub(1));
                 // The first cell, the last, or where the cursor is.
@@ -1598,7 +1410,7 @@ impl Viewer {
                 }
             }
             B::Buttons { buttons } => {
-                let bs = part(&view.buttons, buttons);
+                let bs = buttons;
                 let n = bs.len() as u32;
                 let s = self.state(id, rev);
                 match act {
@@ -1617,8 +1429,8 @@ impl Viewer {
                     self.said = Some(b.tip.clone());
                 }
             }
-            B::Choice { id: cid, options, chosen, .. } => {
-                let n = view.texts(options).len() as u32;
+            B::Choice { choice, options, chosen, .. } => {
+                let n = options.len() as u32;
                 let to = match act {
                     Some(Act::Move(by, _)) => chosen.checked_add_signed(by),
                     // Enter goes round the options, as r went round the games view's results.
@@ -1627,13 +1439,12 @@ impl Viewer {
                     _ => None,
                 };
                 if let Some(to) = to.filter(|&to| to != *chosen && to < n) {
-                    let cid = view.text(*cid).to_string();
-                    self.send(Event::Choose(&cid, to));
+                    self.send(Event::Choose(choice, to));
                 }
             }
             B::Tabs { labels, children, shown } => {
-                let n = view.texts(labels).len().min(part(&view.children, children).len()) as u32;
-                let key = tabs_key(&view, labels);
+                let n = labels.len().min(children.len()) as u32;
+                let key = tabs_key(labels);
                 let built_in = self.plugin.is_none();
                 let chosen = self.chosen_tab(id, rev, *shown);
                 let at = tab_shown(chosen, *shown, &key, built_in).min(n.saturating_sub(1));
@@ -1686,7 +1497,7 @@ impl Viewer {
         }
         let Some(id) = self.search_wanted.take() else { return };
         // A PDF page's text is there once the draw has fetched its new page (`draw_pager`).
-        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else { return self.search_wanted = Some(id) };
+        let Some(rev) = self.placed(id).map(|p| p.revision) else { return self.search_wanted = Some(id) };
         let c = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
             Ok(c) => c,
             // Still on its way: asked again when it has come.
@@ -1899,7 +1710,7 @@ impl Viewer {
         self.order.clear();
         // Before the first draw has found the blocks that take the focus: the first of them.
         if self.focus.is_none() {
-            self.focus = first_focus(self.view.blocks.iter().filter(|p| takes_focus(&p.block, &self.view)).map(|p| (p.id, &p.block)));
+            self.focus = first_focus(self.view.shown().filter(|p| takes_focus(&p.block)).map(|p| (p.id, &p.block)));
         }
         if let Some(why) = self.capped() {
             let text = format!("{why}\n\n{}: Enter", pv::Label::OpenAgain.text());
@@ -1928,7 +1739,7 @@ impl Viewer {
         }
         if self.focus.is_none_or(|f| !self.order.contains(&f)) {
             let placed: Vec<_> = self.order.iter().filter_map(|&id| self.placed(id)).collect();
-            self.focus = first_focus(placed.iter().map(|(_, p)| (p.id, &p.block))).or_else(|| self.order.first().copied());
+            self.focus = first_focus(placed.iter().map(|p| (p.id, &p.block))).or_else(|| self.order.first().copied());
         }
         // The focus is drawn after the order is known: the focused block's frame is marked.
         let info_text = match (&self.typing, &self.said) {
@@ -1952,7 +1763,7 @@ impl Viewer {
         let sideways = if self.lines_cut() { format!("← → {}  ", t!("preview.key.sideways")) } else { String::new() };
         let keys = format!("{columns}{sideways}Tab {}  Enter {enter}  {} {}  Esc {}", t!("preview.key.next_block"), self.help_key, t!("preview.this_preview"), t!("preview.key.close"));
         f.render_widget(Paragraph::new(fit(&keys, foot.width as usize)).style(faint(theme).bg(bg)), foot);
-        if let Some((q, options)) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
+        if let Some(pv::view::Ask { question: q, options }) = self.view.ask.as_ref().filter(|_| self.driver.stopped().is_none()) {
             let items: Vec<String> = options.iter().map(|o| symbol_label(o)).collect();
             // As wide as its longest option, 16 at least, within the screen however narrow; the
             // question wrapped above the options, the options scrolled to the one chosen.
@@ -1989,23 +1800,21 @@ impl Viewer {
     }
 
     fn draw_block(&mut self, buf: &mut Buffer, pen: &Pen, view: &Rc<View>, index: usize, area: Rect, depth: usize) {
-        let Some(p) = view.blocks.get(index).cloned() else { return };
+        let Some(p) = view.block(index) else { return };
         if area.width == 0 || area.height == 0 || depth > DEEPEST {
             return;
         }
         let (id, rev) = (p.id, p.revision);
         let focused = self.focus == Some(id);
-        // Children of a container come after it: no cycle can be drawn.
-        let child = |c: u32| (c as usize > index).then_some(c as usize);
         match &p.block {
             B::Split { across, children, shares } => {
                 // No more children than cells to draw them in.
                 let room = usize::from(if *across { area.width } else { area.height });
-                let kids: Vec<usize> = part(&view.children, children).iter().filter_map(|&c| child(c)).take(room).collect();
+                let kids: Vec<usize> = children.iter().map(|&c| c as usize).take(room).collect();
                 if kids.is_empty() {
                     return;
                 }
-                let sh = part(&view.shares, shares);
+                let sh = shares;
                 let share = |i: usize| sh.get(i).map_or(1, |&s| u16::from(s.max(1)));
                 // Down a column, a block that needs few lines (a note, a choice, the buttons, the
                 // fields) gets the lines it needs, and no fewer than its share, up to a third of
@@ -2021,9 +1830,9 @@ impl Viewer {
                         let rows = (u32::from(area.height) * u32::from(share(i)) / total) as u16;
                         // A wide chart (a graph over a game) gets its share, and never fewer rows
                         // than it needs to be read: six of half blocks, its tip and its frame (#1615).
-                        if let Some(B::Picture { width, height, regions, .. }) = view.blocks.get(k).map(|p| &p.block)
+                        if let Some(B::Picture { width, height, regions, .. }) = view.block(k).map(|p| &p.block)
                             && width > height
-                            && is_chart((*width, *height), part(&view.regions, regions))
+                            && is_chart((*width, *height), regions)
                         {
                             return Some(rows.max(CHART_ROWS).min(area.height));
                         }
@@ -2036,7 +1845,7 @@ impl Viewer {
                 let cons: Vec<Constraint> = (0..kids.len())
                     .map(|i| match (fixed[i], sh.get(i)) {
                         (Some(n), _) => Constraint::Length(n),
-                        (None, Some(0)) if matches!(view.blocks[kids[i]].block, B::Buttons { .. } | B::Choice { .. }) => Constraint::Length(1),
+                        (None, Some(0)) if matches!(view.block(kids[i]), Some(Placed { block: B::Buttons { .. } | B::Choice { .. }, .. })) => Constraint::Length(1),
                         (None, _) => Constraint::Fill(share(i)),
                     })
                     .collect();
@@ -2055,71 +1864,63 @@ impl Viewer {
             }
             B::Tabs { labels, children, shown } => {
                 self.takes_focus(id);
-                let names = view.texts(labels);
-                let kids = part(&view.children, children);
+                let (names, kids) = (labels, children);
                 let n = names.len().min(kids.len()) as u32;
                 let built_in = self.plugin.is_none();
                 let chosen = self.chosen_tab(id, rev, *shown);
-                let at = tab_shown(chosen, *shown, &tabs_key(view, labels), built_in).min(n.saturating_sub(1));
+                let at = tab_shown(chosen, *shown, &tabs_key(labels), built_in).min(n.saturating_sub(1));
                 let mut x = area.x;
                 for (i, name) in names.iter().take(n as usize).enumerate() {
                     let st = if i as u32 == at { if focused { pen.cursor } else { pen.marked } } else { pen.base };
                     let label = format!(" {name} ");
                     x = buf.set_stringn(x, area.y, &label, (area.right().saturating_sub(x)) as usize, st).0.saturating_add(1);
                 }
-                if let Some(k) = kids.get(at as usize).and_then(|&c| child(c)) {
+                if let Some(k) = kids.get(at as usize) {
                     let rest = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
-                    self.draw_block(buf, pen, view, k, rest, depth + 1);
+                    self.draw_block(buf, pen, view, *k as usize, rest, depth + 1);
                 }
             }
             B::Note { lines } => {
-                let text: Vec<Line> = part(&view.lines, lines).iter().map(|l| pen.line(l)).collect();
+                let text: Vec<Line> = lines.iter().map(|l| pen.line(l)).collect();
                 Paragraph::new(text).style(pen.base).wrap(Wrap { trim: false }).render_into(area, buf);
             }
-            B::Fields { pairs, roles } => {
-                let ps = part(&view.pairs, pairs);
-                let rs = part(&view.roles, roles);
-                let name_w = ps.iter().map(|(n, _)| n.width()).max().unwrap_or(0).min(area.width as usize / 3);
-                for (i, (n, v)) in ps.iter().take(area.height as usize).enumerate() {
+            B::Fields { pairs: ps } => {
+                let name_w = ps.iter().map(|(n, ..)| n.width()).max().unwrap_or(0).min(area.width as usize / 3);
+                for (i, (n, v, role)) in ps.iter().take(area.height as usize).enumerate() {
                     let y = area.y + i as u16;
                     buf.set_stringn(area.x, y, fit(n, name_w), name_w, pen.dim);
                     let vx = area.x + name_w as u16 + 1;
                     // A value in its role (an expired date in red), plain otherwise.
-                    let st = rs.get(i).map_or(pen.base, |&r| pen.role(r));
+                    let st = pen.role(*role);
                     buf.set_stringn(vx, y, fit(&printable(v), area.right().saturating_sub(vx) as usize), area.right().saturating_sub(vx) as usize, st);
                 }
             }
-            B::Text { lines, language, wrap, header } => {
+            B::Text { count, language, wrap, header } => {
                 self.takes_focus(id);
-                let n = lines.get();
-                let lang = view.text(*language).to_string();
-                let header = header.map(|h| printable(view.text(h)).into_owned());
-                self.draw_text(buf, pen, id, rev, n, &lang, *wrap, header.as_deref(), area, focused);
+                let header = header.as_deref().map(printable);
+                self.draw_text(buf, pen, id, rev, count.get(), language, *wrap, header.as_deref(), area, focused);
             }
-            B::Bytes { file, range } => {
+            B::Bytes { file, start, end } => {
                 self.takes_focus(id);
-                self.draw_bytes(buf, pen, id, rev, *file, range.clone(), area, focused);
+                self.draw_bytes(buf, pen, id, rev, *file, *start..*end, area, focused);
             }
-            B::Table { columns, rows, sorted, .. } => {
+            B::Table { columns, count, sorted, .. } => {
                 self.takes_focus(id);
-                let cols = view.texts(columns).to_vec();
-                self.draw_table(buf, pen, id, rev, &cols, rows.get(), *sorted, area, focused);
+                self.draw_table(buf, pen, id, rev, columns, count.get(), *sorted, area, focused);
             }
-            B::Tree { columns, roots, .. } => {
+            B::Tree { columns, count, .. } => {
                 self.takes_focus(id);
-                let cols = view.texts(columns).to_vec();
-                self.draw_tree(buf, pen, id, rev, &cols, roots.get(), area, focused);
+                self.draw_tree(buf, pen, id, rev, columns, count.get(), area, focused);
             }
             B::Picture { width, height, source, alt, regions } => {
-                let regs = part(&view.regions, regions).to_vec();
-                if !regs.is_empty() {
+                if !regions.is_empty() {
                     self.takes_focus(id);
                 }
-                self.draw_picture(buf, pen, id, rev, (*width, *height), source, view.text(*alt), &regs, area, focused);
+                self.draw_picture(buf, pen, id, rev, (*width, *height), source.as_ref(), alt, regions, area, focused);
             }
-            B::Pager { pages, current } => {
+            B::Pager { count, current } => {
                 self.takes_focus(id);
-                let head = t!("preview.page_of", "n" => current.saturating_add(1), "count" => Count::label(*pages));
+                let head = t!("preview.page_of", "n" => current.saturating_add(1), "count" => Count::label(*count));
                 let st = if focused { pen.cursor } else { pen.header };
                 buf.set_stringn(area.x, area.y, fit(&format!("‹ {head} ›"), area.width as usize), area.width as usize, st);
                 let rest = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
@@ -2132,31 +1933,29 @@ impl Viewer {
                         v
                     }),
                 };
-                // A page holds no pager of its own.
                 if let Some(page) = page
-                    && !page.blocks.iter().any(|b| matches!(b.block, B::Pager { .. }))
                     && !page.blocks.is_empty()
                 {
                     self.go_to_first_hit();
                     self.draw_block(buf, pen, &page, 0, rest, depth + 1);
                 }
             }
-            B::Timeline { steps, current } => {
+            B::Timeline { count, current } => {
                 self.takes_focus(id);
-                self.draw_timeline(buf, pen, id, rev, steps.get(), *current, area, focused);
+                self.draw_timeline(buf, pen, id, rev, count.get(), *current, area, focused);
             }
-            B::Grid { on, keys, columns, rows, cells, column_labels, row_labels, arrows } => {
+            B::Grid { points, steps, columns, rows, cells, column_labels, row_labels, arrows } => {
                 self.takes_focus(id);
                 // A board that steps has no cursor to show.
-                let focused = focused && *keys == GridKeys::Cursor;
+                let focused = focused && !steps;
                 let g = GridView {
-                    on: *on,
-                    w: (*columns).min(64),
-                    h: (*rows).min(64),
-                    cells: part(&view.cells, cells),
-                    columns: view.texts(column_labels),
-                    rows: view.texts(row_labels),
-                    arrows: part(&view.arrows, arrows),
+                    points: *points,
+                    w: *columns,
+                    h: *rows,
+                    cells,
+                    columns: column_labels,
+                    rows: row_labels,
+                    arrows,
                 };
                 let s = self.state(id, rev);
                 let cursor = (s.x, s.y);
@@ -2168,8 +1967,8 @@ impl Viewer {
                 self.takes_focus(id);
                 let at = self.state(id, rev).x;
                 // On as many lines as they need: none is cut at the block's edge.
-                let bs = part(&view.buttons, buttons);
-                let labels: Vec<String> = bs.iter().map(|b| self.button_label(b)).collect();
+                let bs = buttons;
+                let labels: Vec<String> = bs.iter().map(|b| button_label(b)).collect();
                 for (i, (b, (row, x))) in bs.iter().zip(lay_out(&labels, area.width)).enumerate() {
                     if row >= area.height {
                         break;
@@ -2184,8 +1983,8 @@ impl Viewer {
             }
             B::Choice { label, options, chosen, .. } => {
                 self.takes_focus(id);
-                let mut x = buf.set_stringn(area.x, area.y, format!("{}: ", view.text(*label)), area.width as usize, pen.base).0;
-                for (i, o) in view.texts(options).iter().enumerate() {
+                let mut x = buf.set_stringn(area.x, area.y, format!("{label}: "), area.width as usize, pen.base).0;
+                for (i, o) in options.iter().enumerate() {
                     let st = if i as u32 == *chosen { if focused { pen.cursor } else { pen.marked } } else { pen.base };
                     if x >= area.right() {
                         break;
@@ -2193,9 +1992,9 @@ impl Viewer {
                     x = buf.set_stringn(x, area.y, format!(" {o} "), area.right().saturating_sub(x) as usize, st).0.saturating_add(1);
                 }
             }
-            B::Media { range, mime, alt, .. } => {
-                let size = crate::ui::size(range.end.saturating_sub(range.start));
-                let text = t!("preview.media", "alt" => view.text(*alt), "kind" => view.text(*mime), "size" => size);
+            B::Media { start, end, mime, alt, .. } => {
+                let size = crate::ui::size(end.saturating_sub(*start));
+                let text = t!("preview.media", "alt" => alt, "kind" => mime, "size" => size);
                 Paragraph::new(text).style(pen.base).wrap(Wrap { trim: false }).render_into(area, buf);
             }
             B::Web { .. } => {
@@ -2204,26 +2003,18 @@ impl Viewer {
         }
     }
 
-    /// A button as the buttons block shows it: its key, when it has one, then its label.
-    fn button_label(&self, b: &Button) -> String {
-        match self.key_of(b) {
-            Some(k) => format!("[{}] {}", k, b.label),
-            None => format!("[{}]", b.label),
-        }
-    }
-
     /// The lines a block needs at `width` when it needs few (a note, a choice, buttons, fields):
     /// none for a block that takes what it is given.
     fn natural_height(&self, view: &View, index: usize, width: u16) -> Option<u16> {
-        let p = view.blocks.get(index)?;
+        let p = view.block(index)?;
         let n = match &p.block {
-            B::Note { lines } => part(&view.lines, lines).iter().map(|l| crate::ui::wrap(&plain(l), usize::from(width)).len().max(1)).sum(),
+            B::Note { lines } => lines.iter().map(|l| crate::ui::wrap(&plain(l), usize::from(width)).len().max(1)).sum(),
             B::Buttons { buttons } => {
-                let labels: Vec<String> = part(&view.buttons, buttons).iter().map(|b| self.button_label(b)).collect();
+                let labels: Vec<String> = buttons.iter().map(|b| button_label(b)).collect();
                 lay_out(&labels, width).last().map_or(0, |&(row, _)| usize::from(row) + 1)
             }
             B::Choice { .. } => 1,
-            B::Fields { pairs, .. } => part(&view.pairs, pairs).len(),
+            B::Fields { pairs } => pairs.len(),
             _ => return None,
         };
         Some(n.min(usize::from(u16::MAX)) as u16)
@@ -2231,7 +2022,7 @@ impl Viewer {
 
     /// A child of a split, in a frame of its own; the focused one's frame in the accent.
     fn framed(&mut self, buf: &mut Buffer, pen: &Pen, view: &Rc<View>, index: usize, area: Rect, depth: usize) {
-        let Some(p) = view.blocks.get(index) else { return };
+        let Some(p) = view.block(index) else { return };
         let plain = matches!(p.block, B::Note { .. } | B::Fields { .. } | B::Buttons { .. } | B::Choice { .. });
         if plain || area.height < 3 {
             return self.draw_block(buf, pen, view, index, area, depth);
@@ -2588,7 +2379,7 @@ impl Viewer {
                 buf.set_stringn(area.x, y, "…", 1, st);
                 continue;
             };
-            let sign = match (node.children > 0, s.open.contains_key(&node.id)) {
+            let sign = match (node.count.get() > 0, s.open.contains_key(&node.id)) {
                 (false, _) => "  ",
                 (true, false) => "▸ ",
                 (true, true) => "▾ ",
@@ -2635,7 +2426,7 @@ impl Viewer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_picture(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, size: (u32, u32), source: &PictureSource, alt: &str, regions: &[Region], area: Rect, focused: bool) {
+    fn draw_picture(&mut self, buf: &mut Buffer, pen: &Pen, id: u32, rev: u32, size: (u32, u32), source: Option<&Pixels>, alt: &str, regions: &[Region], area: Rect, focused: bool) {
         let tip_row = u16::from(!regions.is_empty());
         let pic_area = Rect { height: area.height.saturating_sub(tip_row), ..area };
         if self.state(id, rev).picture.is_none() {
@@ -2712,8 +2503,8 @@ impl Viewer {
             let (iw, ih) = (size.0.max(1) as u64, size.1.max(1) as u64);
             let sx = |x: u32| ox as u64 + x as u64 * pw as u64 / iw;
             let sy = |y: u32| pic_area.y as u64 + y as u64 * ph as u64 / ih / 2;
-            let (x0, y0) = (sx(r.rect.0), sy(r.rect.1));
-            let (x1, y1) = (sx(r.rect.0.saturating_add(r.rect.2)).max(x0 + 1), sy(r.rect.1.saturating_add(r.rect.3)).max(y0 + 1));
+            let (x0, y0) = (sx(r.x), sy(r.y));
+            let (x1, y1) = (sx(r.x.saturating_add(r.width)).max(x0 + 1), sy(r.y.saturating_add(r.height)).max(y0 + 1));
             for y in y0..y1.min(pic_area.bottom() as u64) {
                 for x in x0..x1.min(pic_area.right() as u64) {
                     if let Some(cell) = buf.cell_mut((x as u16, y as u16)) {
@@ -2728,18 +2519,18 @@ impl Viewer {
     /// What makes a picture's pixels, on a thread: a range of a file read and decoded, or the
     /// session's PNG tiles (fetched here) decoded and put together. Its answer is none for what
     /// does not decode; an error here when a fetch failed (try again later).
-    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: &PictureSource) -> Result<decoder::Job, ()> {
+    fn decode(&mut self, id: u32, rev: u32, size: (u32, u32), source: Option<&Pixels>) -> Result<decoder::Job, ()> {
         match source {
-            PictureSource::File { file, range, .. } => {
-                let (files, file, range) = (self.files.clone(), *file, range.clone());
+            Some(Pixels::File { file, range: (start, end), .. }) => {
+                let (files, file, start, end) = (self.files.clone(), *file, *start, *end);
                 Ok(Box::new(move |stop| {
                     if stop.load(std::sync::atomic::Ordering::Relaxed) {
                         return None;
                     }
-                    let len = range.end.saturating_sub(range.start).min(PICTURE_BYTES);
+                    let len = end.saturating_sub(start).min(PICTURE_BYTES);
                     let mut bytes = vec![];
                     files.open(file).and_then(|mut r| {
-                        r.seek(SeekFrom::Start(range.start))?;
+                        r.seek(SeekFrom::Start(start))?;
                         r.take(len).read_to_end(&mut bytes)
                     }).ok()?;
                     if stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -2755,11 +2546,11 @@ impl Viewer {
                     })
                 }))
             }
-            PictureSource::Tiles(None) => {
+            Some(Pixels::Tiles { tiles: None }) => {
                 let tile = self.fetch(id, rev, Want::Tile(0, 0, 0)).ok_or(())?.tile;
                 Ok(Box::new(move |_| decode(&tile, PICTURE_SIDE)))
             }
-            PictureSource::Tiles(Some(n)) => {
+            Some(Pixels::Tiles { tiles: Some(n) }) => {
                 let n = (*n).clamp(16, PICTURE_SIDE);
                 let (w, h) = (size.0.clamp(1, PICTURE_SIDE), size.1.clamp(1, PICTURE_SIDE));
                 // The largest level that is at most MOST_TILES tiles and CANVAS pixels a side: the
@@ -2824,9 +2615,9 @@ const CHART_ROWS: u16 = 9;
 /// proportions, even with one part to pick that covers it all, and so does a map.
 fn is_chart(size: (u32, u32), regions: &[Region]) -> bool {
     let (w, h) = size;
-    let full_height = !regions.is_empty() && regions.iter().all(|r| r.rect.1 == 0 && r.rect.3 >= h);
+    let full_height = !regions.is_empty() && regions.iter().all(|r| r.y == 0 && r.height >= h);
     let bar = h >= w.saturating_mul(8);
-    let columns = regions.len() >= 2 && regions.iter().all(|r| r.rect.2 < w);
+    let columns = regions.len() >= 2 && regions.iter().all(|r| r.width < w);
     full_height && (bar || columns)
 }
 
@@ -2846,10 +2637,18 @@ fn fit_pixels(img: &image::RgbaImage, w: u32, h: u32, chart: bool) -> image::Rgb
     image::imageops::thumbnail(img, nw, nh)
 }
 
+/// A button as the buttons block shows it: its key, when it has one, then its label.
+fn button_label(b: &Button) -> String {
+    match b.key {
+        Some(k) => format!("[{k}] {}", b.label),
+        None => format!("[{}]", b.label),
+    }
+}
+
 /// Whether a block takes the focus (Tab stops at it).
-fn takes_focus(b: &B, view: &View) -> bool {
+fn takes_focus(b: &B) -> bool {
     match b {
-        B::Picture { regions, .. } => !part(&view.regions, regions).is_empty(),
+        B::Picture { regions, .. } => !regions.is_empty(),
         B::Note { .. } | B::Fields { .. } | B::Media { .. } | B::Web { .. } | B::Split { .. } => false,
         _ => true,
     }
@@ -3099,7 +2898,7 @@ fn locate(s: &State, roots: u64, row: u64) -> Option<(Option<u64>, u64, usize)> 
 // ---------------------------------------------------------------- grids
 
 struct GridView<'a> {
-    on: GridOn,
+    points: bool,
     w: u32,
     h: u32,
     cells: &'a [(String, Marks, Tint)],
@@ -3166,7 +2965,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
     // What each cell shows: its symbol drawn, an empty point its crossing.
     let shown: Vec<String> = (0..(g.w * g.h) as usize)
         .map(|i| match g.cells.get(i).map_or("", |c| c.0.as_str()) {
-            "" if g.on == GridOn::Points => "┼".to_string(),
+            "" if g.points => "┼".to_string(),
             "" => String::new(),
             sym => symbol(sym),
         })
@@ -3174,12 +2973,12 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
     // Cells as wide as their widest text and a space each side, within the room there is; a
     // longer text (a bridge hand) wraps onto more lines.
     let room = (area.right().saturating_sub(x0) / g.w.max(1) as u16).max(3);
-    let cw: u16 = match g.on {
-        GridOn::Points => 2,
-        GridOn::Cells => (shown.iter().chain(g.columns.iter()).map(|s| s.width()).max().unwrap_or(1).min(200) as u16 + 2).clamp(3, room),
+    let cw: u16 = match g.points {
+        true => 2,
+        false => (shown.iter().chain(g.columns.iter()).map(|s| s.width()).max().unwrap_or(1).min(200) as u16 + 2).clamp(3, room),
     };
     let lines_of = |s: &str| -> Vec<String> {
-        if g.on == GridOn::Points || s.width() + 2 <= cw as usize {
+        if g.points || s.width() + 2 <= cw as usize {
             vec![s.to_string()]
         } else {
             crate::ui::wrap(s, cw as usize - 1)
@@ -3250,7 +3049,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             if focused && cursor == (c, r) {
                 st = st.add_modifier(Modifier::REVERSED);
             }
-            if g.on == GridOn::Points {
+            if g.points {
                 let t = fit(&text[0], 1) + if c + 1 < g.w { "─" } else { " " };
                 buf.set_stringn(x, y, &t, cw as usize, st);
                 continue;

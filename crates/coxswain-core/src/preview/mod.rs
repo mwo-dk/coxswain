@@ -38,6 +38,7 @@ pub mod place;
 pub mod propose;
 pub mod weblink;
 mod structured;
+pub mod view;
 
 pub use arena::{
     Arena, Arrow, Ask, Block, Button, Cell, Got, GridKeys, GridOn, Head, Marks, Node, Open,
@@ -234,6 +235,17 @@ impl Count {
     }
 }
 
+/// `{ n, exact }`, as the desktop app's page reads it.
+impl serde::Serialize for Count {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut s = to.serialize_struct("Count", 2)?;
+        s.serialize_field("n", &self.get())?;
+        s.serialize_field("exact", &matches!(self, Count::Exact(_)))?;
+        s.end()
+    }
+}
+
 impl Default for Count {
     fn default() -> Self {
         Count::Exact(0)
@@ -241,12 +253,13 @@ impl Default for Count {
 }
 
 /// A thing the user can pick, named within its block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Target {
     /// A row of a table, or a line of a text block.
     Row(u64),
     /// A tree node, by its id.
-    Node(u64),
+    Node(#[serde(serialize_with = "view::as_text")] u64),
     /// A grid cell or point: column, row, from the top left.
     Cell(u32, u32),
     /// A page of a pager, or a step of a timeline.

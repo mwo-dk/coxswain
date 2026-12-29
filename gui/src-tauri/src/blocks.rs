@@ -6,16 +6,15 @@
 //! so a wrong view draws less, never panics.
 
 use coxswain_core::preview::{
-    self as p, Arena, Block, Count, Error, Event, Files, GridKeys, GridOn, Host, Kind, Next, Offer, PictureSource, Preview, Session, Step,
-    Stop, Target, Text, Want,
+    self as p, Arena, Error, Event, Files, Host, Kind, Next, Offer, Preview, Session, Step, Stop, Target, Want,
 };
-use coxswain_core::config::Key;
+use coxswain_core::preview::view::{Block, Chunk, Pixels, Placed, Run, View, as_base64, clean as shown};
 use coxswain_core::preview::{place, propose};
 use coxswain_core::preview_keys;
 use coxswain_core::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::PathBuf;
@@ -27,13 +26,9 @@ type Res<T> = Result<T, String>;
 
 /// The most bytes of a file one fetch reads for the page (hex, a picture, media): 64 MiB.
 const MAX_READ: u64 = 64 << 20;
-/// The most cells of a grid (64 x 64).
-const MAX_CELLS: u32 = 64 * 64;
 /// The most items of a list a view sends whole (note lines, fields, buttons, regions, labels,
 /// options, columns, arrows) and the most spans of a line: a page draws these all at once.
 const MAX_WHOLE: usize = 2000;
-/// The deepest containers (tabs and splits) nest.
-const MAX_DEPTH: u32 = 16;
 
 /// One preview open: its host, and the file ranges its last view lets the page read, by block id.
 struct Open<P: Preview> {
@@ -140,297 +135,52 @@ fn sweep<P: Preview>(all: &[Arc<Mutex<Open<P>>>], now: Instant) -> usize {
         .count()
 }
 
-/// A text as the page shows it: control characters (but tab) and direction overrides replaced,
-/// so a plugin cannot make one text read as another.
-fn shown(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            '\t' => c,
-            c if c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}') => '\u{FFFD}',
-            c => c,
-        })
-        .collect()
-}
-
-/// The items of `v` a range names; none when it is out of bounds.
-fn part<'v, T>(v: &'v [T], r: &Range<u32>) -> &'v [T] {
-    v.get(r.start as usize..r.end as usize).unwrap_or(&[])
-}
-
-struct Out<'a, 'b> {
-    a: &'a Arena<'b>,
-    /// A built-in session's view: a button may have Esc (`preview_keys::usable`).
-    built_in: bool,
-    /// Drawing a pager's page: a pager inside it is dropped, as the contract says, so pages
-    /// never nest.
-    page: bool,
-    ranges: &'a mut HashMap<u32, (u32, Range<u64>)>,
-    files: &'a Files,
-    /// What this view or chunk may send, as in the terminal app: a line cut at
-    /// `p::LONGEST`, nothing more past `p::BUDGET` (#1823).
-    budget: p::Budget,
-}
-
-impl Out<'_, '_> {
-    /// The path of file `file` when `start..end` is the whole of it, on disk: for built-in code
-    /// alone (`built_in`); a plugin's files reach the page by ranges.
-    fn whole(&self, file: u32, start: u64, end: u64) -> Option<String> {
-        if !self.built_in {
-            return None;
-        }
-        match self.files.source(file)? {
-            p::Source::Path(path) if start == 0 && self.files.size(file).ok() == Some(end) => Some(path.to_string_lossy().into_owned()),
-            _ => None,
-        }
-    }
-
-    fn text(&self, t: &Text<'_>) -> String {
-        self.text_at_most(t, p::LONGEST)
-    }
-    /// A text cut to `most` bytes, within the budget.
-    fn text_at_most(&self, t: &Text<'_>, most: usize) -> String {
-        // `Arena::str` slices `made`; a range out of it is a wrong view, drawn empty.
-        let s = match t {
-            Text::Borrowed(s) => s,
-            Text::Made(r) => self.a.made.get(r.start as usize..r.end as usize).unwrap_or_default(),
-        };
-        shown(self.budget.text(s, most))
-    }
-    fn texted(&self, i: u32) -> String {
-        self.a.texts.get(i as usize).map(|t| self.text(t)).unwrap_or_default()
-    }
-    fn texts(&self, r: &Range<u32>) -> Vec<String> {
-        part(&self.a.texts, r).iter().take(MAX_WHOLE).map(|t| self.text(t)).collect()
-    }
-    /// A line: its spans, each `{t, r}` (text, role), a link with `l`.
-    fn spans(&self, r: &Range<u32>) -> Value {
-        part(&self.a.spans, r)
-            .iter()
-            .take(MAX_WHOLE)
-            .map(|s| {
-                let mut o = json!({ "t": self.text(&s.text), "r": role(s.role) });
-                // A link longer than a link may be is left out, not cut.
-                if let Some(l) = s.link.as_ref().filter(|l| self.a.str(l).len() <= p::LONGEST_LINK) {
-                    let l = self.text_at_most(l, p::LONGEST_LINK);
-                    // Past the budget a link comes empty: none, not a link to nowhere.
-                    if !l.is_empty() {
-                        o["l"] = l.into();
-                    }
-                }
-                o
+/// What a view names of the files made ready for the page: the ranges it may read clamped to
+/// their file and noted in `ranges` by block id; a whole file on disk by its path, in Coxswain's
+/// own previews alone (`built_in`: a plugin's files reach the page by ranges); and what the page
+/// cannot show left out.
+fn ready(v: &mut View, built_in: bool, files: &Files, ranges: &mut HashMap<u32, (u32, Range<u64>)>) {
+    for placed in &mut v.blocks {
+        let Some(Placed { id, block, .. }) = placed else { continue };
+        // The path of the file when the range is the whole of it; none for a file not handed in.
+        let mut range = |file: u32, start: &mut u64, end: &mut u64| {
+            let size = files.size(file).ok()?;
+            (*start, *end) = ((*start).min(size), (*end).min(size).max((*start).min(size)));
+            ranges.insert(*id, (file, *start..*end));
+            Some(match files.source(file) {
+                Some(p::Source::Path(path)) if built_in && *start == 0 && *end == size => Some(path),
+                _ => None,
             })
-            .collect()
-    }
-    fn lines(&self, r: &Range<u32>) -> Vec<Value> {
-        self.lines_at_most(r, MAX_WHOLE)
-    }
-    fn lines_at_most(&self, r: &Range<u32>, most: usize) -> Vec<Value> {
-        part(&self.a.lines, r).iter().take(most).map(|l| self.spans(l)).collect()
-    }
-
-    /// A file range the page may read, clamped to the file; none for a file not handed in.
-    fn range(&mut self, id: u32, file: u32, r: &Range<u64>) -> Option<(u64, u64)> {
-        let size = self.files.size(file).ok()?;
-        let (start, end) = (r.start.min(size), r.end.min(size).max(r.start.min(size)));
-        self.ranges.insert(id, (file, start..end));
-        Some((start, end))
-    }
-
-    /// The view: head and blocks. Only blocks reachable from block 0 through children at later
-    /// indexes are sent, each once.
-    fn view(&mut self) -> Value {
-        let a = self.a;
-        let h = &a.head;
-        let mut reach = vec![false; a.blocks.len()];
-        if !reach.is_empty() {
-            reach[0] = true;
-        }
-        let mut owned = HashSet::new();
-        let mut children: Vec<Vec<u32>> = vec![vec![]; a.blocks.len()];
-        let mut depth = vec![0u32; a.blocks.len()];
-        for i in 0..a.blocks.len() {
-            if !reach[i] || depth[i] >= MAX_DEPTH {
-                continue;
-            }
-            if let Block::Tabs { children: r, .. } | Block::Split { children: r, .. } = &a.blocks[i].block {
-                for &c in part(&a.children, r).iter().take(MAX_WHOLE) {
-                    if (c as usize) > i && (c as usize) < reach.len() && owned.insert(c) {
-                        reach[c as usize] = true;
-                        depth[c as usize] = depth[i] + 1;
-                        children[i].push(c);
-                    }
+        };
+        let name = |path: &PathBuf| path.to_str().map(String::from);
+        match block {
+            Block::Bytes { file, start, end } if range(*file, start, end).is_none() => *placed = None,
+            Block::Picture { source, .. } => {
+                let Some(Pixels::File { file, range: (start, end), mime, path, .. }) = source else { continue };
+                let whole = range(*file, start, end);
+                *path = whole.iter().flatten().find_map(name);
+                // By its path a file is shown as the panels show it: in an `img`, where an SVG
+                // runs nothing, so SVG, BMP and icons too.
+                let shown = picture_type(mime) || path.is_some() && matches!(mime.as_str(), "image/svg+xml" | "image/bmp" | "image/x-icon");
+                if whole.is_none() || !shown {
+                    *source = None;
                 }
             }
-        }
-        let blocks: Vec<Value> = (0..a.blocks.len()).map(|i| if reach[i] { self.block(i, &children[i]) } else { Value::Null }).collect();
-        let ask = h.ask.as_ref().map(|q| json!({ "question": self.text(&q.question), "options": self.texts(&q.options) }));
-        json!({
-            "title": self.text(&h.title),
-            "status": self.text(&h.status),
-            "busy": h.busy,
-            // A view's focus names a block by its index: one not drawn is no focus.
-            "focus": h.focus.filter(|(b, _)| reach.get(*b as usize) == Some(&true)).map(|(b, t)| json!({ "block": b, "target": target(t) })),
-            "ask": ask,
-            "blocks": blocks,
-            // Trees open what the session names, and a tree's cursor goes where it says, when
-            // `reveal` changes (#1358); `follow`: the page tells it where the cursor rests.
-            "reveal": h.reveal,
-            // Node ids as strings, as the nodes themselves go to the page (no u64 is cut to a float).
-            "opens": a.opens.iter().take(MAX_WHOLE).map(|o| json!({ "block": o.block, "parent": o.parent.map(|p| p.to_string()), "index": o.index, "node": o.node.to_string(), "children": o.children })).collect::<Vec<_>>(),
-            "cursor": h.cursor.map(|(b, p, i)| json!({ "block": b, "parent": p.map(|p| p.to_string()), "index": i })),
-            "follow": h.follow,
-        })
-    }
-
-    fn block(&mut self, i: usize, children: &[u32]) -> Value {
-        let a = self.a;
-        let pl = &a.blocks[i];
-        let id = pl.id;
-        let mut o = match &pl.block {
-            Block::Note { lines } => json!({ "type": "note", "lines": self.lines(lines) }),
-            Block::Fields { pairs, roles } => {
-                let roles = part(&a.roles, roles);
-                json!({
-                    "type": "fields",
-                    // A value's role, when the block gives one a pair: plain otherwise.
-                    "pairs": part(&a.pairs, pairs).iter().take(MAX_WHOLE).enumerate().map(|(i, (k, v))| json!([self.text(k), self.text(v), role(roles.get(i).copied().unwrap_or_default())])).collect::<Vec<_>>(),
-                })
-            }
-            Block::Text { lines, language, wrap, header } => json!({
-                "type": "text", "count": count(*lines), "language": self.texted(*language), "wrap": wrap,
-                "header": header.map(|h| self.texted(h)),
-            }),
-            Block::Bytes { file, range } => match self.range(id, *file, range) {
-                Some((start, end)) => json!({ "type": "bytes", "start": start, "end": end }),
-                None => Value::Null,
+            Block::Media { file, start, end, mime, alt, path, poster, poster_file } => match range(*file, start, end) {
+                Some(whole) if media_type(mime) => {
+                    // Shown by the app's own viewer as the panels' files are, read by ranges: never
+                    // copied into the page (a PDF of 1 GB). The PDF viewer's frame is not
+                    // sandboxed: only for a file that is a PDF.
+                    *path = whole.filter(|w| mime != "application/pdf" || coxswain_core::viewers::detect_any(w) == "pdf").as_ref().and_then(name);
+                    // A poster is a PNG file of the session's own (a video's frame).
+                    if let Some(p::Source::Path(of)) = poster_file.and_then(|n| files.source(n)) {
+                        *poster = name(&of);
+                    }
+                }
+                _ => *block = Block::Note { lines: vec![vec![Run { text: std::mem::take(alt), role: p::Role::Dim, link: None }]] },
             },
-            Block::Table { columns, rows, sorted, query } => json!({
-                "type": "table", "columns": self.texts(columns), "count": count(*rows), "sorted": sorted.map(|(c, d)| json!([c, d])), "query": query.is_some(),
-                "typed": query.map(|q| self.texted(q)).unwrap_or_default(),
-            }),
-            Block::Tree { columns, roots, sorted } => json!({
-                "type": "tree", "columns": self.texts(columns), "count": count(*roots), "sorted": sorted.map(|(c, d)| json!([c, d])),
-            }),
-            Block::Picture { width, height, source, alt, regions } => {
-                let source = match source {
-                    PictureSource::Tiles(n) => json!({ "tiles": n }),
-                    PictureSource::File { file, range, mime } => {
-                        let mime = self.texted(*mime);
-                        let range = self.range(id, *file, range);
-                        // A whole file on disk is shown by its path, as the panels show it: in an
-                        // `img`, where an SVG runs nothing, so SVG, BMP and icons too.
-                        match (range, range.and_then(|(start, end)| self.whole(*file, start, end))) {
-                            // `made`: a picture a program drew (a diagram, a map), not the user's file.
-                            (Some((start, end)), Some(path)) if picture_type(&mime) || matches!(mime.as_str(), "image/svg+xml" | "image/bmp" | "image/x-icon") => {
-                                json!({ "file": [start, end], "mime": mime, "path": path, "made": *file > 0 })
-                            }
-                            (Some((start, end)), _) if picture_type(&mime) => json!({ "file": [start, end], "mime": mime, "made": *file > 0 }),
-                            _ => Value::Null,
-                        }
-                    }
-                };
-                json!({
-                    "type": "picture", "width": width, "height": height, "source": source, "alt": self.texted(*alt),
-                    "regions": part(&a.regions, regions).iter().take(MAX_WHOLE).map(|r| json!([r.x, r.y, r.width, r.height, self.text(&r.tip)])).collect::<Vec<_>>(),
-                })
-            }
-            Block::Pager { .. } if self.page => Value::Null,
-            Block::Pager { pages, current } => json!({ "type": "pager", "count": count(*pages), "current": current }),
-            Block::Timeline { steps, current } => json!({ "type": "timeline", "count": count(*steps), "current": current }),
-            Block::Grid { on, keys, columns, rows, cells, column_labels, row_labels, arrows } => {
-                let (columns, rows) = (*columns.min(&64), *rows.min(&64));
-                let cells: Vec<Value> = part(&a.cells, cells).iter().take((columns * rows).min(MAX_CELLS) as usize).map(|c| json!([self.text(&c.symbol), c.marks.0, tint(c.tint)])).collect();
-                let labels = |r: &Range<u32>, n: u32| if r.len() == n as usize { self.texts(r) } else { vec![] };
-                json!({
-                    "type": "grid", "points": *on == GridOn::Points, "steps": *keys == GridKeys::Step, "columns": columns, "rows": rows, "cells": cells,
-                    "column_labels": labels(column_labels, columns), "row_labels": labels(row_labels, rows),
-                    "arrows": part(&a.arrows, arrows).iter().take(MAX_WHOLE).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).map(|w| json!([w.from.0, w.from.1, w.to.0, w.to.1, tint(w.tint)])).collect::<Vec<_>>(),
-                })
-            }
-            Block::Buttons { buttons } => json!({
-                "type": "buttons",
-                // Only Coxswain's own previews ask the app to act (`AppAction`, ids `app:…`): a
-                // plugin's such button is not drawn.
-                "buttons": part(&a.buttons, buttons).iter().take(MAX_WHOLE).filter(|b| self.built_in || !self.text(&b.id).starts_with("app:")).map(|b| json!({
-                    "id": self.text(&b.id), "label": self.text(&b.label), "key": usable(&self.text(&b.key), self.built_in), "enabled": b.enabled, "prompt": self.text(&b.prompt),
-                    "value": self.text(&b.value), "tip": self.text(&b.tip),
-                })).collect::<Vec<_>>(),
-            }),
-            Block::Choice { id: cid, label, options, chosen } => json!({
-                "type": "choice", "choice": self.texted(*cid), "label": self.texted(*label), "options": self.texts(options), "chosen": chosen,
-            }),
-            Block::Media { file, range, mime, alt, poster } => {
-                let mime = self.texted(*mime);
-                match self.range(id, *file, range) {
-                    Some((start, end)) if media_type(&mime) => {
-                        let mut o = json!({ "type": "media", "start": start, "end": end, "mime": mime, "alt": self.texted(*alt) });
-                        // A whole file on disk goes to the app's own viewer as the panels' files do,
-                        // by its path, read by ranges: never copied into the page (a PDF of 1 GB).
-                        // The PDF viewer's frame is not sandboxed: only for a file that is a PDF.
-                        if let Some(p::Source::Path(path)) = self.files.source(*file).filter(|_| self.built_in && start == 0 && self.files.size(*file).ok() == Some(end))
-                            && let Some(name) = path.to_str()
-                            && (mime != "application/pdf" || coxswain_core::viewers::detect_any(&path) == "pdf")
-                        {
-                            o["path"] = name.into();
-                        }
-                        // A poster is a PNG file of the session's own (a video's frame): by path.
-                        if let Some(p::Source::Path(path)) = poster.and_then(|n| self.files.source(n)) {
-                            o["poster"] = path.to_string_lossy().into();
-                        }
-                        o
-                    }
-                    _ => json!({ "type": "note", "lines": [[{ "t": self.texted(*alt), "r": "dim" }]] }),
-                }
-            }
-            Block::Tabs { labels, shown, .. } => json!({ "type": "tabs", "labels": self.texts(labels), "children": children, "shown": shown }),
-            Block::Split { across, shares, .. } => json!({
-                "type": "split", "across": across, "children": children, "shares": part(&a.shares, shares).iter().take(MAX_WHOLE).collect::<Vec<_>>(),
-            }),
-            // The sealed web view (#1348) mounts where the page meets this block.
-            Block::Web { entry, .. } => json!({ "type": "web", "entry": self.texted(*entry) }),
-        };
-        if o.is_object() {
-            o["id"] = id.into();
-            o["revision"] = pl.revision.into();
-            // What each key does while it has the focus (`preview_keys::act`), and those of them it
-            // leaves to a button that has the key (`preview_keys::taken_by`). Buttons and a choice
-            // are the page's own controls, with keys of their own.
-            if !matches!(pl.block, Block::Buttons { .. } | Block::Choice { .. }) {
-                let acts = preview_keys::acts(&pl.block);
-                if !acts.is_empty() {
-                    o["free"] = acts.iter().map(|a| a.0).filter(|k| k.parse::<Key>().is_ok_and(|k| !preview_keys::taken_by(&pl.block, &k))).collect::<Vec<_>>().into();
-                    o["keys"] = acts.into_iter().map(|(k, a)| (k.to_string(), json!(a))).collect::<serde_json::Map<_, _>>().into();
-                }
-            }
+            _ => {}
         }
-        o
-    }
-
-    /// A chunk: what `fetch` got ready, with the marks on fetched things.
-    fn chunk(&mut self) -> Value {
-        let a = self.a;
-        let marks: Vec<Value> = a.marks.iter().take(p::MAX_HITS as usize).map(|(t, m)| json!([target(*t), m.0])).collect();
-        let mut o = match a.got {
-            p::Got::None => json!({}),
-            // No more than one fetch may ask for, whatever the session wrote.
-            // Each line's own number when the session gives one for every line.
-            p::Got::Lines => json!({
-                "lines": self.lines_at_most(&(0..a.lines.len() as u32), p::MAX_LINES as usize),
-                "numbers": if a.numbers.len() == a.lines.len() { a.numbers.iter().take(p::MAX_LINES as usize).collect::<Vec<_>>() } else { vec![] },
-            }),
-            p::Got::Rows => json!({ "rows": a.rows.iter().take(p::MAX_ROWS as usize).map(|r| self.lines(r)).collect::<Vec<_>>() }),
-            p::Got::Nodes => json!({
-                "nodes": a.nodes.iter().take(p::MAX_NODES as usize).map(|n| json!({ "id": n.id.to_string(), "label": self.spans(&n.label), "cells": self.texts(&n.cells), "count": count(n.children) })).collect::<Vec<_>>(),
-            }),
-            p::Got::Tile(png) => json!({ "tile": base64(png) }),
-            p::Got::Page => {
-                self.page = true;
-                json!({ "page": self.view() })
-            }
-            p::Got::Hits => json!({ "hits": a.hits.iter().take(p::MAX_HITS as usize).collect::<Vec<_>>() }),
-        };
-        o["marks"] = marks.into();
-        o
     }
 }
 
@@ -442,48 +192,6 @@ fn picture_type(m: &str) -> bool {
 /// Media the app's own viewers show.
 fn media_type(m: &str) -> bool {
     picture_type(m) || m == "application/pdf" || ["audio/", "video/", "font/"].iter().any(|p| m.starts_with(p) && m.len() > p.len() && m.bytes().all(|b| b.is_ascii_alphanumeric() || b"/+-.".contains(&b)))
-}
-
-/// A tint by its name, as the page's `tintClass` reads it; none for no colour.
-fn tint(t: p::Tint) -> Value {
-    match t {
-        p::Tint::None => Value::Null,
-        p::Tint::Green => "green".into(),
-        p::Tint::Red => "red".into(),
-        p::Tint::Yellow => "yellow".into(),
-        p::Tint::Blue => "blue".into(),
-    }
-}
-
-fn role(r: p::Role) -> String {
-    format!("{r:?}").to_lowercase()
-}
-
-fn count(c: Count) -> Value {
-    json!({ "n": c.get(), "exact": matches!(c, Count::Exact(_)) })
-}
-
-fn target(t: Target) -> Value {
-    match t {
-        Target::Row(n) => json!({ "row": n }),
-        Target::Node(n) => json!({ "node": n.to_string() }),
-        Target::Cell(c, r) => json!({ "cell": [c, r] }),
-        Target::Item(n) => json!({ "item": n }),
-        Target::Region(n) => json!({ "region": n }),
-        Target::Span(r, k) => json!({ "span": [r, k] }),
-    }
-}
-
-fn base64(b: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut s = String::with_capacity(b.len().div_ceil(3) * 4);
-    for c in b.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 {
-            s.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
-        }
-    }
-    s
 }
 
 /// A thing the page names, as JSON sends it: a node's id as a string (a u64 is no JS number).
@@ -585,9 +293,10 @@ impl<P: Preview> Open<P> {
             ranges.clear();
             *was = generation;
         }
-        let built_in = host.session().is_some_and(Preview::built_in);
-        let v = host.view(|a| Out { a, built_in, page: false, ranges, files, budget: p::Budget::new() }.view());
-        let mut v = v.unwrap_or_else(|| json!({ "blocks": [] }));
+        let built_in = host.built_in();
+        let mut v = host.view(|a| View::of(a, built_in, MAX_WHOLE)).unwrap_or_default();
+        ready(&mut v, built_in, files, ranges);
+        let mut v = json!(v);
         v["generation"] = generation.into();
         // The archive the file is read out of, when it stopped for want of a password: the
         // page asks for it and opens the preview again.
@@ -731,10 +440,16 @@ impl<P: Preview> Open<P> {
         };
         let Open { host, files, ranges, .. } = self;
         // A page's view may name file ranges too: they add to the view's.
-        let built_in = host.session().is_some_and(Preview::built_in);
-        let draw = |a: &Arena<'_>| Out { a, built_in, page: false, ranges, files, budget: p::Budget::new() }.chunk();
+        let built_in = host.built_in();
+        let draw = |a: &Arena<'_>| Chunk::of(a, built_in, MAX_WHOLE);
         let r = if redraw { host.refetch(block, revision, want, draw) } else { host.fetch(block, revision, want, now, draw) };
-        r.map_err(|e| match e {
+        r.map(|mut c| {
+            if let Some(page) = &mut c.page {
+                ready(page, built_in, files, ranges);
+            }
+            json!(c)
+        })
+        .map_err(|e| match e {
             Error::Stale => "stale".to_string(),
             e => e.to_string(),
         })
@@ -748,7 +463,7 @@ impl<P: Preview> Open<P> {
         f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
         let mut buf = Vec::new();
         f.take(end.saturating_sub(start)).read_to_end(&mut buf).map_err(|e| e.to_string())?;
-        Ok(json!({ "bytes": base64(&buf), "start": start }))
+        Ok(json!({ "bytes": as_base64(&buf), "start": start }))
     }
 }
 
@@ -776,13 +491,6 @@ fn event(ev: &Ev) -> Event<'_> {
         Ev::Unplayable(b) => Event::Unplayable(*b),
         Ev::Tick | Ev::View | Ev::OpenAgain | Ev::Picked(_) => Event::Tick,
     }
-}
-
-/// A key a button suggests, written as the apps write keys, when a button may have it
-/// (`preview_keys::usable`: none the preview always keeps, Esc in a built-in session's view).
-fn usable(suggested: &str, built_in: bool) -> Option<String> {
-    let k: Key = suggested.parse().ok()?;
-    preview_keys::usable(&k, built_in).then(|| k.to_string())
 }
 
 /// The one door of the preview (#1325): opens a session on `path` (at `state`, when given), read as `kind`
@@ -911,7 +619,7 @@ fn sealed(host: &mut Host<Session>) -> Res<(String, String)> {
     let files = host.files().clone();
     let (entry, serves) = host
         .view(|a| match a.blocks.first().map(|b| &b.block) {
-            Some(Block::Web { entry, serves }) => Some((a.texts.get(*entry as usize).map(|t| a.str(t).to_string())?, part(&a.serves, serves).to_vec())),
+            Some(p::Block::Web { entry, serves }) => Some((a.texts.get(*entry as usize).map(|t| a.str(t).to_string())?, a.serves.get(serves.start as usize..serves.end as usize).unwrap_or_default().to_vec())),
             _ => None,
         })
         .flatten()
@@ -954,12 +662,12 @@ pub async fn preview_web(id: u64, block: u32) -> Res<crate::sealed::Opened> {
     let o = get(id)?;
     crate::blocking(move || {
         let mut o = o.lock().unwrap_or_else(|e| e.into_inner());
-        if !o.host.session().is_some_and(Preview::built_in) {
+        if !o.host.built_in() {
             return Err("a plugin's web view is not drawn yet".into());
         }
         let found = o.host.view(|a| {
             a.blocks.iter().find(|p| p.id == block).and_then(|p| match &p.block {
-                Block::Web { entry, serves } => Some((a.texts.get(*entry as usize).map(|t| a.str(t).to_string()).unwrap_or_default(), part(&a.serves, serves).to_vec())),
+                p::Block::Web { entry, serves } => Some((a.texts.get(*entry as usize).map(|t| a.str(t).to_string()).unwrap_or_default(), a.serves.get(serves.start as usize..serves.end as usize).unwrap_or_default().to_vec())),
                 _ => None,
             })
         });
@@ -1053,7 +761,14 @@ pub async fn preview_close(id: u64) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coxswain_core::preview::{Button, Cell, Marks, Span};
+    use coxswain_core::preview::{Block, Button, Cell, Count, GridKeys, GridOn, Marks, PictureSource, Span, Text};
+
+    /// The view in `a` as the page gets it, a plugin's.
+    fn page(a: &Arena<'_>, files: &Files) -> Value {
+        let mut v = View::of(a, false, MAX_WHOLE);
+        ready(&mut v, false, files, &mut HashMap::new());
+        json!(v)
+    }
 
     /// F1 lists the text keys the desktop app has, G and L among them, and not P (#1576).
     #[test]
@@ -1278,7 +993,7 @@ mod tests {
         assert_eq!(o.fetch(7, 1, w, true, now).unwrap_err(), "stale");
 
         let b = o.fetch(6, 0, Wants::Bytes(0, 4), false, now).unwrap();
-        assert_eq!((b["bytes"].as_str(), b["start"].as_u64()), (Some(base64(b"23").as_str()), Some(2)), "only the block's range");
+        assert_eq!((b["bytes"].as_str(), b["start"].as_u64()), (Some(as_base64(b"23").as_str()), Some(2)), "only the block's range");
         assert_eq!(o.fetch(1, 0, Wants::Bytes(0, 4), false, now).unwrap_err(), "stale", "a block with no file range reads nothing");
 
         assert!(o.event(Ev::Picked(Some("/etc/passwd".into())), now).is_err(), "no file handed in unasked");
@@ -1310,13 +1025,14 @@ mod tests {
         let mut ranges = HashMap::new();
         let mut a: Arena<'static> = Arena::default();
         a.block(1, 0, Block::Pager { pages: Count::Exact(3), current: 0 });
-        let v = Out { a: &a, built_in: false, page: true, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
+        a.got = p::Got::Page;
+        let v = json!(Chunk::of(&a, false, MAX_WHOLE).page);
         assert_eq!(v["blocks"][0], Value::Null, "pages never nest");
         let mut a: Arena<'static> = Arena::default();
         let r = a.texts((0..MAX_WHOLE * 3).map(|_| "x"));
         a.block(1, 0, Block::Choice { id: 0, label: 0, options: r, chosen: 0 });
         a.children.extend((1..10_000).collect::<Vec<u32>>());
-        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
+        let v = page(&a, &files);
         assert_eq!(v["blocks"][0]["options"].as_array().unwrap().len(), MAX_WHOLE);
         assert_eq!(v["blocks"][0]["choice"], "x", "the choice's own id, apart from the block's");
         // What a block's keys do, and which it leaves to a button that has them.
@@ -1327,10 +1043,10 @@ mod tests {
         a.block(0, 0, Block::Split { across: true, children: 0..2, shares: 0..0 });
         a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: Some(q) });
         a.block(2, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
-        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
+        let v = page(&a, &files);
         assert_eq!((&v["blocks"][1]["free"], &v["blocks"][1]["keys"]["n"], &v["blocks"][1]["keys"]["g"]), (&json!([]), &json!({ "hit": 1 }), &Value::Null));
         assert_eq!(v["blocks"][0]["keys"], Value::Null, "a split has none");
-        assert_eq!((&v["blocks"][1]["query"], &v["blocks"][1]["typed"]), (&json!(true), &json!("Ben")), "the query now, for the box");
+        assert_eq!(v["blocks"][1]["query"], json!("Ben"), "the query now, for the box");
         assert_eq!((&v["blocks"][2]["free"], &v["blocks"][2]["keys"]["Left"]), (&json!(["PageUp", "PageDown"]), &json!({ "move": [-1, 0] })));
     }
 
@@ -1346,7 +1062,7 @@ mod tests {
             a.line([p::Span { text: long.as_str().into(), ..Default::default() }]);
         }
         a.got = p::Got::Lines;
-        let sent = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.chunk().to_string().len();
+        let sent = json!(Chunk::of(&a, false, MAX_WHOLE)).to_string().len();
         assert!(sent <= 200 * (p::LONGEST + 64), "{sent} bytes sent for 200 MB of lines");
         assert!(sent >= 200 * p::LONGEST, "each line its first 64 KiB");
         // More lines than the budget holds: the rest come empty.
@@ -1355,7 +1071,7 @@ mod tests {
             a.line([p::Span { text: long.as_str().into(), ..Default::default() }]);
         }
         a.got = p::Got::Lines;
-        let sent = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.chunk().to_string().len();
+        let sent = json!(Chunk::of(&a, false, MAX_WHOLE)).to_string().len();
         assert!(sent <= p::BUDGET + 1000 * 64, "{sent} bytes sent, the budget {}", p::BUDGET);
     }
 
@@ -1369,33 +1085,39 @@ mod tests {
         a.pairs.extend([("Expires".into(), "expired 3 days ago".into()), ("Serial".into(), "01".into())]);
         a.roles.push(p::Role::Error);
         a.block(1, 0, Block::Fields { pairs: 0..2, roles: 0..1 });
-        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
+        let v = page(&a, &files);
         assert_eq!(v["blocks"][0]["pairs"], json!([["Expires", "expired 3 days ago", "error"], ["Serial", "01", "plain"]]));
     }
 
     #[test]
     fn json_in_and_out() {
-        assert_eq!(usable("m", false).as_deref(), Some("m"));
-        assert_eq!(usable("ctrl+right", false).as_deref(), Some("Ctrl+Right"));
+        // A button's key as the page gets it, when it may have it (`preview_keys::usable`).
+        let key = |k: &str, built_in| {
+            let mut a: Arena<'_> = Arena::default();
+            a.buttons.push(Button { id: "x".into(), key: k.into(), ..Button::default() });
+            a.block(1, 0, Block::Buttons { buttons: 0..1 });
+            json!(View::of(&a, built_in, 9))["blocks"][0]["buttons"][0]["key"].as_str().map(String::from)
+        };
+        assert_eq!(key("ctrl+right", false).as_deref(), Some("Ctrl+Right"));
         // A key a block takes only where it uses it is a button's elsewhere.
-        assert_eq!(usable("s", false).as_deref(), Some("s"));
-        assert_eq!(usable("pagedown", false).as_deref(), Some("PageDown"));
+        assert_eq!(key("s", false).as_deref(), Some("s"));
+        assert_eq!(key("pagedown", false).as_deref(), Some("PageDown"));
         for taken in ["Left", "Enter", "Tab", "F3", "Esc", "", "nonsense"] {
-            assert_eq!(usable(taken, false), None, "{taken}");
+            assert_eq!(key(taken, false), None, "{taken}");
         }
         // Esc only for a built-in preview's button.
-        assert_eq!(usable("esc", true).as_deref(), Some("Esc"));
-        assert_eq!(usable("tab", true), None);
+        assert_eq!(key("esc", true).as_deref(), Some("Esc"));
+        assert_eq!(key("tab", true), None);
         let to: Ev = serde_json::from_value(json!({ "pick": [3, { "node": "18446744073709551615" }] })).unwrap();
         assert_eq!(to, Ev::Pick(3, To::Node(u64::MAX)));
         // A span of a text line, both ways.
         let to: Ev = serde_json::from_value(json!({ "pick": [3, { "span": [7, 2] }] })).unwrap();
         assert_eq!(to, Ev::Pick(3, To::Span(7, 2)));
         assert_eq!(Target::from(To::Span(7, 2)), Target::Span(7, 2));
-        assert_eq!(target(Target::Span(7, 2)), json!({ "span": [7, 2] }));
-        assert_eq!(base64(b"Man"), "TWFu");
-        assert_eq!(base64(b"Ma"), "TWE=");
-        assert_eq!(base64(b"M"), "TQ==");
+        assert_eq!(json!(Target::Span(7, 2)), json!({ "span": [7, 2] }));
+        assert_eq!(as_base64(b"Man"), "TWFu");
+        assert_eq!(as_base64(b"Ma"), "TWE=");
+        assert_eq!(as_base64(b"M"), "TQ==");
     }
 
     /// A plugin's session in the desktop app, from the sample plugin (plugins/build.sh, its path in

@@ -546,7 +546,7 @@
     else if (act.steps) step({ by: act.steps * screen });
     else if (act.tab) chooseTab(around(shownTab, act.tab, b.labels.length));
     // A picture's parts, one after the other; what the cursor is on is said below.
-    else if (b.type === "picture" && act.move) ctx.say(b.regions[(region = around(Math.min(region, b.regions.length - 1), act.move[0], b.regions.length))][4]);
+    else if (b.type === "picture" && act.move) ctx.say(b.regions[(region = around(Math.min(region, b.regions.length - 1), act.move[0], b.regions.length))].tip);
     else if (b.type === "picture" && act === "pick") ctx.pick(b.id, { region: Math.min(region, b.regions.length - 1) }, el);
     else if (b.type === "grid" && (act.move || act.edge)) {
       const [right, low] = [b.columns - 1, b.rows - 1];
@@ -587,7 +587,8 @@
    *  link itself where Tab reaches it: a note, a wrapped text). */
   const linkKeys = $derived(b?.type === "text" || b?.type === "note");
   const linkTip = (l) => {
-    const to = isWeb(l) ? shownLink(l) : l;
+    // A file's name may turn the text around it: such marks are drawn, not obeyed.
+    const to = isWeb(l) ? shownLink(l) : l.replace(/[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, "\ufffd");
     return linkKeys ? `${to} · Enter` : to;
   };
 
@@ -630,12 +631,12 @@
   }
   let typed = $state("");
   let filter = $state("");
-  // A table's query box shows the query the session has (`typed`), so a filter set before
+  // A table's query box shows the query the session has, so a filter set before
   // Back is still there after it. Only when the session's query changes: a view that comes by
   // tick before a typed filter is sent still has the old one, and must not empty the box.
   let lastTyped;
   $effect(() => {
-    const now = b?.typed ?? "";
+    const now = b?.query ?? "";
     if (b?.type !== "table" || now === lastTyped) return;
     lastTyped = now;
     if (document.activeElement !== el?.querySelector(".filter")) filter = now;
@@ -661,7 +662,7 @@
     if (ev.key !== "Enter" && ev.key !== "Escape") return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (ev.key === "Escape" && !b.query) {
+    if (ev.key === "Escape" && (b.query ?? null) === null) {
       // The box goes, and its filter with it: no filter stays on unseen.
       filtering = false;
       if (filter) query((filter = ""));
@@ -771,7 +772,7 @@
       </Rows>
       {#if b.count && !b.count.exact}<p class="more">{t("preview.at_least", { count: countText(b.count).slice(0, -1) })}</p>{/if}
     {:else if b.type === "table" || b.type === "tree"}
-      {#if b.query || filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
+      {#if (b.query ?? null) !== null || filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <div class="grid-a11y" role={b.type === "table" ? "grid" : "treegrid"} aria-label={view.title || undefined} aria-rowcount={b.count?.n ?? 0}>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="headbar" onwheel={wheelSideways}>
@@ -833,7 +834,7 @@
         {:else}
           <p class="more">{b.alt}</p>
         {/if}
-        {#each b.regions as [x, y, w, h, tip], i (i)}
+        {#each b.regions as { x, y, width: w, height: h, tip }, i (i)}
           <button class="region {marked({ region: i })}" class:cur={i === region} tabindex="-1" title={tip} aria-label={tip} style:left="{x * scale}px" style:top="{y * scale}px" style:width="{w * scale}px" style:height="{h * scale}px" onclick={(ev) => (el.focus(), (region = i), ctx.pick(b.id, { region: i }, ev.currentTarget))}></button>
         {/each}
       </div>
@@ -926,7 +927,7 @@
           <svg class="arrows" viewBox="0 0 {b.columns} {b.rows}" preserveAspectRatio="none" aria-hidden="true"
             style:grid-column="{1 + gx} / span {b.columns}" style:grid-row="{1 + gy} / span {b.rows}">
             <defs><marker id="head-{b.id}" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3" markerHeight="3" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke" /></marker></defs>
-            {#each b.arrows as [c0, r0, c1, r1, tint], i (i)}<line class={tintClass(tint)} x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} marker-end="url(#head-{b.id})" />{/each}
+            {#each b.arrows as { from: [c0, r0], to: [c1, r1], tint }, i (i)}<line class={tintClass(tint)} x1={c0 + 0.5} y1={r0 + 0.5} x2={c1 + 0.5} y2={r1 + 0.5} marker-end="url(#head-{b.id})" />{/each}
           </svg>
         {/if}
       </div>

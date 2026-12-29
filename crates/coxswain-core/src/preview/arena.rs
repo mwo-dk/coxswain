@@ -30,7 +30,8 @@ impl<'s> From<&'s str> for Text<'s> {
 
 /// A named role a span is drawn in; each app maps it to the user's theme. The names are part of
 /// the contract (`preview.wit`, `role`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Role {
     #[default]
     Plain,
@@ -65,7 +66,7 @@ pub struct Span<'s> {
 }
 
 /// How a thing is marked, as bit flags (`preview.wit`, `marks`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize)]
 pub struct Marks(pub u8);
 
 impl Marks {
@@ -109,7 +110,8 @@ pub struct Cell<'s> {
 
 /// A colour a file's author drew on a thing (a PGN comment's `[%csl Ge4]` squares and `[%cal]`
 /// arrows): named, so each app draws it in the user's theme, as it draws roles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Tint {
     #[default]
     None,
@@ -133,7 +135,7 @@ impl Tint {
 }
 
 /// An arrow on a grid, from a cell or point to another (column, row), in a colour.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 pub struct Arrow {
     pub from: (u32, u32),
     pub to: (u32, u32),
@@ -183,11 +185,13 @@ pub struct Node {
 /// A tree node the app opens when the view's [`Head::reveal`] changes, with where it sits: its
 /// parent (none: a root), its index among the parent's children, and its children's count. The
 /// node's id is `node`; `block` is the tree's block id (#1358).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub struct Open {
     pub block: u32,
+    #[serde(serialize_with = "super::view::maybe_text")]
     pub parent: Option<u64>,
     pub index: u64,
+    #[serde(serialize_with = "super::view::as_text")]
     pub node: u64,
     pub children: u64,
 }
