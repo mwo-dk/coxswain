@@ -2417,7 +2417,7 @@ async fn suggest_translation(language: String) -> Res<()> {
 async fn edit_path(path: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     let Some(ed) = ctx.cfg().editor.clone() else { return open_default(path).await };
     let mut line = coxswain_core::tools::Line::default();
-    line.cmd = format!("{ed} {}", line.word(&path.to_string_lossy()));
+    line.cmd = format!("{ed} {}", line.word(&path));
     tauri::async_runtime::spawn_blocking(move || coxswain_core::tools::spawn_watched(line.command(), std::time::Duration::from_secs(1)).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
 }
 
@@ -3906,6 +3906,23 @@ mod mac_menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name that is no valid text never reaches the page as its look-alike's path, which the
+    /// page would hand back for a command (#2000): the entry keeps its own, which JSON refuses.
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_broken_name_is_never_the_page_s_look_alike() {
+        let d = std::env::temp_dir().join(format!("coxswain-gui-odd-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb")), "").unwrap();
+        let (entries, _) = bfs::list_lean(&d, true).unwrap();
+        let (_, items) = to_page(&d, entries, |_| None, None);
+        let odd = items.iter().find(|i| i.entry.name.starts_with('a')).unwrap();
+        assert!(odd.entry.path.to_str().is_none(), "left out, the page would join the shown name");
+        assert!(serde_json::to_string(odd).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     /// The app's tests keep their config, state and caches in a home of their own in the
     /// temporary folder (`coxswain-core`'s `test-home`), never the developer's own.

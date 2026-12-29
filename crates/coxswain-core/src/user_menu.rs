@@ -246,8 +246,8 @@ fn script_line_in(dir: &Path, script: &Path, file: Option<&Path>, selected: &[Pa
         selected.iter().map(PathBuf::as_path).collect()
     };
     let mut line = crate::tools::Line::default();
-    let mut words = vec![line.word(&real.to_string_lossy())];
-    words.extend(args.iter().map(|a| line.word(&a.to_string_lossy())));
+    let mut words = vec![line.word(&real)];
+    words.extend(args.iter().map(|a| line.word(a)));
     line.cmd = words.join(" ");
     Ok(line)
 }
@@ -257,12 +257,12 @@ mod tests {
     use super::*;
 
     /// Every built-in entry, on every system, runs at once (#1816, #1871).
-    #[cfg(unix)]
     #[test]
     fn the_built_in_entries_run() {
-        for os in ["freebsd", "openbsd", "netbsd", "illumos", "linux", "android", "macos"] {
+        for os in ["freebsd", "openbsd", "netbsd", "illumos", "linux", "android", "macos", "windows"] {
             for u in defaults(os, &|_: &str| true) {
-                assert!(u.expand(Path::new("/w/d"), Some(Path::new("/w/d/a b")), &[]).is_ok_and(|l| !l.ask), "{os}: {}", u.command);
+                assert!(crate::menu_rule::at_once_on(&u.command, os == "windows"), "{os}: {}", u.command);
+                assert!(u.expand(Path::new("/w/d"), Some(Path::new("/w/d/a b")), &[]).is_ok(), "{os}: {}", u.command);
             }
         }
     }
@@ -317,6 +317,33 @@ mod tests {
         assert_eq!(script_line_in(&dir, &dir.join("../evil"), None, &[]), Err(refused.clone()), "..");
         assert_eq!(script_line_in(&dir, &dir, None, &[]), Err(refused), "the folder itself");
         assert!(script_line_in(&dir, &dir.join("gone"), None, &[]).is_err());
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    /// A script gets its files byte for byte, and is itself the one picked (#2000).
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_script_gets_the_very_file() {
+        use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+        let tmp = std::env::temp_dir().join(format!("coxswain-script-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let dir = tmp.join("scripts");
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = std::ffi::OsStr::from_bytes(b"a\xffb");
+        let script = |name: &Path, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        script(bad.as_ref(), "#!/bin/sh\nrm \"$@\"\n");
+        script("a\u{fffd}b".as_ref(), "#!/bin/sh\ntouch wrong\n");
+        for marked in [vec![], vec![tmp.join(bad)]] {
+            std::fs::write(tmp.join(bad), "").unwrap();
+            std::fs::write(tmp.join("a\u{fffd}b"), "").unwrap();
+            let line = script_line_in(&dir, &dir.join(bad), Some(&tmp.join(bad)), &marked).unwrap();
+            assert!(line.command().current_dir(&tmp).status().unwrap().success());
+            assert!(!tmp.join(bad).exists() && tmp.join("a\u{fffd}b").exists() && !tmp.join("wrong").exists());
+        }
         std::fs::remove_dir_all(&tmp).unwrap();
     }
 
