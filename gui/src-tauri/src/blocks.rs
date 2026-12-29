@@ -1057,7 +1057,6 @@ mod tests {
     /// budget in all, however long the lines (#1823). Counted in bytes sent.
     #[test]
     fn long_lines_are_cut_and_a_chunk_has_a_budget() {
-        let files = Files::default();
         let long = "x".repeat(1 << 20);
         let mut a: Arena<'_> = Arena::default();
         for _ in 0..200 {
