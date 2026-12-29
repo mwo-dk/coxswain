@@ -469,7 +469,8 @@ needs and the rows above it scroll.
 
 A level that needs a model starts the [setup guide](../search/setup.md) (`coxswain
 --setup-search`) on the plain terminal, as **Set up…** does; Settings is back when it ends,
-with what the guide chose. Changing the model that reads meaning asks first, at the bottom:
+with what the guide chose. Changing the model that reads meaning asks first, at the bottom
+(*Working out what this change costs…* stands there while the files are counted; **Esc** cancels):
 **Enter** changes it and reads every file's meaning again, **Esc** keeps the current one.
 
 Changes are used at once: the theme (`tui_theme`), glyphs and language show straight away, a

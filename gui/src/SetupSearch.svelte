@@ -3,7 +3,7 @@
   // stands, and any can be skipped. Nothing is downloaded until a button says so; the logic is
   // coxswain_core::setup's, shared with the terminal app's `coxswain --setup-search`.
   import { ui, withChanges } from "./app.svelte.js";
-  import { invoke, size } from "./lib.js";
+  import { invoke, size, vectorsQuestion } from "./lib.js";
   import { t } from "./i18n.svelte.js";
   import CopyLine from "./CopyLine.svelte";
 
@@ -72,20 +72,26 @@
   });
   const meaningNow = $derived(s.search_meaning ? (s.meaning_engine === "builtin" ? t("setup.builtin_short") : `${s.meaning_model} · ${ui.cfg.server_url}`) : "");
   let vectorsChange = $state(null);
-  async function useEmbed() {
-    const changes = { meaning_engine: server.engine, meaning_url: server.url, meaning_model: embed, search_meaning: true, search_text: true };
-    const why = s.search_meaning ? await invoke("meaning_change", { name: "meaning_model", value: embed, engine: server.engine, url: server.url }).catch(() => null) : null;
-    if (why && !vectorsChange) return (vectorsChange = { why, go: () => set(changes) });
+  // Asked with search by meaning off too: the vectors of an earlier model are kept meanwhile.
+  async function choose(change, go) {
+    error = "";
     vectorsChange = null;
-    await set(changes);
+    try {
+      vectorsChange = await vectorsQuestion(change, go);
+    } catch (e) {
+      error = String(e);
+    }
   }
-  async function useBuiltin() {
-    const why = s.search_meaning && s.meaning_engine !== "builtin" ? await invoke("meaning_change", { name: "meaning_engine", value: "builtin" }).catch(() => null) : null;
-    if (why && !vectorsChange) return (vectorsChange = { why, builtin: true });
-    vectorsChange = null;
-    // The download turns meaning on when it is done; the page hears `config-changed`.
-    if (!meaning?.installed) return invoke("meaning_action", { what: "download" }).then(load, (e) => (error = String(e)));
-    await set({ meaning_engine: "builtin", search_meaning: true, search_text: true });
+  function useEmbed() {
+    const changes = { meaning_engine: server.engine, meaning_url: server.url, meaning_model: embed, search_meaning: true, search_text: true };
+    return choose({ name: "meaning_model", value: embed, engine: server.engine, url: server.url }, () => set(changes));
+  }
+  function useBuiltin() {
+    return choose({ name: "meaning_engine", value: "builtin" }, () => {
+      // The download turns meaning on when it is done; the page hears `config-changed`.
+      if (!meaning?.installed) return invoke("meaning_action", { what: "download" }).then(load, (e) => (error = String(e)));
+      return set({ meaning_engine: "builtin", search_meaning: true, search_text: true });
+    });
   }
   const pull = (model, on = server) => invoke("meaning_pull", { model, url: on.url, kind: on.kind }).then(() => setTimeout(probe, 1500), (e) => (error = String(e)));
   // A finished download brings its model into the lists.
@@ -214,7 +220,7 @@
       {#if vectorsChange}
         <p><strong>{vectorsChange.why}</strong></p>
         <div class="row">
-          <button class="primary" onclick={vectorsChange.builtin ? useBuiltin : useEmbed}>{t("settings.meaning_change_go")}</button>
+          <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t("settings.meaning_change_go")}</button>
           <button onclick={() => (vectorsChange = null)}>{t("settings.meaning_change_keep")}</button>
         </div>
       {/if}

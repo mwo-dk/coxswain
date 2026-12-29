@@ -298,6 +298,16 @@ pub fn folder() -> Option<PathBuf> {
     Some(crate::dirs::cache_dir()?.join("coxswain"))
 }
 
+/// The files that have vectors and their passages, in this user's store (`store::vectors_kept`).
+pub fn vectors_kept() -> Option<(usize, usize)> {
+    vectors_in(folder().as_deref())
+}
+
+/// `vectors_kept` of the store in `dir`; without a cache folder nothing is kept.
+fn vectors_in(dir: Option<&Path>) -> Option<(usize, usize)> {
+    dir.map_or(Some((0, 0)), |d| crate::store::vectors_kept(&d.join("search.db")))
+}
+
 /// Whether a helper runs now: it holds `index.lock` for as long as it does.
 pub fn runs() -> bool {
     folder().is_some_and(|d| runs_in(&d))
@@ -1422,6 +1432,13 @@ impl Client {
         }
     }
 
+    /// The files that have vectors and their passages, for `meaning::change_notice`: read from
+    /// the store itself, so a helper not answered yet, or none, hides no vectors. Not from the
+    /// screen's thread: a large store takes a while to count.
+    pub fn vectors_kept(&self) -> Option<(usize, usize)> {
+        vectors_in(self.dir.as_deref())
+    }
+
     /// Read the backlog of the files' text at full speed.
     pub fn index_now(&self) {
         self.tell(Request::IndexNow);
@@ -1666,6 +1683,9 @@ impl Client {
                 state: self.fallback().map_or(State::Building, |own| own.state()),
                 len: self.fallback().map_or(0, |own| own.len()),
                 outdated: self.outdated.get().cloned(),
+                // No helper to ask, but the store is as it was.
+                meaning_done: known.as_ref().map_or(0, |(_, s)| s.meaning_done),
+                meaning_passages: known.as_ref().map_or(0, |(_, s)| s.meaning_passages),
                 ..Status::default()
             },
         };
@@ -3202,6 +3222,11 @@ mod tests {
         // As after a connect that found nobody in time.
         let own = c.own();
         assert!(!c.shared());
+        // What was stored stays counted with no helper to ask: not known is never written as none.
+        *c.status.lock().unwrap() = Some((Instant::now(), Status { meaning_done: 7, meaning_passages: 9, ..Status::default() }));
+        c.ask_anew();
+        let st = c.status();
+        assert_eq!((st.meaning_done, st.meaning_passages), (7, 9));
         helper(&d, Duration::from_secs(5))();
         up(&d);
         let wait = Instant::now();

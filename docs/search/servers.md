@@ -66,7 +66,11 @@ themselves. The *Server* field is the base URL: Coxswain adds `/api/embed` for O
   re-reads the meaning of 3437 files (about 2 hours on this machine).*, with **Change and
   re-read** and **Keep the current model**; `coxswain --meaning ollama|server|builtin` prints the
   same and asks *Go on? [y/N]*. The time comes from the new model making the vectors of one long
-  file. The same model written another way (`bge-m3` and `bge-m3:latest`), or the same weights
+  file. The files are counted in the search store itself, so the question comes when the search
+  helper has not answered yet or does not run, and when search by meaning is off but vectors of an
+  earlier model are kept. A store that cannot be read is asked about without a number: *…re-reads
+  the meaning of all files read for it so far. How many there are cannot be said now.* With no
+  vectors stored, nothing is asked. The same model written another way (`bge-m3` and `bge-m3:latest`), or the same weights
   under another name on Ollama, is no change: the vectors stay.
 - **A server that does not answer** pauses search by meaning: Settings (*Meaning has stopped: …*), the terminal app's
   Find and a [notice](../panels/notices.md) (*Search by meaning cannot read what files are about: …*) show

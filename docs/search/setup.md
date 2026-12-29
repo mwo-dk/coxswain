@@ -129,7 +129,8 @@ app all steps are on one page; the terminal app asks them in order.
 3. **The model for the vectors.** Only models that make vectors are listed. Chat models are left
    out. The suggestion is `bge-m3` (or the server's `nomic-embed-text`). When it is not on the
    server, **Download bge-m3** fetches it (Ollama and Lemonade), with a percentage. **Use** saves
-   it. When files already have vectors from another model, Coxswain first says *Changing the
+   it. When files already have vectors from another model (kept while search by meaning is off
+   too), Coxswain first says *Changing the
    embedding model re-reads the meaning of 3437 files (about 2 hours on this machine)*, with
    **Change and re-read** and **Keep the current model**. With the built-in model:
    **Download the built-in model (465 MB, huggingface.co)**, or **Use the built-in model** once it is there. The

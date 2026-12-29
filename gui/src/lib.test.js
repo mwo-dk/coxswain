@@ -273,3 +273,26 @@ test("ageStyle: the accent fading with age, letters readable on every chip, a th
       assert.ok(contrast(bgOf(css), fgOf(css)) >= 4.5, css);
     }
 });
+
+test("a change of the vectors' model is made at once only when it costs nothing", async () => {
+  const { vectorsQuestion } = await pick("vectorsQuestion");
+  let made = 0;
+  const go = () => made++;
+  assert.equal(await vectorsQuestion({ value: "a" }, go, undefined, async () => null), null);
+  assert.equal(made, 1);
+  const q = await vectorsQuestion({ value: "b" }, go, undefined, async (what, args) => `${what} ${args.value}`);
+  assert.deepEqual([q.why, made], ["meaning_change b", 1], "asked, not made");
+  q.go();
+  assert.equal(made, 2);
+  await assert.rejects(vectorsQuestion({}, go, undefined, async () => { throw new Error("no"); }));
+  assert.equal(made, 2, "not made when the cost could not be asked for");
+});
+
+test("the setup guide asks before it changes the vectors' model, with search by meaning off too", () => {
+  const guide = readFileSync(new URL("./SetupSearch.svelte", import.meta.url), "utf8");
+  for (const name of ["useEmbed", "useBuiltin"]) {
+    const body = guide.split(`function ${name}()`)[1].split("\n  }\n")[0];
+    assert.match(body, /return choose\(/, name);
+    assert.doesNotMatch(body, /s\.search_meaning/, name);
+  }
+});

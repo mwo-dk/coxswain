@@ -1217,20 +1217,24 @@ pub fn config_id(cfg: &crate::config::SearchConfig) -> String {
 /// What a change of the vectors' model costs, for the user to confirm before it is saved:
 /// None when the vectors stay (the same model, or the same weights under another name) or
 /// there are none; else how many files are read again, and about how long that takes here:
-/// the time the new model takes for one passage, times the `passages` the store has.
+/// the time the new model takes for one passage, times the passages the store has. `kept` is the
+/// files that have vectors and their passages (`store::vectors_kept`); None, a count that is not
+/// known, asks without a number: it never skips the question.
 pub fn change_notice(
     old: &crate::config::SearchConfig,
     new: &crate::config::SearchConfig,
-    done: usize,
-    passages: usize,
+    kept: Option<(usize, usize)>,
 ) -> Option<String> {
-    if done == 0 || same_model(&config_id(old), &config_id(new)) {
+    if kept.is_some_and(|(done, _)| done == 0) || same_model(&config_id(old), &config_id(new)) {
         return None;
     }
     let digest = |cfg| Engine::from_config(cfg).and_then(|e| e.digest());
     if matches!((digest(old), digest(new)), (Some(a), Some(b)) if a == b) {
         return None;
     }
+    let Some((done, passages)) = kept else {
+        return Some(crate::t!("search.meaning_change_unknown"));
+    };
     const SAMPLE: usize = 8;
     let sample: Vec<String> = (0..SAMPLE).map(|i| format!("Passage {i} of a long file: the budget, the launch plan and the notes from the meeting, written out in plain words. ").repeat(WORDS / 20)).collect();
     let start = std::time::Instant::now();
@@ -3097,11 +3101,11 @@ mod tests {
         assert_eq!(config_id(&cfg("org/bge@aaaaaaaa")), "builtin:org/bge@aaaaaaaa");
         assert!(!same_model(&config_id(&cfg("")), &config_id(&cfg("org/bge@aaaaaaaa"))));
         assert!(!same_model(&config_id(&cfg("org/bge@aaaaaaaa")), &config_id(&cfg("org/bge@bbbbbbbb"))), "a newer revision is chosen, then it asks");
-        assert!(change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), 0, 0).is_none(), "no vectors yet: nothing to lose");
-        let said = change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), 120, 900).unwrap();
+        assert!(change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), Some((0, 0))).is_none(), "no vectors yet: nothing to lose");
+        let said = change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), Some((120, 900))).unwrap();
         assert!(said.contains("120"), "{said}");
-        assert!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg("org/bge@aaaaaaaa"), 120, 900).is_none());
-        let back = change_notice(&cfg("org/bge@aaaaaaaa"), &cfg(""), 120, 900);
+        assert!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg("org/bge@aaaaaaaa"), Some((120, 900))).is_none());
+        let back = change_notice(&cfg("org/bge@aaaaaaaa"), &cfg(""), Some((120, 900)));
         assert!(back.is_some(), "back to the default reads every file again too");
     }
 
@@ -3145,7 +3149,7 @@ mod tests {
             meaning_model: "bge-m3:latest".into(),
             ..old.clone()
         };
-        assert_eq!(change_notice(&old, &tagged, 3437, 3437), None);
+        assert_eq!(change_notice(&old, &tagged, Some((3437, 3437))), None);
         let vectors = format!(
             "{{\"data\":[{}]}}",
             ["{\"embedding\":[0.6,0.8]}"; 8].join(",")
@@ -3158,11 +3162,14 @@ mod tests {
             ..old.clone()
         };
         assert_eq!(
-            change_notice(&old, &other, 0, 0),
+            change_notice(&old, &other, Some((0, 0))),
             None,
             "no vectors, nothing to lose"
         );
-        let said = change_notice(&old, &other, 3437, 3437).unwrap();
+        let said = change_notice(&old, &other, None).unwrap();
+        assert_eq!(said, crate::t!("search.meaning_change_unknown"), "not known: asked without a number");
+        assert_eq!(change_notice(&old, &tagged, None), None, "the same model is no change, counted or not");
+        let said = change_notice(&old, &other, Some((3437, 3437))).unwrap();
         assert!(said.contains("3437") && said.contains("about"), "{said}");
         assert!(server.join().unwrap().starts_with("POST /embeddings"));
     }

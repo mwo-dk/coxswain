@@ -159,8 +159,7 @@ pub fn run() {
         let old = search();
         let mut new = old.clone();
         change(&mut new);
-        let st = Client::start(&old).status_now();
-        match meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
+        match meaning::change_notice(&old, &new, coxswain_core::helper::vectors_kept()) {
             Some(why) => yes(&why),
             None => true,
         }

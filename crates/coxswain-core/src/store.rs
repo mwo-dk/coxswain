@@ -3073,7 +3073,7 @@ impl Store {
         self.db
             .lock()
             .unwrap()
-            .query_row("SELECT count(*) FROM chunks WHERE file > 0", [], |r| r.get::<_, i64>(0))
+            .query_row(PASSAGES, [], |r| r.get::<_, i64>(0))
             .unwrap_or(0) as usize
     }
 
@@ -3864,6 +3864,9 @@ pub(crate) fn roots(cfg: &SearchConfig) -> Vec<PathBuf> {
 /// vectors they had or of a part read (`embedded` 2 or 3) that have some.
 const WITH_VECTORS: &str =
     "SELECT count(*) FROM files f WHERE embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id))";
+
+/// Passages that have their vectors, not those of a file still being written (`embed_streamed`).
+const PASSAGES: &str = "SELECT count(*) FROM chunks WHERE file > 0";
 
 /// What a scan that does not know what plugins read leaves unread (`Store::plugin_left`): files
 /// of an ending a plugin reader had; with a reader told by first bytes, the files Coxswain shows
@@ -5783,6 +5786,28 @@ pub fn repositories(path: &Path) -> Vec<PathBuf> {
         .and_then(|mut q| q.query_map([], |r| r.get::<_, String>(0))?.collect())
         .map(|v: Vec<String>| v.into_iter().map(PathBuf::from).collect())
         .unwrap_or_default()
+}
+
+/// Files that have their vectors and the passages of all of them, in the store at `path`, read
+/// without writing anything and without a helper: what a change of model makes again
+/// (`meaning::change_notice`). None when the store is there and cannot be read.
+pub fn vectors_kept(path: &Path) -> Option<(usize, usize)> {
+    match std::fs::metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some((0, 0)),
+        Err(_) => return None,
+        Ok(_) => {}
+    }
+    let read = || -> rusqlite::Result<(usize, usize)> {
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        db.busy_timeout(Duration::from_secs(10))?;
+        let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).map(|n| n as usize);
+        // A store just made, or from before search by meaning, has no such column.
+        if count("SELECT count(*) FROM pragma_table_info('files') WHERE name = 'embedded'")? == 0 {
+            return Ok((0, 0));
+        }
+        Ok((count(WITH_VECTORS)?, count(PASSAGES)?))
+    };
+    read().ok()
 }
 
 /// Bytes of the text of commits' changes the store at `path` keeps (`commit_changes`), read
@@ -9138,6 +9163,37 @@ mod tests {
         url
     }
 
+    /// What a change of model makes again is counted without a helper: none where there is no
+    /// store or it never had vectors, and not known (never none) where it cannot be read.
+    #[test]
+    fn vectors_kept_are_counted_or_not_known() {
+        let d = std::env::temp_dir().join(format!("coxswain-vectors-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("search.db");
+        assert_eq!(vectors_kept(&path), Some((0, 0)), "no store");
+        assert!(!path.exists(), "none made by looking");
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE files(id INTEGER PRIMARY KEY)").unwrap();
+        assert_eq!(vectors_kept(&path), Some((0, 0)), "from before search by meaning");
+        std::fs::remove_file(&path).unwrap();
+        drop(Store::open(&path).unwrap());
+        assert_eq!(vectors_kept(&path), Some((0, 0)), "no vectors");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO files(id, path, size, modified, embedded) VALUES (1, 'a', 1, 1, 1), (2, 'b', 1, 1, 1), (3, 'c', 1, 1, NULL);
+                 INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (1, 1, x'00'), (2, 0, x'00'), (-3, 0, x'00');",
+            )
+            .unwrap();
+        assert_eq!(vectors_kept(&path), Some((2, 3)), "with no helper and nothing open");
+        for f in ["search.db-wal", "search.db-shm"] {
+            let _ = std::fs::remove_file(d.join(f));
+        }
+        std::fs::write(&path, "not a database, but something is there".repeat(40)).unwrap();
+        assert_eq!(vectors_kept(&path), None, "not known");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
     #[test]
     fn passages_of_many_files_go_to_the_model_together_and_come_back_to_each() {
         let d = std::env::temp_dir().join(format!("coxswain-embed-batches-{}", std::process::id()));
@@ -9168,6 +9224,7 @@ mod tests {
         store.quiet.store(0, Ordering::Relaxed);
         scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
         assert_eq!(store.meaning_counts(), (0, 149), "all but the refused one");
+        assert_eq!(vectors_kept(&d.join("search.db")), Some((149, store.passage_count())), "counted beside the helper that writes");
         // Each file's vectors are the ones it gets alone, in its passages' order.
         let engine = store.engine().unwrap();
         let rows: Vec<(i64, String, String, Option<i64>)> = {

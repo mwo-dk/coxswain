@@ -5,7 +5,7 @@
   // once (comments and layout kept) and applied without a restart.
   import { tick, untrack } from "svelte";
   import { ui, withChanges, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item } from "./app.svelte.js";
-  import { invoke, size, parent, without, setModulesOff } from "./lib.js";
+  import { invoke, size, parent, without, setModulesOff, vectorsQuestion } from "./lib.js";
   import { t, tn, setLanguage } from "./i18n.svelte.js";
   import CopyLine from "./CopyLine.svelte";
   import derafsh from "../../docs/flags/derafsh.svg?url";
@@ -466,9 +466,11 @@
   async function usePoor(p) {
     if (p.ask) return "ask_model" in p.changes ? setAskModel(p.changes.ask_model) : save(p.changes);
     const c = p.changes;
-    const why = await invoke("meaning_change", { name: "meaning_model", value: c.meaning_model, engine: c.meaning_engine, url: c.meaning_url }).catch(() => null);
-    if (!why) return save(c);
-    vectorsChange = { why, go: () => save(c), keep: () => {} };
+    try {
+      vectorsChange = await vectorsQuestion({ name: "meaning_model", value: c.meaning_model, engine: c.meaning_engine, url: c.meaning_url }, () => save(c));
+    } catch (e) {
+      error = String(e);
+    }
   }
   // The built-in models on the disk: loaded when their group opens, and after each action.
   let models_ = $state(null);
@@ -508,16 +510,13 @@
   // A change of the vectors' model reads every file's meaning again: said, and confirmed, first.
   let vectorsChange = $state(null);
   async function setVectors(el, name, value) {
-    let why;
+    const keep = () => { if (el) el.value = s[name]; };
     try {
-      why = await invoke("meaning_change", { name, value });
+      vectorsChange = await vectorsQuestion({ name, value }, () => set(name, value), keep);
     } catch (e) {
-      // Not saved unasked: the change could not be weighed.
-      if (el) el.value = s[name];
-      return void (error = String(e));
+      keep();
+      error = String(e);
     }
-    if (!why) return set(name, value);
-    vectorsChange = { why, go: () => set(name, value), keep: () => { if (el) el.value = s[name]; } };
   }
   // A pull that finished brings its model into the list.
   let pulling = false;

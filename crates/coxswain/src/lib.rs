@@ -7044,8 +7044,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         let old = Config::load_search();
         let mut new = old.clone();
         change(&mut new);
-        let st = Client::start(&old).status_now();
-        if let Some(why) = meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
+        if let Some(why) = meaning::change_notice(&old, &new, coxswain_core::helper::vectors_kept()) {
             eprint!("{why} {} ", t!("tui.meaning_change_ask"));
             let mut answer = String::new();
             let _ = std::io::stdin().read_line(&mut answer);

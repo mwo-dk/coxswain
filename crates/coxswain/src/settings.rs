@@ -191,8 +191,8 @@ pub enum Mode {
     Find { query: String, at: usize },
     /// Another model reads every file's meaning again: why, and the change that waits for a yes.
     Confirm(String, Map<String, Value>),
-    /// What the changes of commits cost is being worked out on a thread (git asked of every
-    /// repository): the change, and the notice on its way. `Confirm` follows, or the save.
+    /// What a change costs is being worked out on a thread (`settings_change`): the change, and
+    /// the notice on its way. `Confirm` follows, or the save.
     Costing(Map<String, Value>, mpsc::Receiver<Option<String>>),
     /// A built-in model in use is to be deleted: its folder's name, waiting for a yes.
     ConfirmDelete(String),
@@ -414,11 +414,11 @@ impl Settings {
     /// The answer to Ask's test question, when it has come. A change whose cost came back with
     /// nothing to say is given back, to be saved.
     pub fn poll(&mut self) -> Option<Map<String, Value>> {
-        if let Mode::Costing(_, rx) = &self.mode {
+        if let Mode::Costing(changes, rx) = &self.mode {
             let why = match rx.try_recv() {
                 Ok(why) => why,
                 Err(mpsc::TryRecvError::Empty) => return None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(t!("changes.cost_unknown")),
+                Err(mpsc::TryRecvError::Disconnected) => Some(cost_unknown(changes)),
             };
             let Mode::Costing(changes, _) = std::mem::replace(&mut self.mode, Mode::Browse) else { return None };
             match why {
@@ -977,6 +977,18 @@ fn on(o: &Opt, value: &Value) -> Option<bool> {
 }
 
 // ---------------------------------------------------------------- keys
+
+/// The question when the thread that works out what `changes` cost ended without an answer.
+fn cost_unknown(changes: &Map<String, Value>) -> String {
+    let of = |start: &str| changes.keys().any(|k| k.starts_with(start));
+    if of("meaning_") {
+        t!("search.meaning_change_unknown")
+    } else if of("long_files") {
+        t!("long.unknown")
+    } else {
+        t!("changes.cost_unknown")
+    }
+}
 
 impl App {
     /// A key in Settings. Saving happens here, at once.
@@ -1668,23 +1680,24 @@ impl App {
             self.setup_guide();
             return self.dialog = Some(Dialog::Settings(s));
         }
-        let st = self.index.status();
-        let index = &self.index;
-        let why = coxswain_core::meaning::change_notice(&self.cfg.search, &new.search, st.meaning_done, st.meaning_passages)
-            // What is kept of long files: what the change reads, adds or frees, first.
-            .or_else(|| coxswain_core::long_files::change_notice(&self.cfg.search, &new.search, st.meaning_ms_per_passage, |r| index.long_files_cost(r, None)));
+        // What it costs, said first: another model for the vectors (the store counted, the new
+        // model timed), what is kept of long files, the changes of commits (git counts them in
+        // every repository). Each may take a while, so on a thread.
         let (old, now) = (&self.cfg.search, &new.search);
-        if why.is_none() && (old.history, old.commit_changes, &old.commit_changes_in) != (now.history, now.commit_changes, &now.commit_changes_in) {
-            // The changes of commits: their room and time said first, or what turning them off
-            // frees. git counts them in every repository, which takes a while: on a thread.
-            let (old, now) = (old.clone(), now.clone());
+        let model = coxswain_core::meaning::config_id(old) != coxswain_core::meaning::config_id(now);
+        if model
+            || coxswain_core::long_files::Rule::of(old) != coxswain_core::long_files::Rule::of(now)
+            || (old.history, old.commit_changes, &old.commit_changes_in) != (now.history, now.commit_changes, &now.commit_changes_in)
+        {
+            let (old, now, index) = (old.clone(), now.clone(), self.index.clone());
             let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || tx.send(coxswain_core::store::changes_notice(&old, &now)));
+            std::thread::spawn(move || {
+                let why = coxswain_core::meaning::change_notice(&old, &now, index.vectors_kept())
+                    .or_else(|| coxswain_core::long_files::change_notice(&old, &now, index.status().meaning_ms_per_passage, |r| index.long_files_cost(r, None)))
+                    .or_else(|| coxswain_core::store::changes_notice(&old, &now));
+                tx.send(why)
+            });
             s.mode = Mode::Costing(changes, rx);
-            return self.dialog = Some(Dialog::Settings(s));
-        }
-        if let Some(why) = why {
-            s.mode = Mode::Confirm(why, changes);
             return self.dialog = Some(Dialog::Settings(s));
         }
         self.settings_save(s, changes)
@@ -2585,6 +2598,43 @@ mod tests {
         let Some(Dialog::Settings(s)) = app.dialog.take() else { panic!("settings closed") };
         app.settings_save(s, changes);
         assert!(!app.cfg.search.commit_changes);
+    }
+
+    /// Another model for the vectors, chosen before the helper has answered anything: what is
+    /// stored is counted on a thread, never by the screen's; a store that cannot be read is asked
+    /// about without a number, and with no vectors nothing is asked.
+    #[test]
+    fn another_model_is_asked_about_before_the_helper_answers() {
+        let d = crate::test_dir("model-cost");
+        let cfg = Config { check_updates: false, language: "en-GB".into(), ..Config::default() };
+        let index = coxswain_core::helper::Client::with(Some(d.join("cache")), &cfg.search, |_| {});
+        std::fs::create_dir_all(d.join("cache")).unwrap();
+        let mut app = App::with_index(cfg, d.clone(), d.clone(), index).unwrap();
+        let mut worked_out = || {
+            let mut s = Settings::open(&app, "meaning_engine");
+            s.path = Some(d.join("config.toml"));
+            let changes = Map::from_iter([("meaning_engine".to_string(), Value::from("openai")), ("meaning_url".to_string(), Value::from("http://127.0.0.1:9"))]);
+            app.settings_change(Box::new(s), changes);
+            let t = std::time::Instant::now();
+            loop {
+                let Some(Dialog::Settings(s)) = app.dialog.as_mut() else { panic!("settings closed") };
+                let saved = s.poll();
+                match &s.mode {
+                    Mode::Costing(..) => assert!(t.elapsed() < coxswain_core::test_limit(std::time::Duration::from_secs(20)), "never worked out"),
+                    Mode::Confirm(why, _) => return Some(why.clone()),
+                    _ => return saved.map(|_| String::new()),
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        assert_eq!(worked_out().as_deref(), Some(""), "no vectors: given back, to be saved");
+        std::fs::write(d.join("cache/search.db"), "something is there, but it cannot be read".repeat(40)).unwrap();
+        assert_eq!(worked_out(), Some(t!("search.meaning_change_unknown")));
+        assert_eq!(app.cfg.search.meaning_engine, "builtin", "not saved unasked");
+        // The thread gone without an answer asks too.
+        let changes = Map::from_iter([("meaning_model".to_string(), Value::from("m"))]);
+        assert_eq!(cost_unknown(&changes), t!("search.meaning_change_unknown"));
+        let _ = std::fs::remove_dir_all(d);
     }
 
     /// The terminal: picked from those found, or a command of one's own typed with its capitals.

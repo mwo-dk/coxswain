@@ -535,3 +535,13 @@ export function fkeyAction(act, pick, refused) {
  *  rule both apps follow): `{ href, host }`, where `href` is both what is shown and what opens, or
  *  null when the link must not open. */
 export const webLink = (l) => invoke("web_link", { link: l }).then((r) => (r ? { href: r[0], host: r[1] } : null));
+
+/** A change of the vectors' model (`meaning_change`'s arguments): made by `go` when it costs
+ *  nothing, else the question to show, `go` and `keep` its answers. What it costs not known is an
+ *  error for the caller to show: the change is never made unasked. */
+export async function vectorsQuestion(change, go, keep = () => {}, ask = invoke) {
+  const why = await ask("meaning_change", change);
+  if (why) return { why, go, keep };
+  await go();
+  return null;
+}
