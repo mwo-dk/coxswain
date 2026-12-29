@@ -92,6 +92,8 @@
   let asked = $state(null);
   const named = $derived(asked?.name === s.meaning_builtin ? asked.notice : "");
   async function useBuiltin() {
+    error = "";
+    vectorsChange = null;
     if (s.meaning_builtin && !meaning?.installed && !named) {
       try {
         const notice = await invoke("meaning_named_notice");

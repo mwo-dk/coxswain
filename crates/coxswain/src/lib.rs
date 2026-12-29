@@ -7208,7 +7208,16 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         // nothing), then the change is asked about, since every file's vectors are made again.
         Some("builtin") => {
             let key = match rest.first().map(String::as_str) {
-                None => Config::load_search().meaning_builtin,
+                // One that is not on this machine is asked about and fetched before anything is saved.
+                None => {
+                    let mut cfg = Config::load_search();
+                    cfg.meaning_engine = "builtin".into();
+                    if !cfg.meaning_builtin.trim().is_empty() && !meaning::installed_for(&cfg) {
+                        agree(coxswain_core::hub_models::embedding_again_notice(&cfg.meaning_builtin).unwrap_or_else(|e| fail(e)));
+                        download(&|p| meaning::download_for(&cfg, p)).unwrap_or_else(|e| fail(e.to_string()));
+                    }
+                    cfg.meaning_builtin
+                }
                 Some("default") => String::new(),
                 Some(name) => {
                     agree(coxswain_core::hub_models::embedding_download_notice(name).unwrap_or_else(|e| fail(e)));

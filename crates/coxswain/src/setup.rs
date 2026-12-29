@@ -182,7 +182,7 @@ pub fn run() {
     heading(t!("setup.step_embed"));
     if builtin {
         println!("{}", t!("setup.builtin_hint"));
-        if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed_for(&search()) || yes_download(&search(), builtin_size)) {
+        if (meaning::installed_for(&search()) || yes_download(&search(), builtin_size)) && confirm(&|c| c.meaning_engine = "builtin".into()) {
             let p = std::sync::Arc::new(Progress::default());
             match with_progress(&p, || if meaning::installed_for(&search()) { Ok(()) } else { meaning::download_for(&search(), &p).map_err(|e| e.to_string()) }) {
                 Ok(()) => {
