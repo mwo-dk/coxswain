@@ -89,6 +89,8 @@ impl std::fmt::Display for SaveError {
     }
 }
 
+impl std::error::Error for SaveError {}
+
 /// Read `path` for editing: a regular file of at most `MOST` bytes, and text (no zero byte
 /// outside UTF-16). UTF-8 only when all of it is, so a save never changes a byte it did not
 /// touch: else it is Windows-1252, which every byte is.
@@ -186,12 +188,16 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
     // A named pipe is never waited on.
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::custom_flags(&mut o, libc::O_NONBLOCK);
-    let existing = match o.open(&target) {
+    let existing = match crate::fs::while_held(crate::fs::BRIEF, || o.open(&target)) {
         Ok(f) => Some(f),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(io(e)),
     };
     let old = existing.as_ref().map(|f| f.metadata()).transpose().map_err(io)?;
+    // Again, as the open may have waited while the program that held it wrote it.
+    if existing.is_some() && stamp.is_some_and(|s| changed(path, s)) {
+        return Err(SaveError::Changed);
+    }
     // A pipe, device or folder is never written into or replaced by a file.
     if old.as_ref().is_some_and(|m| !m.file_type().is_file()) {
         return Err(SaveError::Io(crate::t!("editor.not_a_file")));
@@ -218,7 +224,7 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
             // an ACL: in place, below.
             Err((_, true)) => {}
             // Anything else (a full disk, a quota) is said, the file left as it was.
-            Err((e, false)) => return Err(io(e)),
+            Err((e, false)) => return Err(e.downcast::<SaveError>().unwrap_or_else(io)),
         }
     }
     let mut f = match existing {
@@ -311,7 +317,7 @@ fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>, flags: u
         drop(f);
         // A file that was not there is made anew, never over one that came meanwhile; a link whose
         // file is gone gives its place, as the save would be lost otherwise.
-        if old.is_some() || target.is_symlink() { std::fs::rename(&tmp, target) } else { crate::fs::put(&tmp, target) }.map_err(|e| (e, false))
+        if old.is_some() || target.is_symlink() { crate::fs::over(&tmp, target, old.map(crate::fs::look)) } else { crate::fs::put_within(crate::fs::BRIEF, &tmp, target) }.map_err(|e| (e, false))
     })();
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -829,6 +835,48 @@ mod tests {
             save(&l, "ours", Encoding::Utf8, false, None).unwrap();
             assert_eq!(std::fs::read_to_string(&l).unwrap(), "ours");
         }
+    }
+
+    /// Another program holds the file (#2024): the save waits a moment, whether it refuses the
+    /// write or only the rename. Held for good, the save fails and the file stays as it was; saved
+    /// elsewhere meanwhile, it says the file changed.
+    #[cfg(windows)]
+    #[test]
+    fn a_save_waits_for_a_program_that_holds_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = crate::fs::Scratch::named("edit-held");
+        let f = d.join("a.txt");
+        std::fs::write(&f, "old").unwrap();
+        // Shared for reading alone, then for reading and writing.
+        for share in [1, 3] {
+            let hold = || std::fs::OpenOptions::new().read(true).share_mode(share).open(&f).unwrap();
+            let held = hold();
+            crate::fs::ON_HELD.set(Some(Box::new(move || drop(held))));
+            save(&f, "ours", Encoding::Utf8, false, None).unwrap();
+            assert!(crate::fs::ON_HELD.take().is_none(), "it waited");
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), "ours");
+            let _held = hold();
+            assert!(matches!(save(&f, "more", Encoding::Utf8, false, None), Err(SaveError::Io(_))));
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), "ours");
+        }
+        let held = std::fs::OpenOptions::new().read(true).share_mode(3).open(&f).unwrap();
+        let at = f.clone();
+        crate::fs::ON_HELD.set(Some(Box::new(move || {
+            std::fs::write(at, "written elsewhere").unwrap();
+            drop(held);
+        })));
+        assert_eq!(save(&f, "more", Encoding::Utf8, false, None), Err(SaveError::Changed));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "written elsewhere");
+        // Written by a program that keeps every other writer out, while the save waits to open it.
+        let stamp = open(&f).unwrap().stamp;
+        let mut held = std::fs::OpenOptions::new().write(true).share_mode(1).open(&f).unwrap();
+        crate::fs::ON_HELD.set(Some(Box::new(move || {
+            std::io::Write::write_all(&mut held, b"longer than what was there").unwrap();
+            drop(held);
+        })));
+        assert_eq!(save(&f, "more", Encoding::Utf8, false, Some(&stamp)), Err(SaveError::Changed));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "longer than what was there");
+        assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1, "nothing left beside it");
     }
 
     #[test]

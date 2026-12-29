@@ -178,8 +178,8 @@ pub(crate) fn passing(path: &Path) -> PathBuf {
 pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = passing(path);
-    #[cfg(unix)]
     let old = fs::metadata(path).ok();
+    let was = old.as_ref().map(look);
     let done = (|| {
         if own {
             private(dir, None)?;
@@ -213,7 +213,7 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         if own {
             private(dir, Some(&tmp))?;
         }
-        fs::rename(&tmp, path)
+        over(&tmp, path, was)
     })();
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -1839,6 +1839,11 @@ fn short(to: &Path) -> String {
 /// file where no hard link is made, by a rename that replaces nothing (`rename_new`, #1332), tried
 /// again on Windows for just under a second (`while_held`).
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    put_within(SHORT, tmp, to)
+}
+
+/// `put`, tried again `tries` times at most.
+pub(crate) fn put_within(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     meanwhile(to);
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
@@ -1870,7 +1875,7 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     if CAME.get() {
         fs::write(to, "theirs")?;
     }
-    while_held(SHORT, || rename_new(tmp, to))
+    while_held(tries, || rename_new(tmp, to))
 }
 
 /// `from` renamed to `to`, a name that is free: never over what another program made there since
@@ -1925,24 +1930,50 @@ fn meanwhile(to: &Path) {
 }
 
 /// How often `while_held` tries again, every 20 ms: for just under a second in a file operation,
-/// whose Stop is answered within one, and in what the terminal app's editor waits for (`put`).
+/// whose Stop is answered within one.
 pub(crate) const SHORT: u32 = 45;
 /// For two seconds: work of its own thread, with nothing on the screen waiting.
 pub(crate) const LONG: u32 = 100;
 
-/// `rename`, tried again on Windows, up to `tries` times (`SHORT`, `LONG`), while another program holds what it
+/// For a tenth of a second (a refusal of its own, such as a read-only file, too): what is saved on the terminal app's screen thread too (the state, the
+/// config, the editor's file). A scanner is mostly done with a small file by then, and it is too
+/// short to be felt; a save that still fails says so and the old file stays.
+pub(crate) const BRIEF: u32 = 5;
+
+/// `tmp`, the new content of `to`, renamed over it, tried again on Windows for a moment (`BRIEF`).
+/// `was`: `to` as it was (`look`) before `tmp` was written, none when it was not there. What the
+/// program that held it, or another save, put there since is newer: it stays, and this save is
+/// refused as `SaveError::Changed`.
+pub(crate) fn over(tmp: &Path, to: &Path, was: Option<Look>) -> io::Result<()> {
+    let mut waited = false;
+    while_held(BRIEF, || {
+        if std::mem::replace(&mut waited, true) && fs::metadata(to).ok().as_ref().map(look) != was {
+            return Err(io::Error::other(crate::edit::SaveError::Changed));
+        }
+        fs::rename(tmp, to)
+    })
+}
+
+/// A file's length and time of change, by which `over` knows it changed.
+pub(crate) type Look = (u64, Option<std::time::SystemTime>);
+
+pub(crate) fn look(m: &fs::Metadata) -> Look {
+    (m.len(), m.modified().ok())
+}
+
+/// `rename`, tried again on Windows, up to `tries` times (`BRIEF`, `SHORT`, `LONG`), while another program holds what it
 /// moves or replaces: a folder with any open file in it cannot be renamed there, nor a file
 /// replaced that is open without letting it be deleted, and a virus scanner reads what was just
 /// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. Stop
 /// is not looked at in between.
-pub(crate) fn while_held(tries: u32, rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn while_held<T>(tries: u32, rename: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
     let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
     again_while(held, tries, std::time::Duration::from_millis(20), rename)
 }
 
 /// `f`, tried again up to `tries` times, `pause` between them, while its error is one `held` takes.
-pub(crate) fn again_while(held: impl Fn(&io::Error) -> bool, tries: u32, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn again_while<T>(held: impl Fn(&io::Error) -> bool, tries: u32, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     for _ in 0..tries {
         match f() {
             Err(e) if held(&e) => {
@@ -3375,7 +3406,9 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
         // A disk's bin is checked, and its `files` and `info` made, by `disk_bin`.
         let bin = put_bin(path).unwrap_or(home.clone());
         // Made before the lock, which is taken only in a bin that is there.
-        let _ = crate::xdg_trash::make(&home);
+        if home_in_sight(&home).is_ok() {
+            let _ = crate::xdg_trash::make(&home);
+        }
         // No other Coxswain empties the bins while this put may be moving file by file. Only
         // these two: a bin `disk_bin` did not pass may be another user's, who could hold its lock.
         let mut bins = vec![home.clone(), bin.clone()];
@@ -3388,7 +3421,12 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
         // share that does not answer (#2026).
         answering(path)?;
         home_answers()?;
-        let put = |bin: &Path| crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))));
+        let put = |bin: &Path| {
+            if bin == home {
+                home_in_sight(&home)?;
+            }
+            crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))))
+        };
         return match put(&bin) {
             // A disk's bin that does not let this user write: the home bin, as the spec says.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && bin != home => put(&home),
@@ -3407,7 +3445,10 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
     return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
-    crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
+    {
+        crate::xdg_trash::dir().map_or(Ok(()), |home| home_in_sight(&home))?;
+        crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
+    }
 }
 
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
@@ -3511,6 +3552,32 @@ fn home_answers() -> io::Result<()> {
     crate::xdg_trash::dir().map_or(Ok(()), |home| in_home_bin(&home).iter().try_for_each(|p| answering(p)))
 }
 
+/// The top of the far disk found silent (`silent_disk`) that the home bin is on.
+pub(crate) fn silent_home() -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return in_home_bin(&crate::xdg_trash::dir()?).iter().find_map(|p| silent_disk(p));
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    None
+}
+
+/// The one of these disks' `tops` that the home bin is on, told without asking it.
+pub(crate) fn home_on(tops: &[&PathBuf]) -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return in_home_bin(&crate::xdg_trash::dir()?).iter().find_map(|p| on_one_of(p, tops));
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    {
+        let _ = tops;
+        None
+    }
+}
+
+/// Refused, naming the link, when the home bin leads where no list and no undo looks
+/// (`fd::leads_away`), before anything is made or moved there.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+fn home_in_sight(home: &Path) -> io::Result<()> {
+    crate::bin::fd::leads_away(home).map_or(Ok(()), |why| Err(io::Error::new(io::ErrorKind::InvalidInput, why)))
+}
+
 /// `put_bin`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
@@ -3561,17 +3628,23 @@ pub fn silent_disk(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it. The links on the
-/// way are followed one at a time from `/`, each only once the part before it is known to be on no
-/// silent disk: resolving `path` whole would ask the disk a link leads to.
+/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 fn silent_on(path: &Path, table: &[(PathBuf, String, String)], far: &crate::bin::fd::Far) -> Option<PathBuf> {
-    use std::path::Component;
     // Each top's mount in sight (the last there), as the listing looks at it (`split_far`).
     let silent: Vec<&PathBuf> = (table.iter().enumerate())
         .filter(|(i, t)| far.silent(&(t.0.clone(), t.2.clone())) && !table[i + 1..].iter().any(|l| l.0 == t.0))
         .map(|(_, t)| &t.0)
         .collect();
+    on_one_of(path, &silent)
+}
+
+/// The one of the disks' tops `silent` that `path` is on. The links on the way are followed one at a
+/// time from `/`, each only once the part before it is known to be on no silent disk: resolving
+/// `path` whole would ask the disk a link leads to.
+#[cfg(all(unix, any(test, not(any(target_os = "macos", target_os = "ios")))))]
+pub(crate) fn on_one_of(path: &Path, silent: &[&PathBuf]) -> Option<PathBuf> {
+    use std::path::Component;
     if silent.is_empty() {
         return None;
     }
@@ -3919,6 +3992,41 @@ pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnO
     (owner == uid || owner == 0)
         && (mode & 0o1000 != 0 || (mode & 0o002 == 0 && (mode & 0o020 == 0 || personal_gid() == Some(gid))))
         && !(acl_counts(mode) && acl())
+}
+
+/// Where `path` leads, links followed, when no one but `uid` and root can change that: every
+/// folder on the way passes [`only_ours`] and every link is theirs. The links are followed one at
+/// a time, so one another user could lead elsewhere is met before what it leads to. On Android the
+/// folders above an app's own are the system's (`/data`, uid 1000), which counts as root there.
+#[cfg(unix)]
+pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Component;
+    let parts = |p: &Path| p.components().rev().map(|c| c.as_os_str().to_owned()).collect::<Vec<_>>();
+    let system = |owner: u32| owner == 0 || (cfg!(target_os = "android") && owner == 1000);
+    let (mut left, mut at, mut links) = (parts(&std::path::absolute(path).ok()?), PathBuf::from("/"), 0);
+    while let Some(part) = left.pop() {
+        match Path::new(&part).components().next() {
+            Some(Component::RootDir) => at = PathBuf::from("/"),
+            Some(Component::ParentDir) => {
+                at.pop();
+            }
+            Some(Component::Normal(_)) => at.push(&part),
+            _ => continue,
+        }
+        let m = fs::symlink_metadata(&at).ok()?;
+        if m.is_symlink() {
+            links += 1;
+            if links > 40 || !(m.uid() == uid || system(m.uid())) {
+                return None;
+            }
+            left.extend(parts(&fs::read_link(&at).ok()?));
+            at.pop();
+        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(m.uid()) && m.mode() & 0o002 == 0) || only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at))) {
+            return None;
+        }
+    }
+    Some(at)
 }
 
 /// Whether a restore from a disk's bin passes a folder on its way to the place (`fd::place`):
@@ -7935,6 +8043,38 @@ mod tests {
         assert_eq!(super::put(&new, &taken).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read_to_string(taken.join("b.txt")).unwrap(), "theirs");
         assert!(new.join("sub/a.txt").exists());
+    }
+
+    /// Another program holds the file a save replaces (#2024): the save waits a moment for it.
+    /// Held for good, the save fails, the old file stays and nothing is left beside it. What the
+    /// other program wrote meanwhile is never replaced.
+    #[cfg(windows)]
+    #[test]
+    fn a_save_waits_for_a_reader_and_never_replaces_what_it_wrote() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = Scratch::named("replace-held");
+        let f = d.join("state.json");
+        fs::write(&f, "old").unwrap();
+        // Shared for reading and writing (1 and 2), not for deleting: no rename over it.
+        let hold = || fs::OpenOptions::new().read(true).share_mode(3).open(&f).unwrap();
+        let held = hold();
+        super::ON_HELD.set(Some(Box::new(move || drop(held))));
+        super::replace(&f, b"new", false).unwrap();
+        assert!(super::ON_HELD.take().is_none(), "it waited");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new");
+        let held = hold();
+        let e = super::replace(&f, b"newer", false).unwrap_err();
+        assert!(matches!(e.raw_os_error(), Some(5 | 32)), "{e:?}");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new");
+        let at = f.clone();
+        super::ON_HELD.set(Some(Box::new(move || {
+            fs::write(at, "written elsewhere").unwrap();
+            drop(held);
+        })));
+        let e = super::replace(&f, b"newer", false).unwrap_err();
+        assert_eq!(e.downcast::<crate::edit::SaveError>().unwrap(), crate::edit::SaveError::Changed);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "written elsewhere");
+        assert_eq!(fs::read_dir(&*d).unwrap().count(), 1, "nothing left beside it");
     }
 
     /// F6: what another program makes at the new name after the look at it is never replaced

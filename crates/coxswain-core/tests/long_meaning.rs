@@ -187,7 +187,7 @@ fn long_documents_are_found_by_meaning_whole() {
     let store = Store::open(&work.join("search.db")).unwrap();
     store.set_engine(coxswain_core::meaning::Engine::from_config(&cfg));
     store.quiet.store(0, Ordering::Relaxed);
-    store.hurry.store(true, Ordering::Relaxed);
+    store.gate.hurry.store(true, Ordering::Relaxed);
     assert!(store.meaning.load(Ordering::Relaxed), "no engine");
     let (t, before) = (Instant::now(), peak_mb());
     store::scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
@@ -311,7 +311,7 @@ fn out_of_time(work: &Path, failed: &mut Vec<String>) {
     let store = Store::open(&work.join("slow.db")).unwrap();
     store.set_engine(coxswain_core::meaning::Engine::from_config(&cfg));
     store.quiet.store(0, Ordering::Relaxed);
-    store.hurry.store(true, Ordering::Relaxed);
+    store.gate.hurry.store(true, Ordering::Relaxed);
     let db = rusqlite::Connection::open(work.join("slow.db")).unwrap();
     let state = || -> (Option<i64>, Option<i64>, i64) {
         db.query_row(
