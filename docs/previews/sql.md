@@ -270,8 +270,8 @@ What stands above the table is left out, so the header names the columns: a titl
 that start with `#`. The status line says how many: *lines above the table left out: 2*. A title
 is a line of one field, or Excel's `sep=;`. A line of two or more fields is a row, so a title with
 the table's separator in it (`Exported: Monday, 4 May` over a table with commas) names the columns
-instead; take the comma out of it, or delete the line. A `#` with text right after it (`#x,2`)
-starts a value when its line has as many fields as the rows.
+instead; take the comma out of it, or delete the line. A `#` line with as many fields as the rows
+under it is a row too, or the header when it is the first (`#id,name`).
 
 Where the rows have different numbers of fields, a short row's missing fields are NULL, and a
 column past the header's is `column2`, `column3` and so on. If a row is wider than the header, a

@@ -54,7 +54,7 @@ fn a_hostile_answer_is_held_to_the_limits() {
     let line = vec!["v"; width].join("\t");
     let wide = format!("{mark}whole 0\n{line}\n{}", format!("{line}\n").repeat(1000));
     assert_eq!(parse(wide.as_bytes()), None, "more than MOST_CELLS cells");
-    let at_most = format!("{mark}cut\nx\n{}", "\n".repeat(MOST_ROWS));
+    let at_most = format!("{mark}cut 0\nx\n{}", "\n".repeat(MOST_ROWS));
     assert_eq!(parse(at_most.as_bytes()).map(|a| a.rows.len()), Some(MOST_ROWS), "MOST_ROWS rows are taken");
     let long = "y".repeat(10 * CELL);
     let odd = format!("{mark}whole 0\nna\x1bme\n{long}\n\x07ring\r\n");
@@ -403,6 +403,7 @@ mod with_duckdb {
             ("t.tsv", "a\tb\n#1\t2\n3\t4\n"),
             ("t.csv", "#a,b\n1,2\n5,6,7\n"),
             ("t.csv", "#x,1\n#y,2\nz,3\nw,4,5\n"),
+            ("t.csv", "# a,b\n1,2\n3,4\n5\n"),
             // A title over rows of different widths: nothing can be left out.
             ("t.csv", "Report\na,b\n1,2\n3,4,5\n"),
             ("t.csv", "a,b\n1,2\n3,4\n5,6,7\n"),

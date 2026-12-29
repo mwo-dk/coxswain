@@ -812,15 +812,16 @@ fn fields(mut line: &[u8], sep: u8) -> usize {
 }
 
 /// The lines at the top that are a title or comments over a table `width` wide: blank, of one
-/// field, Excel's `sep=;`, or starting with `#`. A `#` with text right after it is a value's
-/// where the line is as wide as the table, or as the first line after it without one.
+/// field, Excel's `sep=;`, or starting with `#`. A `#` line is a row where it is as wide as the
+/// table, or as the first line after it without one; but `# ` with a blank starts a comment, or
+/// a header right above its rows.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn notes(lines: &[&[u8]], sep: u8, width: usize) -> usize {
     let row = |at: usize| {
         let n = fields(lines[at], sep);
         let after = || lines[at..].iter().find(|l| !l.is_empty() && !l.starts_with(b"#")).map(|l| fields(l, sep));
         let note = match lines[at] {
-            [b'#', b' ' | b'#', ..] => true,
+            [b'#', b' ' | b'#', ..] if lines.get(at + 1).is_none_or(|l| l.is_empty() || l.starts_with(b"#")) => true,
             [b'#', ..] => n != width && after() != Some(n),
             l => l.get(..4).is_some_and(|l| l.eq_ignore_ascii_case(b"sep=")),
         };
