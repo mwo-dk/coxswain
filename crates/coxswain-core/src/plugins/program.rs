@@ -200,8 +200,7 @@ impl Program {
         let (stdin, stdout) = match threads {
             Ok(t) => t,
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                end(&mut child);
                 return Err(Error::Load(e.to_string()));
             }
         };
@@ -215,8 +214,7 @@ impl Program {
             Ok(d) => d,
             Err(e) => {
                 let mut c = child.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = c.kill();
-                let _ = c.wait();
+                end(&mut c);
                 return Err(Error::Load(e.to_string()));
             }
         };
@@ -330,12 +328,24 @@ impl Program {
         match pipes {
             (Some(i), Some(o), Some(e)) => Ok((child, i, o, e)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                end(&mut child);
                 Err(std::io::Error::other("no pipes"))
             }
         }
     }
+}
+
+/// `c` ended and reaped: by its own PID, what a trusted program started being its own; on macOS
+/// and Windows as the sandbox's `Child` ends it. The watchdog kills once only: the call it cuts
+/// short, or the session's end, comes here.
+fn end(c: &mut Child) {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    crate::tools::end(c, false);
 }
 
 /// How a program ended, as its status says: on macOS a sandboxed program's comes through its
@@ -525,8 +535,7 @@ impl Drop for Process {
         // By its own PID, then reaped; on macOS a sandboxed program's through its helper, or
         // the group made for it (`sandbox::macos::Child`).
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = c.kill();
-        let _ = c.wait();
+        end(&mut c);
     }
 }
 
@@ -569,8 +578,7 @@ impl Process {
     /// or the group made for it (`sandbox::macos::Child`).
     fn kill(&self) {
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = c.kill();
-        let _ = c.wait();
+        end(&mut c);
     }
 
     /// One call: `input` when it is made for the user (it fills the store again). The answer,

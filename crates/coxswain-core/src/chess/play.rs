@@ -766,8 +766,8 @@ impl Drop for Engine {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // Itself only: what an engine's script started ends when its input closes.
+        crate::tools::end(&mut self.child, false);
         if let Some((rt, name)) = &self.container {
             crate::images::stop(rt, name);
         }

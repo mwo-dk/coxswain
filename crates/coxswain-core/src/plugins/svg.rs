@@ -106,8 +106,7 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
     let mut child = c.spawn().map_err(|e| Fail::Refused(super::content::plain_error(&format!("the SVG cannot be drawn: {e}"))))?;
     let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
+        crate::tools::end(&mut child, false);
         return Err(Fail::Refused("the SVG cannot be drawn".into()));
     };
     let svg = svg.to_vec();
@@ -133,7 +132,7 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
             Ok(Some(s)) => break Some(s),
             Ok(None) if !too_large && started.elapsed() < deadline => std::thread::sleep(Duration::from_millis(10)),
             _ => {
-                let _ = child.kill();
+                crate::tools::end(&mut child, false);
                 // Stopped for its footprint, which a child that has just ended no longer has: one
                 // that ended by itself first keeps its own status.
                 let got = child.wait().ok();
