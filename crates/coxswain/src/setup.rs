@@ -16,6 +16,22 @@ fn line() -> String {
     s.trim().to_string()
 }
 
+/// Asks before the built-in model the settings name is downloaded, with that model's size and
+/// not the default's; no when it cannot be downloaded, saying why.
+fn yes_download(cfg: &SearchConfig, default_size: u64) -> bool {
+    let named = cfg.meaning_builtin.trim();
+    if named.is_empty() {
+        return yes(&t!("setup.download_builtin", "host" => meaning::hub_host_of(cfg), "size" => format!("{} MB", default_size >> 20)));
+    }
+    match coxswain_core::hub_models::embedding_again_notice(named) {
+        Ok(notice) => notice.is_none_or(|n| yes(&n)),
+        Err(e) => {
+            eprintln!("coxswain: {e}");
+            false
+        }
+    }
+}
+
 fn yes(question: &str) -> bool {
     print!("{question} [y/N] ");
     let _ = std::io::stdout().flush();
@@ -167,7 +183,7 @@ pub fn run() {
     };
     if builtin {
         println!("{}", t!("setup.builtin_hint"));
-        if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed_for(&search()) || yes(&t!("setup.download_builtin", "host" => meaning::hub_host_of(&search()), "size" => format!("{} MB", builtin_size >> 20)))) {
+        if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed_for(&search()) || yes_download(&search(), builtin_size)) {
             let p = std::sync::Arc::new(Progress::default());
             match with_progress(&p, || if meaning::installed_for(&search()) { Ok(()) } else { meaning::download_for(&search(), &p).map_err(|e| e.to_string()) }) {
                 Ok(()) => {

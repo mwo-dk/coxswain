@@ -217,7 +217,7 @@ fn list_in(dir: &Path, cfg: &SearchConfig, loaded: &Loaded) -> Vec<Entry> {
                         let newest = crate::hub_models::whisper_in(&dir, &r.repo, &file).is_some_and(|(d, _)| d == path);
                         if newest {
                             entry.what = For::Transcripts;
-                            entry.in_use = cfg.whisper && crate::hub_models::whisper_name(&cfg.whisper_model).is_ok_and(|n| n == (r.repo.clone(), file.clone()));
+                            entry.in_use = cfg.whisper && crate::hub_models::whisper_name(&cfg.whisper_model).is_ok_and(|(repo, f)| repo.eq_ignore_ascii_case(&r.repo) && f == file);
                         } else {
                             entry.note = Some(t!("models.older"));
                         }

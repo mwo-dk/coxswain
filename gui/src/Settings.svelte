@@ -335,6 +335,25 @@
     const id = setInterval(loadMeaning, meaning?.downloading ? 500 : 3000);
     return () => clearInterval(id);
   });
+  // The model the settings name, gone from the disk: the first press says what its download
+  // takes, the next one downloads.
+  let againAsked = $state(null);
+  const againNotice = $derived(againAsked?.name === s.meaning_builtin ? againAsked.notice : "");
+  async function meaningDownload() {
+    const name = s.meaning_builtin;
+    if (name && !againNotice) {
+      error = "";
+      try {
+        const notice = await invoke("meaning_named_notice");
+        if (notice) return void (againAsked = { name, notice });
+      } catch (e) {
+        return void (error = String(e));
+      }
+    }
+    againAsked = null;
+    if (!s.search_text) await save({ search_text: true });
+    await meaningAction("download");
+  }
   async function meaningAction(what) {
     error = "";
     await invoke("meaning_action", { what }).catch((e) => (error = String(e)));
@@ -427,16 +446,30 @@
     if (embedHub) return;
     setVectors(el, "meaning_builtin", value);
   }
+  // What the download takes, said on the button first: the next click on it goes on.
+  let embedAsked = $state(null);
+  let embedBusy = $state(false);
+  const embedNotice = $derived(embedAsked?.name === embedName.trim() ? embedAsked.notice : "");
   async function embedDownload() {
+    if (embedBusy) return;
+    embedBusy = true;
     embedSaid = "";
     error = "";
     try {
-      const key = await invoke("meaning_named", { repo: embedName.trim() });
+      const name = embedName.trim();
+      if (!embedNotice) {
+        const notice = await invoke("meaning_named_notice", { repo: name });
+        if (notice) return void (embedAsked = { name, notice });
+      }
+      embedAsked = null;
+      const key = await invoke("meaning_named", { repo: name });
       embedHub = false;
       embedName = "";
       await setVectors(null, "meaning_builtin", key);
     } catch (e) {
       embedSaid = String(e);
+    } finally {
+      embedBusy = false;
     }
     loadMeaning();
   }
@@ -1068,7 +1101,7 @@
                   {:else if server || meaning?.installed}
                     <button class="primary" onclick={() => save({ search_text: true, search_meaning: true })}>{t("settings.meaning_on")}</button>
                   {:else}
-                    <button class="primary" onclick={() => (s.search_text ? meaningAction("download") : save({ search_text: true }).then(() => meaningAction("download")))}>{t("settings.meaning_download", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>
+                    <button class="primary" onclick={meaningDownload}>{s.meaning_builtin ? againNotice || t("settings.ask_hub_download") : t("settings.meaning_download", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>
                   {/if}
                   {#if !server && meaning?.installed}<button onclick={() => meaningAction("remove")}>{t("settings.meaning_remove")}</button>{/if}
                 </div>
@@ -1095,7 +1128,7 @@
                 {#if embedHub}
                   <div class="folder">
                     <input id="in-meaning_hub" bind:value={embedName} spellcheck="false" placeholder="BAAI/bge-small-en-v1.5" onkeydown={(e) => e.key === "Enter" && embedName.trim() && !meaning?.downloading && embedDownload()} />
-                    <button class="primary" disabled={!embedName.trim() || !!meaning?.downloading} onclick={embedDownload}>{t("settings.ask_hub_download")}</button>
+                    <button class="primary" disabled={!embedName.trim() || embedBusy || !!meaning?.downloading} onclick={embedDownload}>{embedNotice || t("settings.ask_hub_download")}</button>
                   </div>
                   <p class="hint">{meaning?.hub_hint ?? ""}</p>
                   {#if embedSaid}<p class="err">{embedSaid}</p>{/if}

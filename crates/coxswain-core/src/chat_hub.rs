@@ -810,6 +810,9 @@ pub struct HubFile {
 
 #[derive(Deserialize)]
 struct Listing {
+    /// The repository's name as the Hub spells it.
+    #[serde(default)]
+    id: Option<String>,
     sha: String,
     #[serde(default)]
     siblings: Vec<Sibling>,
@@ -841,6 +844,12 @@ pub(crate) fn agent(hub: &str) -> ureq::Agent {
 
 /// The newest revision of `repo` on `hub` and its files.
 pub(crate) fn listing(hub: &str, repo: &str) -> Result<(String, Vec<HubFile>), String> {
+    listing_as(hub, repo).map(|(_, sha, files)| (sha, files))
+}
+
+/// The same, with the repository's name as the Hub spells it (its case), when that is the name
+/// typed in other case.
+pub(crate) fn listing_as(hub: &str, repo: &str) -> Result<(String, String, Vec<HubFile>), String> {
     crate::meaning::check_hub(hub)?;
     let url = format!("{hub}/api/models/{repo}/revision/main?blobs=true");
     let mut res = agent(hub).get(&url).call().map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
@@ -852,7 +861,8 @@ pub(crate) fn listing(hub: &str, repo: &str) -> Result<(String, Vec<HubFile>), S
     }
     let body = res.body_mut().with_config().limit(32 << 20).read_to_vec().map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
     let l: Listing = serde_json::from_slice(&body).map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
-    if l.sha.len() < 8 || !l.sha.chars().all(|c| c.is_ascii_alphanumeric()) {
+    // A commit's hash: hexadecimal, as the folders and the settings carry its first eight characters.
+    if l.sha.len() < 8 || !l.sha.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(crate::meaning::fetch_failed(hub, "no revision").to_string());
     }
     let files = l
@@ -865,7 +875,8 @@ pub(crate) fn listing(hub: &str, repo: &str) -> Result<(String, Vec<HubFile>), S
             name: s.rfilename,
         })
         .collect();
-    Ok((l.sha, files))
+    let canonical = l.id.filter(|id| id.eq_ignore_ascii_case(repo) && valid_repo(id)).unwrap_or_else(|| repo.to_string());
+    Ok((canonical, l.sha, files))
 }
 
 /// Whether the built-in models can take `name` among a repository's files: a GGUF file in one
@@ -968,7 +979,7 @@ fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Opt
         Ok(_) => Ok(None),
         Err(own) => {
             let said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
-            let why: Vec<String> = why.into_iter().chain([format!("its own: {own}")]).collect();
+            let why: Vec<String> = why.into_iter().chain([t!("ask.hub_own", "why" => own)]).collect();
             Err(format!("{said} ({})", why.join("; ")))
         }
     }
@@ -1185,6 +1196,13 @@ pub(crate) mod tests {
     /// each file's bytes, a range of them when asked for one. The paths asked come back on
     /// the channel.
     pub(crate) fn hub(repos: Vec<(&'static str, &'static str, Vec<(&'static str, Vec<u8>, bool)>)>) -> (String, std::sync::mpsc::Receiver<String>) {
+        hub_gated(repos, &[])
+    }
+
+    /// The same Hub, where the files named in `gated` (`owner/repository/file`) are listed but
+    /// refused with 401 when asked for, as a repository behind a login does. A repository's
+    /// listing is found by its name in any case, as the Hub does.
+    pub(crate) fn hub_gated(repos: Vec<(&'static str, &'static str, Vec<(&'static str, Vec<u8>, bool)>)>, gated: &'static [&'static str]) -> (String, std::sync::mpsc::Receiver<String>) {
         use sha2::Digest;
         use std::io::{BufRead, BufReader, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1205,8 +1223,9 @@ pub(crate) mod tests {
                 }
                 tx.send(path.clone()).ok();
                 let mut body: Option<Vec<u8>> = None;
+                let mut refused = false;
                 for (repo, rev, files) in &repos {
-                    if path == format!("/api/models/{repo}/revision/main?blobs=true") {
+                    if path.to_lowercase() == format!("/api/models/{repo}/revision/main?blobs=true").to_lowercase() {
                         let siblings: Vec<serde_json::Value> = files
                             .iter()
                             .map(|(n, b, lfs)| {
@@ -1214,15 +1233,18 @@ pub(crate) mod tests {
                                 if *lfs { serde_json::json!({ "rfilename": n, "size": b.len(), "lfs": { "sha256": sha, "size": b.len() } }) } else { serde_json::json!({ "rfilename": n, "size": b.len() }) }
                             })
                             .collect();
-                        body = Some(serde_json::to_vec(&serde_json::json!({ "sha": rev, "siblings": siblings })).unwrap());
+                        body = Some(serde_json::to_vec(&serde_json::json!({ "id": repo, "sha": rev, "siblings": siblings })).unwrap());
                     }
                     for (n, b, _) in files {
-                        if path == format!("/{repo}/resolve/{rev}/{n}") {
+                        if path == format!("/{repo}/resolve/{rev}/{n}") && gated.contains(&format!("{repo}/{n}").as_str()) {
+                            refused = true;
+                        } else if path == format!("/{repo}/resolve/{rev}/{n}") {
                             body = Some(range.map_or(b.clone(), |end| b[..(end + 1).min(b.len())].to_vec()));
                         }
                     }
                 }
                 let (status, body) = match body {
+                    _ if refused => ("401 Unauthorized", b"{}".to_vec()),
                     Some(b) => ("200 OK", b),
                     None => ("404 Not Found", b"{}".to_vec()),
                 };
@@ -1631,6 +1653,27 @@ pub(crate) mod tests {
         let (url, _) = hub(vec![("org/bad-GGUF", "aaaaaaaa11", vec![("bad-Q8_0.gguf", gguf, true)])]);
         let err = download_from(&url, &models, "org/bad-GGUF", "bad-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
         assert!(err.contains("tokenizer.json") && err.contains("its own:"), "{err}");
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// A base model behind a login lists its `tokenizer.json` and refuses it: the one-byte probe
+    /// before the weights are downloaded meets the 401, and the file's own tokenizer is taken.
+    #[test]
+    fn a_base_that_lists_its_tokenizer_and_refuses_it_is_left_for_the_files_own() {
+        let (gguf, tok) = tiny_model_with("qwen3", CHATML, own_tokenizer());
+        let repos = || vec![("org/own-GGUF", "aaaaaaaa11", vec![("own-Q8_0.gguf", gguf.clone(), true)]), ("org/base", "bbbbbbbb11", vec![("tokenizer.json", tok.clone(), false)])];
+        let models = scratch("gated");
+        let (url, asked) = hub_gated(repos(), &["org/base/tokenizer.json"]);
+        let dir = download_from(&url, &models, "org/own-GGUF", "own-Q8_0.gguf", false, &Progress::default()).unwrap();
+        let paths: Vec<String> = asked.try_iter().collect();
+        assert!(paths.iter().any(|p| p == "/org/base/resolve/bbbbbbbb11/tokenizer.json"), "the base was probed: {paths:?}");
+        let r = whole(&dir).unwrap();
+        assert!(r.tokenizer.name.is_empty(), "the file's own tokenizer, not the base's");
+        std::fs::remove_dir_all(&models).unwrap();
+        // The same base, not gated: its tokenizer is the one taken.
+        let (url, _) = hub(repos());
+        let dir = download_from(&url, &models, "org/own-GGUF", "own-Q8_0.gguf", false, &Progress::default()).unwrap();
+        assert_eq!(whole(&dir).unwrap().tokenizer.repo, "org/base");
         let _ = std::fs::remove_dir_all(&models);
     }
 
