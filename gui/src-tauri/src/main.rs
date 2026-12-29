@@ -231,13 +231,17 @@ struct UiConfig {
     /// change took the language (`ui_changes`): the page keeps them, about 1 MB with German.
     #[serde(skip_serializing_if = "Option::is_none")]
     strings: Option<std::collections::HashMap<String, serde_json::Value>>,
+    /// Why video and sound cannot play in the preview here, if they cannot: a sentence in the
+    /// language in use, so sent with its texts (null when they can play).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_missing: Option<Option<String>>,
     /// What stays as it is while the app runs: in the whole config (`get_config`) only.
     #[serde(flatten)]
     fixed: Option<UiFixed>,
 }
 
 /// The part of `UiConfig` no setting changes, nor the language: tables, endings, where things
-/// are, and whether video and sound can play here (looked up only when `get_config` is asked). Sent
+/// are. Sent
 /// once; the page keeps it.
 #[derive(Serialize)]
 struct UiFixed {
@@ -267,8 +271,6 @@ struct UiFixed {
     home: PathBuf,
     sep: char,
     version: &'static str,
-    /// Why video and sound cannot play in the preview here, if they cannot.
-    media_missing: Option<String>,
     /// The most of a song or video read into memory where the web view plays none from the
     /// app's own addresses (`notices::MEDIA_IN_MEMORY`, `Media.svelte`): on Linux and the BSDs
     /// with a WebKitGTK older than 2.54; `None` elsewhere, where nothing is asked.
@@ -361,7 +363,6 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
         home: coxswain_core::dirs::home_dir().unwrap_or_default(),
         sep: std::path::MAIN_SEPARATOR,
         version: coxswain_core::update::VERSION,
-        media_missing: coxswain_core::tools::media_missing(),
         media_in_memory: page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
         pack_formats: coxswain_core::archive::PACK_FORMATS,
         archive_endings: coxswain_core::archive::endings(),
@@ -429,6 +430,7 @@ fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language: 
         guide_steps: coxswain_core::guide::plan(&cfg),
         ask_name: coxswain_core::chat::shown(&cfg.search.ask_model),
         strings: texts(language, language_was),
+        media_missing: (language_was != Some(language)).then(coxswain_core::tools::media_missing),
         fixed: language_was.is_none().then(fixed),
     })
 }
@@ -3430,11 +3432,12 @@ async fn scripts(dir: PathBuf, file: Option<PathBuf>, app: tauri::AppHandle) -> 
     .await
 }
 
-/// The user-menu entry `user`, expanded.
 /// The user-menu entry at `user`, expanded; none unless it is still the one labelled `label`
 /// (the list's entries move when the folder changes: `when` reads it).
 fn user_line(user: usize, label: &str, dir: &Path, file: Option<&Path>, selected: &[PathBuf], ctx: &Ctx) -> Res<coxswain_core::tools::Line> {
-    let list = coxswain_core::user_menu::entries(&ctx.cfg(), dir, file);
+    // A copy, as in `scripts`: a save must not wait for a hung mount.
+    let cfg = ctx.cfg().clone();
+    let list = coxswain_core::user_menu::entries(&cfg, dir, file);
     let entry = list.get(user).filter(|u| u.label == label).ok_or_else(|| coxswain_core::t!("err.no_such_command"))?;
     Ok(entry.expand(dir, file, selected)?)
 }
@@ -3442,9 +3445,12 @@ fn user_line(user: usize, label: &str, dir: &Path, file: Option<&Path>, selected
 /// The command to show before the user-menu entry `user` runs, when it may give a file's name
 /// to a program that reads it as code (#1871); none when it runs at once.
 #[tauri::command]
-async fn user_ask(user: usize, label: String, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
-    let line = user_line(user, &label, &dir, file.as_deref(), &selected, &ctx)?;
-    Ok(line.ask.then(|| coxswain_core::menu_rule::shown(&line)))
+async fn user_ask(user: usize, label: String, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, app: tauri::AppHandle) -> Res<Option<String>> {
+    with_ctx(app, move |ctx| {
+        let line = user_line(user, &label, &dir, file.as_deref(), &selected, ctx)?;
+        Ok(line.ask.then(|| coxswain_core::menu_rule::shown(&line)))
+    })
+    .await
 }
 
 /// Whether the user-menu entry `line` may run: when the page showed a command, only if it is
@@ -3462,13 +3468,16 @@ fn shown_matches(line: &coxswain_core::tools::Line, shown: Option<&str>) -> bool
 /// here: should the folder change while the dialog is open (a file becomes a folder, `.git`
 /// comes or goes), the list's entries move, and another entry must not run in its place.
 #[tauri::command]
-async fn run_script(user: Option<usize>, label: Option<String>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, shown: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<String> {
+async fn run_script(user: Option<usize>, label: Option<String>, path: Option<PathBuf>, dir: PathBuf, file: Option<PathBuf>, selected: Vec<PathBuf>, shown: Option<String>, app: tauri::AppHandle) -> Res<String> {
     if let Some(i) = user {
-        let line = user_line(i, label.as_deref().unwrap_or_default(), &dir, file.as_deref(), &selected, &ctx)?;
-        if !shown_matches(&line, shown.as_deref()) {
-            return Err(coxswain_core::t!("usermenu.ask").into());
-        }
-        return blocking(move || output(line.command(), &dir)).await;
+        return with_ctx(app, move |ctx| {
+            let line = user_line(i, label.as_deref().unwrap_or_default(), &dir, file.as_deref(), &selected, ctx)?;
+            if !shown_matches(&line, shown.as_deref()) {
+                return Err(coxswain_core::t!("usermenu.ask").into());
+            }
+            output(line.command(), &dir)
+        })
+        .await;
     }
     let script = path.ok_or_else(|| coxswain_core::t!("err.nothing_to_run"))?;
     blocking(move || output(coxswain_core::user_menu::script_line(&script, file.as_deref(), &selected)?.command(), &dir)).await
@@ -4174,6 +4183,9 @@ mod tests {
         let change = serde_json::to_vec(&ui_from(&cfg, None, language, Some(language), || unreachable!("asked only for the whole config")).unwrap()).unwrap();
         let change_text = String::from_utf8_lossy(&change);
         assert!(!change_text.contains("\"strings\"") && !change_text.contains("\"viewer_rules\""), "no texts, nothing fixed");
+        assert!(!change_text.contains("\"media_missing\""), "the page keeps the sentence it has");
+        let other = serde_json::to_value(ui_from(&cfg, None, language, Some("xx"), || unreachable!("asked only for the whole config")).unwrap()).unwrap();
+        assert!(other.get("media_missing").is_some(), "a new language: why nothing plays, said in it");
         assert!(change.len() * 4 < catalogue, "a change is {} bytes, the catalogue {catalogue}", change.len());
         assert!(texts(language, Some("xx")).is_some(), "a new language: its texts");
         assert!(texts(language, None).is_some(), "the whole config: the texts");
