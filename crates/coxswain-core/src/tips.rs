@@ -293,7 +293,9 @@ mod tests {
         let git = |tips: Vec<Tip>| tips.iter().any(|t| t.feature == "git_blame");
         // No desktop feature in the terminal app, no git without a repository.
         let tui = all(&cfg, &mut st.clone(), false);
-        assert!(!tui.iter().any(|t| ["views", "tabs_and_panes", "tags", "batch_rename"].contains(&t.feature)), "{tui:?}");
+        assert!(!tui.iter().any(|t| ["views", "tags", "batch_rename"].contains(&t.feature)), "{tui:?}");
+        // Tabs are in both apps.
+        assert!(tui.iter().any(|t| t.feature == "tabs_and_panes"));
         assert!(all(&cfg, &mut st.clone(), true).iter().any(|t| t.feature == "tabs_and_panes"));
         assert!(!git(tui));
         let dir = std::env::temp_dir().join(format!("coxswain-tips-{}", std::process::id()));

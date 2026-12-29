@@ -210,9 +210,9 @@ In the desktop app the preview stays in the preview pane:
   just that. A web link that cannot be read, has a user name before the host
   (`https://bank.example@evil.example`), a host longer than 253 characters or is longer than
   2 KiB written so, does not open: the status line says *Link not opened: it has a user name
-  before the host, or its host or address is too long.* The terminal app follows the same rules
-  for `http:` and `https:` links, in any case of letters, and asks with the host on a line of
-  its own. A `mailto:` link with anything but plain addresses, a subject and a body (no `cc`,
+  before the host, or its host or address is too long.* Both apps follow the same rules
+  (one rule in `coxswain-core`) for `http:`, `https:` and `mailto:` links, in any case of
+  letters, and ask with the host on a line of its own. A `mailto:` link with anything but plain addresses, a subject and a body (no `cc`,
   `bcc` or attachment) does not open either.
 - A preview from a plugin that stopped says *This preview stopped: …* with **Open again**.
 - **Shift+F10** and **F9** list the preview's buttons first, under *This preview*, while the

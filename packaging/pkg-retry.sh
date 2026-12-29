@@ -6,26 +6,46 @@
 # NetBSD's mirror served libgcrypt-1.12.4 without the libgpg-error it needs mid-sync.
 # Unlike retry.sh it tries again on any failure, since a mirror half-way through a sync looks
 # like a real dependency error; a real one still fails, after the fourth try.
+# On NetBSD a try that only fetches (the index, and pkgin -d) is stopped after PKG_CAP seconds, the
+# last try excepted: on 28 December 2026 the mirror answered "Service Unavailable" about 3 minutes
+# per package and pkgin went through them all, 48 minutes in one try. Installing is never stopped.
 # POSIX sh, for each system's own shell; the checkout is in the VM before `prepare` runs.
 #
 #   sh packaging/pkg-retry.sh pkgin -y install rust pkgconf
 #
-# PKG_TRIES and PKG_WAIT (the first wait, in seconds) are for testing it.
+# PKG_TRIES, PKG_WAIT (the first wait, in seconds), PKG_CAP and PKG_REPOS are for testing it.
 set -u
 tries=${PKG_TRIES:-4}
 wait=${PKG_WAIT:-30}
+cap=${PKG_CAP:-300}
+i=1
+
+# For a fetch that may be stopped half-way: before the last try, at most $cap seconds.
+limit() {
+  if [ "$i" -lt "$tries" ]; then timeout -k 30 "$cap" "$@"; else "$@"; fi
+}
+
+# One try. pkgin can fetch first (-d): whole files stay in its cache and a cut one is fetched
+# again, so stopping that loses nothing.
+attempt() {
+  if [ "$(uname -s)" = NetBSD ] && [ "$1" = pkgin ]; then
+    (shift; limit pkgin -d "$@") || return
+  fi
+  "$@"
+}
 
 # Before try $1: a fresh index, and a mirror chosen by the try (even: the second mirror).
 refresh() {
   case "$(uname -s)" in
     NetBSD)
-      f=/usr/pkg/etc/pkgin/repositories.conf
+      f=${PKG_REPOS:-/usr/pkg/etc/pkgin/repositories.conf}
+      # NetBSD's own hosts only, over https: pkgin does not verify what it installs.
       if [ $(($1 % 2)) = 0 ]; then host=ftp.NetBSD.org; else host=cdn.NetBSD.org; fi
       if [ -f "$f" ]; then
-        sed "s#://[^/]*/pub/pkgsrc/#://$host/pub/pkgsrc/#" "$f" > "$f.new" && mv "$f.new" "$f"
+        sed "s#[a-z]*://[^/]*/pub/pkgsrc/#https://$host/pub/pkgsrc/#" "$f" > "$f.new" && mv "$f.new" "$f"
         grep -v '^#' "$f"
       fi
-      pkgin -fy update || true ;;
+      limit pkgin -fy update || true ;;
     OpenBSD) # pkg_add reads the index afresh each time.
       if [ $(($1 % 2)) = 0 ]; then host=ftp.openbsd.org; else host=cdn.openbsd.org; fi
       echo "https://$host/pub/OpenBSD" > /etc/installurl
@@ -41,9 +61,8 @@ refresh() {
   esac
 }
 
-i=1
 while :; do
-  "$@"
+  attempt "$@"
   status=$?
   [ "$status" = 0 ] && exit 0
   # illumos pkg(1): 4 is "nothing to do", everything is installed already.

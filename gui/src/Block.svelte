@@ -10,7 +10,7 @@
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont, highlightChunk } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, webLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows } from "./blocks.js";
   import { innerHeight } from "svelte/reactivity/window";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
@@ -21,6 +21,7 @@
   const ROW = 20;
   /** Parts a column gives the height they need. */
   const SHORT = ["buttons", "choice", "note"];
+  const ownHeight = (c, i) => b.shares[i] === 0 || (!b.across && SHORT.includes(view.blocks[c]?.type));
   /** Bumped when a fetch lands: what is drawn from the store is drawn again. */
   let version = $state(0);
   /** What was fetched for this block at this revision (Blocks.svelte keeps it while it lasts). */
@@ -526,7 +527,11 @@
     else if (act.side && !wrapped) scrollLines(act.side);
     else if (act.step) step(act.step);
     else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
-    else if (b.type === "grid" && act.move) cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
+    else if (b.type === "grid" && act.move) {
+      cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
+      // The board may be scrolled in a low pane: the cursor stays in sight (#1998).
+      tick().then(() => el.querySelector(".cur")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    }
     // A board that steps has no cursor: Enter picks the position shown (`item` 0).
     else if (b.type === "grid" && act === "pick") ctx.pick(b.id, b.steps ? { item: 0 } : { cell }, b.steps ? el : el.querySelector(".cur"));
     else if (act.move) to(cursor + act.move[1]);
@@ -557,7 +562,7 @@
    *  link itself where Tab reaches it: a note, a wrapped text). */
   const linkKeys = $derived(b?.type === "text" || b?.type === "note");
   const linkTip = (l) => {
-    const to = (isWeb(l) ? webLink(l)?.href : l) || l;
+    const to = isWeb(l) ? shownLink(l) : l;
     return linkKeys ? `${to} · Enter` : to;
   };
 
@@ -948,8 +953,9 @@
       <div class="split" class:across={b.across}>
         <!-- Short parts (buttons, a choice, a note) take the height they need in a column, so
              buttons that wrap never cover the part below (#1358), as does a share of 0 (a row of
-             buttons); the rest share what is left. -->
-        {#each b.children as c, i (keys[i])}<div class="part" style:flex={b.shares[i] === 0 || (!b.across && SHORT.includes(view.blocks[c]?.type)) ? "0 0 auto" : `${b.shares[i] ?? 1} 1 0`}><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
+             buttons); the rest share what is left, but keep 4em each: where that is more than
+             there is, the part around this split scrolls (#1998). -->
+        {#each b.children as c, i (keys[i])}<div class="part" style:flex={ownHeight(c, i) ? "0 0 auto" : `${b.shares[i] ?? 1} 1 0`} style:min-height={b.across || ownHeight(c, i) ? null : "4em"}><Block {view} index={c} {ctx} depth={depth + 1} /></div>{/each}
       </div>
     {:else if b.type === "web"}
       <!-- The sealed web view (#1348) mounts here, given as `web` to Blocks.svelte. -->
@@ -1104,8 +1110,9 @@
   .tabbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .split { flex: 1; display: flex; flex-direction: column; gap: 0.3em; min-height: 0; }
   .split.across { flex-direction: row; }
-  /* A part keeps to its share: what it draws never covers the next part (#1358). */
-  .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  /* A part keeps to its share: what it draws never covers the next part (#1358). What is higher
+     than its share (a board in a low pane) is scrolled to (#1998). */
+  .part { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
   .picture { flex: 1; min-height: 0; overflow: hidden; align-items: center; }
   img, iframe { max-width: 100%; }
   iframe { flex: 1; border: 0; }
