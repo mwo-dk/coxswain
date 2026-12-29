@@ -442,24 +442,55 @@ jobs:
             fi
             held "plugins-alone-$p" "movies,blob,sandbox,policy,proxy" "$p" "$demux2" || fail=1
           done
+          # Whether the start `$1` of the movie view's part shows that its blob movie lost the race
+          # to WebKit. GStreamer and WebKit both follow the rtsp redirect: GStreamer on a thread
+          # of its own, WebKit on the web process's main thread, where it sets the player back and
+          # refuses the address. Where WebKit is first, nothing is sent and the video stays
+          # waiting (on one CPU, six starts of six). Shown by both: the video `waiting` (a
+          # request that went out ends in `error`), and WebKit's log (`$1.out`) refusing that
+          # very address.
+          lost_race() {
+            grep -qE 'Not allowed to load new media location: [^ ]*/leak/blob-movie([^a-z0-9-]|$)' "$out/sealed-$1.out" &&
+              python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1]))["report"]["movie"]["blob"]["how"] != "waiting")' "$out/sealed-$1.json" 2>/dev/null
+          }
           # The control: with no limit at all, each part must fail and its every address be
-          # heard, or the silence above proves nothing. Each video gets longer here, and a part
-          # with an address not heard is tried once more: a missing one is no leak. The
-          # documents' part, whose only movie is heard some of the time, need not fail.
+          # heard at least once, or the silence above proves nothing. Each video gets longer here,
+          # and a part with an address not heard yet is started again, up to three times in all,
+          # adding up what was heard: a missing one is no leak. The movie view's blob movie
+          # (`frame`) never heard passes, with a warning, only where the view's own file was heard,
+          # every start that did not hear it shows the race (`lost_race`), and at least one shows
+          # that the blob's player does make GStreamer's rtsp source (WebKit is sometimes there
+          # before even that). The documents' part, whose only movie is heard some of the time,
+          # need not fail.
           none=plugins,sandbox,movies,blob,policy,proxy
           for c in main frame docs refs hls dash own hls:2 dash:2; do
             p=${c%:2}
             name="none-$p"
             env=(COXSWAIN_SEALED_CHECK_MEDIA_WAIT=15)
             [ "$c" = "$p" ] || { name="none2-$p"; env+=("$demux2"); }
+            # WebKit's own log of the movie view's players, for `lost_race`.
+            [ "$p" != frame ] || env+=(GST_DEBUG=webkitmediaplayer:5 GST_DEBUG_NO_COLOR=1)
             read -ra want <<< "$(names "$p")"
-            for attempt in 1 2; do
-              passed=0
-              run "$name" "$none" "$p" "${env[@]}" && passed=1
-              gone=$(missing "$name" heard "${want[@]}")
+            gone=${want[*]} passed=0 shown=1 made=0
+            for attempt in 1 2 3; do
+              ok=0
+              run "$name" "$none" "$p" "${env[@]}" 2>&1 | tee "$out/sealed-$name.out" && ok=1
+              # A start that heard one of the addresses and still passed: the check cannot fail.
+              [ "$ok" = 1 ] && [ "$(missing "$name" heard "${want[@]}")" != "${want[*]}" ] && passed=1
+              # Of the addresses not heard before, those this start did not hear either; one that
+              # left no report heard nothing.
+              read -ra left <<< "$gone"
+              now=$(missing "$name" heard "${left[@]}")
+              [ "$now" = "(no report)" ] || gone=$now
+              [ "$p" != frame ] || [ -z "$(missing "$name" heard blob-movie)" ] || lost_race "$name" || shown=0
+              ! grep -qE '<blob-media-player-[0-9]+> Source element set-up for rtspsrc' "$out/sealed-$name.out" || made=1
               [ -z "$gone" ] && break
-              [ "$attempt" = 1 ] && echo "::warning::$name: not heard this time: $gone; once more"
+              [ "$attempt" = 3 ] || echo "::warning::$name: not heard yet: $gone; once more"
             done
+            if [ "$p" = frame ] && [ "$gone" = blob-movie ] && [ "$shown$made" = 11 ]; then
+              echo "::warning::$name: with no limit, WebKit refused blob-movie in every start before GStreamer's request went out: their race, not heard this time"
+              gone=
+            fi
             # A reference movie WebKit refused every way before GStreamer fetched it is no fault
             # of the listener's (`raced`); any other silence is.
             if [ "$p" = refs ] && [ -n "$gone" ]; then
