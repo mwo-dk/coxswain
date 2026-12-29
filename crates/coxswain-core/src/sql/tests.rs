@@ -488,4 +488,182 @@ mod with_duckdb {
         assert!(stop.child.lock().unwrap().is_none(), "no child left");
         std::fs::remove_dir_all(&d).unwrap();
     }
+
+    /// A workbook as text, a line a row, its cells apart by tabs: Coxswain's reader takes a text
+    /// named as a workbook as one sheet of its lines.
+    fn sheet_text(dir: &Path, name: &str, text: &str) -> PathBuf {
+        let p = dir.join(name);
+        std::fs::write(&p, text).unwrap();
+        p
+    }
+
+    #[test]
+    fn a_workbook_is_queried_sheet_by_sheet() {
+        let d = dir("book");
+        let p = d.join("budget.xlsx");
+        crate::extract::sheet::tests::xlsx(&p);
+        let before = std::fs::read(&p).unwrap();
+        let book = Format::Workbook { header: true };
+        let a = ask(&p, book, "SELECT * FROM data").unwrap();
+        assert_eq!(a.columns, ["Post", "Beløb", "C", "D", "E"], "named by the first row, a column with none by its letter");
+        assert_eq!(a.rows.len(), 3);
+        assert_eq!(a.rows[0][..2], ["Café München", "1840"]);
+        // Every sheet is a table by its name; the first is `data` too.
+        assert_eq!(ask(&p, book, "SELECT count(*) FROM Budget").unwrap().rows, [["3"]]);
+        assert!(ask(&p, book, r#"SELECT count(*) FROM "Rejse & æøå""#).is_ok());
+        // Without the header the first row is data, the columns A, B, C.
+        let a = ask(&p, Format::Workbook { header: false }, "SELECT A FROM data").unwrap();
+        assert_eq!((a.columns.as_slice(), a.rows.len(), a.rows[0][0].as_str()), (["A".to_string()].as_slice(), 4, "Post"));
+        // Nothing else is read, nothing written.
+        let own = literal(&p.to_string_lossy());
+        assert!(ask(&p, book, &format!("SELECT * FROM read_csv({own})")).is_err(), "DuckDB opens no file, not even this one");
+        assert_eq!(ask(&p, book, "CREATE TABLE x AS SELECT 1").unwrap_err(), crate::t!("sql.only_select"));
+        assert_eq!(std::fs::read(&p).unwrap(), before, "the workbook as it was");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_workbooks_columns_take_their_types() {
+        let d = dir("types");
+        let p = sheet_text(&d, "kinds.xls", "name\tn\tday\tok\tmixed\tempty\nOslo\t3\t2026-03-14\tTRUE\t1\t\nRome\t4.5\t2026-04-01\tFALSE\tx\t\n\n\nBern\t\t2026-05-01\t\t2\t\n");
+        let book = Format::Workbook { header: true };
+        let a = ask(&p, book, "SELECT typeof(name), typeof(n), typeof(day), typeof(ok), typeof(mixed), typeof(empty) FROM data LIMIT 1").unwrap();
+        assert_eq!(a.rows, [["VARCHAR", "DOUBLE", "DATE", "BOOLEAN", "VARCHAR", "VARCHAR"]]);
+        let a = ask(&p, book, "SELECT sum(n), max(day), count(*) FROM data").unwrap();
+        let stamps = sheet_text(&d, "stamps.xls", "seen\tcode\n2026-03-14 10:30:00\t02134\n2026-03-15 23:59\t7\n");
+        assert_eq!(ask(&stamps, book, "SELECT typeof(max(seen)), max(seen), min(code) FROM data").unwrap().rows, [["TIMESTAMP", "2026-03-15 23:59:00", "02134"]], "a time kept, a code's zero too");
+        let whole = sheet_text(&d, "whole.xls", "n\n3\n-4\n");
+        assert_eq!(ask(&whole, book, "SELECT typeof(n), sum(n) FROM data GROUP BY ALL").unwrap().rows, [["BIGINT", "-1"]]);
+        assert_eq!(a.rows, [["7.5", "2026-05-01", "3"]], "empty rows left out, an empty cell NULL");
+        // Names made apart, case aside.
+        let p = sheet_text(&d, "twice.xls", "a\tA\ta\n1\t2\t3\n");
+        assert_eq!(ask(&p, book, "SELECT * FROM data").unwrap().columns, ["a", "A_2", "a_3"]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_workbook_at_its_bound_loads() {
+        let d = dir("at-bound");
+        // As many places as may be, every one of them NULL but the last column's.
+        let mut text = format!("{}x\n", "\t".repeat(4095));
+        text.push_str(&"1\n".repeat(book::PLACES / 4096 - 1));
+        let p = sheet_text(&d, "full.xls", &text);
+        let a = ask(&p, Format::Workbook { header: false }, "SELECT count(*) FROM data").unwrap();
+        assert_eq!(a.rows, [[(book::PLACES / 4096).to_string()]]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_workbook_too_wide_for_its_rows_is_refused() {
+        let d = dir("wide");
+        // One row as wide as a sheet may be shown, then rows of one cell: each takes the width.
+        let mut text = format!("{}x\n", "\t".repeat(4095));
+        text.push_str(&"1\n".repeat(book::PLACES / 4096 + 1));
+        let p = sheet_text(&d, "wide.xls", &text);
+        let e = ask(&p, Format::Workbook { header: false }, "SELECT 1").unwrap_err();
+        assert_eq!(e, crate::t!("sql.book_too_large", "cells" => book::PLACES));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+/// SQL over a SQLite database, by SQLite: every build has it.
+mod with_sqlite {
+    use super::*;
+    use std::time::Instant;
+
+    fn db(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("coxswain-sqlite-sql-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("shop.db");
+        let c = rusqlite::Connection::open(&p).unwrap();
+        c.execute_batch(
+            "CREATE TABLE items(id INTEGER PRIMARY KEY, name TEXT, price REAL, pic BLOB);
+             INSERT INTO items(name, price, pic) VALUES ('tea', 2.5, x'010203'), ('jam', NULL, NULL), ('bread', 3, NULL);
+             CREATE TABLE \"we\"\"ird\"(a); INSERT INTO \"we\"\"ird\" VALUES (1);
+             CREATE VIEW cheap AS SELECT name FROM items WHERE price < 3;",
+        )
+        .unwrap();
+        p
+    }
+
+    fn ask(path: &Path, sql: &str) -> Result<Answer, String> {
+        let q = Query::start(path, Format::Sqlite, sql);
+        let until = Instant::now() + crate::test_limit(Duration::from_secs(60));
+        loop {
+            if let Some(got) = q.done() {
+                return got;
+            }
+            assert!(Instant::now() < until, "the query ends");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn a_query_over_a_database_answers() {
+        let p = db("answer");
+        let a = ask(&p, "SELECT name, price, pic FROM items ORDER BY id;").unwrap();
+        assert_eq!(a.columns, ["name", "price", "pic"]);
+        assert_eq!(a.rows, [["tea", "2.5", "<3 bytes>"], ["jam", "", ""], ["bread", "3.0", ""]]);
+        assert_eq!(ask(&p, "SELECT * FROM cheap").unwrap().rows, [["tea"]], "a view");
+        assert_eq!(ask(&p, r#"SELECT a FROM "we""ird""#).unwrap().rows, [["1"]]);
+        assert_eq!(ask(&p, &first("we\"ird")).unwrap().rows, [["1"]], "the first query names its table quoted");
+        assert_eq!(ask(&p, "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 5) SELECT sum(x) FROM c").unwrap().rows, [["15"]]);
+        assert_eq!(ask(&p, "PRAGMA table_info(items)").unwrap().rows.len(), 4, "a pragma that reads the schema");
+        assert_eq!(ask(&p, "SELECT name FROM pragma_table_info('items') ORDER BY cid LIMIT 1").unwrap().rows, [["id"]]);
+        assert_eq!(ask(&p, "SELECT name FROM sqlite_schema WHERE type = 'view'").unwrap().rows, [["cheap"]]);
+        let long = ask(&p, "SELECT replace(hex(zeroblob(1000)), '00', 'xy')").unwrap();
+        assert_eq!(long.rows[0][0].chars().count(), CELL, "a long value cut");
+        let a = ask(&p, &format!("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT {}) SELECT x FROM c", MOST_ROWS + 5)).unwrap();
+        assert!(a.cut && a.rows.len() == MOST_ROWS, "a large answer cut");
+        assert!(ask(&p, "SELECT nothing FROM items").unwrap_err().contains("nothing"));
+        assert_eq!(ask(&p, "SELECT 1e300, 0.00001, -2.0").unwrap().rows, [["1.0e+300", "1.0e-05", "-2.0"]], "reals as SQLite writes them");
+        assert_eq!(ask(&p, "SELECT 1; -- a note").unwrap().rows, [["1"]], "a comment after the statement");
+        assert_eq!(ask(&p, "SELECT * FROM pragma_module_list").unwrap_err(), crate::t!("sql.only_select"));
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_query_over_a_database_only_reads_it() {
+        let p = db("reads");
+        let before = std::fs::read(&p).unwrap();
+        let other = p.with_file_name("other.db");
+        let into = p.with_file_name("copy.db");
+        let lit = |q: &Path| literal(&q.to_string_lossy());
+        assert_eq!(ask(&p, "SELECT 1; SELECT 2").unwrap_err(), crate::t!("sql.one_statement"));
+        assert_eq!(ask(&p, " ; ").unwrap_err(), crate::t!("sql.one_statement"));
+        for sql in [
+            "INSERT INTO items(name) VALUES ('x')".to_string(),
+            "DELETE FROM items".to_string(),
+            "UPDATE items SET price = 0".to_string(),
+            "CREATE TEMP TABLE t(a)".to_string(),
+            "CREATE TEMP VIEW v AS SELECT 1".to_string(),
+            "DROP TABLE items".to_string(),
+            format!("ATTACH {} AS o", lit(&other)),
+            "DETACH main".to_string(),
+            format!("VACUUM INTO {}", lit(&into)),
+            "VACUUM".to_string(),
+            "PRAGMA journal_mode = DELETE".to_string(),
+            "PRAGMA query_only = OFF".to_string(),
+            "PRAGMA writable_schema = ON".to_string(),
+            "BEGIN".to_string(),
+            "SAVEPOINT a".to_string(),
+            "ANALYZE".to_string(),
+            "REINDEX".to_string(),
+            "SELECT load_extension('x')".to_string(),
+            format!("SELECT * FROM items, (SELECT 1) WHERE 1 IN (SELECT 1 FROM pragma_function_list) AND {} IS NOT NULL", lit(&other)),
+        ] {
+            assert!(ask(&p, &sql).is_err(), "refused: {sql}");
+        }
+        assert_eq!(ask(&p, "DELETE FROM items").unwrap_err(), crate::t!("sql.only_select"));
+        assert_eq!(ask(&p, &format!("ATTACH {} AS o", lit(&other))).unwrap_err(), crate::t!("sql.only_select"));
+        assert!(!other.exists() && !into.exists(), "no file made");
+        assert_eq!(std::fs::read(&p).unwrap(), before, "the database as it was");
+        let names: Vec<_> = std::fs::read_dir(p.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, ["shop.db"], "no journal or log beside it");
+        // A file that is no database is an error, not a crash.
+        let junk = p.with_file_name("junk.db");
+        std::fs::write(&junk, b"not a database at all, just some words that run on for a while").unwrap();
+        assert!(ask(&junk, "SELECT 1 FROM sqlite_schema").is_err());
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
 }

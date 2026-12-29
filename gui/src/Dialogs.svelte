@@ -77,9 +77,32 @@
   /** "Read more": the feature's page in the full guide built in; Esc there comes back here. */
   const readMore = (m, f) => openManual(f.id, m);
 
+  /** A command shown before it runs (#1871): `m.seen` once all of it has been in view, the box
+   *  scrolled to its end and inside the window; until then Run runs nothing. */
+  function whole(node, m) {
+    const check = () => {
+      const r = node.getBoundingClientRect();
+      const end = node.scrollTop + node.clientHeight >= node.scrollHeight - 1 && node.scrollLeft + node.clientWidth >= node.scrollWidth - 1;
+      if (end && r.top >= 0 && r.bottom <= window.innerHeight) m.seen = true;
+    };
+    check();
+    node.addEventListener("scroll", check);
+    window.addEventListener("resize", check);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    ro?.observe(node);
+    return {
+      destroy() {
+        node.removeEventListener("scroll", check);
+        window.removeEventListener("resize", check);
+        ro?.disconnect();
+      },
+    };
+  }
+
   /** Close `m` and run its action, once, even if Enter and a button click both fire. */
   function confirm(m, ...args) {
     if (ui.modal !== m) return;
+    if (m.command && !m.seen) return void (ui.status = t("usermenu.enlarge"));
     close();
     m.run(...args);
   }
@@ -794,8 +817,9 @@
           <p class="host"><bdi>{m.link.host}</bdi></p>
           <p class="address"><bdi>{m.link.href}</bdi></p>
         {:else}<p>{m.text}</p>{/if}
+        {#if m.command}<p class="address command" dir="ltr" use:whole={m}><bdi>{m.command}</bdi></p>{/if}
         <div class="buttons">
-          <button class="primary" class:danger={!m.safe} bind:this={input} onclick={() => confirm(m)}>{m.ok}</button>
+          <button class="primary" class:danger={!m.safe} disabled={m.command && !m.seen} bind:this={input} onclick={() => confirm(m)}>{m.ok}</button>
           <button onclick={close}>{t("common.cancel")}</button>
         </div>
         {@render keys(m.ok)}
@@ -1660,6 +1684,10 @@
   .host {
     font-weight: bold;
     word-break: break-all;
+  }
+  .address.command {
+    white-space: pre-wrap;
+    max-height: 12em;
   }
   .address {
     font-family: var(--mono-font);
