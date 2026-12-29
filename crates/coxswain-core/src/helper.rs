@@ -2083,7 +2083,6 @@ impl Client {
 
     fn connect(&self) -> Option<Line> {
         let dir = self.dir.as_deref()?;
-        self.older_stays.store(false, Ordering::Relaxed);
         let mut tries = 0;
         let wait = Instant::now();
         // A registered helper that was asked to go takes the system a moment to start again.
@@ -2093,7 +2092,10 @@ impl Client {
         let patience = crate::test_limit(patience);
         loop {
             match self.hello(dir) {
-                Hi::Served(line) => return Some(line),
+                Hi::Served(line) => {
+                    self.older_stays.store(false, Ordering::Relaxed);
+                    return Some(line);
+                }
                 Hi::Outdated => return None,
                 Hi::Again => {}
                 Hi::OnTcp(port, token) => {
@@ -2108,6 +2110,8 @@ impl Client {
                 }
                 Hi::Nobody => {}
             }
+            // It is gone, or leaves.
+            self.older_stays.store(false, Ordering::Relaxed);
             if given_up(dir, wait.elapsed(), patience) {
                 return None;
             }

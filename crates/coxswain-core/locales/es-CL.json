@@ -12,6 +12,7 @@
  "archive.too_large": "{name} es demasiado grande para verlo acá: cópialo fuera del archivo para abrirlo",
  "ask.builtin_missing": "{model} todavía no está descargado: descárgalo en Configuración, en Preguntar, o en Configurar…",
  "ask.helper_none": "el modelo de chat integrado solo se ejecuta en el asistente de búsqueda, que no se inició: pregunta de nuevo en un momento",
+ "ask.helper_older": "un Coxswain más antiguo que sigue abierto mantiene en marcha su propio asistente de búsqueda: cerralo y después reinicia este para preguntarle al modelo de chat integrado",
  "ask.helper_outdated": "Coxswain se actualizó a {version}: reinícialo para preguntarle al modelo de chat integrado",
  "ask.helper_slow": "el asistente de búsqueda no respondió en diez minutos: quizá esté ocupado con otra respuesta; pregunta de nuevo más tarde",
  "ask.helper_stopped": "el asistente de búsqueda se detuvo durante la respuesta: pregunta de nuevo y vuelve a iniciarse",
