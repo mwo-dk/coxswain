@@ -237,7 +237,7 @@ pictures (the same terminals as [the game pieces](game-pieces.md#pictures-where-
 in half blocks (▀, two pixels a character) everywhere else. A picture larger than 64 MB is made
 by Coxswain no larger than 2,048 pixels a side first, as the desktop app's old pictures are; one
 of more than 64 million pixels says so instead. An AVIF or ICO file shows its name: the terminal
-app does not decode those. A photo's EXIF facts show under it. **F3** on a font says what it is and its size; the desktop app shows
+app does not decode those. A photo's EXIF facts show above it. **F3** on a font says what it is and its size; the desktop app shows
 its sample. **Esc** closes the view. **F3** on a video or a song shows its facts (length, size,
 tracks by ffprobe; a song's tags where Coxswain reads them, as in the desktop app) and ffmpeg's frame of the video or the song's waveform as a picture, made as
 in the desktop app; **F3** on a HEIC, GIMP or RAW photo shows ImageMagick's picture, with the

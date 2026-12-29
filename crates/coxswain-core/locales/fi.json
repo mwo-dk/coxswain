@@ -2264,7 +2264,7 @@
  "feature.properties.q2": "Muuttaako kansion käyttöoikeuksien muuttaminen sen tiedostot?",
  "feature.properties.q3": "Miten muutan käyttöoikeuksia päätesovelluksessa?",
  "feature.properties.title": "Ominaisuudet ja käyttöoikeudet",
- "feature.properties.what": "{properties} näyttää tiedoston koon, päivämäärät, omistajan, käyttöoikeudet, ZFS-tietojoukon, paketin ja liput sekä sen, mitä paikallinen malli sisältää ja mahtuuko se tähän koneeseen; työpöytäsovellus voi muuttaa niitä.",
+ "feature.properties.what": "{properties} näyttää tiedoston koon, päivämäärät, omistajan, käyttöoikeudet, ZFS-tietojoukon, paketin ja liput, kuvan EXIF-tiedot, kappaleen tunnisteet sekä sen, mitä paikallinen malli sisältää ja mahtuuko se tähän koneeseen; työpöytäsovellus voi muuttaa niitä.",
  "feature.properties.try1": "Tee kokeilutiedosto t.txt ja siirrä kohdistin siihen. Paina {properties}: ikkuna otsikolla t.txt näyttää Sijainti, Tyyppi, Koko, Luotu, Muokattu, Käytetty, Omistaja ja Käyttöoikeudet, esimerkiksi 644 ja sen vieressä rw-r--r--.",
  "feature.properties.try2": "Työpöytäsovellus: kirjoita 600 käyttöoikeuskenttään; kirjaimet päivittyvät kirjoittaessasi. Paina Enter (Käytä) ja avaa Ominaisuudet uudelleen: siinä lukee 600. Esc sulkee muuttamatta mitään. Windowsissa näytetään sen sijaan Vain luku -ruutu. Päätesovellus näyttää samat tiedot tekstinä.",
  "feature.properties.try3": "Kirjoita käyttöoikeuksiksi 9: ikkuna sanoo Käyttöoikeudet ovat 3 tai 4 oktaalinumeroa, esim. 644 eikä mitään muuteta.",

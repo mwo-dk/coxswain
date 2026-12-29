@@ -2312,7 +2312,7 @@
  "feature.properties.q2": "Cambiare i permessi di una cartella cambia i file che contiene?",
  "feature.properties.q3": "Come cambio i permessi nell’app da terminale?",
  "feature.properties.title": "Proprietà e permessi",
- "feature.properties.what": "{properties} mostra dimensione, date, proprietario, permessi, dataset ZFS, pacchetto e flag di un file, e cosa contiene un modello locale e se ci sta su questa macchina; l’app desktop può cambiarli.",
+ "feature.properties.what": "{properties} mostra dimensione, date, proprietario, permessi, dataset ZFS, pacchetto e flag di un file, i dati EXIF di una foto, i tag di un brano, e cosa contiene un modello locale e se ci sta su questa macchina; l’app desktop può cambiarli.",
  "feature.properties.try1": "Crea un file di prova t.txt e mettici il cursore. Premi {properties}: una finestra intitolata t.txt mostra Posizione, Tipo, Dimensione, Creazione, Modifica, Ultimo accesso, Proprietario e Permessi, per esempio 644 con rw-r--r-- accanto.",
  "feature.properties.try2": "App desktop: scrivi 600 nel campo dei permessi; le lettere si aggiornano mentre scrivi. Premi Enter (Applica) e riapri Proprietà: dice 600. Esc chiude senza cambiare nulla. Su Windows compare invece una spunta Sola lettura. L’app da terminale mostra gli stessi dati come testo.",
  "feature.properties.try3": "Scrivi 9 come permessi: la finestra dice I permessi sono 3 o 4 cifre ottali, ad es. 644 e nulla viene cambiato.",

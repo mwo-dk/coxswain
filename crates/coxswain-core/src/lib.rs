@@ -335,3 +335,35 @@ fn folder_event(dir: &std::path::Path, gone: bool) -> notify::Event {
     }
     e
 }
+
+thread_local! {
+    static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What `work` (a reader of someone else's file) gives; none when it panics. The panic hook is
+/// not called for that: the terminal app's would give the terminal back as the program ended.
+pub(crate) fn unpanicked<T>(work: impl FnOnce() -> T) -> Option<T> {
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let loud = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            if !QUIET.get() {
+                loud(panic);
+            }
+        }));
+    });
+    let before = QUIET.replace(true);
+    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+    QUIET.set(before);
+    got.ok()
+}
+
+#[cfg(test)]
+mod unpanicked_tests {
+    #[test]
+    fn a_reader_that_panics_gives_nothing() {
+        assert_eq!(super::unpanicked(|| 7), Some(7));
+        assert_eq!(super::unpanicked(|| -> u8 { panic!("a damaged file") }), None);
+        assert!(!super::QUIET.get(), "a later panic is told again");
+    }
+}

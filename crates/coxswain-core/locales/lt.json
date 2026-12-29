@@ -2312,7 +2312,7 @@
  "feature.properties.q2": "Ar pakeitus aplanko teises pasikeičia jame esantys failai?",
  "feature.properties.q3": "Kaip pakeisti teises terminalo programoje?",
  "feature.properties.title": "Ypatybės ir teisės",
- "feature.properties.what": "{properties} parodo failo dydį, datas, savininką, teises, ZFS duomenų rinkinį, paketą ir vėliavėles, taip pat ką turi vietinis modelis ir ar jis tilps šiame kompiuteryje; darbalaukio programa gali juos keisti.",
+ "feature.properties.what": "{properties} parodo failo dydį, datas, savininką, teises, ZFS duomenų rinkinį, paketą ir vėliavėles, nuotraukos EXIF, dainos žymas, taip pat ką turi vietinis modelis ir ar jis tilps šiame kompiuteryje; darbalaukio programa gali juos keisti.",
  "feature.properties.try1": "Sukurkite laikiną failą t.txt ir užveskite žymeklį ant jo. Paspauskite {properties}: dialogas su antrašte t.txt rodo Vieta, Tipas, Dydis, Sukurta, Pakeista, Pasiekta, Savininkas ir Teisės, pavyzdžiui, 644 su rw-r--r-- šalia.",
  "feature.properties.try2": "Darbalaukio programa: teisių lauke įveskite 600; raidės atnaujinamos jums rašant. Paspauskite Enter (Taikyti) ir vėl atidarykite Ypatybes: rodoma 600. Esc uždaro nieko nekeitęs. Sistemoje Windows vietoj to rodomas žymimasis langelis Tik skaityti. Terminalo programa rodo tuos pačius faktus kaip tekstą.",
  "feature.properties.try3": "Kaip teises įveskite 9: dialogas parašo Teisės – tai 3 arba 4 aštuntainiai skaitmenys, pvz., 644, ir nieko nepakeičia.",

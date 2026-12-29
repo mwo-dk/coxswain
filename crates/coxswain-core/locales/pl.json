@@ -2360,7 +2360,7 @@
  "feature.properties.q2": "Czy zmiana uprawnień folderu zmienia pliki w nim?",
  "feature.properties.q3": "Jak zmienić uprawnienia w aplikacji terminalowej?",
  "feature.properties.title": "Właściwości i uprawnienia",
- "feature.properties.what": "{properties} pokazuje rozmiar pliku, daty, właściciela, uprawnienia, zbiór danych ZFS, pakiet i flagi, a także co zawiera lokalny model i czy zmieści się na tym komputerze; aplikacja desktopowa umie je zmieniać.",
+ "feature.properties.what": "{properties} pokazuje rozmiar pliku, daty, właściciela, uprawnienia, zbiór danych ZFS, pakiet i flagi, EXIF zdjęcia, tagi utworu, a także co zawiera lokalny model i czy zmieści się na tym komputerze; aplikacja desktopowa umie je zmieniać.",
  "feature.properties.try1": "Utwórz tymczasowy plik t.txt i ustaw na nim kursor. Naciśnij {properties}: okno zatytułowane t.txt pokazuje Lokalizacja, Typ, Rozmiar, Utworzono, Zmodyfikowano, Ostatni dostęp, Właściciel i Uprawnienia, np. 644 z rw-r--r-- obok.",
  "feature.properties.try2": "Aplikacja desktopowa: wpisz 600 w polu uprawnień; litery aktualizują się podczas pisania. Naciśnij Enter (Zastosuj) i otwórz Właściwości jeszcze raz: widnieje 600. Esc zamyka bez zmian. W Windows zamiast tego jest pole Tylko do odczytu. Aplikacja terminalowa pokazuje te same dane jako tekst.",
  "feature.properties.try3": "Wpisz 9 jako uprawnienia: okno mówi Uprawnienia to 3 lub 4 cyfry ósemkowe, np. 644, i nic nie zostaje zmienione.",

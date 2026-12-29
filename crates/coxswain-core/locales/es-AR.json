@@ -2312,7 +2312,7 @@
  "feature.properties.q2": "¿Cambiar los permisos de una carpeta cambia los de los archivos que tiene?",
  "feature.properties.q3": "¿Cómo cambio los permisos en la app de terminal?",
  "feature.properties.title": "Propiedades y permisos",
- "feature.properties.what": "{properties} muestra el tamaño, las fechas, el propietario, los permisos, el dataset de ZFS, el paquete y los flags de un archivo, y qué tiene un modelo local y si entra en esta máquina; la app de escritorio puede cambiarlos.",
+ "feature.properties.what": "{properties} muestra el tamaño, las fechas, el propietario, los permisos, el dataset de ZFS, el paquete y los flags de un archivo, los datos EXIF de una foto, las etiquetas de una canción, y qué tiene un modelo local y si entra en esta máquina; la app de escritorio puede cambiarlos.",
  "feature.properties.try1": "Hacé un archivo de prueba t.txt y poné el cursor en él. Apretá {properties}: un diálogo titulado t.txt muestra Ubicación, Tipo, Tamaño, Creado, Modificado, Último acceso, Propietario y Permisos, como 644 con rw-r--r-- al lado.",
  "feature.properties.try2": "App de escritorio: escribí 600 en el campo de permisos; las letras se actualizan mientras escribís. Apretá Enter (Aplicar) y abrí Propiedades otra vez: dice 600. Esc cierra sin cambiar nada. En Windows se muestra una casilla Solo lectura en su lugar. La app de terminal muestra los mismos datos como texto.",
  "feature.properties.try3": "Escribí 9 como permisos: el diálogo dice Los permisos son 3 o 4 dígitos octales, p. ej. 644 y no se cambia nada.",

@@ -2312,7 +2312,7 @@
  "feature.properties.q2": "Changer les permissions d’un dossier change-t-il celles des fichiers qu’il contient ?",
  "feature.properties.q3": "Comment changer les permissions dans l’app de terminal ?",
  "feature.properties.title": "Propriétés et permissions",
- "feature.properties.what": "{properties} montre la taille, les dates, le propriétaire, les permissions, le dataset ZFS, le paquet et les drapeaux d’un fichier, et ce que contient un modèle local et s’il tient sur cette machine ; l’app de bureau peut les changer.",
+ "feature.properties.what": "{properties} montre la taille, les dates, le propriétaire, les permissions, le dataset ZFS, le paquet et les drapeaux d’un fichier, l’EXIF d’une photo, les tags d’un morceau, et ce que contient un modèle local et s’il tient sur cette machine ; l’app de bureau peut les changer.",
  "feature.properties.try1": "Créez un fichier jetable t.txt et placez le curseur dessus. Appuyez sur {properties} : une boîte de dialogue intitulée t.txt montre Emplacement, Type, Taille, Création, Modification, Dernier accès, Propriétaire et Permissions, par ex. 644 avec rw-r--r-- à côté.",
  "feature.properties.try2": "App de bureau : tapez 600 dans le champ des permissions ; les lettres se mettent à jour pendant la frappe. Appuyez sur Enter (Appliquer) et rouvrez les Propriétés : elles indiquent 600. Esc ferme sans rien changer. Sous Windows, une case Lecture seule est affichée à la place. L’app de terminal montre les mêmes informations en texte.",
  "feature.properties.try3": "Tapez 9 comme permissions : la boîte de dialogue dit Les permissions s’écrivent avec 3 ou 4 chiffres octaux, par ex. 644 et rien n’est changé.",

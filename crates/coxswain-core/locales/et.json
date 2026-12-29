@@ -2264,7 +2264,7 @@
  "feature.properties.q2": "Kas kausta õiguste muutmine muudab selles olevaid faile?",
  "feature.properties.q3": "Kuidas muuta õigusi terminalirakenduses?",
  "feature.properties.title": "Atribuudid ja õigused",
- "feature.properties.what": "{properties} näitab faili suurust, kuupäevi, omanikku, õigusi, ZFS-i andmestikku, paketti ja lippe ning seda, mida kohalik mudel sisaldab ja kas see sellesse masinasse mahub; töölauarakendus saab neid muuta.",
+ "feature.properties.what": "{properties} näitab faili suurust, kuupäevi, omanikku, õigusi, ZFS-i andmestikku, paketti ja lippe, foto EXIF-andmeid, loo silte ning seda, mida kohalik mudel sisaldab ja kas see sellesse masinasse mahub; töölauarakendus saab neid muuta.",
  "feature.properties.try1": "Tee ajutine fail t.txt ja pane kursor sellele. Vajuta {properties}: dialoog pealkirjaga t.txt näitab Asukoht, Tüüp, Suurus, Loodud, Muudetud, Avatud, Omanik ja Õigused, näiteks 644 ja selle kõrval rw-r--r--.",
  "feature.properties.try2": "Töölauarakendus: kirjuta õiguste väljale 600; tähed uuenevad kirjutamise ajal. Vajuta Enter (Rakenda) ja ava Atribuudid uuesti: seal on 600. Esc sulgeb midagi muutmata. Windowsis näidatakse selle asemel märkeruutu Kirjutuskaitstud. Terminalirakendus näitab samu andmeid tekstina.",
  "feature.properties.try3": "Kirjuta õigusteks 9: dialoog ütleb Õigused on 3 või 4 kaheksandnumbrit, nt 644 ja midagi ei muudeta.",

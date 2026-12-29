@@ -2187,7 +2187,7 @@
  "feature.properties.q2": "更改文件夹的权限会一并更改其中的文件吗？",
  "feature.properties.q3": "如何在终端版中更改权限？",
  "feature.properties.title": "属性和权限",
- "feature.properties.what": "{properties} 显示文件的大小、日期、所有者、权限、ZFS 数据集、软件包和标志，以及本地模型的内容和是否适合这台电脑；桌面版可以更改它们。",
+ "feature.properties.what": "{properties} 显示文件的大小、日期、所有者、权限、ZFS 数据集、软件包和标志、照片的 EXIF、歌曲的标签，以及本地模型的内容和是否适合这台电脑；桌面版可以更改它们。",
  "feature.properties.try1": "建一个临时文件 t.txt，并把光标移到它上面。按 {properties}：标题为 t.txt 的对话框显示位置、类型、大小、创建时间、修改时间、访问时间、所有者和权限，例如 644，旁边是 rw-r--r--。",
  "feature.properties.try2": "桌面版：在权限框里输入 600；字母会随你输入而更新。按 Enter（应用），再打开属性：显示 600。Esc 关闭且不更改任何内容。在 Windows 上显示的是“只读”复选框。终端版以文本显示同样的信息。",
  "feature.properties.try3": "把权限输入为 9：对话框显示“权限为 3 或 4 位八进制数字，例如 644”，且不更改任何内容。",

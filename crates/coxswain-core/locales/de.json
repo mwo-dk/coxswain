@@ -2264,7 +2264,7 @@
  "feature.properties.q2": "Ändert das Ändern der Berechtigungen eines Ordners die Dateien darin?",
  "feature.properties.q3": "Wie ändere ich Berechtigungen in der Terminal-App?",
  "feature.properties.title": "Eigenschaften und Berechtigungen",
- "feature.properties.what": "{properties} zeigt Größe, Daten, Besitzer, Berechtigungen, ZFS-Dataset, Paket und Flags einer Datei, und was ein lokales Modell enthält und ob es auf diesen Rechner passt; die Desktop-App kann sie ändern.",
+ "feature.properties.what": "{properties} zeigt Größe, Daten, Besitzer, Berechtigungen, ZFS-Dataset, Paket und Flags einer Datei, die EXIF-Daten eines Fotos, die Tags eines Musikstücks, und was ein lokales Modell enthält und ob es auf diesen Rechner passt; die Desktop-App kann sie ändern.",
  "feature.properties.try1": "Legen Sie eine Testdatei t.txt an und setzen Sie den Cursor darauf. Drücken Sie {properties}: Ein Dialog mit dem Titel t.txt zeigt Ort, Art, Größe, Erstellt, Geändert, Letzter Zugriff, Besitzer und Berechtigungen, etwa 644 mit rw-r--r-- daneben.",
  "feature.properties.try2": "Desktop-App: Tippen Sie 600 ins Berechtigungsfeld; die Buchstaben aktualisieren sich beim Tippen. Drücken Sie Enter (Anwenden) und öffnen Sie die Eigenschaften noch einmal: Dort steht 600. Esc schließt, ohne etwas zu ändern. Unter Windows erscheint stattdessen ein Häkchen Schreibgeschützt. Die Terminal-App zeigt dieselben Fakten als Text.",
  "feature.properties.try3": "Tippen Sie 9 als Berechtigungen: Der Dialog sagt Berechtigungen sind 3 oder 4 Oktalziffern, z. B. 644, und nichts wird geändert.",

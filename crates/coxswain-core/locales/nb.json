@@ -2264,7 +2264,7 @@
  "feature.properties.q2": "Endrer det filene i en mappe når jeg endrer tillatelsene til mappen?",
  "feature.properties.q3": "Hvordan endrer jeg tillatelser i terminalappen?",
  "feature.properties.title": "Egenskaper og tillatelser",
- "feature.properties.what": "{properties} viser størrelse, datoer, eier, tillatelser, ZFS-datasett, pakke og flagg for en fil, og hva en lokal modell inneholder og om den får plass på denne maskinen; skrivebordsappen kan endre dem.",
+ "feature.properties.what": "{properties} viser størrelse, datoer, eier, tillatelser, ZFS-datasett, pakke og flagg for en fil, EXIF-en til et bilde, taggene til en sang, og hva en lokal modell inneholder og om den får plass på denne maskinen; skrivebordsappen kan endre dem.",
  "feature.properties.try1": "Lag en midlertidig fil t.txt og sett markøren på den. Trykk {properties}: en dialog med tittelen t.txt viser Plassering, Type, Størrelse, Opprettet, Endret, Åpnet, Eier og Tillatelser, for eksempel 644 med rw-r--r-- ved siden av.",
  "feature.properties.try2": "Skrivebordsappen: skriv 600 i tillatelsesfeltet; bokstavene oppdateres mens du skriver. Trykk Enter (Bruk) og åpne Egenskaper igjen: der står 600. Esc lukker uten å endre noe. På Windows vises i stedet et Skrivebeskyttet-merke. Terminalappen viser de samme opplysningene som tekst.",
  "feature.properties.try3": "Skriv 9 som tillatelser: dialogen sier Tillatelser er 3 eller 4 oktale sifre, for eksempel 644, og ingenting endres.",

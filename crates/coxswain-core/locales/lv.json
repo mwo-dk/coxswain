@@ -2312,7 +2312,7 @@
  "feature.properties.q2": "Vai mapes atļauju maiņa maina tajā esošos failus?",
  "feature.properties.q3": "Kā mainīt atļaujas termināļa lietotnē?",
  "feature.properties.title": "Rekvizīti un atļaujas",
- "feature.properties.what": "{properties} rāda faila lielumu, datumus, īpašnieku, atļaujas, ZFS datu kopu, pakotni un karodziņus, kā arī to, ko satur lokāls modelis un vai tas ietilpst šajā datorā; darbvirsmas lietotne tos var mainīt.",
+ "feature.properties.what": "{properties} rāda faila lielumu, datumus, īpašnieku, atļaujas, ZFS datu kopu, pakotni un karodziņus, fotoattēla EXIF, dziesmas tagus, kā arī to, ko satur lokāls modelis un vai tas ietilpst šajā datorā; darbvirsmas lietotne tos var mainīt.",
  "feature.properties.try1": "Izveidojiet pagaidu failu t.txt un novietojiet kursoru uz tā. Nospiediet {properties}: dialoglodziņš ar virsrakstu t.txt rāda Atrašanās vieta, Tips, Lielums, Izveidots, Mainīts, Piekļūts, Īpašnieks un Atļaujas, piemēram, 644 ar rw-r--r-- blakus.",
  "feature.properties.try2": "Darbvirsmas lietotne: atļauju laukā ierakstiet 600; burti atjauninās rakstot. Nospiediet Enter (Lietot) un vēlreiz atveriet Rekvizītus: tur rakstīts 600. Esc aizver, neko nemainot. Sistēmā Windows tā vietā tiek rādīta atzīme Tikai lasāms. Termināļa lietotne rāda tos pašus faktus kā tekstu.",
  "feature.properties.try3": "Kā atļaujas ierakstiet 9: dialoglodziņš saka Atļaujas ir 3 vai 4 astotnīgie cipari, piem., 644, un nekas netiek mainīts.",

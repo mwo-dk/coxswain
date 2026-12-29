@@ -2234,7 +2234,7 @@
  "feature.properties.q2": "Does changing a folder's permissions change the files in it?",
  "feature.properties.q3": "How do I change permissions in the terminal app?",
  "feature.properties.title": "Properties and permissions",
- "feature.properties.what": "{properties} shows a file's size, dates, owner, permissions, ZFS dataset, package and flags, and what a local model holds and whether it fits this machine; the desktop app can change them.",
+ "feature.properties.what": "{properties} shows a file's size, dates, owner, permissions, ZFS dataset, package and flags, a photo's EXIF, a song's tags, and what a local model holds and whether it fits this machine; the desktop app can change them.",
  "feature.properties.try1": "Make a throwaway file t.txt and put the cursor on it. Press {properties}: a dialog titled t.txt shows Location, Type, Size, Created, Modified, Accessed, Owner and Permissions, such as 644 with rw-r--r-- beside it.",
  "feature.properties.try2": "Desktop app: type 600 in the permissions field; the letters update as you type. Press Enter (Apply) and open Properties again: it reads 600. Esc closes without changing anything. On Windows a Read-only tick is shown instead. The terminal app shows the same facts as text.",
  "feature.properties.try3": "Type 9 as the permissions: the dialog says Permissions are 3 or 4 octal digits, e.g. 644 and nothing is changed.",

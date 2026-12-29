@@ -2264,7 +2264,7 @@
  "feature.properties.q2": "Ändrar en mapps behörigheter filerna i den?",
  "feature.properties.q3": "Hur ändrar jag behörigheter i terminalappen?",
  "feature.properties.title": "Egenskaper och behörigheter",
- "feature.properties.what": "{properties} visar en fils storlek, datum, ägare, behörigheter, ZFS-dataset, paket och flaggor, och vad en lokal modell innehåller och om den får plats på den här datorn; skrivbordsappen kan ändra dem.",
+ "feature.properties.what": "{properties} visar en fils storlek, datum, ägare, behörigheter, ZFS-dataset, paket och flaggor, ett fotos EXIF, en låts taggar, och vad en lokal modell innehåller och om den får plats på den här datorn; skrivbordsappen kan ändra dem.",
  "feature.properties.try1": "Skapa en tillfällig fil t.txt och ställ markören på den. Tryck {properties}: en dialogruta med titeln t.txt visar Plats, Typ, Storlek, Skapad, Ändrad, Öppnad, Ägare och Behörigheter, till exempel 644 med rw-r--r-- bredvid.",
  "feature.properties.try2": "Skrivbordsappen: skriv 600 i behörighetsfältet; bokstäverna uppdateras medan du skriver. Tryck Enter (Verkställ) och öppna Egenskaper igen: det står 600. Esc stänger utan att ändra något. I Windows visas en ruta Skrivskyddad i stället. Terminalappen visar samma fakta som text.",
  "feature.properties.try3": "Skriv 9 som behörigheter: dialogrutan säger Behörigheter anges med 3 eller 4 oktala siffror, t.ex. 644 och inget ändras.",

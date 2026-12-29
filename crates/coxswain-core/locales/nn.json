@@ -2264,7 +2264,7 @@
  "feature.properties.q2": "Endrar det filene i ei mappe når eg endrar løyva til mappa?",
  "feature.properties.q3": "Korleis endrar eg løyve i terminalappen?",
  "feature.properties.title": "Eigenskapar og løyve",
- "feature.properties.what": "{properties} viser storleik, datoar, eigar, løyve, ZFS-datasett, pakke og flagg for ei fil, og kva ein lokal modell inneheld og om han får plass på denne maskina; skrivebordsappen kan endre dei.",
+ "feature.properties.what": "{properties} viser storleik, datoar, eigar, løyve, ZFS-datasett, pakke og flagg for ei fil, EXIF-en til eit bilete, taggane til ein song, og kva ein lokal modell inneheld og om han får plass på denne maskina; skrivebordsappen kan endre dei.",
  "feature.properties.try1": "Lag ei prøvefil t.txt og set markøren på ho. Trykk {properties}: ein dialog med tittelen t.txt viser Plassering, Type, Storleik, Oppretta, Endra, Opna, Eigar og Løyve, til dømes 644 med rw-r--r-- ved sida av.",
  "feature.properties.try2": "Skrivebordsappen: skriv 600 i løyvefeltet; bokstavane blir oppdaterte medan du skriv. Trykk Enter (Bruk) og opne Eigenskapar igjen: der står 600. Esc lukkar utan å endre noko. På Windows blir ein Skriveverna-hake vist i staden. Terminalappen viser same fakta som tekst.",
  "feature.properties.try3": "Skriv 9 som løyve: dialogen seier Løyve er 3 eller 4 oktale siffer, til dømes 644, og ingenting blir endra.",

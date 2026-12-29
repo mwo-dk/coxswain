@@ -66,7 +66,13 @@ fn ending(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// No facts of a file whose damage makes a reader panic: these run in the terminal app too, for
+/// an open preview on the screen's thread.
 fn photo_or_song(path: &Path, bytes: Option<&[u8]>) -> Vec<(String, String)> {
+    crate::unpanicked(|| photo_or_song_in(path, bytes)).unwrap_or_default()
+}
+
+fn photo_or_song_in(path: &Path, bytes: Option<&[u8]>) -> Vec<(String, String)> {
     let ext = ending(path);
     match ext.as_str() {
         #[cfg(feature = "media")]
@@ -139,14 +145,20 @@ const EXIF_MOST: u64 = 64 * 1024 * 1024;
 #[cfg(feature = "media")]
 fn exif_facts(path: &Path, bytes: Option<&[u8]>) -> Vec<(String, String)> {
     use exif::{In, Tag};
+    use std::io::Seek;
     let ex = match bytes {
         Some(bytes) => exif::Reader::new().read_from_container(&mut std::io::Cursor::new(bytes)),
         None => {
             // A plain file only: a FIFO named `x.jpg` would park this thread for ever (#1817).
-            let Ok(f) = crate::fs::open_regular(path) else { return vec![] };
-            // A TIFF or DNG is read whole by the reader: of a huge file, only its start.
-            if f.metadata().is_ok_and(|m| m.len() > EXIF_MOST) {
-                let mut head = vec![];
+            let Ok(mut f) = crate::fs::open_regular(path) else { return vec![] };
+            // A TIFF or DNG is read whole by the reader: of a huge one, only its start. The other
+            // kinds are read as far as their EXIF.
+            let mut head = vec![];
+            if f.by_ref().take(4).read_to_end(&mut head).is_err() || f.rewind().is_err() {
+                return vec![];
+            }
+            if matches!(&head[..], b"II*\0" | b"MM\0*") && f.metadata().is_ok_and(|m| m.len() > EXIF_MOST) {
+                head.clear();
                 if f.take(EXIF_MOST).read_to_end(&mut head).is_err() {
                     return vec![];
                 }

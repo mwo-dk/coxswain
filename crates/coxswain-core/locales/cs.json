@@ -2312,7 +2312,7 @@
  "feature.properties.q2": "Změní změna oprávnění složky i soubory v ní?",
  "feature.properties.q3": "Jak v terminálové aplikaci změním oprávnění?",
  "feature.properties.title": "Vlastnosti a oprávnění",
- "feature.properties.what": "{properties} ukáže velikost souboru, data, vlastníka, oprávnění, dataset ZFS, balíček a příznaky a také co obsahuje lokální model a zda se vejde do tohoto počítače; desktopová aplikace je umí měnit.",
+ "feature.properties.what": "{properties} ukáže velikost souboru, data, vlastníka, oprávnění, dataset ZFS, balíček a příznaky, EXIF fotky, tagy skladby a také co obsahuje lokální model a zda se vejde do tohoto počítače; desktopová aplikace je umí měnit.",
  "feature.properties.try1": "Vytvořte zkušební soubor t.txt a dejte na něj kurzor. Stiskněte {properties}: dialog nazvaný t.txt ukáže Umístění, Typ, Velikost, Vytvořeno, Změněno, Otevřeno, Vlastník a Oprávnění, například 644 s rw-r--r-- vedle.",
  "feature.properties.try2": "Desktopová aplikace: do pole oprávnění napište 600; písmena se aktualizují při psaní. Stiskněte Enter (Použít) a znovu otevřete Vlastnosti: píše 600. Esc zavře beze změny. Ve Windows se místo toho ukáže zaškrtávací pole Jen pro čtení. Terminálová aplikace ukáže stejné údaje jako text.",
  "feature.properties.try3": "Napište 9 jako oprávnění: dialog řekne Oprávnění jsou 3 nebo 4 osmičkové číslice, např. 644 a nic se nezmění.",

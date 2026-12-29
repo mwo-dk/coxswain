@@ -2264,7 +2264,7 @@
  "feature.properties.q2": "Karpeta baten baimenak aldatzeak barruko fitxategiak aldatzen ditu?",
  "feature.properties.q3": "Nola aldatu baimenak terminal-aplikazioan?",
  "feature.properties.title": "Propietateak eta baimenak",
- "feature.properties.what": "{properties} teklak fitxategi baten tamaina, datak, jabea, baimenak, ZFS dataset-a, paketea eta banderak erakusten ditu, baita eredu lokal batek zer duen eta makina honetan sartzen den ere; mahaigaineko aplikazioak alda ditzake.",
+ "feature.properties.what": "{properties} teklak fitxategi baten tamaina, datak, jabea, baimenak, ZFS dataset-a, paketea eta banderak, argazki baten EXIF datuak eta abesti baten etiketak erakusten ditu, baita eredu lokal batek zer duen eta makina honetan sartzen den ere; mahaigaineko aplikazioak alda ditzake.",
  "feature.properties.try1": "Egin behin-behineko t.txt fitxategi bat eta jarri kurtsorea hartan. Sakatu {properties}: t.txt izenburuko elkarrizketa-koadro batek Kokalekua, Mota, Tamaina, Sortua, Aldatze-data, Atzitze-data, Jabea eta Baimenak erakusten ditu, 644 bezala rw-r--r-- ondoan duela.",
  "feature.properties.try2": "Mahaigaineko aplikazioa: idatzi 600 baimenen eremuan; letrak eguneratzen dira idatzi ahala. Sakatu Enter (Aplikatu) eta ireki Propietateak berriro: 600 jartzen du. Esc-ek ixten du ezer aldatu gabe. Windows-en Irakurtzeko soilik laukia erakusten da horren ordez. Terminal-aplikazioak datu berak testu gisa erakusten ditu.",
  "feature.properties.try3": "Idatzi 9 baimen gisa: elkarrizketa-koadroak Baimenak 3 edo 4 digitu zortzidarrak dira, adib. 644 dio eta ez da ezer aldatzen.",

@@ -2312,7 +2312,7 @@
  "feature.properties.q2": "Canviar els permisos d'una carpeta canvia els dels fitxers que conté?",
  "feature.properties.q3": "Com canvio els permisos a l'aplicació de terminal?",
  "feature.properties.title": "Propietats i permisos",
- "feature.properties.what": "{properties} mostra la mida, les dates, el propietari, els permisos, el conjunt de dades ZFS, el paquet i els indicadors d'un fitxer, i què conté un model local i si hi cap en aquest ordinador; l'aplicació d'escriptori els pot canviar.",
+ "feature.properties.what": "{properties} mostra la mida, les dates, el propietari, els permisos, el conjunt de dades ZFS, el paquet i els indicadors d'un fitxer, l'EXIF d'una foto, les etiquetes d'una cançó, i què conté un model local i si hi cap en aquest ordinador; l'aplicació d'escriptori els pot canviar.",
  "feature.properties.try1": "Feu un fitxer de prova t.txt i poseu-hi el cursor. Premeu {properties}: un diàleg titulat t.txt mostra Ubicació, Tipus, Mida, Creació, Modificació, Darrer accés, Propietari i Permisos, com 644 amb rw-r--r-- al costat.",
  "feature.properties.try2": "Aplicació d'escriptori: escriviu 600 al camp dels permisos; les lletres s'actualitzen mentre escriviu. Premeu Enter (Aplica) i torneu a obrir Propietats: diu 600. Esc tanca sense canviar res. A Windows es mostra una casella Només de lectura. L'aplicació de terminal mostra les mateixes dades com a text.",
  "feature.properties.try3": "Escriviu 9 com a permisos: el diàleg diu Els permisos són 3 o 4 dígits octals, p. ex. 644 i no es canvia res.",

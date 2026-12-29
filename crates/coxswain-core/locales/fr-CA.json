@@ -669,7 +669,7 @@
  "feature.properties.q3": "Comment changer les permissions dans l’app de terminal?",
  "feature.properties.try2": "App de bureau : tapez 600 dans le champ des permissions; les lettres se mettent à jour pendant la frappe. Appuyez sur Enter (Appliquer) et rouvrez les Propriétés : elles indiquent 600. Esc ferme sans rien changer. Sous Windows, une case Lecture seule est affichée à la place. L’app de terminal montre les mêmes informations en texte.",
  "feature.properties.try5": "Sous FreeBSD, avec ZFS ou sous Linux, d’autres lignes apparaissent, comme Flags, Package et ZFS dataset. Elles ne s’affichent que là où elles s’appliquent; Drapeaux de fichier et Fichiers de ce paquet sont dans {menu}.",
- "feature.properties.what": "{properties} montre la taille, les dates, le propriétaire, les permissions, le dataset ZFS, le paquet et les drapeaux d’un fichier, et ce que contient un modèle local et s’il tient sur cette machine; l’app de bureau peut les changer.",
+ "feature.properties.what": "{properties} montre la taille, les dates, le propriétaire, les permissions, le dataset ZFS, le paquet et les drapeaux d’un fichier, l’EXIF d’une photo, les tags d’un morceau, et ce que contient un modèle local et s’il tient sur cette machine; l’app de bureau peut les changer.",
  "feature.proposed_edits.a2": "L’enregistrement est refusé et le fichier reste tel qu’il est. Coxswain n’enregistre que par-dessus le fichier même que l’aperçu a lu, de même taille et de même date; la ligne d’état le dit.",
  "feature.proposed_edits.q1": "Un aperçu peut-il modifier mon fichier sans demander?",
  "feature.proposed_edits.q2": "Et si le fichier change pendant que je lis la différence?",

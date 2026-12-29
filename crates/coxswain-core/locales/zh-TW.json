@@ -2187,7 +2187,7 @@
  "feature.properties.q2": "變更資料夾的權限會一併變更其中的檔案嗎？",
  "feature.properties.q3": "如何在終端機版中變更權限？",
  "feature.properties.title": "內容與權限",
- "feature.properties.what": "{properties} 顯示檔案的大小、日期、擁有者、權限、ZFS 資料集、套件和旗標，以及本機模型的內容和是否適合這台電腦；桌面版可以變更它們。",
+ "feature.properties.what": "{properties} 顯示檔案的大小、日期、擁有者、權限、ZFS 資料集、套件和旗標、相片的 EXIF、歌曲的標籤，以及本機模型的內容和是否適合這台電腦；桌面版可以變更它們。",
  "feature.properties.try1": "建立一個暫時檔案 t.txt，並把游標移到它上面。按 {properties}：標題為 t.txt 的對話框顯示位置、類型、大小、建立時間、修改時間、存取時間、擁有者與權限，例如 644，旁邊是 rw-r--r--。",
  "feature.properties.try2": "桌面版：在權限欄位輸入 600；字母會隨你輸入而更新。按 Enter（套用），再開啟內容：顯示 600。Esc 關閉且不更改任何內容。在 Windows 上顯示的是「唯讀」核取方塊。終端機版以文字顯示同樣的資訊。",
  "feature.properties.try3": "把權限輸入為 9：對話框顯示「權限為 3 或 4 位八進位數字，例如 644」，且不更改任何內容。",

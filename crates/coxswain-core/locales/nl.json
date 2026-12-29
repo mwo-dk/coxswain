@@ -2264,7 +2264,7 @@
  "feature.properties.q2": "Wijzigt het wijzigen van de rechten van een map de bestanden erin?",
  "feature.properties.q3": "Hoe wijzig ik rechten in de terminal-app?",
  "feature.properties.title": "Eigenschappen en rechten",
- "feature.properties.what": "{properties} toont de grootte, datums, eigenaar, rechten, ZFS-dataset, pakket en vlaggen van een bestand, en wat een lokaal model bevat en of het op deze machine past; de desktop-app kan ze wijzigen.",
+ "feature.properties.what": "{properties} toont de grootte, datums, eigenaar, rechten, ZFS-dataset, pakket en vlaggen van een bestand, de EXIF van een foto, de tags van een nummer, en wat een lokaal model bevat en of het op deze machine past; de desktop-app kan ze wijzigen.",
  "feature.properties.try1": "Maak een wegwerpbestand t.txt en zet de cursor erop. Druk op {properties}: een dialoog met de titel t.txt toont Locatie, Soort, Grootte, Gemaakt, Gewijzigd, Geopend, Eigenaar en Rechten, zoals 644 met rw-r--r-- ernaast.",
  "feature.properties.try2": "Desktop-app: typ 600 in het rechtenveld; de letters worden bijgewerkt terwijl je typt. Druk op Enter (Toepassen) en open Eigenschappen opnieuw: er staat 600. Esc sluit zonder iets te wijzigen. Op Windows staat in plaats daarvan een vinkje Alleen-lezen. De terminal-app toont dezelfde gegevens als tekst.",
  "feature.properties.try3": "Typ 9 als rechten: de dialoog zegt Rechten zijn 3 of 4 octale cijfers, bijv. 644 en er wordt niets gewijzigd.",

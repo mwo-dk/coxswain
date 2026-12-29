@@ -43,7 +43,7 @@ The dialog is titled with the entry's name.
 | *Owner* | The user and group by name, as `ls -l` shows them, then their ids: `demo:demo · uid 1000, gid 1000` (the BSDs, illumos, Linux, macOS). An id with no name stays a number |
 | *Permissions* | An octal field, `644`, with `rw-r--r--` next to it, updated as you type (the BSDs, Linux, macOS) |
 | *Attributes* | *Read-only* (Windows) |
-| What it holds | For an old picture, a module, a mailbox, a comic, a dBase table, a disk image or a local model, its facts ([Old pictures and files](../previews/old-formats.md), [Your local models](local-models.md#the-facts)) |
+| What it holds | For an old picture, a module, a mailbox, a comic, a dBase table, a disk image or a local model, its facts; a photo's EXIF, a song's tags, what a program is built for ([Media and files](../previews/media.md)) ([Old pictures and files](../previews/old-formats.md), [Your local models](local-models.md#the-facts)) |
 
 A value that is not octal says *Permissions are 3 or 4 octal digits, e.g. 644* under the list,
 and nothing is changed. After *Apply* the dialog closes and the pane is read again.
