@@ -378,6 +378,7 @@ test("a block keeps the chunks near the rows drawn, not every chunk passed", () 
   keepNearRows(s, 900_000, 900_040, 5 * CHUNK + 3);
   assert.ok(s.asked.has(5 * CHUNK));
   assert.ok(nearRows(0, CHUNK, 100, 140) && !nearRows(0, CHUNK, 10_000, 10_040));
+});
 
 test("a search goes to the first hit, line 0 too, then to the next and the one before", () => {
   assert.equal(nextHit([0, 4, 9], 7, 0), 0);
