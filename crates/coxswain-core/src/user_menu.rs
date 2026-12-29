@@ -257,12 +257,12 @@ mod tests {
     use super::*;
 
     /// Every built-in entry, on every system, runs at once (#1816, #1871).
-    #[cfg(unix)]
     #[test]
     fn the_built_in_entries_run() {
-        for os in ["freebsd", "openbsd", "netbsd", "illumos", "linux", "android", "macos"] {
+        for os in ["freebsd", "openbsd", "netbsd", "illumos", "linux", "android", "macos", "windows"] {
             for u in defaults(os, &|_: &str| true) {
-                assert!(u.expand(Path::new("/w/d"), Some(Path::new("/w/d/a b")), &[]).is_ok_and(|l| !l.ask), "{os}: {}", u.command);
+                assert!(crate::menu_rule::at_once_on(&u.command, os == "windows"), "{os}: {}", u.command);
+                assert!(u.expand(Path::new("/w/d"), Some(Path::new("/w/d/a b")), &[]).is_ok(), "{os}: {}", u.command);
             }
         }
     }

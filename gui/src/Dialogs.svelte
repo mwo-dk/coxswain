@@ -2,17 +2,17 @@
   // Every modal: prompts, confirmations, find file, menus, batch rename, tags, help.
   // App forwards keys through `handleKey`; returning true means "handled".
   import { tick, untrack } from "svelte";
-  import { ui, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
+  import { ui, withChanges, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { Channel } from "@tauri-apps/api/core";
-  import { invoke, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
+  import { invoke, webLink, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
   import { KINDS, prefix, nextKind, step } from "./find.js";
   import DiskNext from "./DiskNext.svelte";
   import Answer from "./Answer.svelte";
   import CopyLine from "./CopyLine.svelte";
-  import { linksOf, webLink } from "./blocks.js";
+  import { linksOf } from "./blocks.js";
 
   let input = $state();
   let listEl = $state();
@@ -223,9 +223,10 @@
     }
   }
   /** A link in an answer: its address shown whole first, as in the previews. */
-  function askLink(m, href) {
-    const w = webLink(href);
-    if (w) ui.modal = { kind: "confirm", title: t("preview.open_in_browser"), text: "", link: w, ok: t("action.open"), safe: true, back: m, run: () => invoke("open_path", { path: w.href }).catch((e) => (ui.status = String(e))) };
+  async function askLink(m, href) {
+    const w = await webLink(href).catch(() => null);
+    // Not over a box closed or replaced while core was asked.
+    if (w && ui.modal === m) ui.modal = { kind: "confirm", title: t("preview.open_in_browser"), text: "", link: w, ok: t("action.open"), safe: true, back: m, run: () => invoke("open_path", { path: w.href }).catch((e) => (ui.status = String(e))) };
   }
   /** An answer as the model wrote it, formulas as LaTeX. */
   const copyAnswer = (c) => invoke("copy_text", { text: c.a }).then(() => (ui.status = t("common.copied")), (e) => (ui.status = String(e)));
@@ -239,8 +240,9 @@
       await invoke("index_action", { what: "restart" }).catch(() => {});
       return runSearch();
     }
+    if (off.off === "busy") return runSearch();
     if (off.off === "not_read") {
-      ui.cfg = await invoke("find_read_too", { dir: off.detail }).catch((e) => (ui.status = String(e), ui.cfg));
+      ui.cfg = withChanges(await invoke("find_read_too", { dir: off.detail }).catch((e) => ((ui.status = String(e)), {})));
       return runSearch();
     }
     ui.modal = { kind: "setup" };
@@ -249,7 +251,7 @@
    *  its line, which says what to do. */
   async function takeBetter(poor) {
     if (!poor.button) return void (ui.modal = { kind: "settings", section: poor.ask ? "ask_model" : "meaning_engine" });
-    ui.cfg = await invoke("save_settings", { changes: poor.changes }).catch((e) => ((ui.status = String(e)), ui.cfg));
+    ui.cfg = withChanges(await invoke("save_settings", { changes: poor.changes }).catch((e) => ((ui.status = String(e)), {})));
     askChecked = null;
     runSearch();
   }

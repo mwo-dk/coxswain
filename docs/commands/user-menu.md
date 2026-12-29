@@ -156,7 +156,7 @@ there is no file under the cursor or marked.* So `rm -rf %d/%f` on `..` never be
 
 Each is quoted for the shell when it needs it: `'it'\''s here.txt'` on the BSDs, illumos, Linux and macOS.
 Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name that needs
-quotes goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
+quotes, has a `,` in it or is a number goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
 inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become another name. The
 terminal app shows the line with the names in. On the BSDs, illumos, Linux and macOS a name is
 handed to the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line,
@@ -192,7 +192,7 @@ so everything else asks.
 | Archives: `tar czf x.tgz %s`, `tar xf %f`, `tar -xf %f -C %d`, `zip -r marked.zip %s`, `unzip %f -d %d` | tar's `-I`, `-F`, `-T`, `--files-from`, `--to-command` and the like, also in a bundle (`tar cTf %f x.tar`); a name as tar's first word; `zip -TT`; `unzip -o` (unzip reads a name as a pattern: `*.zip` would overwrite from every zip); `7z` |
 | `make` and `git` with no placeholder (`make test`, `git status`): your own line, run in the panel's folder as you would by hand | `make` and `git` with any name (`make -f %f`, `make -C %d`, `git add %f`, `git log -- %f`, `git -C %d status`, `git commit -m "Update %f"`): both run what a folder holds (a makefile, `.git/config`'s `core.fsmonitor` or hooks), and with a name Coxswain cannot tell which folder that is |
 | A script of your own run by a shell or an interpreter, the names after it (`sh script.sh %f`, `python3 tool.py %f`, `deno run x.ts %f`), or by its path (`./script.sh %f`, `~/bin/thumbs %s`, with the `~` outside quotes) | A shell or an interpreter with anything but a script first: `sh -c`, whatever its code (the words after the code reach it too: `sh -c 'find "$@"' _ . -exec …`), `python3 -c %f`, an option (`python3 -m json.tool %f`), or nothing (`sh %f`); a script by a quoted `~` (`"~/bin/x" %f`), which the shell does not expand: that is `./~/bin/x`, in the folder |
-| A terminal with the name only as the folder it opens in (`gnome-terminal --working-directory=%d`, `kitty --directory %d`, `foot -D %d`, `open -a Terminal %d`) | A terminal's command (`xterm -e …`, `-- …`), a short option that is not that terminal's folder option (`xterm -d %d`: the display), and `%s` as the folder (`foot -D %s`) |
+| A terminal with the name only as the folder it opens in (`gnome-terminal --working-directory=%d`, `kitty --directory %d`, `foot -D %d`, `open -a Terminal %d`), beside it only `--app-id`, `--class`, `--title` or `--profile` with a fixed value, `--tab`, `--window`, `--new-tab`, `--new-window`, `--maximize`, `--fullscreen` and `--single-instance` | A terminal with any other word: a command (`xterm -e …`, `-- …`, `foot -D %d vim`, `gnome-terminal --command="vim %f"`), `kitty +runpy`, `kitty @ launch`, a short option that is not that terminal's folder option (`xterm -d %d`: the display), and `%s` as the folder (`foot -D %s`) |
 | `%s` as plain words of the program (`cp %s %d`, `zip -r marked.zip %s`, `cp -t %d %s`) | `%s` as an option's value, joined to an option or as a redirection's target (`sort -o %s`, `tar cf %s x`, `--directory=%s`, `vim %f > %s`, `sort < %s`): `%s` is one word per marked file, and the second would be a word of its own, an operand or a program to run |
 | Known wrappers with the options they are known to take (`sudo -u bob vim %f`, `nice -n 5`, `nohup`, `timeout 30`, `flock l`, `env -i`, `strace -o log`) | A wrapper's option Coxswain does not know (`sudo -s`, `sudo -X`, `flock -c`, `env -S`), and programs that run what they are given: `eval`, `.`, `source`, `xargs`, `watch`, `ssh`, `find -exec`, `sed`, `awk`, `tmux` and the like |
 | After a command with a name, only `echo`, `printf`, `true`, `false`, `sleep` or `notify-send`, by those names (`vim %f; echo done`), or in the same pipe a reader that takes what comes in as data (`ls %d \| grep sh`, `sort`, `cut`, `tr`, `wc`) | Any other command after one with a name, which might read a file the first wrote (`echo %f > x; sh x`, `cp %f %f.bak; vim %f`, `cd %d && make`); in a line with a name, a command that keeps code for later or changes how the rest is read (`trap`, `alias`, `unalias`, `eval`, `set`, `export`, `readonly`, `declare`, `typeset`, `local`, `unset`, also behind a wrapper: `nice trap …`), one that starts with a keyword or `time` (`! …`, `if …`), and one that only sets variables (`PATH=.; vim %f`); a pipe into anything else (`\| sh`, `\| xargs rm`, `\| awk …`, `\| cpio`, `\| tar -T -`) |
@@ -213,7 +213,16 @@ a program Coxswain does not know may run what it is given, so an entry that give
 its command first. The safe form for
 anything else is a script of your own, run as `./script.sh %f`. `%%` may stand anywhere (`printf '%%s\n' %f`). On Windows an entry
 with a placeholder inside its own `"…"` does not run (cmd.exe would expand a `%PATH%` in the
-name there), except `%d`, which is `.`. Windows entries run at once and never ask: there is no dialog, so give a name only to a program that takes it as a file (not to `powershell -c` or `cmd /c`, which would read a name as code).
+name there), except `%d`, which is `.`.
+
+**On Windows** the same rule and the same dialog hold, read as `cmd.exe` reads the line, and more
+asks there:
+
+| Runs at once on Windows | Asks first on Windows |
+|---|---|
+| The programs and options of the table above with a name as a word of its own (`vim %f`, `tar czf x.tgz %s`, `python tool.py %f`), also `notepad %f`, `type %f` and `certutil -hashfile %f SHA256` | A name given to any other program: `powershell -Command … %f`, `cmd /c … %f`, `start "" %f`, `call`, `copy`, a shell (`bash x.sh %f`) and a script by its path (`.\x.bat %f`), as a batch file puts a name into its lines as text |
+| Commands joined by `&`, `&&` or `\|\|`; `\` in a path (`tar -xf %f -C C:\out`) | Any `^`, `'` or `;`, any `%` that is no placeholder (`%CD%`, the folder's name, or `%%`), and any pipe (`echo %f \| sort`), whose sides `cmd.exe` reads a second time |
+| `%d`, which is `.` and so no name (`code %d`, `make -C %d`) | A name right after a `\` or next to a quote or another name (`D:\backup\%f`, `%f"x"`, `%f%f`), where the quotes around it may shift; a word that starts with `/` in a line with a name (`sort /r %f`); any pattern (`del *.tmp`); and any entry on a file whose name has a character that an older program may be given as a plain one, such as the wide quote `＂` as `"` |
 
 **An entry trusts the folder it runs in, as running its command there by hand would.** The rules
 above cover the names Coxswain puts in for `%f`, `%d` and `%s`. They cannot cover what the shell
@@ -434,6 +443,11 @@ pipe to one (`| sh`), or to a program with an option Coxswain does not list for 
 **Enter** runs it, **Esc** leaves it. To make an entry run at once, hand the name to a program
 on the list as a plain argument (`vim %f`), or write a script and run it as `./script.sh %f`.
 See the table under [Your own entries](#your-own-entries).
+
+#### Is a pipe to `sh -c '…'` safe when the code in it is my own?
+
+No. `echo %f | sh -c 'exec sh'` holds only your code, but that code reads the names from its
+input and runs them. So a name written into a pipe to any shell asks first, whatever its code.
 
 #### Why does it ask every time, and not only once?
 

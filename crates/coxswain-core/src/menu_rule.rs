@@ -31,8 +31,13 @@
 //! (`setsid`, a daemon) is the user's choice of program, outside what this reads; a command
 //! that keeps code for later (`trap`, `alias`, `eval`, `set`) makes a line with a name ask.
 //!
-//! Windows is outside this: cmd.exe runs every entry at once, with each name in a variable of
-//! its own (`%COXSWAIN_0%`); an entry that gives a name to PowerShell's `-c`, say, runs it.
+//! On Windows the same rule reads the line as cmd.exe does (`at_once_on`), and more asks. There
+//! `%d` is `.`, no name. cmd.exe replaces a name's variable (`%COXSWAIN_0%`) before it splits
+//! the line, and each program splits its own words again by its quotes, so what may shift
+//! those quotes asks: a `\` before a name or a quote, a name next to a quote or another name.
+//! So do `^`, `'`, any `%` that is no placeholder (`%CD%` is the folder's name), a pipe (cmd.exe reads each side a
+//! second time), every pattern, a `/` option beside a name, a shell, and a script by its path
+//! (a batch file puts a name into its lines as text).
 
 /// One word of a command: its text without quotes, placeholders as `%f`, `%s`, `%d`.
 #[derive(Default)]
@@ -81,8 +86,9 @@ struct Command {
     name_out: bool,
 }
 
-/// The commands of `line`, or none when it is outside the grammar.
-fn lex(line: &str) -> Option<Vec<Command>> {
+/// The commands of `line`, or none when it is outside the grammar of sh, or with `windows` of
+/// cmd.exe.
+fn lex(line: &str, windows: bool) -> Option<Vec<Command>> {
     let chars: Vec<char> = line.chars().collect();
     let mut commands = vec![];
     let mut words: Vec<Word> = vec![];
@@ -132,7 +138,35 @@ fn lex(line: &str) -> Option<Vec<Command>> {
     while k < chars.len() {
         let c = chars[k];
         let next = chars.get(k + 1).copied();
+        if windows {
+            let before = k.checked_sub(1).map(|b| chars[b]);
+            match c {
+                '\'' | '^' | ';' => return None,
+                // A variable (`%CD%`), written with one `%` or with `%%`.
+                '%' if !placeholder(k) => return None,
+                // A pipe; `||` is read below.
+                '|' if next != Some('|') => return None,
+                '\\' if next == Some('"') || placeholder(k + 1) => return None,
+                '"' if before == Some('"') => return None,
+                '%' if placeholder(k) && next != Some('d') => {
+                    if before == Some('"') || chars.get(k + 2) == Some(&'"') || placeholder(k + 2) {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
+        }
         match c {
+            '\\' if windows => {
+                started = true;
+                word.text.push(c);
+            }
+            // `.` there, the folder the command runs in.
+            '%' if windows && next == Some('d') => {
+                started = true;
+                word.text.push('.');
+                k += 1;
+            }
             ' ' | '\t' => {
                 end_word!();
             }
@@ -161,6 +195,13 @@ fn lex(line: &str) -> Option<Vec<Command>> {
                 k += 1;
                 loop {
                     match chars.get(k) {
+                        Some('\\') if windows && chars.get(k + 1) != Some(&'"') => word.text.push('\\'),
+                        Some('%') if windows && chars.get(k + 1) == Some(&'d') => {
+                            word.text.push('.');
+                            k += 1;
+                        }
+                        // (A name in quotes does not run there: `expand`.)
+                        Some('%') if windows => return None,
                         None | Some('$' | '`' | '\\') => return None,
                         Some('"') => break,
                         _ if placeholder(k) => {
@@ -211,9 +252,9 @@ fn lex(line: &str) -> Option<Vec<Command>> {
                     end_command!(false, true, false);
                 }
                 Some('>') => return None,
-                // In the background.
+                // In the background; on Windows one after the other.
                 _ => {
-                    end_command!(false, false, true);
+                    end_command!(false, false, !windows);
                 }
             },
             ';' => {
@@ -261,7 +302,7 @@ fn lex(line: &str) -> Option<Vec<Command>> {
             }
             '$' | '`' | '\\' | '(' | ')' | '{' | '}' | '#' => return None,
             _ if c.is_control() => return None,
-            '~' if !started => {
+            '~' if !started && !windows => {
                 started = true;
                 word.home = true;
                 word.text.push(c);
@@ -296,8 +337,27 @@ fn lex(line: &str) -> Option<Vec<Command>> {
 /// Whether the entry `line` runs at once: no name reaches a program that may read it as code
 /// or as an option of its own (see the module's documentation). `false` asks first.
 pub fn at_once(line: &str) -> bool {
-    let Some(commands) = lex(line) else { return false };
+    at_once_on(line, cfg!(windows))
+}
+
+/// `at_once` for sh, or with `windows` for cmd.exe.
+pub(crate) fn at_once_on(line: &str, windows: bool) -> bool {
+    let Some(commands) = lex(line, windows) else { return false };
     let holds = |c: &Command| c.name_in || c.name_out || c.words.iter().any(|w| w.named());
+    if windows {
+        // A program there makes names of a pattern by itself, whatever it starts with.
+        if commands.iter().any(|c| c.words.iter().any(|w| w.glob)) {
+            return false;
+        }
+        // cmd.exe reads `a/vim` as the program `a` with an option; a shell (WSL's `bash`) may
+        // read its words again.
+        let odd = |c: &Command| {
+            c.words.iter().any(|w| w.text.starts_with('/')) || program_at(&c.words).is_none_or(|p| c.words[p].text.contains('/') || SHELLS.contains(&c.words[p].text.as_str()))
+        };
+        if commands.iter().any(holds) && commands.iter().any(odd) {
+            return false;
+        }
+    }
     // A pattern makes names of the folder's files, and a name that starts with `-` or `+` is
     // read as an option (`tar cf x.tar *` with a file `--checkpoint-action=exec=…`): only a
     // pattern that starts with a path runs at once (`./*`, `/tmp/*.log`, `~/notes/*`), and
@@ -382,7 +442,25 @@ const AFTER: &[&str] = &["echo", "printf", "true", "false", "notify-send", "slee
 /// line break, `\u{a}`); in the entry's own text, the user's, only a `\u{`.
 pub fn shown(line: &crate::tools::Line) -> String {
     let invisible = |s: &str| s.chars().map(|c| if crate::invisible(c) { format!("\\u{{{:x}}}", c as u32) } else { c.to_string() }).collect::<String>();
-    line.shown_by(|t| invisible(&t.replace("\\u{", "\\\\u{")), |v| invisible(&v.replace('\\', "\\\\")))
+    // (On Windows a `\` in a name is a folder's: only a `\u{` is doubled.)
+    let own = |t: &str| invisible(&t.replace("\\u{", "\\\\u{"));
+    line.shown_by(own, |v| if cfg!(windows) { own(v) } else { invisible(&v.replace('\\', "\\\\")) })
+}
+
+/// Whether a program without Unicode arguments may read `name` as other text: Windows gives it
+/// the nearest characters of the system's code page, so `＂` may come as `"` and end the quotes
+/// around the name, or `－` as an option's `-`.
+#[cfg(windows)]
+pub fn narrows(name: &str) -> bool {
+    use windows_sys::Win32::Globalization::{WideCharToMultiByte, CP_ACP};
+    name.chars().filter(|c| !c.is_ascii()).any(|c| {
+        let (mut wide, mut out) = ([0u16; 2], [0u8; 8]);
+        let wide = c.encode_utf16(&mut wide);
+        // SAFETY: both buffers are as long as given; the last two may be null.
+        let n = unsafe { WideCharToMultiByte(CP_ACP, 0, wide.as_ptr(), wide.len() as i32, out.as_mut_ptr(), out.len() as i32, std::ptr::null(), std::ptr::null_mut()) };
+        // (`?` stands for a character the code page has nothing near.)
+        n == 1 && out[0].is_ascii() && out[0] != b'?'
+    })
 }
 
 /// Words that make a command of their own: no name goes to a program after them.
@@ -443,7 +521,7 @@ fn opts(name: &str) -> Option<Opts> {
         "nvim" | "vim" | "vi" | "view" | "gvim" => o("Rdp", &[], &[], &[]),
         "nano" | "micro" | "hx" | "helix" | "emacs" | "code" | "codium" | "subl" | "gedit" | "gnome-text-editor" | "kate" | "kwrite" | "mousepad" | "xed" | "pluma" | "geany" | "mpv"
         | "vlc" | "mplayer" | "feh" | "sxiv" | "nsxiv" | "imv" | "eog" | "evince" | "okular" | "zathura" | "mupdf" | "gimp" | "inkscape" | "krita" | "xdg-open" | "man" | "scid"
-        | "less" | "more" | "cd" | "true" | "false" => BARE,
+        | "less" | "more" | "cd" | "true" | "false" | "notepad" | "type" => BARE,
         "bat" | "batcat" => o("pnA", &[], &[], &["-l", "--language"]),
         // macOS's `open`: a file, or a folder with an app (`open -a Terminal %d`); `--args` only
         // for a terminal (`terminal`).
@@ -489,6 +567,7 @@ fn opts(name: &str) -> Option<Opts> {
         "sha256" | "sha1" | "md5" => o("qr", &[], &[], &[]),
         "cksum" => o("", &[], &[], &["-a"]),
         "digest" => o("v", &[], &[], &["-a"]),
+        "certutil" => o("", &["-hashfile"], &[], &[]),
         "wl-copy" => o("np", &[], &[], &[]),
         "xclip" => o("", &["-in", "-i"], &[], &["-selection", "-sel"]),
         "xsel" => o("bpsi", &[], &[], &[]),
@@ -763,11 +842,13 @@ fn script_first(name: &str, args: &[Word]) -> bool {
     args.first().is_some_and(|a| !a.named() && !a.glob && !a.text.starts_with(['-', '+']) && !STDIN_FILES.contains(&a.text.as_str()))
 }
 
-/// A terminal: a name only as the folder it opens in (`--working-directory=%d`, `-D %d`), and
-/// no command of its own (`-e`, `-x`, `--command`).
+/// A terminal: a name only as the folder it opens in (`--working-directory=%d`, `-D %d`),
+/// beside it only the options listed here. Any other word may be a command, or part of one
+/// (`foot ssh host x --cwd %d`, `kitty +runpy … --cwd %d`, `gnome-terminal --command=…`).
 fn terminal(name: &str, args: &[Word]) -> bool {
     const DIR: &[&str] = &["--cwd", "--working-directory", "--directory", "--workdir", "--working-dir", "--default-working-directory", "--cd"];
-    const RUNS: &[&str] = &["-e", "-x", "-c", "-E", "--", "--command", "--exec", "--execute", "-T"];
+    const VALUES: &[&str] = &["--app-id", "--class", "--title", "--profile"];
+    const FLAGS: &[&str] = &["--tab", "--window", "--new-tab", "--new-window", "--maximize", "--maximized", "--fullscreen", "--single-instance"];
     // A short option is the folder only for the terminals whose own it is: xterm's and urxvt's
     // `-d` is the display.
     let short: &[&str] = match kind(name).as_str() {
@@ -776,10 +857,27 @@ fn terminal(name: &str, args: &[Word]) -> bool {
         "rxvt" | "urxvt" => &["-cd"],
         _ => &[],
     };
-    let joined = |t: &str| DIR.iter().any(|o| t.strip_prefix(o).is_some_and(|r| r.starts_with('=')));
-    let dir = |t: &str| DIR.contains(&t) || short.contains(&t);
-    let runs = |t: &str| RUNS.contains(&t) || t.starts_with("--command=") || t.starts_with("--exec");
-    !args.iter().any(|a| runs(&a.text)) && args.iter().enumerate().all(|(j, a)| !a.named() || (!a.several() && (joined(&a.text) || (j > 0 && !args[j - 1].named() && dir(&args[j - 1].text)))))
+    let args = match args.split_first() {
+        Some((start, rest)) if name == "wezterm" && start.text == "start" => rest,
+        _ => args,
+    };
+    let joined = |list: &[&str], t: &str| list.iter().any(|o| t.strip_prefix(o).is_some_and(|r| r.starts_with('=')));
+    let mut words = args.iter();
+    while let Some(a) = words.next() {
+        let t = a.text.as_str();
+        let one = |v: Option<&Word>, name: bool| v.is_some_and(|v| !v.several() && (name && v.held || !v.held && !v.text.starts_with(['-', '+'])));
+        let known = if DIR.contains(&t) || short.contains(&t) {
+            one(words.next(), true)
+        } else if VALUES.contains(&t) {
+            one(words.next(), false)
+        } else {
+            !a.several() && (joined(DIR, t) || !a.held && (joined(VALUES, t) || FLAGS.contains(&t)))
+        };
+        if !known {
+            return false;
+        }
+    }
+    true
 }
 
 /// Whether a command that a name comes into through a pipe takes it as data alone
@@ -806,13 +904,13 @@ mod tests {
             "less %f", "tar czf x.tgz %s", "tar xf %f", "tar -xzf %f", "tar -xf %f -C %d", "unzip %f -d %d", "man %f", "ls %d | nice grep sh", "cat %f | bat -l sh",
             "ls %d | nice -n 5 sort", "ls %d | cut -d . -f 1", "ls %d | tr . _", "sha256sum -- %f", "shasum -a 256 -- %f", "sha256 -- %f", "cksum -a sha256 -- %f",
             "digest -v -a sha256 -- %f", "zip -r marked.zip %s", "nohup wezterm start --cwd %d >/dev/null 2>&1 &", "nohup foot --app-id x --working-directory=%d >/dev/null 2>&1 &",
-            "open -a Terminal %d", "open -na Ghostty --args --working-directory=%d", "open -na WezTerm --args start --cwd %d", "nohup footclient -D %d 100%% >/dev/null 2>&1 &",
+            "open -a Terminal %d", "open -na Ghostty --args --working-directory=%d", "open -na WezTerm --args start --cwd %d", "nohup footclient -D %d >/dev/null 2>&1 &", "kitty --single-instance --directory %d", "gnome-terminal --tab --working-directory=%d",
             "mpv %f &", "printf '%%s\\n' %s", "vim %f; echo done", "rm -rf %d/%f", "cp -a %f %d", "chmod +x %f", "feh %f", "mpv %f", "zathura %f", "vim -R %f", "vim %f -R",
             "./script.sh %f", "~/bin/thumbs %s", "vim %f 2>/dev/null; echo done", "ptyxis --working-directory=%d", "kgx --working-directory=%d", "urxvt -cd %d", "date +%F",
             "vim ./*.txt", "tar cf ../out.tar ./*", "ls /tmp/*.log", "cat < %f", "sort %f > out.txt", "cat x | grep -c y | echo %f", "cat < %f | sort",
             "head -n 5 %f", "tail -f %f", "wc -l %s", "ls -la %d", "du -sh %d", "diff -u %f %d/x", "xdg-open %f", "notify-send done %f", "echo %f | wl-copy -n",
         ] {
-            assert!(at_once(line), "{line}");
+            assert!(at_once_on(line, false), "{line}");
         }
     }
 
@@ -893,13 +991,70 @@ mod tests {
             // A value that reads as an option, or a fixed option after `--`.
             "head -n -x %f", "mplayer -- -x %f", "less -- +cmd %f", "unzip -o %f", "strings -d --anything %f",
         ] {
-            assert!(!at_once(line), "{line}");
+            assert!(!at_once_on(line, false), "{line}");
+        }
+    }
+
+    /// The shapes the rule before this one left out (#1938): each asks.
+    #[test]
+    fn shapes_once_left_open_ask() {
+        for line in [
+            // A name run as a program, with no `./`.
+            "git bisect run %f", "strace %f", "pkexec %f", "kitty %f", "gnome-terminal -- %f", "coproc %f", ">log coproc %f",
+            // Terminals that run code, or read their command again.
+            "kitty +runpy %f", "kitty +runpy 'import x' --directory %d", "kitty @ launch %f", "kitty @ launch --cwd %d sh", "gnome-terminal --command=\"vim %f\"",
+            "xfce4-terminal --command=\"vim %f\"", "mate-terminal --command=\"vim %f\"", "lxterminal --command=\"vim %f\"", "terminator --command=\"vim %f\"",
+            "gnome-terminal -x vim %f", "xfce4-terminal -x vim %f", "mate-terminal -x vim %f", "lxterminal -e \"vim %f\"", "terminator -x vim %f",
+            "terminator --comm=x --working-directory=%d", "terminator -ex --working-directory=%d", "foot ssh host echo --cwd %d", "foot -D %d vim", "kitty -o shell=x -d %d",
+            "wezterm start --cwd %d -- vim", "wezterm cli spawn --cwd %d vim", "open -na kitty --args +runpy x --directory %d", "footclient -D %d 100%%", "foot --title %d",
+            // A name written to a file and read back.
+            "echo %f > list; sh list", "echo %f | tee list; sh list", "echo %f | sort -o list; sh list", "echo %f | tee list && xargs rm < list",
+            // The folder's own name, unquoted.
+            "cd %d; ls $PWD", "cd %d && ls $(pwd)", "cd %d; sh -c 'ls $PWD'", "cd %d; ls `pwd`", "eval ls $PWD",
+            // Once misread: braces, `%%` in an expansion, a `\` in a program's name.
+            "{perl,x.pl} %f", "vim {%f,x}", "v=a.b; echo ${v%%.*} %f", "s\\h -c %f", "x\\args vim %f",
+            // Fixed code that reads its input.
+            "echo %f | sh -c 'exec sh'", "sh -c 'exec sh' < %f",
+            // Expansions and operators of ksh, which is `sh` on some systems.
+            "echo ${ cat %f;}", "echo $((%f))", "vim %f |&", "vim ~(E)%f", "vim @(%f)", "x[%f]=1 vim y", "vim %f >;x", "vim %f >&p", "vim {fd}>%f",
+            // Harmless, and refused before: they run after the question.
+            "rsync -e ssh %s host:", "perl -MFile::Basename -e 'print basename $ARGV[0]' %f", "perl -pe \"s/a/b/\" %f", "gcc $CFLAGS -c %f", "sudo -uadmin cmd %f",
+        ] {
+            assert!(!at_once_on(line, false), "{line}");
+        }
+        for line in ["ls %d | nice -n 5 grep sh", "sudo -uadmin vim %f"] {
+            assert!(at_once_on(line, false), "{line}");
+        }
+    }
+
+    /// cmd.exe's lines: `%d` is `.`, and what may shift the quotes of a name asks.
+    #[test]
+    fn windows_lines() {
+        for line in [
+            "certutil -hashfile %f SHA256", "git status", "vim %f", "notepad %f", "type %f", "python tool.py %f", "tar czf x.tgz %s", "vim small_%f", "tar -xf %f -C C:\\out",
+            "copy a b & vim %f", "echo %f > \"my list.txt\"", "wt -d %d", "code \"%d\"", "start \"\" cmd", "code %d", "make -C %d", "sh x.sh", "C:\\bin\\x.exe /a", "powershell -Command Get-Date",
+            "vim %f 2>&1", "echo %f || echo no", "\"C:\\Program Files\\x\\x.exe\" -a", "vim %f && echo done",
+        ] {
+            assert!(at_once_on(line, true), "{line}");
+        }
+        for line in [
+            "powershell -Command Get-Item %f", "powershell -c %f", "pwsh -Command %f", "cmd /c vim %f", "cmd /c %f", "start \"\" %f", "call vim %f", "explorer %f", "wsl vim %f",
+            // The quotes around a name.
+            "vim a\\%f", "vim \\%f", "vim \"a\\\" %f", "vim \"a\"\"b\" %f", "vim \"a\"%f", "vim %f\"a\"", "vim %f%f", "vim %f%s", "vim \"%f\"", "vim \\\"a %f", "vim 'a' %f",
+            // cmd.exe's own signs, and a variable.
+            "vim ^%f", "echo %%PATH%% %f", "cd %%CD%%", "cd %CD%", "explorer %CD%", "tar -czf %CD%.tgz %s", "echo %PATH% %f", "echo 100% & vim %f", "code \"%CD%\"", "echo %f | sort", "dir | sort", "vim %f; x", "for %%i in (%s) do x", "if exist %f vim %f", "@vim %f",
+            // Options and programs with `/`, shells, scripts by path, patterns.
+            "sort /o x %f", "x/vim %f", "./x.bat %f", ".\\x.bat %f", "~/x %f", "nice ./x %f", "bash x.sh %f", "sh x.sh %f", "nice bash x.sh %f", "vim *.txt", "vim ./*.txt",
+            // After a name, and an unknown program.
+            "echo %f > x.bat & x.bat", "echo %f > x.bat && x", "mytool %f", "certutil -decode %f x", "VIM %f", "make -f %f", "git add %f", "vim -c x %f", "copy %f x",
+        ] {
+            assert!(!at_once_on(line, true), "{line}");
         }
     }
 
     /// The dialog shows every character of a name: a line break, an escape or a direction mark
     /// cannot hide what follows.
-    /// (Unix: only there does an entry ask, and Windows quotes with `"`.)
+    /// (Unix: Windows quotes with `"`.)
     #[cfg(unix)]
     #[test]
     fn the_shown_command_hides_nothing() {
@@ -939,7 +1094,7 @@ mod tests {
     #[test]
     fn a_line_with_no_name_is_the_users_own() {
         for line in ["eval echo hi", "xargs vim < list", "sh -c 'echo hi'", "git status", "make"] {
-            assert!(at_once(line), "{line}");
+            assert!(at_once_on(line, false), "{line}");
         }
     }
 }

@@ -295,7 +295,9 @@ impl Line {
     /// file name has, keeps `quote`'s doubling: a variable holding one would end the quotes.)
     pub fn word(&mut self, s: &str) -> String {
         let q = crate::config::quote(s);
-        if cfg!(windows) && q != s && !s.contains('"') {
+        // (cmd.exe reads `a,b` as two words, and a `2` before a `>` as a descriptor.)
+        let raw = q == s && !s.contains(',') && !s.bytes().all(|b| b.is_ascii_digit());
+        if cfg!(windows) && !raw && !s.contains('"') {
             let name = format!("COXSWAIN_{}", self.env.len());
             let w = format!("\"%{name}%\"");
             self.env.push((name, s.into()));
@@ -362,7 +364,9 @@ impl Line {
             let mut c = user_command("cmd");
             std::os::windows::process::CommandExt::raw_arg(
                 &mut c,
-                format!("/S /C \"{}\"", self.cmd),
+                // With a value in, never the delayed expansion a system may turn on: it would
+                // read a name's `!PATH!`.
+                format!("{}/S /C \"{}\"", if self.env.is_empty() { "" } else { "/V:OFF " }, self.cmd),
             );
             c.envs(self.env.iter().map(|(k, v)| (k, v)));
             c
