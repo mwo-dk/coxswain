@@ -150,8 +150,9 @@ pub(crate) fn put_many(paths: &[PathBuf], list: impl FnOnce(&[PathBuf]) -> io::R
                     Ok(now) if now == which => {}
                     _ if all => return Ok(()),
                     Ok(_) => return Err(io::Error::other(crate::t!("undo.changed"))),
-                    // Only while its folder is there: a disk taken out put nothing in the bin.
-                    Err(e) if e.kind() == io::ErrorKind::NotFound && at.parent().is_some_and(Path::is_dir) => return Ok(()),
+                    // Only while its folder is there, on the same disk: a disk taken out put nothing in
+                    // the bin, and may leave the empty folder it was mounted on.
+                    Err(e) if e.kind() == io::ErrorKind::NotFound && at.parent().and_then(|d| id(d).ok()).is_some_and(|d| d.0 == which.0) => return Ok(()),
                     Err(e) => return Err(e),
                 }
                 if let Some(late) = &late {

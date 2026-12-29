@@ -2055,6 +2055,20 @@ mod tests {
         if !in_ci() {
             return;
         }
+        // A dialog Finder puts up, which no one answers here, ends the wait by Stop.
+        let (stop, done) = (Arc::new(AtomicBool::new(false)), std::sync::mpsc::channel::<()>());
+        let late = stop.clone();
+        std::thread::spawn(move || {
+            if done.1.recv_timeout(crate::test_limit(std::time::Duration::from_secs(60))) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                late.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        crate::stop::during(&stop, finder_puts_lists);
+        drop(done.0);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn finder_puts_lists() {
         let d = tmp("finder-list");
         let items: Vec<PathBuf> = ["cox-1945-a.txt", "cox-1945 \"b\".txt", "cox-1945-ø.txt", "cox-1945-folder"].iter().map(|n| d.join(n)).collect();
         items[..3].iter().for_each(|p| fs::write(p, "x").unwrap());
