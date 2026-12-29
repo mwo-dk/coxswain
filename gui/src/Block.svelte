@@ -461,10 +461,28 @@
     const n = b.count?.n ?? 0;
     if (n) fetchRange(0, n);
   });
+  /** A search's hit row still to be shown, its line perhaps not here yet; and the store whose
+   *  move shown (or hit) was gone to, so a later chunk does not scroll away from it. */
+  let seek = null;
+  let followed;
+  /** To the hit in row `seek`, far down a long line too, once the line is drawn. */
+  function reveal() {
+    if (seek === null || !st?.items.has(seek)) return;
+    const p = wrapEl?.children[seek];
+    (p?.querySelector(".r-hit") ?? p?.querySelector(".r-match") ?? p)?.scrollIntoView({ block: "nearest" });
+    seek = null;
+    followed = st;
+  }
   $effect(() => {
     if (!wrapped) return;
     void version;
-    tick().then(() => wrapEl?.querySelector(".r-match")?.scrollIntoView({ block: "nearest" }));
+    tick().then(() => {
+      if (seek !== null) return reveal();
+      if (followed === st) return;
+      const shown = wrapEl?.querySelector(".r-match");
+      shown?.scrollIntoView({ block: "nearest" });
+      if (shown) followed = st;
+    });
   });
 
   const step = (by) => ctx.send({ step: [b.id, by] });
@@ -565,7 +583,7 @@
       if (next === undefined) return ctx.say(t("preview.no_more_hits"));
       cursor = next;
       // A wrapped line: to the hit in it, far down a long one too.
-      if (wrapped) tick().then(() => (wrapEl?.children[next]?.querySelector(".r-hit, .hit") ?? wrapEl?.children[next])?.scrollIntoView({ block: "nearest" }));
+      if (wrapped) (seek = next), tick().then(reveal);
     };
     if (st.hits) return go(st.hits);
     ctx.fetch(b.id, b.revision, { hits: [0, 10_000] }).then((r) => r?.hits && go((st.hits = r.hits)));

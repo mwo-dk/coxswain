@@ -88,6 +88,8 @@ impl Find {
     /// with [`Error::Stopped`].
     #[allow(clippy::too_many_arguments)]
     pub(super) fn hits<P: Preview>(&self, session: &mut P, files: &Files, block: u32, revision: u32, want: &Want, count: u64) -> Option<Result<Vec<u64>, Error>> {
+        // shortcut: read here, not where the app asked, so a fetch still queued behind a newer
+        // query runs to its end (only a wait); pass the count with the fetch if that is ever felt.
         let asked = files.interrupts();
         let (Want::Hits(r), Some(q)) = (want, self.of(block)) else { return None };
         let most = r.end.saturating_sub(r.start).min(super::MAX_HITS) as usize;
