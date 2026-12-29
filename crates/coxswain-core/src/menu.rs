@@ -110,8 +110,9 @@ impl Subject {
     /// Disk images (`.img`, `.vhd`) are known by their first bytes; a single file's are read for
     /// chess too (a Polyglot `.bin` book: the menu offers Open games on one), so the marked file
     /// counts as the one under the cursor does, in both apps.
+    /// A file only in the cloud is not read for chess: that would download it unasked.
     pub fn of(list: &[&crate::fs::Entry]) -> Subject {
-        let sniff = list.len() == 1;
+        let sniff = list.len() == 1 && !crate::cloud::unasked(&list[0].path);
         let files: Vec<&std::path::Path> = list.iter().filter(|e| !e.is_dir).map(|e| e.path.as_path()).collect();
         let count = |f: &dyn Fn(&std::path::Path) -> bool| files.iter().filter(|p| f(p)).count();
         Subject {
@@ -139,6 +140,26 @@ impl Subject {
             logs: count(&|p| p.file_name().is_some_and(|n| crate::logs::is_log_name(&n.to_string_lossy()))),
             pages: count(&crate::viewers::is_page),
             ..Subject::default()
+        }
+    }
+
+    /// `self`'s place and the rest the page knows (marked, git, Space's `big` …), with the
+    /// counts of `list` as `of` makes them: the desktop app counts the entry under the cursor
+    /// here, as the marked ones, so both menus and hints agree with the terminal app's.
+    pub fn counting(self, list: &[&crate::fs::Entry]) -> Subject {
+        Subject {
+            one: self.one,
+            marked: self.marked,
+            place: self.place,
+            git: self.git,
+            zfs: self.zfs,
+            fetches: self.fetches,
+            packages: self.packages,
+            big: self.big,
+            whisper: self.whisper,
+            jump: self.jump,
+            tabs: self.tabs,
+            ..Subject::of(list)
         }
     }
 
@@ -704,6 +725,22 @@ mod tests {
         let shown: BTreeMap<String, u32> = HINTS.iter().take_while(|(id, _)| *id != "page_scripts").map(|(id, _)| (id.to_string(), TIMES)).collect();
         let hint = pick(&page, &Config::default(), &shown);
         assert_eq!(hint.map(|(id, _)| id == "page_scripts"), Some(crate::preview::PAGE_SCRIPTS));
+    }
+
+    /// The desktop app's cursor subject: where it is from the page, what it is from `of`, so
+    /// a log or a page under the cursor offers what it offers when marked.
+    #[test]
+    fn the_cursor_is_counted_as_a_marked_entry() {
+        let page = Subject { one: true, place: Place::Disk, git: true, big: true, whisper: true, jump: true, tabs: 2, ..Default::default() };
+        let log = crate::fs::Entry { path: "/w/app.log".into(), ..Default::default() };
+        let s = page.clone().counting(&[&log]);
+        assert_eq!((s.files, s.logs), (1, 1));
+        assert_eq!(Subject { files: 0, logs: 0, ..s.clone() }, page, "the page's fields kept");
+        assert!(names(&s, true).contains(&"follow_log"));
+        let html = crate::fs::Entry { path: "/w/page.html".into(), ..Default::default() };
+        let s = page.counting(&[&html]);
+        assert_eq!(s.pages, 1);
+        assert_eq!(names(&s, true).contains(&"page_scripts"), crate::preview::PAGE_SCRIPTS);
     }
 
     fn names(s: &Subject, gui: bool) -> Vec<&'static str> {

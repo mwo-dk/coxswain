@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, isOdd, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, matchSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
+import { invoke, size, basename, isOdd, parent, applyTheme, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -82,9 +82,6 @@ export const ui = $state({
   /** A game to show on the board when its games file is previewed (a Find hit): { path, index },
    *  or { path, hit } with the hit's snippet (an SGF file: the session looks for its game). */
   chessAt: null,
-  /** The last file the preview found to be games by its bytes (a Polyglot book, a DhtmlXQ
-   *  xiangqi game), for the action menu. */
-  book: "",
   /** Settings → What's new: the notices not dismissed, and the versions not read. */
   news: { notices: [], unread: [] },
   /** The feature tip on the status line (`tips.js`). */
@@ -1704,39 +1701,16 @@ function openFile(tb, e) {
 }
 
 /** What the action menu and the hints are about: the marked entries (or the one under the
- *  cursor, none on `..`), and where they are; `menu::Subject` in the core. */
+ *  cursor, none on `..`), and where they are; `menu::Subject` in the core. The page says where
+ *  they are; what they are the backend counts (`Subject::of`): the marked ones with the marks,
+ *  the one under the cursor from `cursor` (`action_menu`, `hint`), so neither is copied here. */
 export function subject(tb = tab()) {
   const e = item(tb);
   const cur = e && e.name !== ".." ? e : null;
-  // Marked: what they are, as the backend counted them (`Subject::of`).
-  const list = tb.marks.count ? [] : cur ? [cur] : [];
   const h = tb.history;
   const place = tb.archive ? (tb.diskImage || tb.nested ? "disk_image" : "archive") : h ? (h.view === "branches" && !h.commit ? "branches" : "history") : tb.snapshot ? "snapshot" : tb.package ? "package" : tb.bin ? "bin" : tb.storage ? "storage" : "disk";
-  const files = list.filter((x) => !x.is_dir);
+  const one = !tb.marks.count && cur;
   return {
-    files: files.length,
-    folders: list.length - files.length,
-    archives: files.filter((x) => isArchive(x.name) || ociIndex(tb, x) || (ui.cfg.settings.disk_images && (diskSure(x.name) || diskSeen.has(x.path)))).length,
-    disk_images: ui.cfg.settings.disk_images ? 0 : files.filter((x) => diskSure(x.name) || diskSeen.has(x.path)).length,
-    pdfs: files.filter((x) => /\.pdf$/i.test(x.name)).length,
-    chess: files.filter((x) => (chessFormat(x.name) && (chessFormat(x.name) !== "mat" || matchSeen.has(x.path))) || x.path === ui.book).length,
-    media: files.filter((x) => isMedia(x.name)).length,
-    pictures: files.filter((x) => isEditable(x.name)).length,
-    // By name: a TIFF, geodata only when it is a GeoTIFF, offers it in its preview instead.
-    geo: files.filter((x) => isGeo(x.name) && !/\.tiff?$/i.test(x.name)).length,
-    models: files.filter((x) => isScad(x.name)).length,
-    sums: files.filter((x) => isSums(x.name)).length,
-    parts: files.filter((x) => isFirstPart(x.name)).length,
-    images: files.filter((x) => ociIndex(tb, x)).length,
-    // `local_models::is_model`: a model file by its ending, or a blob of a model store.
-    local_models: files.filter((x) => /\.(gguf|safetensors|pt|pth|ckpt)$|\.safetensors\.index\.json$|^pytorch_model.*\.bin$/i.test(x.name) || (tb.models?.[x.name] && /^sha256-/.test(x.name))).length,
-    // A .pdb is an e-book only by its header (a debugging database otherwise): F9 offers it.
-    ebooks: files.filter((x) => /\.(mobi|azw3?|fb2|lit)$/i.test(x.name)).length,
-    kicad: files.filter((x) => isKicad(x.name)).length,
-    speech: files.filter((x) => isSpeech(x.name)).length,
-    adocs: files.filter((x) => /\.(adoc|asciidoc)$/i.test(x.name)).length,
-    drawios: files.filter((x) => isDrawio(x.name)).length,
-    previewed: files.filter((x) => isPreviewed(x.name)).length,
     ...(tb.marks.count ? tb.marks.subject : {}),
     // The one marked entry is the one under the cursor (`m`: marked).
     one: tb.marks.count ? tb.marks.count === 1 && !!cur?.m : !!cur,
@@ -1747,11 +1721,18 @@ export function subject(tb = tab()) {
     zfs: !!tb.zfs,
     packages: !!tb.packages,
     // A drive's top, or a folder measured at 1 GB or more: where Space is worth a hint.
-    big: place === "disk" && (cur?.is_dir && list.length === 1 ? (tb.sizes[cur.path] ?? 0) >= 2 ** 30 || ui.disks.some((d) => d.mount === cur.path) : ui.disks.some((d) => d.mount === tb.dir)),
+    big: place === "disk" && (one && cur.is_dir ? (tb.sizes[cur.path] ?? 0) >= 2 ** 30 || ui.disks.some((d) => d.mount === cur.path) : ui.disks.some((d) => d.mount === tb.dir)),
     whisper: !!ui.cfg.settings.search_whisper,
     // The pane's tabs: closing and moving them is offered once it has more than one.
     tabs: ui.panes.find((p) => p.tabs.includes(tb))?.tabs.length ?? 1,
   };
+}
+
+/** The entry under the cursor for the backend to count into `subject`, when nothing is marked
+ *  (none on `..`). */
+export function subjectCursor(tb = tab()) {
+  const e = item(tb);
+  return !tb.marks.count && e && e.name !== ".." ? { path: e.path, is_dir: !!e.is_dir } : null;
 }
 
 /** Set by App.svelte, which runs the actions: opens the action menu. */
