@@ -744,7 +744,11 @@ async fn tips_silenced(app: tauri::AppHandle) -> Res<Vec<(String, String)>> {
 
 #[tauri::command]
 async fn hints_reset(app: tauri::AppHandle) -> Res<()> {
-    with_ctx(app, move |ctx| ctx.edit(|st| st.hints_shown.clear())).await
+    with_ctx(app, move |ctx| {
+        coxswain_core::menu::forget();
+        ctx.edit(|st| st.hints_shown.clear())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------- listing

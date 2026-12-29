@@ -29,14 +29,20 @@ struct Assoc {
     obj: FileObj,
     _name: CString,
     path: PathBuf,
+    /// Its key in `Watched::by_id`, given to the kernel as the event's user value.
+    id: u64,
 }
 
 // SAFETY: `obj.name` points into `_name`, owned by the same value.
 unsafe impl Send for Assoc {}
 
+/// The watched folders by path, and by an id that is never used again, so an event for a
+/// folder unwatched meanwhile finds nothing, even when another took its place in memory.
 #[derive(Default)]
 struct Watched {
-    by_path: HashMap<PathBuf, Box<Assoc>>,
+    by_path: HashMap<PathBuf, u64>,
+    by_id: HashMap<u64, Box<Assoc>>,
+    next: u64,
 }
 
 pub struct PortWatcher {
@@ -68,7 +74,7 @@ fn associate(port: libc::c_int, a: &mut Assoc) -> bool {
             libc::PORT_SOURCE_FILE,
             obj,
             FILE_MODIFIED | FILE_NOFOLLOW,
-            std::ptr::null_mut(),
+            a.id as usize as *mut libc::c_void,
         ) == 0
     }
 }
@@ -89,17 +95,14 @@ impl PortWatcher {
             }
             let Ok(mut w) = watched.lock() else { break };
             // The folder, if still watched: an event may come for one unwatched meanwhile.
-            let Some(path) = w
-                .by_path
-                .values()
-                .find(|a| &raw const a.obj as libc::uintptr_t == ev.portev_object)
-                .map(|a| a.path.clone())
-            else {
+            let id = ev.portev_user as usize as u64;
+            let Some(a) = w.by_id.get_mut(&id) else {
                 continue;
             };
-            let again = ev.portev_events & FILE_MODIFIED != 0
-                && w.by_path.get_mut(&path).is_some_and(|a| associate(port, a));
+            let path = a.path.clone();
+            let again = ev.portev_events & FILE_MODIFIED != 0 && associate(port, a);
             if !again {
+                w.by_id.remove(&id);
                 w.by_path.remove(&path);
             }
             drop(w);
@@ -150,13 +153,16 @@ impl notify::Watcher for PortWatcher {
             },
             _name: name,
             path: path.to_path_buf(),
+            id: w.next,
         });
+        w.next += 1;
         if !associate(self.port, &mut a) {
             return Err(
                 notify::Error::io(std::io::Error::last_os_error()).add_path(path.to_path_buf())
             );
         }
-        w.by_path.insert(path.to_path_buf(), a);
+        w.by_path.insert(path.to_path_buf(), a.id);
+        w.by_id.insert(a.id, a);
         Ok(())
     }
 
@@ -168,6 +174,7 @@ impl notify::Watcher for PortWatcher {
         let a = w
             .by_path
             .remove(path)
+            .and_then(|id| w.by_id.remove(&id))
             .ok_or_else(notify::Error::watch_not_found)?;
         // SAFETY: the object was associated with this port; dissociating one that already fired is harmless.
         unsafe {

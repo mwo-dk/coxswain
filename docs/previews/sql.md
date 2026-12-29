@@ -179,9 +179,9 @@ notice once that SQL is not in that build (a SQLite preview keeps its button):
   memory: [FreeBSD](../systems/freebsd.md#building-from-source);
 - the OpenBSD port and pkgsrc on NetBSD, which build with the default features;
 - the illumos build, because DuckDB does not build there;
-- `cargo install coxswain` and a build from a clone, unless given `--features sql`
-  (`cargo install coxswain --features sql`; the desktop app: `-F coxswain-gui/sql`). On OpenBSD
-  and NetBSD `cargo install coxswain --features sql` fails: it builds DuckDB as published, which
+- `cargo install --locked coxswain` and a build from a clone, unless given `--features sql`
+  (`cargo install --locked coxswain --features sql`; the desktop app: `-F coxswain-gui/sql`). On OpenBSD
+  and NetBSD `cargo install --locked coxswain --features sql` fails: it builds DuckDB as published, which
   does not compile there yet. A build from a clone (or the release archive's source) works, as
   it carries the fix.
 
@@ -275,7 +275,7 @@ kind of file, as DuckDB and SQLite would look for another name.
 #### Why is there no SQL button?
 
 That build of Coxswain has no DuckDB: the illumos build (DuckDB does not build there), the
-OpenBSD port, pkgsrc, and `cargo install coxswain` without `--features sql`. A Parquet, CSV or
+OpenBSD port, pkgsrc, and `cargo install --locked coxswain` without `--features sql`. A Parquet, CSV or
 workbook preview shows the file's rows as before, and a notice says so once; a SQLite database
 has the button in every build. The release archives and
 the packages listed under [What it needs](#what-it-needs) have it.
