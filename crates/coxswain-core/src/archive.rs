@@ -4860,7 +4860,7 @@ fn copy_entries(
         }
         drop(f);
         if again.is_some() {
-            std::fs::rename(&tmp, path)
+            crate::fs::while_held(crate::fs::SHORT, || std::fs::rename(&tmp, path))
         } else {
             crate::fs::put(&tmp, path)
         }
@@ -5884,7 +5884,7 @@ fn rewrite(
                 .and_then(|_| crate::stop::check())
                 .and_then(|_| still_there(archive, &real, was))
                 // A new one never over what came at its name while it was written.
-                .and_then(|_| if exists { put_in_place(&tmp, &real) } else { crate::fs::put(&tmp, &real) })
+                .and_then(|_| if exists { crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&tmp, &real)) } else { crate::fs::put(&tmp, &real) })
                 .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
                 .inspect(|_| crate::fs::sync_dir(real.parent().unwrap_or(Path::new(""))))
         }
@@ -6063,30 +6063,6 @@ thread_local! {
 thread_local! {
     /// A test's other change, made after the archive is written anew and before it is put in place.
     pub(crate) static BEFORE_PUTTING: std::cell::Cell<Option<Box<dyn FnOnce()>>> = const { std::cell::Cell::new(None) };
-}
-
-#[cfg(test)]
-/// Times `put_in_place` waited for another program to let go of an archive.
-static WAITED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// `tmp`, the archive written anew, in `archive`'s place. On Windows a file that another program
-/// holds open without letting it be deleted (an app reading the archive, a virus scanner) cannot
-/// be replaced while it does: tried again for up to two seconds (#1007). A refusal of its own (a
-/// read-only folder) says so after that while.
-fn put_in_place(tmp: &Path, archive: &Path) -> io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match std::fs::rename(tmp, archive) {
-            // Access denied, a sharing violation.
-            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) && tries < 100 => {
-                tries += 1;
-                #[cfg(test)]
-                WAITED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            r => return r,
-        }
-    }
 }
 
 /// Take `inner` (files, or folders and everything in them) out of the archive: it is written
@@ -10072,7 +10048,7 @@ pub(crate) mod tests {
     /// Another program puts a new archive in this one's place (a change, renamed over it) while
     /// it is read: the archive opened is read whole, at its own size, never as "not a zip"
     /// (#1712). Two zips of different sizes take turns at one path while it is listed. Unix:
-    /// Windows may refuse a rename over a file that is open (`put_in_place` waits for that).
+    /// Windows may refuse a rename over a file that is open (`fs::while_held` waits for that).
     #[cfg(unix)]
     #[test]
     fn an_archive_renamed_over_while_it_is_read_is_read_whole() {
@@ -10436,27 +10412,16 @@ pub(crate) mod tests {
     #[test]
     fn an_archive_change_waits_for_a_reader_that_holds_it() {
         use std::os::windows::fs::OpenOptionsExt;
-        use std::sync::atomic::{AtomicBool, Ordering};
         let d = crate::fs::Scratch::named("archive-held");
         std::fs::write(d.join("x.txt"), "x").unwrap();
         let zip = d.join("held.zip");
         create(&zip, &[d.join("x.txt")]).unwrap();
         // Read alone shared (FILE_SHARE_READ): no write, no delete, no rename over it.
         let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&zip).unwrap();
-        let done = AtomicBool::new(false);
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                // Let go once the change has waited for it (or ended without waiting).
-                while WAITED.load(Ordering::Relaxed) == 0 && !done.load(Ordering::Relaxed) {
-                    std::thread::yield_now();
-                }
-                drop(held);
-            });
-            let r = add(&zip, &[("y.txt".into(), d.join("x.txt"))], None);
-            done.store(true, Ordering::Relaxed);
-            r.unwrap();
-            assert!(WAITED.load(Ordering::Relaxed) > 0, "it waited");
-        });
+        // Let go once the change has waited for it.
+        crate::fs::ON_HELD.set(Some(Box::new(move || drop(held))));
+        add(&zip, &[("y.txt".into(), d.join("x.txt"))], None).unwrap();
+        assert!(crate::fs::ON_HELD.take().is_none(), "it waited");
         let (names, _) = list(&zip, 10).unwrap();
         assert_eq!(names.len(), 2);
     }
