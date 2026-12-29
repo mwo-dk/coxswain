@@ -5281,6 +5281,8 @@
  "notice.bin_mac": "macOS: Coxswain viser papirkorga berre med full disktilgang (Systeminnstillingar → Personvern og tryggleik → Full disktilgang); utan han vert papirkorga opna i Finder. Filer kan ikkje leggjast tilbake frå Coxswain, berre slettast for godt.",
  "notice.bin_flatpak": "I Flatpak ser Coxswain berre si eiga papirkorg, ikkje den til systemet: det andre appar og Slett i Coxswain legg i papirkorga, vert ikkje vist der.",
  "notice.bin_shadowed": "Ei ekte mappe som heiter @bin i heimemappa di ({path}) gøymer papirkorga: Papirkorg opnar den mappa i staden. Gje ho nytt namn eller flytt ho for å sjå papirkorga att.",
+ "bin.files_link": "{path} er ei lenkje, og når papirkorga vert tømd, kunne det nå filer som aldri er sletta. Ingenting vart flytta. Gjer ho til ei mappe, eller gjer heile papirkorga ({bin}) til lenkja.",
+ "bin.home_link": "{path} er ei lenkje som papirkorga ikkje følgjer: Ho fører ingen stader, inn i papirkorga på ein annan disk eller til ei mappe som ikkje er di, eller som andre brukarar kan endra. Ingenting vart flytta. Gjer ho til ei mappe, eller til ei lenkje til ei mappe som berre du kan endra.",
  "bin.disk_silent": "Disken {path} svarte ikkje i tide (ein nettverksressurs der tenaren er borte?): late vere som det var. Prøv igjen når disken svarar.",
  "notice.bin_silent": "Disken {path} svarte ikkje i tide (ein nettverksressurs der tenaren er borte?): papirkorga der blir ikkje vist, gjenoppretta frå eller tømd før han svarar igjen.",
  "notice.bin_untrusted": "Papirkorga {path} er ikkje berre di: ein annan brukar kan ha laga ho eller kan endra ho. Elementa i ho blir ikkje viste, lagde tilbake eller tømde. Sjekk kven som eig ho og mappene files og info.",

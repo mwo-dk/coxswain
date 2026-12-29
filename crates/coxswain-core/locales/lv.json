@@ -5372,6 +5372,8 @@
  "notice.bin_mac": "macOS: Coxswain uzskaita atkritni tikai ar pilnu diska piekļuvi (Sistēmas iestatījumi → Privātums un drošība → Pilna diska piekļuve); bez tās atkritne atveras Finder. No Coxswain failus nevar likt atpakaļ, tikai dzēst neatgriezeniski.",
  "notice.bin_flatpak": "Flatpak vidē Coxswain redz tikai savu atkritni, ne sistēmas: tas, ko tur ieliek citas lietotnes un Coxswain Dzēst, tur nav redzams.",
  "notice.bin_shadowed": "Īsta mape ar nosaukumu @bin jūsu mājas mapē ({path}) aizsedz atkritni: Atkritne tās vietā atver šo mapi. Pārdēvējiet vai pārvietojiet to, lai atkal redzētu atkritni.",
+ "bin.files_link": "{path} ir saite, un, iztukšojot atkritni, caur to varētu sasniegt failus, kas nekad nav dzēsti. Nekas netika pārvietots. Padariet to par mapi vai padariet par saiti visu atkritni ({bin}).",
+ "bin.home_link": "{path} ir saite, kurai atkritne neseko: tā neved nekur vai ved uz cita diska atkritni vai mapi, kas nav jūsu vai ko var mainīt citi lietotāji. Nekas netika pārvietots. Padariet to par mapi vai par saiti uz mapi, ko varat mainīt tikai jūs.",
  "bin.disk_silent": "Disks {path} laikā neatbildēja (tīkla koplietojums, kura serveris ir pazudis?): atstāts, kā bija. Mēģiniet vēlreiz, kad disks atbildēs.",
  "notice.bin_silent": "Disks {path} laikā neatbildēja (tīkla koplietojums, kura serveris ir pazudis?): tā miskaste netiek rādīta, no tās netiek atjaunots un tā netiek iztukšota, līdz tas atkal atbildēs.",
  "notice.bin_untrusted": "Atkritne {path} nav tikai jūsu: cits lietotājs to var būt izveidojis vai var to mainīt. Tās vienumi netiek rādīti, atjaunoti vai iztukšoti. Pārbaudiet, kam pieder tā un tās mapes files un info.",

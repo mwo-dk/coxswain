@@ -28,6 +28,8 @@
  "attrs.nothing_marked": "Marca los archivos a cambiar o pon el cursor sobre uno.",
  "bin.busy": "Otro Coxswain está trabajando en la papelera. Prueba de nuevo cuando termine.",
  "bin.disk_silent": "El disco {path} no respondió a tiempo (¿un recurso de red cuyo servidor ya no está?): quedó como estaba. Prueba de nuevo cuando el disco responda.",
+ "bin.files_link": "{path} es un enlace, y al vaciar la papelera se podría llegar por él a archivos que nunca se eliminaron. No se movió nada. Conviértelo en una carpeta, o haz que toda la papelera ({bin}) sea el enlace.",
+ "bin.home_link": "{path} es un enlace que la papelera no sigue: no lleva a ninguna parte, o lleva a la papelera de otro disco o a una carpeta que no es tuya o que otros usuarios pueden cambiar. No se movió nada. Conviértelo en una carpeta, o en un enlace a una que solo tú puedas cambiar.",
  "bin.no_restore": "macOS no deja que las apps devuelvan archivos de la papelera: cópialos afuera o usa Devolver en el Finder",
  "bin.open_way_acl": "Otros usuarios pueden cambiar {folder} del camino por su ACL, así que la papelera del disco no lo podría restaurar. Cambia su ACL (setfacl, o los permisos en un administrador de archivos) y vuelve a moverlo a la papelera",
  "bin.open_way_root": "Otros usuarios pueden cambiar {folder} del camino, así que la papelera del disco no lo podría restaurar. La carpeta es de {owner}: Coxswain no cambia la carpeta de otro usuario, ni siquiera ejecutado como root. Sácalo primero de esa carpeta o bórralo definitivamente",

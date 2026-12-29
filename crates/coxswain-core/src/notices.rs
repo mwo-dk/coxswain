@@ -325,6 +325,10 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if let Some(p) = crate::bin::UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("bin-untrusted:{}", p.display()), t!("notice.bin_untrusted", "path" => p.display()), None));
     }
+    // The bin in the home is a link that is not followed: why, in the words F8 says it.
+    if let Some(why) = crate::bin::AWAY.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        all.push(Notice::new(format!("bin-away:{why}"), why, None));
+    }
     // A far disk (NFS, SMB, FUSE) that did not answer the last listing in time: its bin is left
     // out, not waited for. Named, so nothing is hidden.
     // Each silence its own notice (when its look began), so a share that is gone again next
