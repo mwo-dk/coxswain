@@ -158,7 +158,9 @@ pub(super) fn grown(used: usize, current: usize, desired: usize, cap: usize) -> 
 }
 
 use super::types as w;
-use super::{Error, Limits, Usage, interp, screen};
+#[cfg(any(test, not(wasmtime)))]
+use super::{interp, screen};
+use super::{Error, Limits, Usage};
 use crate::preview::Files;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -248,17 +250,20 @@ pub struct Plugin(Loaded);
 enum Loaded {
     #[cfg(wasmtime)]
     Wasmtime(super::wasm::Plugin),
+    #[cfg(any(test, not(wasmtime)))]
     Wasmi(interp::Plugin),
 }
 
 /// Whether plugins run in wasmi here.
+#[cfg(any(test, not(wasmtime)))]
 pub(super) fn on_wasmi() -> bool {
-    !cfg!(wasmtime) || cfg!(test) && std::env::var_os("COXSWAIN_PLUGIN_ENGINE").is_some_and(|e| e == "wasmi")
+    !cfg!(wasmtime) || std::env::var_os("COXSWAIN_PLUGIN_ENGINE").is_some_and(|e| e == "wasmi")
 }
 
 impl Plugin {
     /// Loads a component in this process under its tight caps (`screen::IN_PROCESS`).
     pub fn load(wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
+        #[cfg(any(test, not(wasmtime)))]
         if on_wasmi() {
             if wasm.len() > limits.wasm_bytes {
                 return Err(Error::TooLarge);
@@ -275,6 +280,7 @@ impl Plugin {
     /// process and kept (`cache`); with wasmi, which compiles nothing ahead, under the child's
     /// caps in this process, so the same plugins load on every system.
     pub fn load_cached(wasm: &[u8], limits: &Limits) -> Result<Plugin, Error> {
+        #[cfg(any(test, not(wasmtime)))]
         if on_wasmi() {
             if wasm.len() > limits.wasm_bytes {
                 return Err(Error::TooLarge);
@@ -295,6 +301,7 @@ impl Plugin {
     /// `load` under the caps of the child that compiles at install, for tests.
     #[cfg(test)]
     pub(super) fn load_as_child(wasm: &[u8]) -> Result<Plugin, Error> {
+        #[cfg(any(test, not(wasmtime)))]
         if on_wasmi() {
             return interp::Plugin::load(wasm, &screen::CHILD).map(|p| Plugin(Loaded::Wasmi(p)));
         }
@@ -319,6 +326,7 @@ impl Plugin {
         match &self.0 {
             #[cfg(wasmtime)]
             Loaded::Wasmtime(p) => p.calls_in_flight(),
+            #[cfg(any(test, not(wasmtime)))]
             Loaded::Wasmi(p) => p.calls_in_flight(),
         }
     }
@@ -328,6 +336,7 @@ impl Plugin {
         match &self.0 {
             #[cfg(wasmtime)]
             Loaded::Wasmtime(p) => p.parallel(),
+            #[cfg(any(test, not(wasmtime)))]
             Loaded::Wasmi(p) => p.parallel(),
         }
     }
@@ -341,6 +350,7 @@ impl Plugin {
         Ok(match &self.0 {
             #[cfg(wasmtime)]
             Loaded::Wasmtime(p) => Instance::Wasmtime(p.instance_stopped(files, limits, stops)?),
+            #[cfg(any(test, not(wasmtime)))]
             Loaded::Wasmi(p) => Instance::Wasmi(p.instance(files, limits, stops)?),
         })
     }
@@ -351,6 +361,7 @@ impl Plugin {
 pub(super) enum Handle {
     #[cfg(wasmtime)]
     Wasmtime(super::wasm::Handle),
+    #[cfg(any(test, not(wasmtime)))]
     Wasmi(interp::Session),
 }
 
@@ -360,6 +371,7 @@ pub(super) enum Handle {
 pub(super) enum Instance {
     #[cfg(wasmtime)]
     Wasmtime(super::wasm::Instance),
+    #[cfg(any(test, not(wasmtime)))]
     Wasmi(interp::Instance),
 }
 
@@ -376,6 +388,7 @@ macro_rules! calls {
                 let Handle::Wasmtime($h) = $handle else { unreachable!() };
                 i.call($input, move |$store, $p| $wt)
             }
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi($i) => {
                 #[allow(irrefutable_let_patterns)]
                 let Handle::Wasmi($hi) = $handle else { unreachable!() };
@@ -390,6 +403,7 @@ impl Instance {
         match self {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => &i.meter,
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi(i) => &i.meter,
         }
     }
@@ -397,6 +411,7 @@ impl Instance {
         match self {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => &mut i.meter,
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi(i) => &mut i.meter,
         }
     }
@@ -421,6 +436,7 @@ impl Instance {
         match self {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => i.split(kind, parts),
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi(i) => i.split(kind, parts),
         }
     }
@@ -429,6 +445,7 @@ impl Instance {
         match self {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => i.work(kind, offset, length, cursor),
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi(i) => i.work(kind, offset, length, cursor),
         }
     }
@@ -437,6 +454,7 @@ impl Instance {
         match (self, h) {
             #[cfg(wasmtime)]
             (Instance::Wasmtime(i), Handle::Wasmtime(h)) => i.switch_view(input, h, kind),
+            #[cfg(any(test, not(wasmtime)))]
             (Instance::Wasmi(i), Handle::Wasmi(h)) => i.switch_view(input, h, kind),
             #[allow(unreachable_patterns)]
             _ => unreachable!("a handle of the other engine"),
@@ -455,6 +473,7 @@ impl Instance {
         match self {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => i.handed(),
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi(i) => i.handed(),
         }
     }
@@ -500,6 +519,7 @@ impl Instance {
         match self {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => i.call(input, |_, _| Ok(())),
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi(i) => i.noop(input),
         }
     }
@@ -508,6 +528,7 @@ impl Instance {
         Ok(match self {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => i.call(true, move |store, p| p.coxswain_preview_preview().session().call_open(store, kind, offer, state))?.map(|(h, k, v)| (Handle::Wasmtime(h), k, v)),
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi(i) => i.open(kind, offer, state)?.map(|(h, k, v)| (Handle::Wasmi(h), k, v)),
         })
     }
@@ -515,6 +536,7 @@ impl Instance {
         Ok(match self {
             #[cfg(wasmtime)]
             Instance::Wasmtime(i) => i.call(true, move |store, p| p.coxswain_preview_preview().session().call_open_text(store, kind))?.map(Handle::Wasmtime),
+            #[cfg(any(test, not(wasmtime)))]
             Instance::Wasmi(i) => i.open_text(kind)?.map(Handle::Wasmi),
         })
     }

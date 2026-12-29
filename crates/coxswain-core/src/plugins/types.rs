@@ -1,15 +1,17 @@
 //! The contract's types (`wit/preview.wit`, interface `types`) as both engines hand them over.
 //! Where wasmtime runs plugins they are its bindgen's; where it does not (OpenBSD, NetBSD) the
 //! same types are written out here. Each also converts to and from the wasmi engine's values
-//! (`cabi::Val`), with its type (`Abi::ty`): on a system with both engines the compiler holds
-//! this list to bindgen's, field by field, so the two cannot drift apart.
+//! (`cabi::Val`), with its type (`Abi::ty`), which a wasmtime system has in its tests only: there
+//! the compiler holds this list to bindgen's, field by field, so the two cannot drift apart.
 
+#[cfg(any(test, not(wasmtime)))]
 use super::cabi::{Ty, Val};
 
 #[cfg(wasmtime)]
 pub use super::wasm::bindings::coxswain::preview::types::*;
 
 /// A contract type in the wasmi engine.
+#[cfg(any(test, not(wasmtime)))]
 pub(super) trait Abi: Sized {
     fn ty() -> Ty;
     fn lift(v: Val) -> Result<Self, String>;
@@ -25,11 +27,13 @@ pub(super) trait Abi: Sized {
     }
 }
 
+#[cfg(any(test, not(wasmtime)))]
 fn wrong() -> String {
     "a value not of the contract's type".into()
 }
 
 /// `at_least` or `AtLeast` as the contract spells it: `at-least`.
+#[cfg(any(test, not(wasmtime)))]
 pub(super) fn kebab(rust: &str) -> String {
     let mut out = String::new();
     for (i, c) in rust.chars().enumerate() {
@@ -45,8 +49,10 @@ pub(super) fn kebab(rust: &str) -> String {
     out
 }
 
+#[cfg(any(test, not(wasmtime)))]
 macro_rules! prim {
     ($($t:ty => $ty:ident),*) => {$(
+        #[cfg(any(test, not(wasmtime)))]
         impl Abi for $t {
             fn ty() -> Ty {
                 Ty::$ty
@@ -63,8 +69,10 @@ macro_rules! prim {
         }
     )*};
 }
+#[cfg(any(test, not(wasmtime)))]
 prim!(bool => Bool, u32 => U32, u64 => U64, i64 => S64, String => String);
 
+#[cfg(any(test, not(wasmtime)))]
 impl Abi for u8 {
     fn ty() -> Ty {
         Ty::U8
@@ -89,6 +97,7 @@ impl Abi for u8 {
     }
 }
 
+#[cfg(any(test, not(wasmtime)))]
 impl<T: Abi> Abi for Vec<T> {
     fn ty() -> Ty {
         Ty::List(Box::new(T::ty()))
@@ -101,6 +110,7 @@ impl<T: Abi> Abi for Vec<T> {
     }
 }
 
+#[cfg(any(test, not(wasmtime)))]
 impl<T: Abi> Abi for Option<T> {
     fn ty() -> Ty {
         Ty::Option(Box::new(T::ty()))
@@ -117,6 +127,7 @@ impl<T: Abi> Abi for Option<T> {
     }
 }
 
+#[cfg(any(test, not(wasmtime)))]
 impl<T: Abi, E: Abi> Abi for Result<T, E> {
     fn ty() -> Ty {
         Ty::Result(Some(Box::new(T::ty())), Some(Box::new(E::ty())))
@@ -136,8 +147,10 @@ impl<T: Abi, E: Abi> Abi for Result<T, E> {
     }
 }
 
+#[cfg(any(test, not(wasmtime)))]
 macro_rules! tuple {
     ($($t:ident $i:tt),*) => {
+        #[cfg(any(test, not(wasmtime)))]
         impl<$($t: Abi),*> Abi for ($($t,)*) {
             fn ty() -> Ty {
                 Ty::Tuple(vec![$($t::ty()),*])
@@ -157,7 +170,9 @@ macro_rules! tuple {
         }
     };
 }
+#[cfg(any(test, not(wasmtime)))]
 tuple!(A 0, B 1);
+#[cfg(any(test, not(wasmtime)))]
 tuple!(A 0, B 1, C 2);
 
 /// The contract's types, each once: its definition where bindgen gives none, its `Abi`.
@@ -167,6 +182,7 @@ macro_rules! contract {
         #[cfg(not(wasmtime))]
         #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
         pub struct $name { $(pub $f: $t),* }
+        #[cfg(any(test, not(wasmtime)))]
         impl Abi for $name {
             fn ty() -> Ty {
                 Ty::Record(vec![$((kebab(stringify!($f)), <$t as Abi>::ty())),*])
@@ -190,6 +206,7 @@ macro_rules! contract {
         #[cfg(not(wasmtime))]
         #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
         pub enum $name { $($case $(($t))?),* }
+        #[cfg(any(test, not(wasmtime)))]
         impl Abi for $name {
             fn ty() -> Ty {
                 Ty::Variant(vec![$((kebab(stringify!($case)), contract!(@ty $($t)?))),*])
@@ -224,6 +241,7 @@ macro_rules! contract {
         #[cfg(not(wasmtime))]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
         pub enum $name { $($case),* }
+        #[cfg(any(test, not(wasmtime)))]
         impl Abi for $name {
             fn ty() -> Ty {
                 Ty::Enum(vec![$(kebab(stringify!($case))),*])
@@ -269,6 +287,7 @@ macro_rules! contract {
                 self.0 |= rhs.0
             }
         }
+        #[cfg(any(test, not(wasmtime)))]
         impl Abi for $name {
             fn ty() -> Ty {
                 Ty::Flags(vec![$(kebab(stringify!($flag))),*])

@@ -180,14 +180,6 @@ plist = { version = "1.11.0", optional = true }
 # each function validated as it is counted, so its operand stack is known. The wasmi engine reads
 # the component's sections and types with it too.
 wasmparser = { version = "0.264", optional = true, default-features = false, features = ["std", "component-model", "validate", "features", "simd"] }
-# Plugins' interpreter on OpenBSD and NetBSD (`plugins::interp`, #1198), pure Rust; built everywhere
-# with the feature so the plugin tests run on it on every system too (COXSWAIN_PLUGIN_ENGINE=wasmi).
-# auto-dispatch: a loop where the build cannot make tail calls (debug builds), not a native stack
-# that grows with each instruction run.
-# `plugins::interp::SCALE` is measured on wasmi 2.0 with the JavaScript sample's StarlingMonkey
-# (componentize-js, plugins/package-lock.json); an upgrade of any of the three can move its
-# 115-of-128, and the_javascript_sample_takes_no_more_fuel_on_wasmi says whether it still holds.
-wasmi = { version = "2", optional = true, default-features = false, features = ["std", "validate", "simd", "auto-dispatch"] }
 # A plugin's SVG picture, drawn in a child process held to a memory cap and a deadline (#1289):
 # the terminal app's resvg, without fonts, raster images or gzip, so nothing it names is read.
 resvg = { version = "0.51", optional = true, default-features = false }
@@ -240,6 +232,19 @@ windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics
 # Spectre mitigations off too, so wasmtime installs its SIGSEGV, SIGILL and SIGFPE handlers.
 [target.'cfg(not(any(target_os = "openbsd", target_os = "netbsd")))'.dependencies]
 wasmtime = { version = "52.0.1", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
+
+# Plugins' interpreter on OpenBSD and NetBSD (`plugins::interp`, #1198), pure Rust. Elsewhere only
+# the tests have it, so no program carries two engines, and the plugin tests run on it on every
+# system too (COXSWAIN_PLUGIN_ENGINE=wasmi).
+# auto-dispatch: a loop where the build cannot make tail calls (debug builds), not a native stack
+# that grows with each instruction run.
+# `plugins::interp::SCALE` is measured on wasmi 2.0 with the JavaScript sample's StarlingMonkey
+# (componentize-js, plugins/package-lock.json); an upgrade of any of the three can move its
+# 115-of-128, and the_javascript_sample_takes_no_more_fuel_on_wasmi says whether it still holds.
+[target.'cfg(any(target_os = "openbsd", target_os = "netbsd"))'.dependencies]
+wasmi = { version = "2", optional = true, default-features = false, features = ["std", "validate", "simd", "auto-dispatch"] }
+[target.'cfg(not(any(target_os = "openbsd", target_os = "netbsd")))'.dev-dependencies]
+wasmi = { version = "2", default-features = false, features = ["std", "validate", "simd", "auto-dispatch"] }
 
 # Search by meaning on Apple's GPU: the built-in model tries Metal first on a Mac (it falls back to
 # the CPU when Metal is missing or disagrees). Only on macOS: other builds and the musl terminal
