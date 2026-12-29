@@ -1959,6 +1959,11 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
                 let ctx = app.state::<Ctx>();
                 let cfg = ctx.cfg().search.clone();
                 let done = coxswain_core::meaning::download_for(&cfg, &p).map_err(|e| e.to_string()).and_then(|()| {
+                    // A server chosen meanwhile, and said yes to, stays.
+                    let now = ctx.cfg().search.clone();
+                    if (&now.meaning_engine, &now.meaning_url, &now.meaning_model, &now.meaning_builtin) != (&cfg.meaning_engine, &cfg.meaning_url, &cfg.meaning_model, &cfg.meaning_builtin) {
+                        return Ok(());
+                    }
                     let on = serde_json::json!({ "meaning_engine": "builtin", "search_meaning": true, "search_text": true });
                     let cfg = coxswain_core::settings::save(on.as_object().expect("an object"))?;
                     *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;

@@ -4427,6 +4427,10 @@ fn scan_for(
     let plugin_readers = crate::plugins::run::scan_started(cfg);
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
+    // Another model: known before the walk, also on battery, as nothing is found by meaning until then.
+    if let Some(engine) = store.engine().filter(|e| !store.made_by(&e.id())) {
+        settle_model(store, &engine)?;
+    }
     let (roots, offline) = place(store, cfg)?;
     // Known as away from a helper's start, the disks mounted inside the roots too (as the last
     // walk left them): their hits are marked from the first search, not after the walk.
@@ -5099,15 +5103,9 @@ const LONG_MARGIN: usize = 64 << 10;
 /// takes away is little: the line breaks between paragraphs, the spaces after cells.
 const DOCUMENT_MARGIN: usize = crate::extract::MAX_TEXT / 4;
 
-/// Give the passages of files with text their vectors, when search by meaning is on: a few
-/// files at a time, resting as long as the work took, never on battery unless *Index now*.
-/// `true` when stopped at `until` with files still to go.
-// ponytail: files the watcher brings get theirs in the next slice, or at the next scan within
-// ten minutes, once quiet (`QUIET`); the text is searchable by its words at once.
-fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::Result<bool> {
-    let Some(engine) = store.engine() else {
-        return Ok(false);
-    };
+/// The vectors in the store made this engine's, or gone (`Store::model_is`); false while its
+/// server does not say whether they are.
+fn settle_model(store: &Store, engine: &crate::meaning::Engine) -> rusqlite::Result<bool> {
     let digest = match engine.digest() {
         Ok(d) => d,
         // Another name, perhaps the same weights: while the server does not say, the vectors
@@ -5124,6 +5122,21 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
         *store.meaning_error.lock().unwrap() = None;
     }
     store.model_is(&engine.id(), digest.as_deref())?;
+    Ok(true)
+}
+
+/// Give the passages of files with text their vectors, when search by meaning is on: a few
+/// files at a time, resting as long as the work took, never on battery unless *Index now*.
+/// `true` when stopped at `until` with files still to go.
+// ponytail: files the watcher brings get theirs in the next slice, or at the next scan within
+// ten minutes, once quiet (`QUIET`); the text is searchable by its words at once.
+fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::Result<bool> {
+    let Some(engine) = store.engine() else {
+        return Ok(false);
+    };
+    if !settle_model(store, &engine)? {
+        return Ok(false);
+    }
     // `one_model` kept the old vectors to be found meanwhile; those of another width (another
     // model's) would leave the signs without the model's own: they go once its width is known.
     if store.renew_model.load(Ordering::Relaxed)
@@ -9782,6 +9795,11 @@ mod tests {
             *tags.lock().unwrap() = None;
             assert_eq!(go(model), (1, true, 0), "{model}: kept, and not searched as its own");
             assert_eq!(kept().model, "ollama:fake:latest");
+        }
+        // Nor does an answer that is no list say anything.
+        for odd in ["<html>", ""] {
+            *tags.lock().unwrap() = Some(odd.into());
+            assert_eq!(go("renamed"), (1, true, 0), "{odd:?}");
         }
         let made = |s: &Store| s.db.lock().unwrap().query_row("SELECT max(rowid) FROM chunks", [], |r| r.get::<_, i64>(0)).unwrap();
         let before = made(&store);

@@ -7120,7 +7120,17 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         }
         // As `--models delete` has it: what follows is said first when it is in use.
         Some("delete") => {
-            let folder = meaning::folder_for(&Config::load_search());
+            let cfg = Config::load_search();
+            let folder = meaning::folder_for(&cfg);
+            // Not there, or a part of a download: nothing works with it, so nothing to ask.
+            if !meaning::installed_for(&cfg) {
+                if cfg.meaning_engine == "builtin" {
+                    Config::save_value(&["search", "meaning"], false.into()).unwrap_or_else(|e| fail(e));
+                }
+                if !folder.as_deref().is_some_and(Path::exists) {
+                    return Client::start(&Config::load_search()).restart_now();
+                }
+            }
             let id = folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             return models(&["delete".to_string(), id]);
         }

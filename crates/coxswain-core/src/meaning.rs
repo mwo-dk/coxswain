@@ -1262,12 +1262,16 @@ impl Server {
     /// server has no such list.
     fn digest(&self) -> Result<Option<String>, String> {
         let down = |e: &dyn std::fmt::Display| format!("{}: {e}", shown(&self.url));
-        let mut res = self.agent().get(&format!("{}/api/tags", self.url)).call().map_err(|e| down(&e))?;
-        if res.status().is_server_error() {
-            return Err(down(&res.status()));
+        let ask = self.agent().get(&format!("{}/api/tags", self.url)).config().timeout_global(Some(Duration::from_secs(10))).build();
+        let mut res = ask.call().map_err(|e| down(&e))?;
+        match res.status().as_u16() {
+            200..300 => {}
+            404 | 405 | 501 => return Ok(None),
+            // A proxy's 401 or 429 says nothing about the model, nor does a page that is no list.
+            _ => return Err(down(&res.status())),
         }
         let body = res.body_mut().read_to_string().map_err(|e| down(&e))?;
-        let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| down(&e))?;
         let id = server_id(false, &self.model);
         let named = |m: &&serde_json::Value| m["name"].as_str().is_some_and(|n| server_id(false, n) == id);
         Ok(v["models"].as_array().and_then(|l| l.iter().find(named)).and_then(|m| m["digest"].as_str()).map(String::from))
