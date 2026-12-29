@@ -3,7 +3,7 @@
   // (handled in App, which reads the column count from `data-cols`).
   import { untrack } from "svelte";
   import { openItem, pickDim, toggleMark, dragOut, rowContext, rowMenu, gitFacts } from "./app.svelte.js";
-  import { invoke, convertFileSrc, previewKind, TAG_COLORS, MEDIA_TOOL } from "./lib.js";
+  import { invoke, convertFileSrc, isOdd, previewKind, TAG_COLORS, MEDIA_TOOL } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { t as tr } from "./i18n.svelte.js";
 
@@ -96,7 +96,7 @@
   onscroll={(ev) => (top = ev.currentTarget.scrollTop)}
 >
   <div class="tiles" bind:this={tiles} style:padding-top="{padTop}px" style:padding-bottom="{Math.max(PAD, box - padTop - (last - first) * step)}px">
-    {#each t.items.slice(first * cols, last * cols) as e, j (e.name === ".." ? "\0.." : e.path)}
+    {#each t.items.slice(first * cols, last * cols) as e, j (e.name === ".." ? "\0.." : isOdd(e.path) ? `\0${first * cols + j}` : e.path)}
       {@const i = first * cols + j}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div
