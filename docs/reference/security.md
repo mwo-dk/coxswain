@@ -23,7 +23,7 @@ how to report a problem in Coxswain itself. What Coxswain sends over the network
 
 | Check | Tool | When |
 |---|---|---|
-| Known vulnerabilities in Rust crates, unmaintained crates | `cargo deny check advisories` against the [RustSec database](https://rustsec.org) | Every pull request, every change on `master`, and every Monday |
+| Known vulnerabilities in Rust crates, unmaintained crates | `cargo deny check advisories` against the [RustSec database](https://rustsec.org) | Every pull request that changes a dependency, every change on `master`, and every Monday |
 | Licences of every crate | `cargo deny check licenses`, allow list in `deny.toml` | Same |
 | Crates from unknown registries or git | `cargo deny check sources` | Same |
 | Known vulnerabilities in npm packages | `npm audit`, high and critical, in `gui/` and `plugins/` | Same |
