@@ -4245,8 +4245,8 @@ pub(crate) fn copy_out_noting(
     if let Some(parent) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
-    let (passing, handed) = crate::fs::passing_dir(&to, true)?;
-    let tmp = passing.path.join(to.file_name().unwrap_or_default());
+    let dir = crate::fs::passing_dir(&to)?;
+    let tmp = dir.join(to.file_name().unwrap_or_default());
     let r = copy_out_with(
         &archive,
         &inner,
@@ -4254,7 +4254,6 @@ pub(crate) fn copy_out_noting(
         password_for(&archive, password).as_deref(),
         Copy {
             whole,
-            shared: !handed.shut,
             ..Copy::default()
         },
     );
@@ -4264,12 +4263,11 @@ pub(crate) fn copy_out_noting(
     if !nothing && (r.is_ok() || (!whole && crate::stop::asked() && crate::fs::put(&tmp, &to).is_ok())) {
         *made = Some(to.clone());
     }
-    let gone = crate::fs::remove_passing(&passing, &handed);
-    match (r, gone) {
-        // Why it failed, then what is left of it and why.
-        (Err(e), Err(left)) => Err(io::Error::new(e.kind(), format!("{e}\n{left}"))),
-        (r, _) => r.map(|()| to),
-    }
+    let gone = std::fs::remove_dir_all(&dir);
+    r.map(|_| to).map_err(|e| match gone {
+        Ok(()) => e,
+        Err(left) => crate::fs::left_behind(e, &dir, &left),
+    })
 }
 
 /// Files larger than this inside an archive are not copied out just to be looked at.
@@ -4708,12 +4706,10 @@ fn copy_out_with(
     let r = copy_entries(archive, inner, to, password, how, &mut any, &mut used);
     // Stopped, what came out stays, unless it all must (a move).
     if r.is_err() && how.head.is_none() && !inner.is_empty() && (how.whole || !crate::stop::asked()) {
-        let _ = if !to.is_dir() {
-            std::fs::remove_file(to)
-        } else if !how.shared {
+        let _ = if to.is_dir() {
             std::fs::remove_dir_all(to)
         } else {
-            Ok(())
+            std::fs::remove_file(to)
         };
     }
     r?;
@@ -4735,9 +4731,6 @@ fn copy_out_with(
 #[derive(Clone, Copy)]
 struct Copy<'a> {
     whole: bool,
-    /// Others may put something where it writes: a folder that did not come out whole stays, for its
-    /// caller to look at.
-    shared: bool,
     limit: u64,
     head: Option<&'a dyn Fn(&mut dyn Read) -> io::Result<()>>,
     /// A locked 7z's file handed on as it unpacks, without the up-front read to its end that
@@ -4756,7 +4749,6 @@ impl Default for Copy<'_> {
     fn default() -> Self {
         Copy {
             whole: false,
-            shared: false,
             limit: u64::MAX,
             head: None,
             unchecked: false,

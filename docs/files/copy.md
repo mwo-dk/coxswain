@@ -216,7 +216,9 @@ links.
 On macOS a file, whatever its size, keeps the ACL entries of its own too, set once the copy has its
 name; those it inherited from its folder are not copied, as the copy inherits from the folder it goes
 into. A copy whose entries cannot be set is yours alone (`600`), but on a disk that keeps no ACLs
-(FAT, some shares) it has its permissions and no ACL. A folder's own ACL is not copied. On FreeBSD, the other
+(FAT, some shares) it has its permissions and no ACL. A folder's own ACL is not copied. A folder cannot be copied into one that gives what is made in it an
+entry against deleting (`everyone deny delete`, handed down): the copy fails, and the error names the
+hidden, unfinished copy that stays. On FreeBSD, the other
 BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it.
 
 #### Can I copy files into a zip?
