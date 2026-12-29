@@ -218,7 +218,7 @@ here: untick it under its plugin to turn it off, or tick *also for text files* t
 | Move | **Up**, **Down**; **Left**, **Right** change the area | Click |
 | Turn a part on or off | **Space** or **Enter** on its `[x]` row | Its tick box |
 | A part also for text files | **Space** or **Enter** on its *also for text files* row, under the part | Its tick box under the part |
-| Remove | **Enter** or **Delete** on the plugin's row, then **Y** (**Esc** keeps it) | **Remove**, then **Remove** again |
+| Remove | **Enter** or **Delete** on the plugin's row, then **Y** (**Esc** keeps it), *Loading…* until it is done | **Remove**, then **Remove** again |
 | Its whole manifest | The box at the bottom: the question, its name, id and publisher, the warnings, its kind, views, changes to files and permissions, then the rest; **v** shows the whole of it in the viewer when it is cut | Every line, always |
 | Install from file | **Enter** on *Install from file…*, type the path (the cursor's file is there), **Enter** reads it (*Loading…*), the manifest shows in the box at the bottom, **F2** installs it, *Loading…* again until it is done (**Enter** does not, so one press too many installs nothing unread), **Esc** cancels | Type or keep the path, **Show what it is**, then **Install** (or **Cancel**) |
 | A file type's choice | **Enter** takes the next choice | A list to choose from |
