@@ -59,7 +59,7 @@ pub fn is_ebook(path: &Path) -> bool {
 /// The type and creator a Palm database gives an e-book: PalmDOC, eReader, Plucker, MOBI.
 fn palm_book(path: &Path) -> bool {
     let mut h = [0u8; 68];
-    File::open(path).and_then(|mut f| f.read_exact(&mut h)).is_ok()
+    crate::fs::open_regular(path).and_then(|mut f| f.read_exact(&mut h)).is_ok()
         && [&b"TEXtREAd"[..], b"PNRdPPrs", b"DataPlkr", b"BOOKMOBI", b"TEXtTlDc"].contains(&&h[60..68])
 }
 

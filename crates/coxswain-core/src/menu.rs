@@ -110,7 +110,8 @@ impl Subject {
     /// Disk images (`.img`, `.vhd`) are known by their first bytes; a single file's are read for
     /// chess too (a Polyglot `.bin` book: the menu offers Open games on one), so the marked file
     /// counts as the one under the cursor does, in both apps.
-    /// A file only in the cloud is not read for chess: that would download it unasked.
+    /// A file only in the cloud is not read for chess, nor a `.pdb` for a book's header: that
+    /// would download it unasked.
     pub fn of(list: &[&crate::fs::Entry]) -> Subject {
         let sniff = list.len() == 1 && !crate::cloud::unasked(&list[0].path);
         let files: Vec<&std::path::Path> = list.iter().filter(|e| !e.is_dir).map(|e| e.path.as_path()).collect();
@@ -131,7 +132,10 @@ impl Subject {
             parts: count(&|p| crate::split::joins_into(p).is_some()),
             images: count(&crate::container_image::layout_index),
             local_models: count(&crate::local_models::is_model),
-            ebooks: count(&crate::ebook::is_ebook),
+            ebooks: count(&|p| {
+                let read = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdb"));
+                !(read && crate::cloud::unasked(p)) && crate::ebook::is_ebook(p)
+            }),
             kicad: count(&crate::kicad::is_kicad),
             speech: count(&crate::transcribe::is_speech),
             adocs: count(&crate::export::is_adoc),
@@ -741,6 +745,28 @@ mod tests {
         let s = page.counting(&[&html]);
         assert_eq!(s.pages, 1);
         assert_eq!(names(&s, true).contains(&"page_scripts"), crate::preview::PAGE_SCRIPTS);
+    }
+
+    /// The desktop app counts at every move of the cursor: a Palm book is known by its header,
+    /// but one only in the cloud is not fetched for that, and a FIFO is not waited for.
+    #[test]
+    fn a_pdb_is_read_only_when_it_is_here() {
+        let d = crate::fs::Scratch::named("menu-pdb");
+        let book = d.join("story.pdb");
+        let mut head = vec![0u8; 80];
+        head[60..68].copy_from_slice(b"TEXtREAd");
+        std::fs::write(&book, head).unwrap();
+        let ebooks = |p: &std::path::Path| Subject::of(&[&crate::fs::Entry { path: p.into(), ..Default::default() }]).ebooks;
+        assert_eq!(ebooks(&book), 1);
+        crate::cloud::pretend(&book, true);
+        assert_eq!(ebooks(&book), 0);
+        crate::cloud::pretend(&book, false);
+        #[cfg(unix)]
+        {
+            let pipe = d.join("pipe.pdb");
+            crate::fs::fifo(&pipe);
+            assert_eq!(ebooks(&pipe), 0);
+        }
     }
 
     fn names(s: &Subject, gui: bool) -> Vec<&'static str> {
