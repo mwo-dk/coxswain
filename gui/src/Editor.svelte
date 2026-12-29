@@ -366,7 +366,7 @@
       return true;
     }
     if (!m.doc) return false;
-    if (k === "Ctrl+s" || k === "F2") return save(), true;
+    if (k === "Ctrl+s" || k === "F2") return e?.repeat || save(), true;
     if (act === "quit") return tryClose(), true;
     if (act === "blame") return toggleBlame(), true;
     if (act === "line_history") return trace(), true;

@@ -178,8 +178,8 @@ pub(crate) fn passing(path: &Path) -> PathBuf {
 pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = passing(path);
-    #[cfg(unix)]
     let old = fs::metadata(path).ok();
+    let was = old.as_ref().map(look);
     let done = (|| {
         if own {
             private(dir, None)?;
@@ -213,7 +213,7 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         if own {
             private(dir, Some(&tmp))?;
         }
-        over(&tmp, path)
+        over(&tmp, path, was)
     })();
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -1829,27 +1829,30 @@ pub(crate) const SHORT: u32 = 45;
 /// For two seconds: work of its own thread, with nothing on the screen waiting.
 pub(crate) const LONG: u32 = 100;
 
-/// For a tenth of a second: what is saved on the terminal app's screen thread too (the state, the
+/// For a tenth of a second (a refusal of its own, such as a read-only file, too): what is saved on the terminal app's screen thread too (the state, the
 /// config, the editor's file). A scanner is mostly done with a small file by then, and it is too
 /// short to be felt; a save that still fails says so and the old file stays.
 pub(crate) const BRIEF: u32 = 5;
 
 /// `tmp`, the new content of `to`, renamed over it, tried again on Windows for a moment (`BRIEF`).
-/// What another program or save put at `to` during that wait is newer: it stays, and this save is
+/// `was`: `to` as it was (`look`) before `tmp` was written, none when it was not there. What the
+/// program that held it, or another save, put there since is newer: it stays, and this save is
 /// refused as `SaveError::Changed`.
-pub(crate) fn over(tmp: &Path, to: &Path) -> io::Result<()> {
-    let look = || fs::metadata(to).ok().map(|m| (m.len(), m.modified().ok()));
-    let mut was = None;
+pub(crate) fn over(tmp: &Path, to: &Path, was: Option<Look>) -> io::Result<()> {
+    let mut waited = false;
     while_held(BRIEF, || {
-        if was.as_ref().is_some_and(|w| *w != look()) {
+        if std::mem::replace(&mut waited, true) && fs::metadata(to).ok().as_ref().map(look) != was {
             return Err(io::Error::other(crate::edit::SaveError::Changed));
         }
-        let r = fs::rename(tmp, to);
-        if r.is_err() && was.is_none() {
-            was = Some(look());
-        }
-        r
+        fs::rename(tmp, to)
     })
+}
+
+/// A file's length and time of change, by which `over` knows it changed.
+pub(crate) type Look = (u64, Option<std::time::SystemTime>);
+
+pub(crate) fn look(m: &fs::Metadata) -> Look {
+    (m.len(), m.modified().ok())
 }
 
 /// `rename`, tried again on Windows, up to `tries` times (`BRIEF`, `SHORT`, `LONG`), while another program holds what it
@@ -6067,7 +6070,6 @@ mod tests {
             fs::write(at, "written elsewhere").unwrap();
             drop(held);
         })));
-        // Looked at after the first refusal, so the hook's write counts as meanwhile.
         let e = super::replace(&f, b"newer", false).unwrap_err();
         assert_eq!(e.downcast::<crate::edit::SaveError>().unwrap(), crate::edit::SaveError::Changed);
         assert_eq!(fs::read_to_string(&f).unwrap(), "written elsewhere");

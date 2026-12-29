@@ -194,6 +194,10 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
         Err(e) => return Err(io(e)),
     };
     let old = existing.as_ref().map(|f| f.metadata()).transpose().map_err(io)?;
+    // Again, as the open may have waited while the program that held it wrote it.
+    if existing.is_some() && stamp.is_some_and(|s| changed(path, s)) {
+        return Err(SaveError::Changed);
+    }
     // A pipe, device or folder is never written into or replaced by a file.
     if old.as_ref().is_some_and(|m| !m.file_type().is_file()) {
         return Err(SaveError::Io(crate::t!("editor.not_a_file")));
@@ -306,7 +310,7 @@ fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>, flags: u
         drop(f);
         // A file that was not there is made anew, never over one that came meanwhile; a link whose
         // file is gone gives its place, as the save would be lost otherwise.
-        if old.is_some() || target.is_symlink() { crate::fs::over(&tmp, target) } else { crate::fs::put_within(crate::fs::BRIEF, &tmp, target) }.map_err(|e| (e, false))
+        if old.is_some() || target.is_symlink() { crate::fs::over(&tmp, target, old.map(crate::fs::look)) } else { crate::fs::put_within(crate::fs::BRIEF, &tmp, target) }.map_err(|e| (e, false))
     })();
     if done.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -856,6 +860,15 @@ mod tests {
         })));
         assert_eq!(save(&f, "more", Encoding::Utf8, false, None), Err(SaveError::Changed));
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "written elsewhere");
+        // Written by a program that keeps every other writer out, while the save waits to open it.
+        let stamp = open(&f).unwrap().stamp;
+        let mut held = std::fs::OpenOptions::new().write(true).share_mode(1).open(&f).unwrap();
+        crate::fs::ON_HELD.set(Some(Box::new(move || {
+            std::io::Write::write_all(&mut held, b"longer than what was there").unwrap();
+            drop(held);
+        })));
+        assert_eq!(save(&f, "more", Encoding::Utf8, false, Some(&stamp)), Err(SaveError::Changed));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "longer than what was there");
         assert_eq!(std::fs::read_dir(&*d).unwrap().count(), 1, "nothing left beside it");
     }
 

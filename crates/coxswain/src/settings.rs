@@ -3237,7 +3237,8 @@ mod tests {
             app.plugin_poll();
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert!(app.plugins_changed && app.status.is_some() && matches!(app.dialog, Some(Dialog::Message { .. })));
+        assert!(app.plugins_changed && !app.waiting.is_empty() && matches!(app.dialog, Some(Dialog::Message { .. })));
+        app.waiting.clear();
         let mut s = Settings::open(&app, "plugins");
         s.path = Some(d.join("config.toml"));
         app.dialog = Some(Dialog::Settings(Box::new(s)));

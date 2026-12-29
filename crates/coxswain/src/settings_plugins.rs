@@ -222,8 +222,8 @@ impl App {
         s.mode = Mode::PluginWorking;
     }
 
-    /// The install or remove has ended on its thread: said in Settings, or on the status line
-    /// when another dialog took its place.
+    /// The install or remove has ended on its thread: said in Settings, or in a
+    /// message of its own when another dialog took its place.
     pub(crate) fn plugin_poll(&mut self) {
         let Some(rx) = &self.plugin_rx else { return };
         let done = match rx.try_recv() {
@@ -236,14 +236,14 @@ impl App {
         self.plugins_changed |= done.changed;
         if let Some(cfg) = done.cfg {
             registry::set(&cfg.plugins);
-            self.cfg = cfg;
+            self.cfg.plugins = cfg.plugins;
         }
         if let Some(Dialog::Settings(s)) = &mut self.dialog {
             s.mode = Mode::Browse;
             s.said = Some(done.said);
             s.plugins = load(s.path.as_deref());
         } else {
-            self.status = Some(done.said.0);
+            self.waiting.push(Dialog::Message { title: t!("settings.area.plugins"), text: done.said.0 });
         }
     }
 
