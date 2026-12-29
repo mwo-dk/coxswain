@@ -2743,7 +2743,7 @@ pub(crate) fn silent_home() -> Option<PathBuf> {
 /// (`fd::leads_away`), before anything is made or moved there.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
 fn home_in_sight(home: &Path) -> io::Result<()> {
-    crate::bin::fd::leads_away(home).map_or(Ok(()), |p| Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.home_link", "path" => p.display()))))
+    crate::bin::fd::leads_away(home).map_or(Ok(()), |why| Err(io::Error::new(io::ErrorKind::InvalidInput, why)))
 }
 
 /// `put_bin`, a far disk silent as `far` finds it.
@@ -3158,12 +3158,14 @@ pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnO
 
 /// Where `path` leads, links followed, when no one but `uid` and root can change that: every
 /// folder on the way passes [`only_ours`] and every link is theirs. The links are followed one at
-/// a time, so one another user could lead elsewhere is met before what it leads to.
+/// a time, so one another user could lead elsewhere is met before what it leads to. On Android the
+/// folders above an app's own are the system's (`/data`, uid 1000), which counts as root there.
 #[cfg(unix)]
 pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     use std::path::Component;
     let parts = |p: &Path| p.components().rev().map(|c| c.as_os_str().to_owned()).collect::<Vec<_>>();
+    let system = |owner: u32| owner == 0 || (cfg!(target_os = "android") && owner == 1000);
     let (mut left, mut at, mut links) = (parts(&std::path::absolute(path).ok()?), PathBuf::from("/"), 0);
     while let Some(part) = left.pop() {
         match Path::new(&part).components().next() {
@@ -3177,12 +3179,12 @@ pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
         let m = fs::symlink_metadata(&at).ok()?;
         if m.is_symlink() {
             links += 1;
-            if links > 40 || !(m.uid() == uid || m.uid() == 0) {
+            if links > 40 || !(m.uid() == uid || system(m.uid())) {
                 return None;
             }
             left.extend(parts(&fs::read_link(&at).ok()?));
             at.pop();
-        } else if !m.is_dir() || !only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at)) {
+        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(m.uid())) || only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at))) {
             return None;
         }
     }

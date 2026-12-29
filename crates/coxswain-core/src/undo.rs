@@ -2223,15 +2223,20 @@ mod tests {
             fs::write(&f, "first").unwrap();
             // SAFETY: getuid cannot fail.
             let bin = share.join(format!(".Trash-{}", unsafe { libc::getuid() }));
-            // The first look is late, its deadline past from the start; the next have time, but
+            // The first look is late, its deadline past from the start. The next have time, but the
+            // second still finds what was there before the put, as one that began before it does;
             // with `gone` the disk is dead by then.
             let hang = Arc::new(AtomicBool::new(false));
-            let (at, dead) = (bin.clone(), hang.clone());
+            let (at, dead, looks) = (bin.clone(), hang.clone(), std::sync::atomic::AtomicUsize::new(0));
             let look = move |_: &Path| {
+                let began = std::time::Instant::now();
+                while std::time::Instant::now() <= began {
+                    std::hint::spin_loop();
+                }
                 while dead.load(SeqCst) {
                     std::thread::park();
                 }
-                (at.join("info").is_dir().then(|| crate::bin::fd::Bin::at(at.clone())).into_iter().collect(), None)
+                ((looks.fetch_add(1, SeqCst) > 1 && at.join("info").is_dir()).then(|| crate::bin::fd::Bin::at(at.clone())).into_iter().collect(), None)
             };
             let slow = if gone { std::time::Duration::from_millis(1) } else { crate::test_limit(std::time::Duration::from_secs(60)) };
             let far: &'static Far = Box::leak(Box::new(Far::new(std::time::Duration::ZERO, slow, Arc::new(look))));
@@ -2263,24 +2268,27 @@ mod tests {
         }
     }
 
-    /// A home bin the user linked to a folder of their own, whole or its `info` or `files` alone:
-    /// a put, the list, the lock and undo all go through it (#2050). Empty takes what is listed,
-    /// never a file that was in that folder before.
+    /// A home bin the user linked to a folder of their own, whole or its `info` alone: a put, the
+    /// list, the lock and undo all go through it (#2050). Empty takes what is listed, never a file
+    /// that was in that folder before, and the folder it leads to is not itself put in the bin.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
     #[test]
     fn a_home_bin_the_user_linked_is_used_by_put_list_lock_and_undo() {
         use crate::bin::fd;
-        for part in ["", "info", "files"] {
+        for part in ["", "info"] {
             let d = crate::fs::Scratch::named("undo-home-link");
             let d = fs::canonicalize(&*d).unwrap();
             let (home, other) = (d.join("data/Trash"), d.join("big/bin"));
             fs::create_dir_all(other.join("files")).unwrap();
-            for p in [d.join("big"), other.clone(), other.join("files")] {
+            fs::create_dir_all(if part.is_empty() { d.join("data") } else { home.clone() }).unwrap();
+            for p in [d.clone(), d.join("data"), d.join("big"), other.clone(), other.join("files")] {
                 fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
             }
-            fs::create_dir_all(if part.is_empty() { d.join("data") } else { home.clone() }).unwrap();
             std::os::unix::fs::symlink(&other, if part.is_empty() { home.clone() } else { home.join(part) }).unwrap();
-            fs::write(home.join("files").join("mine.txt"), "never in a bin").or_else(|_| fs::write(other.join("mine.txt"), "")).unwrap();
+            let mine = [other.join("mine.txt"), other.join("files/mine.txt")];
+            for m in &mine {
+                fs::write(m, "never in a bin").unwrap();
+            }
             crate::dirs::DATA.set(Some(d.join("data")));
             let files = ["a.txt", "b.txt"].map(|n| d.join(n));
             for f in &files {
@@ -2291,6 +2299,7 @@ mod tests {
             let bins = fd::bins();
             let listed = fd::list_in(&bins).len();
             let held = fd::hold(&bins).map(|h| (h.len(), fd::hold(&bins).is_err()));
+            let itself = cfs::trash(&d.join("big"));
             let u = ran.rec.undo(|_| {});
             fs::write(&files[0], "x").unwrap();
             let again = cfs::trash(&files[0]);
@@ -2299,13 +2308,11 @@ mod tests {
             assert!(ran.failed.is_empty() && went, "{part}: {:?}", ran.failed);
             assert_eq!(listed, 2, "{part}: listed");
             assert_eq!(held.unwrap(), (1, true), "{part}: locked");
+            assert_eq!(itself.unwrap_err().to_string(), t!("bin.holds_bin", "folder" => d.join("big").display()), "{part}");
             assert_eq!((u.done, files[1].exists()), (2, true), "{part}: {:?}", u.refused);
             again.unwrap();
             assert_eq!((emptied.done, emptied.failed.len()), (1, 0), "{part}: {emptied:?}");
-            let mine = [home.join("files/mine.txt"), other.join("mine.txt"), other.join("files/mine.txt")];
-            if part != "info" {
-                assert!(mine.iter().any(|m| m.exists()), "{part}: a file that was never in the bin stays");
-            }
+            assert!(mine.iter().all(|m| m.exists()), "{part}: a file that was never in the bin stays");
         }
     }
 
@@ -2315,7 +2322,7 @@ mod tests {
     #[test]
     fn a_home_bin_linked_where_no_list_looks_refuses_the_put() {
         let mode = |p: &Path, m| fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(m)).unwrap();
-        for (to, part, open) in [("open/bin", "", true), ("bin", "", true), ("nowhere", "", false), ("nowhere", "info", false), (".Trash-7", "", false), ("hop/bin", "info", true)] {
+        for (to, part, open) in [("open/bin", "", true), ("bin", "", true), ("nowhere", "", false), ("nowhere", "info", false), (".Trash-7", "", false), ("hop/bin", "info", true), ("own", "files", false)] {
             let d = crate::fs::Scratch::named("undo-home-away");
             let d = fs::canonicalize(&*d).unwrap();
             let (home, other) = (d.join("data/Trash"), d.join(to));
@@ -2337,6 +2344,7 @@ mod tests {
                 std::os::unix::fs::symlink(d.join("safe"), &target).unwrap();
             }
             fs::create_dir_all(if part.is_empty() { d.join("data") } else { home.clone() }).unwrap();
+            mode(&d, 0o755);
             let link = if part.is_empty() { home.clone() } else { home.join(part) };
             std::os::unix::fs::symlink(&target, &link).unwrap();
             let f = d.join("a.txt");
@@ -2344,7 +2352,9 @@ mod tests {
             crate::dirs::DATA.set(Some(d.join("data")));
             let r = cfs::trash(&f);
             crate::dirs::DATA.set(None);
-            assert_eq!(r.unwrap_err().to_string(), t!("bin.home_link", "path" => link.display()), "{to} {part}");
+            // `files` never, though the folder is the user's own: Empty would reach through it.
+            let why = if part == "files" { t!("bin.files_link", "path" => link.display(), "bin" => home.display()) } else { t!("bin.home_link", "path" => link.display()) };
+            assert_eq!(r.unwrap_err().to_string(), why, "{to} {part}");
             assert_eq!(fs::read_to_string(&f).unwrap(), "x");
             assert!(!other.exists() || fs::read_dir(&other).unwrap().next().is_none(), "{to} {part}: nothing made there");
         }

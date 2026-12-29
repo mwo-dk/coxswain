@@ -5355,6 +5355,7 @@
  "notice.bin_mac": "macOS: Coxswain elenca il cestino solo con l’accesso completo al disco (Impostazioni di Sistema → Privacy e sicurezza → Accesso completo al disco); senza, il cestino si apre nel Finder. Da Coxswain i file non si possono rimettere, solo eliminare definitivamente.",
  "notice.bin_flatpak": "Nel Flatpak Coxswain vede solo il proprio cestino, non quello del sistema: ciò che altre app ed Elimina di Coxswain vi mettono non è elencato.",
  "notice.bin_shadowed": "Una vera cartella chiamata @bin nella cartella home ({path}) nasconde il cestino: Cestino apre invece quella cartella. Rinominala o spostala per rivedere il cestino.",
+ "bin.files_link": "{path} è un collegamento, e svuotando il cestino si potrebbero raggiungere file mai eliminati. Non è stato spostato nulla. Rendilo una cartella, oppure fai dell'intero cestino ({bin}) il collegamento.",
  "bin.home_link": "{path} è un collegamento che il cestino non segue: non porta da nessuna parte, oppure porta nel cestino di un altro disco o a una cartella che non è tua o che altri utenti possono modificare. Non è stato spostato nulla. Rendilo una cartella, o un collegamento a una che solo tu puoi modificare.",
  "bin.disk_silent": "Il disco {path} non ha risposto in tempo (una condivisione di rete il cui server non c'è più?): lasciato com'era. Riprova quando il disco risponde.",
  "notice.bin_silent": "Il disco {path} non ha risposto in tempo (una condivisione di rete il cui server non c'è più?): il suo cestino non viene mostrato, ripristinato né svuotato finché non risponde di nuovo.",

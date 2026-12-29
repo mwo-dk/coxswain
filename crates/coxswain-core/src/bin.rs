@@ -672,7 +672,11 @@ pub(crate) mod fd {
             }
             match looks.afresh(f) {
                 Ok((ok, _)) => looked.bins.extend(ok.into_iter().filter(|b| wanted.contains(b))),
-                Err(since) => looked.silent.push(Silent { top: f.0.clone(), since }),
+                Err(since) => {
+                    // Its other bins too: their locks are on the disk that does not answer.
+                    looked.bins.retain(|b| b.top.as_ref() != Some(&f.0));
+                    looked.silent.push(Silent { top: f.0.clone(), since });
+                }
             }
         }
         looked.bins.sort_by(|a, b| a.dir.cmp(&b.dir));
@@ -970,11 +974,13 @@ pub(crate) mod fd {
     /// link there (a stick with `.Trash-1000/files -> /home/you`) would have Empty delete
     /// whatever it points at. A disk's bin passes the spec's checks too, as a put's does
     /// (`crate::fs::trusted_disk_bin`): another user of the disk could have made it, to have
-    /// their items listed and put back where they choose (#1077). The home bin, or its `info` or
-    /// `files`, may be the user's own link (`own_link`): a put goes through it.
+    /// their items listed and put back where they choose (#1077). The home bin, or its
+    /// `info`, may be the user's own link (`own_link`): a put goes through it. Never `files`: a file
+    /// saved in the folder it leads to, under the name of an info file left without its item, would
+    /// be listed, and Empty would delete it.
     pub fn real(b: &Bin) -> bool {
-        let folder = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) || (b.top.is_none() && own_link(p));
         let files = b.dir.join("files");
+        let folder = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) || (b.top.is_none() && *p != files && own_link(p));
         let shared = match b.dir.parent() {
             Some(p) if p.file_name().is_some_and(|n| n == ".Trash") => folder(p),
             _ => true,
@@ -1006,15 +1012,18 @@ pub(crate) mod fd {
         false
     }
 
-    /// The first of the home bin `dir`, its `files` and its `info` that is a link the listing and
-    /// undo do not follow (`own_link`): a put there would go where no list shows it.
-    pub fn leads_away(dir: &Path) -> Option<PathBuf> {
-        [dir.to_path_buf(), dir.join("files"), dir.join("info")].into_iter().find(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink()) && !own_link(p))
+    fn linked(p: &Path) -> bool {
+        fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink())
     }
 
-    /// The bin, or its `files`, is a link.
-    fn linked(b: &Bin) -> bool {
-        [&b.dir, &b.dir.join("files")].iter().any(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink()))
+    /// Why the home bin `dir` is not followed by the listing and undo (`real`), when it, its `info`
+    /// or its `files` is a link: a put there would go where no list shows it.
+    pub fn leads_away(dir: &Path) -> Option<String> {
+        let files = dir.join("files");
+        if linked(&files) {
+            return Some(crate::t!("bin.files_link", "path" => files.display(), "bin" => dir.display()));
+        }
+        [dir.to_path_buf(), dir.join("info")].into_iter().find(|p| linked(p) && !own_link(p)).map(|p| crate::t!("bin.home_link", "path" => p.display()))
     }
 
     /// A disk's bin no other user can have made or lead elsewhere; the home bin is the user's.
@@ -1943,9 +1952,9 @@ pub(crate) mod fd {
             .collect();
         let strays: Vec<(PathBuf, Option<Id>)> = bins
             .iter()
-            // Through a link there may be files that never were in a bin (`files -> ~/Documents`):
-            // only what the bin lists goes.
-            .filter(|b| real(b) && !linked(b))
+            // Through a link there may be files that never were in a bin (`Trash -> ~/Documents`,
+            // with a `files` of its own): only what the bin lists goes.
+            .filter(|b| real(b) && !linked(&b.dir))
             .flat_map(|b| {
                 fs::read_dir(b.dir.join("files"))
                     .into_iter()

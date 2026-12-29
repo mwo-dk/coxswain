@@ -103,9 +103,10 @@ fn put_in(trash: &Path, path: &Path, same: fn(&Path, &Path) -> bool) -> io::Resu
 fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) -> bool, ready: &dyn Fn() -> io::Result<()>) -> io::Result<String> {
     let path = std::path::absolute(path)?;
     fs::symlink_metadata(&path)?;
-    // A folder that holds the bin: moved across, it would walk into its own copy.
-    let real = fs::canonicalize(trash).unwrap_or(std::path::absolute(trash)?);
-    if std::path::absolute(trash)?.starts_with(&path) || real.starts_with(&path) {
+    // A folder that holds the bin: moved across, it would walk into its own copy. Or that holds
+    // the folder its `info` is a link to: gone into the bin, it would take every info file along.
+    let info = trash.join("info");
+    if [trash, &info].iter().any(|p| p.starts_with(&path) || fs::canonicalize(p).is_ok_and(|p| p.starts_with(&path))) || std::path::absolute(trash)?.starts_with(&path) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.holds_bin", "folder" => path.display())));
     }
     if !same(trash, &path) {

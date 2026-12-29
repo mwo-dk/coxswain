@@ -228,17 +228,17 @@ it) makes that one wait for the server, as any other program would.
 
 #### Can I keep the bin on another disk?
 
-Yes, on FreeBSD, the other BSDs, illumos and Linux: make `~/.local/share/Trash`, or its `files` or
-`info`, a link to a folder of your own (on illumos and in Termux on the disk your home is on, as
-only a rename goes into the bin there). **F8**, the bin's list, restore, **Ctrl+Z** and *Empty the
+Yes, on FreeBSD, the other BSDs, illumos and Linux: make `~/.local/share/Trash` a link to a folder
+of your own (on illumos one on the disk your home is on, as only a rename goes into the bin there).
+Its `info` alone may be such a link too. **F8**, the bin's list, restore, **Ctrl+Z** and *Empty the
 bin* all follow it. The folder must be yours, no other user may be able to change it, any folder on
-the way to it or a link between them, and it may not lie in another disk's own bin
-(`.Trash-1000`). Through a link that does not pass, nothing is listed or emptied, and **F8** moves
-nothing there: it names the link and says so
-([Delete](delete.md#why-does-f8-say-that-the-bin-does-not-follow-a-link)).
+the way to it or a link between them, and it may not lie in another disk's own bin (`.Trash-1000`).
+Through a link that does not pass, nothing is listed or emptied, and **F8** moves nothing there: it
+names the link and says so ([Delete](delete.md#why-does-f8-say-that-the-bin-does-not-follow-a-link)).
 
-Through a link *Empty the bin* deletes only what the bin lists. What else is in that folder's
-`files`, or in the folder `files` leads to, stays, as it may be yours and never deleted.
+`files` alone is never followed: *Empty the bin* could reach through it to a file you saved in the
+folder it leads to. For the same reason *Empty the bin*, when the whole bin is a link, deletes only
+what the bin lists, and leaves a file in its `files` that has no note in `info`.
 
 #### Why does a restore say the place lies outside its disk?
 
