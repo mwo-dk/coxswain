@@ -622,6 +622,7 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
         } else {
             None
         });
+        *s.meaning_error.lock().unwrap() = crate::meaning::unloadable(&search).filter(|_| s.engine_id().is_none());
     }
     // Its backlog gives way to the machine's other programs, as the settings ask.
     let gate = store.as_ref().map(|s| s.gate.clone()).unwrap_or_default();
@@ -1087,7 +1088,7 @@ fn answer(
                 let found = store
                     .map(|s| s.passages_with(&query, scope.as_deref(), bytes, away))
                     .unwrap_or_default();
-                let off = store.filter(|_| found.is_empty()).and_then(crate::find::meaning_failed);
+                let off = store.filter(|_| found.is_empty()).and_then(crate::find::nothing_close);
                 Reply::Passages { found, off: off.map(|o| o.for_app(&app_version)) }
             }
             Request::Positions { hash, max } => Reply::Games {

@@ -2133,6 +2133,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some(lines) = crate::settings_plugins::whole(s, rows.get(s.cursor)) {
         text = crate::settings_plugins::boxed(&lines, explain_w, most, dim, if matches!(s.mode, Mode::PluginShown(..)) { red } else { base });
     }
+    // What was just done or went wrong, whole, when it is longer than the last line.
+    let whole = s.said.as_ref().filter(|(said, _)| matches!(s.mode, Mode::Browse) && said.width() > inner.width as usize - 2);
+    if let Some((said, bad)) = whole {
+        text = Paragraph::new(said.clone()).style(if *bad { red } else { base }).wrap(Wrap { trim: true });
+    }
+    let whole = whole.is_some();
     let explain_h = (text.line_count(explain_w) as u16).clamp(2, most);
     let body_h = inner.height - 2 - explain_h;
     for (i, a) in AREAS.iter().enumerate().take(body_h as usize) {
@@ -2428,7 +2434,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Some(Row::PreviewTool(r)) => pulling_now(r),
         _ => vec![],
     };
-    let (line, st) = match (&s.said, &s.mode) {
+    let (line, st) = match (s.said.as_ref().filter(|_| !whole), &s.mode) {
         (Some((said, bad)), _) => (said.clone(), if *bad { red } else { dim }),
         (None, Mode::Edit(_) | Mode::EngineEdit(_)) => (crate::ui::keys(&t!("verb.save")), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Engine(_))) => (t!("chess.engines_keys_tui"), dim),
@@ -3014,6 +3020,13 @@ mod tests {
             key(&mut app, KeyCode::Right);
         }
         assert_eq!(settings(&app).area, Area::Behaviour, "Right goes round the areas");
+
+        // What was done is said whole, however long (a deleted model and what follows).
+        if let Some(Dialog::Settings(s)) = &mut app.dialog {
+            s.said = Some((format!("{}the end", "word ".repeat(30)), false));
+        }
+        let scr = screen(&mut app, 80, 24);
+        assert!(scr.iter().any(|l| l.contains("the end")) && scr[22].contains("Esc"), "{scr:#?}");
 
         // Space flips a switch: written at once, the comments kept.
         key(&mut app, KeyCode::Char(' '));

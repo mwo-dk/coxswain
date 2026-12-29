@@ -95,7 +95,7 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    vocabulary, whose merges name tokens that are not there or whose vocabulary is far beyond a
    real model's is refused, with the reason (*… cannot be read as a GGUF model: …*). When the
    file's own tokenizer cannot be built either, it says so: *… has no tokenizer.json, nor has the
-   model it was made from (…) (its own: …)*. A repository behind a login on Hugging Face is not
+   model it was made from (…) (it is damaged, or made in a way the built-in models do not read …)*. A repository behind a login on Hugging Face is not
    downloaded: *… asks for a login on Hugging Face*; a copy by someone else that anyone may
    download works.
 4. **The download**, into a folder of its own in the built-in models' folder

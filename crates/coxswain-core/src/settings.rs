@@ -1142,6 +1142,10 @@ pub fn status(
             meaning.bad = true;
             meaning.step = Some(Step::ReadAgain);
         } else if let Some(why) = &st.meaning_error {
+            // The built-in model did not load: what was read is of no use now.
+            if s.meaning_engine == "builtin" && st.meaning_runs.is_none() {
+                meaning.text = t!("settings.status.not_running");
+            }
             meaning.note = Some(cause(why, &url));
             meaning.bad = true;
             meaning.step = Some(Step::SetUp);

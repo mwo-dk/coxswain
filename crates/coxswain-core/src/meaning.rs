@@ -124,6 +124,21 @@ pub(crate) fn spec_for(cfg: &crate::config::SearchConfig) -> Option<Spec> {
     Some(Spec { id: format!("builtin:{}@{}", r.repo, r.short()), dir, dims: r.dims, pooling: r.pooling, query: r.query, passage: r.passage, tokens: r.tokens, memory: r.memory })
 }
 
+/// Why search by meaning with the built-in model `cfg` names cannot run although it is
+/// downloaded, once `Engine::from_config` gave none.
+pub(crate) fn unloadable(cfg: &crate::config::SearchConfig) -> Option<String> {
+    if !cfg.meaning || matches!(cfg.meaning_engine.as_str(), "ollama" | "openai") {
+        return None;
+    }
+    let spec = spec_for(cfg)?;
+    let model = spec.id.trim_start_matches("builtin:").split('@').next().unwrap_or_default();
+    Some(if crate::chat_hub::fits_memory(spec.memory, 0, crate::setup::ram_gb()) {
+        crate::t!("meaning.builtin_damaged", "model" => model, "where" => crate::t!("models.title"))
+    } else {
+        crate::chat_hub::too_big(model, spec.memory, 0)
+    })
+}
+
 /// Every model for the vectors downloaded from Hugging Face, as the settings name it
 /// (`owner/repository@revision`), the oldest first: a newer download of one is a choice of its
 /// own in the lists, and none is used until chosen.

@@ -308,7 +308,8 @@ doing. It gets its vectors whenever the app leaves it alone for five minutes.
 Both apps say why, in red: Settings on the *Meaning* line of *Finding files* (desktop) and the status line of
 Find's *About this* group (both apps), and a [notice](../panels/notices.md) in the status line of both (in the desktop app also under *Settings → Overview → What's new*). *No
 vectors: …* is the server or the model: Ollama not running (`systemctl start ollama`), or the
-model not pulled (`ollama pull bge-m3`, or *Pull* in Settings). *Reading stopped: …* means a scan
+model not pulled (`ollama pull bge-m3`, or *Pull* in Settings), or a built-in model whose files are
+damaged: delete it under *Built-in models* and choose it again. *Reading stopped: …* means a scan
 failed before the vectors' turn; vectors come only after the text is read. Before 1.26.4 a store
 whose Markdown files were read again after an update failed every scan that way, silently, and
 vectors stopped after the first few hundred files: 1.26.4 mends such a store by itself.

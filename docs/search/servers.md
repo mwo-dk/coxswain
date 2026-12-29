@@ -181,7 +181,8 @@ Picking `bge-m3:latest` from the list for `bge-m3` is not a switch: Ollama's mis
 not be yours. Vectors of the two cannot be compared, so a search with the new weights would find the
 wrong files among the old vectors. Coxswain asks Ollama for the digest of the weights at each pass
 and every ten minutes, also while reading is paused or waits for an idle machine. An Ollama that
-started after Coxswain is asked with the first search it answers. When it is another than the one
+started after Coxswain is asked with the first search it answers, except after a change to another
+model name or server: then within the ten minutes. When it is another than the one
 your files were read with:
 
 - the vectors are kept as they are, but not searched, and no new ones are made. Search by words goes

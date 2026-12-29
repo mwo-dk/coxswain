@@ -135,6 +135,8 @@ pub enum Off {
     MeaningError(String),
     /// The model has other weights than the files were read with: its engine id, how many files.
     MeaningChanged(String, usize),
+    /// Nothing was close among the files with vectors: how many have them, of how many (Ask).
+    MeaningMaking(usize, usize),
     /// Ask needs search by meaning first.
     AskNeedsMeaning,
     /// Ask has no chat model.
@@ -163,6 +165,7 @@ impl Off {
             Off::MeaningOff => t!("find.off_meaning"),
             Off::MeaningError(why) => t!("settings.meaning_error", "why" => why),
             Off::MeaningChanged(engine, n) => crate::meaning::changed_text(engine, *n),
+            Off::MeaningMaking(done, total) => t!("find.meaning_making", "done" => done, "total" => total),
             Off::AskNeedsMeaning => t!("find.off_ask_meaning"),
             Off::AskNoModel => t!("find.off_ask_model"),
             Off::AskModel(why) => why.clone(),
@@ -501,11 +504,12 @@ pub fn run(
     let meaning = if store.meaning.load(std::sync::atomic::Ordering::Relaxed) {
         store.similar_with(q, scope, deep, away)
     } else {
-        found.off.push(Off::MeaningOff);
         vec![]
     };
-    if meaning.is_empty() && !found.off.contains(&Off::MeaningOff) {
-        found.off.extend(meaning_failed(store));
+    if meaning.is_empty() {
+        // Without a model it is off, unless its built-in one cannot be loaded.
+        let off = || (!store.meaning.load(std::sync::atomic::Ordering::Relaxed)).then_some(Off::MeaningOff);
+        found.off.extend(meaning_failed(store).or_else(off));
     }
     let commits_found = words
         .hits
@@ -569,13 +573,21 @@ pub fn run(
 /// its weights are others now.
 pub(crate) fn meaning_failed(store: &Store) -> Option<Off> {
     let read = || store.meaning_counts().1;
-    let why = store.meaning_error.lock().unwrap().clone();
+    let why = store.query_failed();
     match store.vectors_held() {
         Some(crate::store::Held::Changed(_)) => Some(Off::MeaningChanged(store.engine_id().unwrap_or_default(), read())),
         // Known from the store before a new helper has asked the server.
         Some(crate::store::Held::Unsaid) => Some(Off::MeaningError(why.unwrap_or_else(|| crate::meaning::unsaid_text(read())))),
         None => why.map(Off::MeaningError),
     }
+}
+
+/// Why Ask found nothing: search by meaning failed, or not every file has its vectors yet.
+pub(crate) fn nothing_close(store: &Store) -> Option<Off> {
+    meaning_failed(store).or_else(|| {
+        let (done, total) = store.meaning_made()?;
+        (done < total).then_some(Off::MeaningMaking(done, total))
+    })
 }
 
 /// Whether Ask can be asked, from the settings: it needs search by meaning and a chat model.

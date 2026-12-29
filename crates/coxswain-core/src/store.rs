@@ -235,6 +235,10 @@ pub struct Store {
     engine: Mutex<Option<Arc<crate::meaning::Engine>>>,
     /// Why the last vectors could not be had (a server that did not answer), for Settings.
     pub meaning_error: Mutex<Option<String>>,
+    /// Why the last question had no vector: its own error, never one of the files being read.
+    query_error: Mutex<Option<String>>,
+    /// When a question last had the weights asked for again (`server_is_back`).
+    back: Mutex<Option<Instant>>,
     /// Why the last scan failed, for Settings and the terminal app: until one succeeds, no
     /// file further on is read and none gets its vectors.
     pub error: Mutex<Option<String>>,
@@ -635,6 +639,8 @@ impl Store {
             meaning: AtomicBool::new(false),
             engine: Mutex::default(),
             meaning_error: Mutex::default(),
+            query_error: Mutex::default(),
+            back: Mutex::default(),
             error: Mutex::default(),
             signs: Mutex::default(),
             later: Mutex::default(),
@@ -3148,14 +3154,28 @@ impl Store {
         self.meaning.store(engine.is_some(), Ordering::Relaxed);
         *self.engine.lock().unwrap() = engine.map(Arc::new);
         *self.weights.lock().unwrap() = None;
+        *self.back.lock().unwrap() = None;
         self.gate.bell.ring();
     }
 
+    /// Why a question found nothing by meaning, when it could not be looked up: its own error, or
+    /// without vectors of the model in use, why there are none.
+    pub(crate) fn query_failed(&self) -> Option<String> {
+        let asked = self.engine_id().is_some_and(|id| self.made_by(&id));
+        if asked { &self.query_error } else { &self.meaning_error }.lock().unwrap().clone()
+    }
+
     /// The server answered a query. When it did not say its weights (it started after the helper),
-    /// `watch_weights` asks again now, not in ten minutes.
+    /// `watch_weights` asks again now, not in ten minutes; once in that time, as a server may
+    /// answer questions and always refuse this.
     fn server_is_back(&self) {
+        let mut back = self.back.lock().unwrap();
+        if back.is_some_and(|at| at.elapsed() < WEIGHTS_AGAIN) {
+            return;
+        }
         let failed = self.weights.lock().unwrap().take_if(|(_, said)| said.is_err());
         if failed.is_some() {
+            *back = Some(Instant::now());
             self.gate.bell.ring();
         }
     }
@@ -3285,6 +3305,13 @@ impl Store {
                 .unwrap_or(0) as usize,
             count(WITH_VECTORS),
         )
+    }
+
+    /// How many files have vectors of the model in use, of how many; `None` without a model.
+    pub(crate) fn meaning_made(&self) -> Option<(usize, usize)> {
+        let id = self.engine_id()?;
+        let (left, done) = self.meaning_counts();
+        Some((if self.made_by(&id) { done } else { 0 }, left + done))
     }
 
     /// Files with text still to get their vectors that changed within `quiet`.
@@ -3640,10 +3667,12 @@ impl Store {
         let q = match engine.query(query) {
             Ok(q) => {
                 *self.meaning_error.lock().unwrap() = None;
+                *self.query_error.lock().unwrap() = None;
                 self.server_is_back();
                 q
             }
             Err(e) => {
+                *self.query_error.lock().unwrap() = Some(e.clone());
                 *self.meaning_error.lock().unwrap() = Some(e);
                 return vec![];
             }
@@ -6588,6 +6617,7 @@ pub fn refresh(
         // tells which, and its rows stay till then.
         if !root.is_dir() {
             store.rescan.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
             continue;
         }
         // The topmost folder left out on the way down, this one included if it is a folder.
@@ -10905,6 +10935,7 @@ mod tests {
         let waited = std::cell::Cell::new(false);
         watch_weights(&store, &|| waited.get(), &|_, _| waited.set(true));
         assert!(store.weights.lock().unwrap().is_some() && store.has_vectors(), "asked, and kept");
+        assert_eq!(crate::find::nothing_close(&store), Some(crate::find::Off::MeaningMaking(0, 2)), "why Ask finds nothing");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -10965,6 +10996,10 @@ mod tests {
         *store.weights.lock().unwrap() = Some((Instant::now(), Err(())));
         store.server_is_back();
         assert!(!said() && store.gate.bell.heard() > heard, "asked again");
+        // It refuses that and answers questions: not asked with each of them.
+        *store.weights.lock().unwrap() = Some((Instant::now(), Err(())));
+        store.server_is_back();
+        assert!(said(), "once in ten minutes");
         // What the store's loop waits for rings too.
         let rings = |f: &dyn Fn()| {
             let before = store.gate.bell.heard();

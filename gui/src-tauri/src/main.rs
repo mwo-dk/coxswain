@@ -2194,10 +2194,10 @@ async fn ask(question: String, earlier: Vec<(String, String)>, scope: Option<Pat
     tauri::async_runtime::spawn_blocking(move || {
         // The chat model loads while the sources are looked up.
         coxswain_core::meaning::warm(&cfg);
-        let (sources, similar) = coxswain_core::ask::sources(|q, s, b| index.passages(q, s, b, away), &cfg, &earlier, &question, scope.as_deref(), &here)?;
+        let (sources, similar, failed) = coxswain_core::ask::sources(|q, s, b| index.passages(q, s, b, away), &cfg, &earlier, &question, scope.as_deref(), &here)?;
         let paths: Vec<PathBuf> = sources.iter().map(|(p, _)| p.clone()).collect();
         let away = index.away(&paths).into_iter().map(|a| a.map(|a| { let mark = a.mark(); (a, mark) })).collect();
-        let _ = on_event.send(AskEvent::Sources { paths, similar, read: coxswain_core::ask::read(&sources), away });
+        let _ = on_event.send(AskEvent::Sources { paths, similar, read: coxswain_core::ask::read(&sources, failed.as_deref()), away });
         // Stopped while searching: the model is not asked (a request it would work on alone).
         if asking.load(Ordering::SeqCst) != me {
             return Ok(());

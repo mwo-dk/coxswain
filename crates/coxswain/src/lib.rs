@@ -5357,10 +5357,10 @@ impl App {
                 Err(e) => Err(e),
                 // Stopped while searching: the model is not asked.
                 Ok(_) if stop.load(Ordering::SeqCst) => Ok(()),
-                Ok((sources, similar)) => {
+                Ok((sources, similar, failed)) => {
                     let paths: Vec<PathBuf> = sources.iter().map(|(p, _)| p.clone()).collect();
                     let away = index.away(&paths);
-                    let _ = tx.send(AskMsg::Sources(paths, similar, coxswain_core::ask::read(&sources), away));
+                    let _ = tx.send(AskMsg::Sources(paths, similar, coxswain_core::ask::read(&sources, failed.as_deref()), away));
                     index.answer(&cfg, &earlier, &question, &sources, |text| !stop.load(Ordering::SeqCst) && (text.is_empty() || tx.send(AskMsg::Piece(text.to_string())).is_ok()))
                 }
             };
