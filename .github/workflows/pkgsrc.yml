@@ -39,22 +39,20 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
+          sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
           prepare: |
-            /usr/sbin/pkg_add pkgin || true
+            sh packaging/netbsd/get-pkgin.sh || exit 1
             pkgin -y install rust digest
           run: |
             set -e
-            # The newest quarterly branch: the one pkgin's packages are built from.
-            # One assignment per line: NetBSD's sh expands a whole line's words before it assigns.
-            y=$(date +%Y)
-            m=$(date +%m)
-            m=${m#0}
-            q=$(( (m + 2) / 3 ))
-            for i in 1 2 3 4; do
-              b="pkgsrc-${y}Q${q}"
-              ftp -o /tmp/pkgsrc.tar.gz "https://cdn.netbsd.org/pub/pkgsrc/$b/pkgsrc.tar.gz" >/dev/null 2>&1 && break
-              q=$((q - 1)); [ $q -eq 0 ] && { q=4; y=$((y - 1)); }
-            done
+            # The tree of the quarter pkgin's packages were built from, or its dependencies ask for versions
+            # pkgin has not got (libunwind, 28 Dec 2026: the 2026Q4 branch existed before its packages). The
+            # mirror's <release>/All redirects to <release>_<quarter>.
+            u=$(grep -v '^#' /usr/pkg/etc/pkgin/repositories.conf | head -1 | sed "s/\$arch/$(uname -p)/")
+            q=$(curl -fsSI "$u/pkg_summary.gz" | sed -n 's/^[Ll]ocation:.*_\(20[0-9][0-9]Q[1-4]\).*/\1/p')
+            [ -n "$q" ] || { echo "::error::$u does not say which quarter its packages are"; exit 1; }
+            b="pkgsrc-$q"
+            ftp -o /tmp/pkgsrc.tar.gz "https://cdn.netbsd.org/pub/pkgsrc/$b/pkgsrc.tar.gz"
             echo "pkgsrc branch: $b"
             tar xzf /tmp/pkgsrc.tar.gz -C /usr
             mkdir -p /usr/pkgsrc/wip

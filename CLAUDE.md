@@ -39,10 +39,19 @@ These rules hold for every contributor and every Claude session in this reposito
   (`.github/unreleased.sh`), and `packaging/release-pr.py` refuses to bump past it (exit 3;
   `--unreleased-ok` skips it, the owner's decision only), so the Sunday release pull request
   waits for it.
+- **Image pins move weekly, by pull request.** `images-pin.yml` (Sundays 16:47 UTC, after the
+  release, so new pins get a nightly run and a rehearsal) runs
+  `tools/images-pin.py` and opens or updates one pull request, branch `images-pin`, with the table
+  and, when a default moved, its changelog row; it pushes with `RELEASE_PR_TOKEN` (which also needs the Workflows
+  permission, for pins in workflow files), and only when nothing but digests changed
+  (`--verify`). The script adds each moved default's old pin to `EARLIER` in `images.rs`. Review
+  it like any PR; while its branch holds a commit that is not the workflow's, the run stops
+  rather than overwrite it, and an update turns auto-merge off.
 - **Nightly, every system** (`nightly.yml`, 02:17 UTC): when `master` changed since the last
   nightly run that passed (and its head is not a release, which tested everything), every
-  system's workflow runs on it, so a fault no pull request caught shows up the next morning. Fix
-  a red nightly like a red master.
+  system's workflow runs on it, so a fault no pull request caught shows up the next morning, and
+  CI's Mac jobs run on Apple silicon (also when the head is a release: Release runs test macOS on
+  Intel, and Nix on Linux only: the nightly's Nix run has the Apple silicon Mac). Fix a red nightly like a red master.
 - **Our own runner takes the Linux test jobs of master, Release runs, the nightly and the rehearsal**
   when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
   `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac,
@@ -63,8 +72,12 @@ These rules hold for every contributor and every Claude session in this reposito
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
   locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours
   for one): every push to `master`, the nightly run and every Release run test macOS in full and
-  catch what a pull request cannot; a change that needs macOS before it merges (the plugin
-  sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`). The ARM machines
+  catch what a pull request cannot (Release runs on Intel, `macos-26-intel`, and build both Macs'
+  files there, since GitHub's Apple silicon runners can run out for hours; the nightly run tests
+  Apple silicon, and `release-check.yml` runs each release on both; `ci.yml`'s `macos` input
+  picks the Mac); a change that needs macOS before it merges (the plugin
+  sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`, with
+  `-f macos=macos-latest` for Apple silicon). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
@@ -93,7 +106,8 @@ These rules hold for every contributor and every Claude session in this reposito
   tag exists; what that leaves unproven is in `packaging/freebsd/README.md`), then deletes the
   draft and the branch; nothing is published and no tag made. A red rehearsal gives a day to fix. Sunday 06:17 UTC `release-pr.yml`
   opens the release pull request with auto-merge on; it needs the secret `RELEASE_PR_TOKEN` (a
-  fine-grained token for this repository with Contents and Pull requests read and write: a pull
+  fine-grained token for this repository with Contents, Pull requests and (for `images-pin.yml`)
+  Workflows read and write: a pull
   request made with `GITHUB_TOKEN` starts no checks) and fails naming it when missing. The Monday
   `winget.yml` run then takes the release at once. Between Sundays only a fix for a security
   hole, lost data or a crash gets a release of its own (a patch release PR, by hand, with just
@@ -151,7 +165,7 @@ These rules hold for every contributor and every Claude session in this reposito
   fix what fails without being asked.**
   A failure that is GitHub's or a mirror's (a cancelled job, HTTP 5xx, a hung download) is rerun
   (`gh run rerun <id> --failed`); one of ours is fixed in a PR. A Release run that failed
-  between its draft and publishing (`boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal `freebsd-port` too) has had
+  between its draft and publishing (`boms`, a build job, `freebsd-start`, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal `freebsd-port` too) has had
   its draft deleted, so it is
   rerun in full (`gh run rerun <id>`, tests and all); with `--failed` it stops at its first
   upload (`.github/draft-check.sh`), except the rehearsal's `freebsd-port`, which has none to stop at. A workflow-only PR whose checks
