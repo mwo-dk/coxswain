@@ -3190,7 +3190,6 @@
  "models.delete_ask_now": "Después Preguntar usa {next}.",
  "models.delete_ask_off": "Después Preguntar queda desactivado hasta que elijas otro modelo.",
  "models.delete_code_now": "Después las preguntas sobre código van a {next}.",
- "models.delete_code_server": "Después las preguntas sobre código, con el código que las responde, van a {next} en {host}.",
  "models.delete_meaning_off": "Después la búsqueda por significado, y con ella Preguntar, queda desactivada hasta que elijas un modelo. Lo leído se conserva: con el mismo modelo sigue desde ahí, con otro se vuelven a leer todos los archivos.",
  "models.delete_whisper_off": "Después Transcribir el habla queda desactivado.",
  "models.delete_unused": "Eliminar todos los que no están en uso ({size})",

@@ -3140,7 +3140,6 @@
  "models.delete_ask_now": "Fragen verwendet dann {next}.",
  "models.delete_ask_off": "Fragen ist dann aus, bis Sie ein anderes Modell wählen.",
  "models.delete_code_now": "Fragen zu Code gehen dann an {next}.",
- "models.delete_code_server": "Fragen zu Code gehen dann, zusammen mit dem Code, der sie beantwortet, an {next} auf {host}.",
  "models.delete_meaning_off": "Die Suche nach Bedeutung und mit ihr Fragen ist dann aus, bis Sie ein Modell wählen. Das Gelesene bleibt erhalten: Mit demselben Modell geht es dort weiter, mit einem anderen wird jede Datei neu gelesen.",
  "models.delete_whisper_off": "Sprache abschreiben ist dann aus.",
  "models.delete_unused": "Alle nicht verwendeten löschen ({size})",

@@ -3140,7 +3140,6 @@
  "models.delete_ask_now": "Kysy käyttää sen jälkeen mallia {next}.",
  "models.delete_ask_off": "Kysy on sen jälkeen pois päältä, kunnes valitset toisen mallin.",
  "models.delete_code_now": "Koodikysymykset menevät sen jälkeen mallille {next}.",
- "models.delete_code_server": "Koodikysymykset ja niihin vastaava koodi menevät sen jälkeen mallille {next} palvelimella {host}.",
  "models.delete_meaning_off": "Merkityshaku ja sen mukana Kysy on sen jälkeen pois päältä, kunnes valitset mallin. Luettu säilyy: samalla mallilla jatketaan siitä, toisella kaikki tiedostot luetaan uudelleen.",
  "models.delete_whisper_off": "Puheen litterointi on sen jälkeen pois päältä.",
  "models.delete_unused": "Poista kaikki käyttämättömät ({size})",

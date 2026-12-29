@@ -78,7 +78,7 @@ choose one in Settings:
 | Deleted | What follows | The question says |
 |---|---|---|
 | Ask's built-in chat model | Ask takes another built-in chat model that is downloaded, else Ask is off | *Ask then uses Qwen3 4B, built in.* or *Ask is then off until you choose another model.* |
-| The built-in model for code questions, when Ask has another | Ask's own model answers them. When that is a server's, the question names the server, since it is then sent the code | *Questions about code then go to Qwen3 4B, built in.* or *Questions about code, with the code that answers them, then go to qwen3:8b on localhost:11434.* |
+| The built-in model for code questions, when Ask has another | Ask's own model answers them. When that is a model on another machine, or a cloud model that Ollama here sends on, the question says where the code then goes | *Questions about code then go to Qwen3 4B, built in.* or *Questions about code then go to gemma4:cloud. Your questions and the passages closest to them are sent to ollama.com.* |
 | *Whisper*, while transcribing is on | *Transcribe speech with Whisper* (`[search] whisper`) is turned off; the transcripts made stay | *Transcribe speech is then off.* |
 | The embedding model, while search by meaning uses it | Search by meaning is off, and Ask with it, until you choose a model; the vectors made so far are kept | *Search by meaning, and Ask with it, is then off until you choose a model. What was read is kept: with the same model it goes on from there, with another every file is read again.* |
 

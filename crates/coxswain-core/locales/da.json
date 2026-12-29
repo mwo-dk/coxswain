@@ -3140,7 +3140,6 @@
  "models.delete_ask_now": "Spørg bruger derefter {next}.",
  "models.delete_ask_off": "Spørg er derefter slået fra, indtil du vælger en anden model.",
  "models.delete_code_now": "Spørgsmål om kode går derefter til {next}.",
- "models.delete_code_server": "Spørgsmål om kode går derefter, sammen med den kode der svarer på dem, til {next} på {host}.",
  "models.delete_meaning_off": "Søgning efter betydning, og dermed Spørg, er derefter slået fra, indtil du vælger en model. Det læste bevares: med den samme model fortsætter den derfra, med en anden læses alle filer igen.",
  "models.delete_whisper_off": "Skriv tale ud er derefter slået fra.",
  "models.delete_unused": "Slet alle, der ikke er i brug ({size})",

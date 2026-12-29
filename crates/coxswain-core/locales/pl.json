@@ -3240,7 +3240,6 @@
  "models.delete_ask_now": "Zapytaj używa potem {next}.",
  "models.delete_ask_off": "Zapytaj jest potem wyłączone, dopóki nie wybierzesz innego modelu.",
  "models.delete_code_now": "Pytania o kod trafiają potem do {next}.",
- "models.delete_code_server": "Pytania o kod, razem z kodem, który na nie odpowiada, trafiają potem do {next} na {host}.",
  "models.delete_meaning_off": "Wyszukiwanie według znaczenia, a z nim Zapytaj, jest potem wyłączone, dopóki nie wybierzesz modelu. To, co odczytano, zostaje: z tym samym modelem praca idzie dalej od tego miejsca, z innym wszystkie pliki są czytane od nowa.",
  "models.delete_whisper_off": "Transkrypcja mowy jest potem wyłączona.",
  "models.delete_unused": "Usuń wszystkie nieużywane ({size})",

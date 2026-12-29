@@ -3140,7 +3140,6 @@
  "models.delete_ask_now": "Fråga använder sedan {next}.",
  "models.delete_ask_off": "Fråga är sedan avstängd tills du väljer en annan modell.",
  "models.delete_code_now": "Frågor om kod går sedan till {next}.",
- "models.delete_code_server": "Frågor om kod går sedan, tillsammans med koden som besvarar dem, till {next} på {host}.",
  "models.delete_meaning_off": "Sökning efter betydelse, och därmed Fråga, är sedan avstängd tills du väljer en modell. Det som lästs behålls: med samma modell fortsätter den därifrån, med en annan läses alla filer om.",
  "models.delete_whisper_off": "Skriv ut tal är sedan avstängt.",
  "models.delete_unused": "Radera alla som inte används ({size})",

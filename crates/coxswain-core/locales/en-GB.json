@@ -3140,7 +3140,6 @@
  "models.delete_ask_now": "Ask then uses {next}.",
  "models.delete_ask_off": "Ask is then off until you choose another model.",
  "models.delete_code_now": "Questions about code then go to {next}.",
- "models.delete_code_server": "Questions about code, with the code that answers them, then go to {next} on {host}.",
  "models.delete_meaning_off": "Search by meaning, and Ask with it, is then off until you choose a model. What was read is kept: with the same model it goes on from there, with another every file is read again.",
  "models.delete_whisper_off": "Transcribe speech is then off.",
  "models.delete_unused": "Delete all not in use ({size})",

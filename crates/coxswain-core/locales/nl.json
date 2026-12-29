@@ -3140,7 +3140,6 @@
  "models.delete_ask_now": "Vragen gebruikt daarna {next}.",
  "models.delete_ask_off": "Vragen staat daarna uit tot je een ander model kiest.",
  "models.delete_code_now": "Vragen over code gaan daarna naar {next}.",
- "models.delete_code_server": "Vragen over code gaan daarna, met de code die ze beantwoordt, naar {next} op {host}.",
  "models.delete_meaning_off": "Zoeken op betekenis, en daarmee Vragen, staat daarna uit tot je een model kiest. Wat gelezen is, blijft bewaard: met hetzelfde model gaat het daar verder, met een ander wordt elk bestand opnieuw gelezen.",
  "models.delete_whisper_off": "Spraak uitschrijven staat daarna uit.",
  "models.delete_unused": "Alles verwijderen wat niet in gebruik is ({size})",

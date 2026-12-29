@@ -3090,7 +3090,6 @@
  "models.delete_ask_now": "之后提问使用 {next}。",
  "models.delete_ask_off": "之后在你另选模型前，提问会关闭。",
  "models.delete_code_now": "之后有关代码的问题会交给 {next}。",
- "models.delete_code_server": "之后有关代码的问题连同用来回答的代码会发送给 {host} 上的 {next}。",
  "models.delete_meaning_off": "之后在你选择模型前，语义搜索和提问都会关闭。已读取的内容会保留：用同一模型会从那里继续，用其他模型会重新读取所有文件。",
  "models.delete_whisper_off": "之后“转录语音”会关闭。",
  "models.delete_unused": "删除所有未使用的（{size}）",

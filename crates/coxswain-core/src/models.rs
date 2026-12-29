@@ -335,11 +335,13 @@ pub fn instead(cfg: &SearchConfig, entry: &Entry) -> Option<Instead> {
                 }
                 if key != model_key(&cfg.ask_model) {
                     let next = crate::chat::shown(&cfg.ask_model);
-                    // Ask's own may be a server's, which the code was not sent to so far: said.
-                    let before = match crate::chat::of(&cfg.ask_model) {
-                        Some(_) => t!("models.delete_code_now", "next" => next),
-                        None => t!("models.delete_code_server", "next" => next, "host" => crate::settings::host(&crate::settings::ask_server_url(cfg))),
-                    };
+                    let mut before = t!("models.delete_code_now", "next" => next);
+                    // Ask's own may leave this machine, which the code did not so far: said, and
+                    // where it ends (an Ollama here sends a cloud model's on to ollama.com).
+                    if let Some(host) = crate::settings::leaves_to(cfg, "ask_model").filter(|h| !h.is_empty()) {
+                        let maybe = host == t!("settings.ollama_maybe");
+                        before = format!("{before} {}", if maybe { t!("settings.ask_remote_maybe") } else { t!("settings.ask_remote", "host" => host) });
+                    }
                     return Some(Instead { changes, after: before.clone(), before });
                 }
             }
@@ -558,9 +560,30 @@ mod tests {
         assert_eq!(changes.get("ask_code_model").and_then(|v| v.as_str()), Some(""));
         assert!(!changes.contains_key("ask_model"), "{changes:?}");
         assert_eq!(said, t!("models.delete_code_now", "next" => crate::chat::shown(&cfg.ask_model)));
-        // Ask's own is a server's: that the code goes there is said before.
-        let on = SearchConfig { ask_model: "m".into(), ask_url: "http://box:8080/v1".into(), ..cfg.clone() };
-        assert_eq!(instead(&on, e).unwrap().before, t!("models.delete_code_server", "next" => "m", "host" => "box:8080"));
+        // Ask's own is a server's: where the code then goes is said before.
+        let before = |model: &str, url: &str| {
+            let on = SearchConfig { ask_model: model.into(), ask_url: url.into(), ask_engine: "ollama".into(), ..cfg.clone() };
+            instead(&on, e).unwrap().before
+        };
+        let goes = |model: &str| t!("models.delete_code_now", "next" => model);
+        assert_eq!(before("m", "http://box:8080/v1"), format!("{} {}", goes("m"), t!("settings.ask_remote", "host" => "box:8080")));
+        // A stand-in for an Ollama here: a cloud model's questions end at ollama.com, a model of
+        // its own stays, and one it does not list may leave.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let here = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut c, _) = server.accept().unwrap();
+            let _ = c.read(&mut [0u8; 4096]);
+            let body = r#"{"models":[{"name":"gemma4:cloud","remote_host":"https://ollama.com:443"},{"name":"own:latest"}]}"#;
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        });
+        let cloud = before("gemma4:cloud", &here);
+        assert!(cloud.contains("ollama.com") && !cloud.contains("127.0.0.1"), "{cloud}");
+        // Noted, so the rest does not hang on how fast the stand-in answered.
+        crate::settings::note_ollama_tags(&here, crate::settings::Tags::Models(vec![("own:latest".into(), None)]));
+        assert_eq!(before("own", &here), goes("own"), "nothing leaves: no warning");
+        assert_eq!(before("new", &here), format!("{} {}", goes("new"), t!("settings.ask_remote_maybe")));
         let off = SearchConfig { ask_model: String::new(), ..cfg.clone() };
         assert_eq!(instead(&off, e).unwrap().before, t!("models.delete_ask_off"));
         // Neither setting names it: not in use.

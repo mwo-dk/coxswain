@@ -3190,7 +3190,6 @@
  "models.delete_ask_now": "Pēc tam Jautāt izmanto {next}.",
  "models.delete_ask_off": "Pēc tam Jautāt ir izslēgts, līdz izvēlēsieties citu modeli.",
  "models.delete_code_now": "Pēc tam jautājumi par kodu nonāk pie {next}.",
- "models.delete_code_server": "Pēc tam jautājumi par kodu kopā ar kodu, kas uz tiem atbild, nonāk pie {next} serverī {host}.",
  "models.delete_meaning_off": "Pēc tam meklēšana pēc nozīmes un līdz ar to Jautāt ir izslēgta, līdz izvēlēsieties modeli. Nolasītais tiek paturēts: ar to pašu modeli turpina no turienes, ar citu visi faili tiek lasīti no jauna.",
  "models.delete_whisper_off": "Pēc tam runas pierakstīšana ir izslēgta.",
  "models.delete_unused": "Dzēst visus neizmantotos ({size})",

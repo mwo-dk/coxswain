@@ -3190,7 +3190,6 @@
  "models.delete_ask_now": "Chiedi usa poi {next}.",
  "models.delete_ask_off": "Chiedi resta poi disattivato finché non scegli un altro modello.",
  "models.delete_code_now": "Le domande sul codice vanno poi a {next}.",
- "models.delete_code_server": "Le domande sul codice, con il codice che vi risponde, vanno poi a {next} su {host}.",
  "models.delete_meaning_off": "La ricerca per significato, e con essa Chiedi, resta poi disattivata finché non scegli un modello. Ciò che è stato letto viene conservato: con lo stesso modello si riprende da lì, con un altro tutti i file vengono riletti.",
  "models.delete_whisper_off": "Trascrivi il parlato è poi disattivato.",
  "models.delete_unused": "Elimina tutti quelli non in uso ({size})",
