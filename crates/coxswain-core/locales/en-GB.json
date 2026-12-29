@@ -5036,6 +5036,7 @@
  "settings.suggest_translation_hint": "Enter opens a new issue on GitHub in the browser, with the language and the version filled in, and copies its address. Coxswain itself sends nothing.",
  "settings.suggest_translation_hint_gui": "Opens a new issue on GitHub in the browser, with the language and the version filled in. Coxswain itself sends nothing.",
  "notice.sync_binned": "A folder sync that ended before it was finished had set aside {n} files ({size}) it replaced or deleted in {folder}. They are in the bin now, where you can restore them; {undo} no longer undoes that sync.",
+ "err.not_only_ours": "Others may have put something in it: left as it is.",
  "notice.unfinished_copy": "An earlier run ended before a copy was finished and left it in {path} ({size}). It is an unfinished copy and may be deleted. Coxswain does not do that itself, as it cannot be sure that everything in it is its own: look into it first.",
  "notice.sync_kept": "A folder sync that has ended set aside {n} files ({size}) it replaced or deleted, and the bin cannot take them here, so they are still in {path}. {undo} no longer undoes that sync. Remove them in Settings → Privacy and updates → Disk use once you no longer need them.",
  "disk.head.yours": "Your own files, kept aside by Coxswain",

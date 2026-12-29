@@ -103,6 +103,13 @@ impl Id {
         self.same_file(was) && !self.made_after(was)
     }
 
+    /// As `same_not_reused`, also when the machine was started again since: a disk may have another
+    /// number then (Btrfs, one plugged in). The file's own number and the moment it was made, to
+    /// the nanosecond, say it is the same.
+    pub(crate) fn same_after_restart(&self, was: &Id) -> bool {
+        self.same_not_reused(was) || (self.ino == was.ino && self.born.is_some() && self.born == was.born)
+    }
+
     /// Whether this file was made after `was`, by birth time, where both know it.
     fn made_after(&self, was: &Id) -> bool {
         self.born.zip(was.born).is_some_and(|(now, then)| now > then)

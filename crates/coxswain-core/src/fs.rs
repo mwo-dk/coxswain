@@ -1166,10 +1166,12 @@ pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<Passing> {
 
 /// A folder under a passing name (`passing_dir`). What is in it is only ever taken away, by this
 /// run or by the start after a crash, while no one else can have put anything there: it is the
-/// folder made, still this user's alone (`only_mine`).
+/// folder made, still this user's alone (`only_mine`). Only a disk that cannot tell whose a folder
+/// is (`vouches`: a share, FAT) has it taken away by its name.
 pub(crate) struct Passing {
     pub(crate) path: PathBuf,
-    /// The folder made, held open. `None` when it could not be opened as this user's own.
+    /// The folder made, held open: this user's, and empty when it was opened. `None` only on a disk
+    /// that cannot tell (`vouches`).
     #[cfg(unix)]
     dir: Option<Dir>,
     /// The entries it got from the folder it is in, set aside while it is filled.
@@ -1178,32 +1180,48 @@ pub(crate) struct Passing {
 }
 
 impl Passing {
-    /// The folder just made at `path`, found again through a handle, shut where it needs it, and
-    /// noted for the start after a crash (`spill::made`) once it is this user's alone.
+    /// The folder just made at `path`, found again through a handle as this user's and empty, shut
+    /// where it needs it, and noted for the start after a crash (`spill::made`) once it is this
+    /// user's alone. Another folder there, or one with something in it, is an error, and left as it is.
     fn shut(path: PathBuf, within: bool) -> io::Result<Passing> {
         #[cfg(not(target_vendor = "apple"))]
         let _ = within;
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            // SAFETY: geteuid cannot fail.
-            let me = unsafe { libc::geteuid() };
-            let dir = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(&path).ok().map(Dir::of);
-            let dir = dir.filter(|d| d.stat().is_ok_and(|s| s.uid == me));
-            #[cfg(target_vendor = "apple")]
-            let acl = match &dir {
-                Some(d) => hand_down_only(d, &path, within).map_err(|e| left_behind(e, &path, &crate::pinned::changed()))?,
-                None => None,
+            let open = |p: &Path| fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(p);
+            let made = open(&path);
+            // One that cannot be opened (a share may refuse it) is on the disk of the folder it is in.
+            let disk = match &made {
+                Ok(f) => vouches(f),
+                Err(_) => path.parent().is_none_or(|p| fs::File::open(p).is_ok_and(|f| vouches(&f))),
             };
-            if let Some(d) = dir.as_ref().filter(|d| only_mine(d)) {
-                crate::spill::made(&path, &d.stat()?.id);
+            if !disk {
+                return Ok(Passing {
+                    path,
+                    dir: None,
+                    #[cfg(target_vendor = "apple")]
+                    acl: None,
+                });
             }
-            Ok(Passing {
-                path,
-                dir,
+            let found = made.map(Dir::of).and_then(|dir| {
+                // SAFETY: geteuid cannot fail.
+                if dir.stat()?.uid != unsafe { libc::geteuid() } || !dir.names()?.is_empty() {
+                    return Err(crate::pinned::changed());
+                }
                 #[cfg(target_vendor = "apple")]
-                acl,
-            })
+                let acl = hand_down_only(&dir, &path, within)?;
+                if only_mine(&dir) {
+                    crate::spill::made(&path, &dir.stat()?.id);
+                }
+                Ok(Passing {
+                    path: path.clone(),
+                    dir: Some(dir),
+                    #[cfg(target_vendor = "apple")]
+                    acl,
+                })
+            });
+            found.map_err(|e| left_behind(e, &path, &crate::pinned::changed()))
         }
         #[cfg(not(unix))]
         Ok(Passing { path })
@@ -1254,8 +1272,9 @@ impl Passing {
         }
     }
 
-    /// Taken away, with what is left in it. Another folder at its name is left, which is an error;
-    /// where it cannot be shown to be this user's alone (a share, Windows), it goes by its name.
+    /// Taken away, with what is left in it. Another folder at its name, and one that others may
+    /// have put something in, is left, which is an error. On a disk that cannot tell (`vouches`),
+    /// and on Windows, it goes by its name.
     pub(crate) fn remove(&self) -> io::Result<()> {
         // Empty, as when what it held has its name: nothing to look at.
         if fs::remove_dir(&self.path).is_ok() {
@@ -1268,10 +1287,11 @@ impl Passing {
             if (here.dev(), u128::from(here.ino())) != (held.id.dev, held.id.ino) {
                 return Err(crate::pinned::changed());
             }
-            if only_mine(dir) {
-                take_out(dir, held.id.dev)?;
-                return fs::remove_dir(&self.path);
+            if !only_mine(dir) {
+                return Err(io::Error::other(crate::t!("err.not_only_ours")));
             }
+            take_out(dir, held.id.dev)?;
+            return fs::remove_dir(&self.path);
         }
         fs::remove_dir_all(&self.path)
     }
@@ -1284,37 +1304,45 @@ pub(crate) fn remove_noted(path: &Path, was: &crate::pinned::Id) -> io::Result<(
     use std::os::unix::fs::OpenOptionsExt;
     let dir = Dir::of(fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(path)?);
     let now = dir.stat()?.id;
-    // A disk may get another number at the next start of the machine: its own number and the moment it was
-    // made, to the nanosecond, then say it is the same folder.
-    let same = now.same_not_reused(was) || (now.ino == was.ino && now.born.is_some() && now.born == was.born);
-    if !same || !only_mine(&dir) {
+    if !now.same_after_restart(was) || !only_mine(&dir) {
         return Err(crate::pinned::changed());
     }
     take_out(&dir, now.dev)?;
     fs::remove_dir(path)
 }
 
+/// Whether the disk the open `f` is on tells whose a file is and holds others to its mode: not one
+/// that maps owners (`owners_mapped`), nor on macOS one with *Ignore ownership on this volume*,
+/// which shows each user everything as their own.
+#[cfg(unix)]
+fn vouches(f: &fs::File) -> bool {
+    #[cfg(target_vendor = "apple")]
+    {
+        // SAFETY: an open descriptor and a structure the call fills.
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        let told = unsafe { libc::fstatfs(std::os::fd::AsRawFd::as_raw_fd(f), &mut st) } == 0;
+        if told && st.f_flags & libc::MNT_IGNORE_OWNERSHIP as u32 != 0 {
+            return false;
+        }
+    }
+    !owners_mapped(f)
+}
+
 /// Whether no one but this user (and root) can have put anything in the open folder `dir`: it is
-/// this user's, its mode lets no one else in, nor does an ACL, and its disk says so itself (`owners_mapped`).
+/// this user's, its mode lets no one else in, nor does an ACL, and its disk says so itself (`vouches`).
+/// On FreeBSD, NetBSD and illumos any ACL counts as letting someone in, one it inherited among them.
 #[cfg(unix)]
 fn only_mine(dir: &Dir) -> bool {
     let (Ok(s), Ok(f)) = (dir.stat(), dir.file()) else { return false };
     // SAFETY: geteuid cannot fail.
-    if s.uid != unsafe { libc::geteuid() } || s.mode & 0o077 != 0 || owners_mapped(&f) {
+    if s.uid != unsafe { libc::geteuid() } || s.mode & 0o077 != 0 || !vouches(&f) {
         return false;
     }
     // The mask of a POSIX ACL is the mode's group bits, so on Linux none lets anyone in.
     #[cfg(any(target_os = "linux", target_os = "android"))]
     return true;
     #[cfg(target_vendor = "apple")]
-    {
-        // A disk with *Ignore ownership on this volume* (an external one, as a rule) shows each user
-        // everything as their own, so its modes keep no one out.
-        // SAFETY: an open descriptor and a structure the call fills.
-        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-        let told = unsafe { libc::fstatfs(std::os::fd::AsRawFd::as_raw_fd(&f), &mut st) } == 0;
-        told && st.f_flags & libc::MNT_IGNORE_OWNERSHIP as u32 == 0 && MacAcl::of(&f).is_ok_and(|a| a.is_none_or(|a| !a.lets_in()))
-    }
+    return MacAcl::of(&f).is_ok_and(|a| a.is_none_or(|a| !a.lets_in()));
     #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
     !has_acl(&f)
 }
@@ -1357,26 +1385,20 @@ fn take_out(dir: &Dir, dev: u64) -> io::Result<()> {
 /// lets in, whom its mode (`0700`) does not keep out: one could move a folder of this user's into
 /// it, to be taken away with it. Its entries only hand down from now on, so what is made in it has
 /// them all the same (`within`: those of the folder it is in, as if made there). What it had, to
-/// give back. An error when something is in it already. Where the disk takes no such change it stays as it was
+/// give back. An error when something came into it meanwhile. Where the disk takes no such change it stays as it was
 /// (`only_mine` says so).
 #[cfg(target_vendor = "apple")]
 fn hand_down_only(dir: &Dir, path: &Path, within: bool) -> io::Result<Option<MacAcl>> {
     let f = dir.file()?;
-    if owners_mapped(&f) {
-        return Ok(None);
-    }
     let parent = path.parent().filter(|p| within && !p.as_os_str().is_empty());
     let above = parent.and_then(|p| MacAcl::of(&fs::File::open(p).ok()?).ok().flatten());
     let (acl, own) = (MacAcl::of(&f)?, MacAcl::of(&f)?);
     let Some(gives) = above.or(own) else { return Ok(None) };
-    let empty = || if dir.names()?.is_empty() { Ok(()) } else { Err(crate::pinned::changed()) };
-    // Before it, so nothing of another's is changed, and after it, when no one can add any more.
-    empty()?;
     if gives.only_hand_down().and_then(|()| gives.give(&f)).is_err() {
         return Ok(None);
     }
-    empty()?;
-    Ok(acl)
+    // Again, now that no one can add any more.
+    if dir.names()?.is_empty() { Ok(acl) } else { Err(crate::pinned::changed()) }
 }
 
 /// A maker of folders for this user alone (`0700` on unix): what a copy fills is never open
@@ -5597,6 +5619,20 @@ mod tests {
         super::MEANWHILE.set(None);
         assert!(d.join("looked").exists());
         assert_eq!((mode(&d.join("to")), mode(&d.join("to/sub"))), (0o755, 0o755));
+
+        // Something put in it before it was looked at: refused, and that stays.
+        super::PASSING_MADE.set(Some(|p| std::fs::write(p.join("theirs"), "t").unwrap()));
+        let e = super::copy(&from, &d.join("no")).unwrap_err().to_string();
+        assert!(super::PASSING_MADE.take().is_none() && !d.join("no").exists());
+        let at = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().path()).find(|p| p.join("theirs").exists()).unwrap();
+        assert!(e.contains(&*at.to_string_lossy()), "{e}");
+
+        // Opened to others meanwhile: nothing of it goes.
+        let passing = super::passing_dir(&d.join("a"), true).unwrap();
+        std::fs::write(passing.path.join("x"), "x").unwrap();
+        std::fs::set_permissions(&passing.path, std::fs::Permissions::from_mode(0o770)).unwrap();
+        assert_eq!(passing.remove().is_err(), super::vouches(&std::fs::File::open(&*d).unwrap()));
+        assert_eq!(passing.path.join("x").exists(), super::vouches(&std::fs::File::open(&*d).unwrap()));
 
         for swapped in [false, true] {
             let passing = super::passing_dir(&d.join("a"), true).unwrap();

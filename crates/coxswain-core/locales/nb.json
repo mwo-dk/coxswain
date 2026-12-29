@@ -5025,6 +5025,7 @@
  "settings.suggest_translation_hint": "Enter åpner en ny sak på GitHub i nettleseren, med språket og versjonen fylt ut, og kopierer adressen. Coxswain sender ikke noe selv.",
  "settings.suggest_translation_hint_gui": "Åpner en ny sak på GitHub i nettleseren, med språket og versjonen fylt ut. Coxswain sender ikke noe selv.",
  "notice.sync_binned": "En mappesynkronisering som stoppet før den var ferdig, hadde lagt til side {n} filer ({size}) som den erstattet eller slettet i {folder}. De ligger nå i papirkurven, der du kan gjenopprette dem; {undo} angrer ikke lenger den synkroniseringen.",
+ "err.not_only_ours": "Andre kan ha lagt noe i den: den er ikke rørt.",
  "notice.unfinished_copy": "En tidligere kjøring sluttet før en kopi var ferdig, og lot den ligge i {path} ({size}). Det er en uferdig kopi som kan slettes. Coxswain gjør det ikke selv, siden det ikke er sikkert at alt i den er dens eget: se i den først.",
  "notice.sync_kept": "En mappesynkronisering som er ferdig, la til side {n} filer ({size}) som den erstattet eller slettet, og papirkurven kan ikke ta dem her, så de ligger fortsatt i {path}. {undo} angrer ikke lenger den synkroniseringen. Fjern dem under Innstillinger → Personvern og oppdateringer → Diskbruk når du ikke lenger trenger dem.",
  "disk.head.yours": "Dine egne filer, lagt til side av Coxswain",

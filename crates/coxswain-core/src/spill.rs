@@ -175,7 +175,7 @@ pub(crate) fn staging_in(dir: &Path) {
 /// may take away all of it, and only it. Once per folder, after the one it is in (`staging_in`).
 #[cfg(unix)]
 pub(crate) fn made(path: &Path, id: &crate::pinned::Id) {
-    let line = serde_json::to_string(&Line { path: path.to_path_buf(), dev: None, made: Some(*id) }).unwrap_or_default();
+    let line = serde_json::to_string(&Line { path: path.to_path_buf(), id: Some(*id), made: true }).unwrap_or_default();
     in_journal(|j| {
         let _ = writeln!(j.file, "{line}");
         sync_soon(&j.file);
@@ -226,32 +226,26 @@ fn in_journal(f: impl FnOnce(&mut Journal)) {
 }
 
 /// A line of a run's list: a folder passing names were written in, or with `made` a passing
-/// folder and which one it is. Up to 3.3.0 a line was the folder's path alone.
+/// folder the run made. Up to 3.3.0 a line was the folder's path alone.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Line {
     #[serde(with = "path_json")]
     path: PathBuf,
-    /// The disk the folder is on (unix), so another one there at the start is not taken for it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    dev: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    made: Option<crate::pinned::Id>,
+    /// Which folder it is, so the empty one a disk is mounted on is not taken for the disk's.
+    #[serde(default)]
+    id: Option<crate::pinned::Id>,
+    #[serde(default)]
+    made: bool,
 }
 
-/// The number of the disk the folder `dir` is on, on unix.
-fn dev_of(dir: &Path) -> Option<u64> {
-    #[cfg(unix)]
-    return std::fs::metadata(dir).ok().map(|m| std::os::unix::fs::MetadataExt::dev(&m));
-    #[cfg(not(unix))]
-    {
-        let _ = dir;
-        None
-    }
+/// Which folder is at `dir` now; `None` when it cannot be told.
+fn id_of(dir: &Path) -> Option<crate::pinned::Id> {
+    Some(crate::pinned::dir::Dir::root(dir).ok()?.stat().ok()?.id)
 }
 
 /// A folder as a line of a run's list, so the sweep finds the very folder.
 fn line_of(dir: &Path) -> String {
-    serde_json::to_string(&Line { path: dir.to_path_buf(), dev: dev_of(dir), made: None }).unwrap_or_default()
+    serde_json::to_string(&Line { path: dir.to_path_buf(), id: id_of(dir), made: false }).unwrap_or_default()
 }
 
 /// A line of a run's list read back; `None` for one it does not give: cut short, or a newer version's.
@@ -260,7 +254,7 @@ fn read_line(line: &[u8]) -> Option<Line> {
     if v.is_object() {
         return serde_json::from_value(v).ok();
     }
-    Some(Line { path: path_json::path(v)?, dev: None, made: None })
+    Some(Line { path: path_json::path(v)?, id: None, made: false })
 }
 
 /// A path in JSON, every path whole: a string, or where it is not UTF-8 (possible on the BSDs,
@@ -426,7 +420,7 @@ fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
     let mut folders: std::collections::HashMap<PathBuf, Vec<Line>> = Default::default();
     for line in text.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
         match read_line(line) {
-            Some(l) if l.made.is_some() => match l.path.parent() {
+            Some(l) if l.made => match l.path.parent() {
                 Some(p) => folders.entry(p.to_path_buf()).or_default().push(l),
                 None => whole = false,
             },
@@ -459,8 +453,8 @@ fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
 static HANG: std::sync::Mutex<Option<(PathBuf, Duration)>> = std::sync::Mutex::new(None);
 
 /// The run's passing names in `folder` removed: files, empty folders, and the folders `lines` say
-/// it made; any other is noted in `lists` as left. Whether the folder was there, on the disk it was
-/// on: else nothing may be known of it yet.
+/// it made; any other is noted in `lists` as left. Whether the folder was there, the one it was
+/// then: else nothing may be known of it yet.
 fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool {
     #[cfg(test)]
     {
@@ -470,8 +464,8 @@ fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool 
         }
     }
     let Ok(there) = std::fs::read_dir(folder) else { return false };
-    let dev = dev_of(folder);
-    let mut whole = lines.iter().all(|l| l.dev.is_none() || l.dev == dev);
+    let now = id_of(folder);
+    let mut whole = lines.iter().filter(|l| !l.made).filter_map(|l| l.id).all(|was| now.is_some_and(|now| now.same_after_restart(&was)));
     for entry in there {
         let Ok(entry) = entry else {
             whole = false;
@@ -494,7 +488,7 @@ fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool 
 /// The passing folder at `path` removed, when `lines` say which one was made there and it is.
 fn remove_made(path: &Path, lines: &[Line]) -> bool {
     #[cfg(unix)]
-    return lines.iter().filter(|l| l.path == path).filter_map(|l| l.made.as_ref()).any(|id| crate::fs::remove_noted(path, id).is_ok());
+    return lines.iter().filter(|l| l.made && l.path == path).filter_map(|l| l.id.as_ref()).any(|id| crate::fs::remove_noted(path, id).is_ok());
     // shortcut: Windows notes none, as a folder there does not say who may put something in it
     // without its ACL being read; one with something in it stays and is named.
     #[cfg(not(unix))]
@@ -970,8 +964,12 @@ mod tests {
             std::fs::create_dir(at(n).join("sub")).unwrap();
             std::fs::write(at(n).join("sub/x"), "x").unwrap();
             mode(&at(n).join("sub"), 0o500);
-            let id = crate::pinned::dir::Dir::root(&at(n)).unwrap().stat().unwrap().id;
-            lines += &format!("{}\n", serde_json::to_string(&Line { path: at(n), dev: None, made: Some(id) }).unwrap());
+            let mut id = id_of(&at(n)).unwrap();
+            // The disk has another number since the machine started again.
+            if n == "half" && id.born.is_some() {
+                id.dev += 1;
+            }
+            lines += &format!("{}\n", serde_json::to_string(&Line { path: at(n), id: Some(id), made: true }).unwrap());
         }
         std::os::unix::fs::symlink(&target, at("half").join("link")).unwrap();
         std::fs::rename(at("swapped"), d.join("aside")).unwrap();
@@ -999,7 +997,7 @@ mod tests {
         let half = target.join(".a.coxswain-tmp-4252-0-a");
         std::fs::create_dir_all(half.join("sub")).unwrap();
         let line = line_of(&target);
-        let other = line.replace("\"dev\":", "\"dev\":9");
+        let other = serde_json::to_string(&Line { path: target.clone(), id: id_of(&d), made: false }).unwrap();
         assert_ne!(line, other);
         for lines in [format!("{line}\n{{\"path\":\"/x"), format!("{line}\n{}\n", line_of(&d.join("gone"))), other] {
             sweep_lines(&lists, "4252", &lines);
@@ -1072,7 +1070,7 @@ mod tests {
         }
         let ours: Vec<PathBuf> = text
             .lines()
-            .filter_map(|l| read_line(l.as_bytes()).filter(|l| l.made.is_none()).map(|l| l.path))
+            .filter_map(|l| read_line(l.as_bytes()).filter(|l| !l.made).map(|l| l.path))
             .filter(|l| l.to_string_lossy().contains("coxswain-spill-noted"))
             .collect();
         assert_eq!(ours, vec![d.clone()], "{text}");

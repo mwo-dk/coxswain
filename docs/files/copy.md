@@ -254,6 +254,10 @@ finished and left it in …*. That is so:
 - on ZFS or UFS on FreeBSD, NetBSD and illumos, when the folder copied into hands an ACL down;
 - after a crash of version 3.3.0 or older, which did not note which folder it made.
 
+A copy that fails or is taken back while the app runs clears its passing folder away by the same
+rule on a disk that can tell whose a folder is: one that others may have put something in stays, and the error names it.
+On the other disks of this list it goes as it always did.
+
 Its name starts with a dot, so show hidden files (**Alt+.**) to see it. Look into it, then delete
 it like any folder. The terminal app shows the notice in its status line, the desktop app under
 *Settings → Overview → What's new*.

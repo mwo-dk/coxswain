@@ -5116,6 +5116,7 @@
  "settings.suggest_translation_hint": "Enter apre nel browser una nuova segnalazione su GitHub, con la lingua e la versione già compilate, e ne copia l’indirizzo. Coxswain di per sé non invia nulla.",
  "settings.suggest_translation_hint_gui": "Apre nel browser una nuova segnalazione su GitHub, con la lingua e la versione già compilate. Coxswain di per sé non invia nulla.",
  "notice.sync_binned": "Una sincronizzazione di cartelle finita prima del termine aveva messo da parte {n} file ({size}) che ha sostituito o eliminato in {folder}. Ora sono nel cestino, da cui puoi ripristinarli; {undo} non annulla più quella sincronizzazione.",
+ "err.not_only_ours": "Altri potrebbero averci messo qualcosa: lasciata com’è.",
  "notice.unfinished_copy": "Una sessione precedente è terminata prima che una copia fosse completa e l’ha lasciata in {path} ({size}). È una copia incompleta e si può eliminare. Coxswain non lo fa da sé, perché non può essere certo che tutto il contenuto sia suo: prima guarda che cosa contiene.",
  "notice.sync_kept": "Una sincronizzazione di cartelle terminata ha messo da parte {n} file ({size}) che ha sostituito o eliminato, e qui il cestino non può accoglierli, quindi sono ancora in {path}. {undo} non annulla più quella sincronizzazione. Rimuovili in Impostazioni → Privacy e aggiornamenti → Spazio su disco quando non ti servono più.",
  "disk.head.yours": "I tuoi file, messi da parte da Coxswain",

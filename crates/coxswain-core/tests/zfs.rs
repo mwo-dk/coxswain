@@ -124,6 +124,7 @@ fn zfs_snapshots_end_to_end() {
 
     moved_at_once(&home);
     acls_come_over(&root, &home);
+    a_failed_copy_others_could_get_into_stays(&home);
 
     // File flags, where the system has them.
     if cfg!(any(target_os = "freebsd", target_os = "macos")) {
@@ -145,6 +146,29 @@ fn zfs_snapshots_end_to_end() {
     }
     drop(pool);
     let _ = std::fs::remove_dir_all(Path::new(&base));
+}
+
+/// A copy that fails takes its unfinished folder away again; not where the folder it is copied
+/// into hands down an entry that lets someone else add to it: then it stays, and the error names it.
+fn a_failed_copy_others_could_get_into_stays(home: &Path) {
+    let from = home.join("odd");
+    std::fs::create_dir(&from).unwrap();
+    // A pipe is not copied, so the copy fails once its folder is made.
+    run("mkfifo", &[from.join("pipe").to_str().unwrap()]);
+    for lets_in in [false, true] {
+        let to = home.join(format!("into-{lets_in}"));
+        std::fs::create_dir(&to).unwrap();
+        let at = to.to_str().unwrap();
+        if lets_in && cfg!(any(target_os = "illumos", target_os = "solaris")) {
+            run("/usr/bin/chmod", &["A+user:nobody:add_subdirectory:file_inherit/dir_inherit:allow", at]);
+        } else if lets_in {
+            run("setfacl", &["-m", "user:nobody:add_subdirectory:file_inherit/dir_inherit:allow", at]);
+        }
+        let e = cfs::copy(&from, &to).unwrap_err().to_string();
+        let left: Vec<_> = std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(left.len(), usize::from(lets_in), "{e}");
+        assert!(left.iter().all(|p| e.contains(p.to_str().unwrap())), "{e}");
+    }
 }
 
 /// A folder with an entry its files inherit, moved to another dataset, keeps its ACL and mode, and

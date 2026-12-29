@@ -5119,6 +5119,7 @@
  "settings.suggest_translation_hint": "Enter otevře v prohlížeči nové hlášení na GitHubu s již vyplněným jazykem a verzí a zkopíruje jeho adresu. Coxswain sám nic neodesílá.",
  "settings.suggest_translation_hint_gui": "Otevře v prohlížeči nové hlášení na GitHubu s již vyplněným jazykem a verzí. Coxswain sám nic neodesílá.",
  "notice.sync_binned": "Synchronizace složek, která skončila předčasně, odložila soubory ({n}, {size}), které nahradila nebo smazala v {folder}. Teď jsou v koši, odkud je můžete obnovit; {undo} už tu synchronizaci nevrátí.",
+ "err.not_only_ours": "Ostatní do ní mohli něco vložit: ponechána beze změny.",
  "notice.unfinished_copy": "Dřívější běh skončil před dokončením kopie a nechal ji v {path} ({size}). Je to nedokončená kopie a lze ji smazat. Coxswain to sám nedělá, protože si nemůže být jistý, že vše v ní je jeho: nejdřív se do ní podívejte.",
  "notice.sync_kept": "Synchronizace složek, která skončila, odložila soubory ({n}, {size}), které nahradila nebo smazala, a koš je tady nemůže převzít, takže jsou stále v {path}. {undo} už tu synchronizaci nevrátí. Až je nebudete potřebovat, odstraňte je v Nastavení → Soukromí a aktualizace → Využití disku.",
  "disk.head.yours": "Vaše vlastní soubory, které Coxswain odložil",

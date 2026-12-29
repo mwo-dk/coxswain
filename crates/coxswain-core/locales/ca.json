@@ -5116,6 +5116,7 @@
  "settings.suggest_translation_hint": "Enter obre al navegador una incidència nova a GitHub, amb la llengua i la versió ja emplenades, i en copia l'adreça. Coxswain mateix no envia res.",
  "settings.suggest_translation_hint_gui": "Obre al navegador una incidència nova a GitHub, amb la llengua i la versió ja emplenades. Coxswain mateix no envia res.",
  "notice.sync_binned": "Una sincronització de carpetes que va acabar abans d'hora havia apartat {n} fitxers ({size}) que va substituir o suprimir a {folder}. Ara són a la paperera, d'on els podeu recuperar; {undo} ja no desfà aquella sincronització.",
+ "err.not_only_ours": "Altres hi poden haver posat alguna cosa: s’ha deixat tal com és.",
  "notice.unfinished_copy": "Una sessió anterior va acabar abans d’enllestir una còpia i la va deixar a {path} ({size}). És una còpia inacabada i es pot suprimir. El Coxswain no ho fa pel seu compte, perquè no pot estar segur que tot el que conté sigui seu: mireu primer què hi ha a dins.",
  "notice.sync_kept": "Una sincronització de carpetes que ha acabat va apartar {n} fitxers ({size}) que va substituir o suprimir, i aquí la paperera no els pot agafar, així que encara són a {path}. {undo} ja no desfà aquella sincronització. Traieu-los a Paràmetres → Privadesa i actualitzacions → Ús del disc quan ja no els necessiteu.",
  "disk.head.yours": "Els vostres fitxers, apartats pel Coxswain",
