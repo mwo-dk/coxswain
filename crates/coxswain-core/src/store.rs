@@ -6824,7 +6824,7 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
             std::thread::sleep(Duration::from_millis(200));
             store.follow(&halt);
             if store.look_again.swap(false, Ordering::Relaxed) {
-                store.mains_wait.store(false, Ordering::Relaxed);
+                store.wait_turns.store(0, Ordering::Relaxed);
                 more = true;
             }
             // What was too much to read with the watcher's changes.
