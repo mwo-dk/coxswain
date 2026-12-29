@@ -2447,6 +2447,14 @@ fn a_markdown_file_is_searched_as_drawn_and_as_typed() {
     v.key(ch('n'), None);
     let s = screen(&mut v, 80, 24);
     assert!(s.contains("SelftestZebra again"), "{s}");
+    // Leaving the text keeps the place, and so does coming back (#2020).
+    for k in [KeyCode::Tab, KeyCode::Tab] {
+        v.key(key(k), None);
+        let s = screen(&mut v, 80, 24);
+        assert!(s.contains("SelftestZebra again"), "{s}");
+    }
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
     // To the tabs, to Source, to its text.
     v.key(key(KeyCode::Tab), None);
     v.key(key(KeyCode::Right), None);
@@ -2546,4 +2554,69 @@ fn a_search_in_a_pdf_page_goes_to_the_hit() {
     s = screen(&mut v, 80, 16);
     assert!(s.contains("OARLOCK"), "{s}");
     std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A game's move text with a line taller than its block: a search shows its hit there, leaving
+/// keeps the place, and a move picked in it stays in sight (#2020).
+#[cfg(feature = "games")]
+#[test]
+fn a_tall_line_of_moves_is_searched_and_picked_in_place() {
+    use coxswain_core::preview::Session;
+    let d = scratch("game-tall");
+    let p = d.join("tall.pgn");
+    let comment: String = (0..120).map(|i| format!("word{i} ")).collect();
+    std::fs::write(&p, format!("[White \"Ann\"]\n[Black \"Bob\"]\n\n1. e4 {{{comment}}} e5 {{needle}} 2. Nf3 *\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 16), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "tall.pgn".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    while !screen(&mut v, 80, 16).contains("to move") {
+        assert!(Instant::now() < limit, "the board never came");
+        v.send(Event::Tick);
+    }
+    // To the move text.
+    for _ in 0..12 {
+        if v.focused().is_some_and(|(_, p)| matches!(p.block, B::Text { .. })) {
+            break;
+        }
+        v.key(key(KeyCode::Tab), None);
+        screen(&mut v, 80, 16);
+    }
+    let id = v.focused().map(|(_, p)| p.id).expect("the move text");
+    let first = screen(&mut v, 80, 16);
+    assert!(first.contains("word0 ") && !first.contains("needle"), "{first}");
+    v.key(ch('/'), None);
+    for c in "needle".chars() {
+        v.key(ch(c), None);
+    }
+    v.key(key(KeyCode::Enter), None);
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("needle"), "the hit, far down the line: {s}");
+    v.key(key(KeyCode::Tab), None);
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("needle") && !s.contains("word0 "), "left, the place stays: {s}");
+    v.key(Key::new(KeyCode::Tab, false, false, true), None);
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("needle") && v.focused().is_some_and(|(_, p)| p.id == id), "{s}");
+    // Up to the top of the line, then the last move chosen and picked: the text goes to it.
+    v.key(key(KeyCode::Home), None);
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("word0 "), "{s}");
+    for k in [KeyCode::Enter, KeyCode::Left, KeyCode::Enter] {
+        v.key(key(k), None);
+        screen(&mut v, 80, 16);
+    }
+    let s = screen(&mut v, 80, 16);
+    assert!(s.contains("Nf3") || s.contains("\u{2658}f3"), "the move picked stays in sight: {s}");
+    assert!(!s.contains("word0 "), "{s}");
+    std::fs::remove_dir_all(d).ok();
+}
+
+/// A search for a block that is not there is dropped once drawn: the view is not busy for ever.
+#[test]
+fn a_search_for_a_vanished_block_does_not_stay_busy() {
+    let mut v = viewer("tabbed", Files::default());
+    screen(&mut v, 80, 12);
+    v.search_wanted = Some(999);
+    screen(&mut v, 80, 12);
+    assert!(!v.busy());
 }

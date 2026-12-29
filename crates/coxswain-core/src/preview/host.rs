@@ -247,7 +247,7 @@ impl<P: Preview> Host<P> {
             _ => None,
         };
         if let (Some(count), Some(session)) = (count, self.session.as_mut())
-            && let Some(hits) = self.find.hits(session, block, revision, &want, count)
+            && let Some(hits) = self.find.hits(session, &self.files, block, revision, &want, count)
         {
             let hits = self.capped(hits)?;
             let mut out = std::mem::take(&mut self.arena).recycle();
@@ -416,7 +416,7 @@ pub(crate) fn searched<P: Preview>(h: &mut Host<P>) -> Vec<u32> {
             let r = rev(h, id);
             h.fetch(id, r, Want::Lines(want), now, |a| {
                 let text: Vec<String> = a.lines.iter().map(|l| a.spans[l.start as usize..l.end as usize].iter().map(|s| a.str(&s.text)).collect()).collect();
-                let found: String = a.spans.iter().filter(|s| s.role == Role::Match).map(|s| a.str(&s.text)).collect();
+                let found: String = a.spans.iter().filter(|s| s.role == Role::Hit).map(|s| a.str(&s.text)).collect();
                 (text, found, a.marks.clone())
             })
         };

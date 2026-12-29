@@ -1,11 +1,11 @@
 //! `/` in a text block of a session that has no search of its own
 //! ([`Preview::searched_by_host`]): the host takes the query, marks what matches in the lines
-//! fetched ([`Role::Match`] and [`Marks::HIT`]) and answers `Want::Hits` by reading the block's
+//! fetched ([`Role::Hit`] and [`Marks::HIT`]) and answers `Want::Hits` by reading the block's
 //! lines. A new query is a new revision of the block, so the apps fetch it again.
 
 use std::ops::Range;
 
-use super::{Arena, Block, Error, Got, Marks, Preview, Role, Span, Target, Text, Want};
+use super::{Arena, Block, Error, Files, Got, Marks, Preview, Role, Span, Target, Text, Want};
 
 /// One block's search.
 struct Query {
@@ -84,8 +84,11 @@ impl Find {
     }
 
     /// The lines of `block` holding its query, the range `want` of them; none when the host
-    /// does not search this block. `count` is how many lines it has.
-    pub(super) fn hits<P: Preview>(&self, session: &mut P, block: u32, revision: u32, want: &Want, count: u64) -> Option<Result<Vec<u64>, Error>> {
+    /// does not search this block. `count` is how many lines it has. [`Files::interrupt`] ends it
+    /// with [`Error::Stopped`].
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn hits<P: Preview>(&self, session: &mut P, files: &Files, block: u32, revision: u32, want: &Want, count: u64) -> Option<Result<Vec<u64>, Error>> {
+        let asked = files.interrupts();
         let (Want::Hits(r), Some(q)) = (want, self.of(block)) else { return None };
         let most = r.end.saturating_sub(r.start).min(super::MAX_HITS) as usize;
         let (mut at, mut skip, mut found) = (0, r.start, vec![]);
@@ -98,6 +101,9 @@ impl Find {
             session.chunk(&mut out);
             let n = out.lines.len() as u64;
             for (i, line) in out.lines.iter().enumerate() {
+                if files.interrupts() != asked {
+                    return Some(Err(Error::Stopped));
+                }
                 if found.len() < most && !matches(&plain(&out, line), &q.text).is_empty() {
                     match skip {
                         0 => found.push(at + i as u64),
@@ -131,9 +137,19 @@ impl Find {
                 Some(m) => m.1 = Marks(m.1.0 | Marks::HIT.0),
                 None => out.marks.push((row, Marks::HIT)),
             }
-            // A line with parts to pick (a game's moves) keeps its spans: the parts are found
-            // by their place, and `Role::Match` there is the move shown. The row is marked.
+            // A line with parts to pick (a game's moves) is not cut, its parts being found by
+            // their place: the parts holding a hit are marked whole.
             if out.marks.iter().any(|m| matches!(m.0, Target::Span(r, _) if r == first + i as u64)) {
+                let mut at = 0;
+                for k in line {
+                    let end = at + out.str(&out.spans[k as usize].text).len();
+                    let span = &mut out.spans[k as usize];
+                    // The move shown stays so: the apps follow it.
+                    if span.role != Role::Match && found.iter().any(|m| m.start < end && m.end > at) {
+                        span.role = Role::Hit;
+                    }
+                    at = end;
+                }
                 continue;
             }
             let start = out.spans.len() as u32;
@@ -155,7 +171,7 @@ fn plain(a: &Arena<'_>, line: &Range<u32>) -> String {
     a.spans[line.start as usize..line.end as usize].iter().map(|s| a.str(&s.text)).collect()
 }
 
-/// Appends the spans of `line` to the arena again, what is in `found` as [`Role::Match`], across
+/// Appends the spans of `line` to the arena again, what is in `found` as [`Role::Hit`], across
 /// spans too.
 fn split(a: &mut Arena<'_>, line: Range<u32>, found: &[Range<usize>]) {
     let mut at = 0;
@@ -176,7 +192,7 @@ fn split(a: &mut Arena<'_>, line: Range<u32>, found: &[Range<usize>]) {
         };
         for m in found.iter().filter(|m| m.start < end && m.end > at) {
             put(m.start.max(at), s.role);
-            put(m.end.min(end), Role::Match);
+            put(m.end.min(end), Role::Hit);
         }
         put(end, s.role);
         at = end;
@@ -187,13 +203,70 @@ fn lower(s: &str) -> String {
     s.chars().flat_map(char::to_lowercase).collect()
 }
 
-/// Where `query` ([`lower`], not empty) is in `line`, case aside, as byte ranges of `line`.
+/// Where `query` ([`lower`], not empty) is in `line`, case aside, as byte ranges of `line`. A
+/// line may be a whole large file: only its lower-cased copy is kept beside it.
 fn matches(line: &str, query: &str) -> Vec<Range<usize>> {
-    // Each byte of the lower-cased line, and the character of `line` it came from.
-    let (mut low, mut from) = (String::with_capacity(line.len()), Vec::with_capacity(line.len()));
-    for (i, c) in line.char_indices() {
-        low.extend(c.to_lowercase());
-        from.resize(low.len(), i..i + c.len_utf8());
+    let low = lower(line);
+    // Each character of `line`, and where its lower case ends in `low`.
+    let mut chars = line.char_indices().scan(0, |end, (i, c)| {
+        *end += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+        Some((i, i + c.len_utf8(), *end))
+    });
+    let mut at = chars.next();
+    // The character of `line` holding byte `to` of `low`; `to` only grows.
+    let mut holding = |to: usize| {
+        while at.is_some_and(|a| a.2 <= to) {
+            at = chars.next();
+        }
+        at.map_or((line.len(), line.len()), |a| (a.0, a.1))
+    };
+    low.match_indices(query).map(|(a, m)| (holding(a).0)..(holding(a + m.len() - 1).1)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preview::{Event, Kind, Next, Offer};
+
+    #[test]
+    fn a_match_is_found_where_lower_casing_changes_the_length() {
+        assert_eq!(matches("İzebra ZEBRA", "zebra"), [2..7, 8..13]);
+        assert_eq!(matches("İ", "i"), [0..2]);
+        assert_eq!(matches("aaaa", "aa"), [0..2, 2..4]);
+        assert_eq!(matches("ΟΔΟΣ", &lower("ΟΔΟΣ")), [0..8]);
     }
-    low.match_indices(query).map(|(a, m)| from[a].start..from[a + m.len() - 1].end).collect()
+
+    /// A session whose first fetch is interrupted, as by a newer query or a close.
+    struct Interrupted(Files);
+    impl Preview for Interrupted {
+        fn open(files: Files, _: &str, _: &Offer, _: Option<&[u8]>) -> Result<(Self, Kind), Error> {
+            Ok((Interrupted(files), Kind::Blocks))
+        }
+        fn open_text(files: Files, _: &str) -> Result<Self, Error> {
+            Ok(Interrupted(files))
+        }
+        fn event(&mut self, _: Event<'_>) -> Result<Next, Error> {
+            Ok(Next::Same)
+        }
+        fn view<'s>(&'s self, _: &mut Arena<'s>) {}
+        fn fetch(&mut self, _: u32, _: u32, _: Want) -> Result<(), Error> {
+            self.0.interrupt();
+            Ok(())
+        }
+        fn chunk<'s>(&'s self, out: &mut Arena<'s>) {
+            out.line([Span { text: "zebra".into(), role: Role::Plain, link: None }]);
+        }
+        fn text(&mut self, _: u64, _: &mut String) -> Result<Option<u64>, Error> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn a_search_ends_when_interrupted() {
+        let files = Files::default();
+        let mut find = Find::default();
+        find.set(1, "zebra");
+        let mut session = Interrupted(files.clone());
+        assert!(matches!(find.hits(&mut session, &files, 1, 0, &Want::Hits(0..10), 1), Some(Err(Error::Stopped))));
+    }
 }

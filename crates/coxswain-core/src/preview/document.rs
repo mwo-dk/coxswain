@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(h.fetch(RENDERED, 1, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [2]);
         h.event(Event::Query(Some(SOURCE), "ZEBRA"), Instant::now()).unwrap();
         assert_eq!(h.fetch(SOURCE, 1, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [2], "İzebra");
-        let got = h.fetch(RENDERED, 1, Want::Lines(2..3), Instant::now(), |a| a.spans.iter().filter(|s| s.role == Role::Match).map(|s| a.str(&s.text).to_string()).collect::<Vec<_>>()).unwrap();
+        let got = h.fetch(RENDERED, 1, Want::Lines(2..3), Instant::now(), |a| a.spans.iter().filter(|s| s.role == Role::Hit).map(|s| a.str(&s.text).to_string()).collect::<Vec<_>>()).unwrap();
         assert_eq!(got, ["Ze", "bra", "zebra"]);
         h.event(Event::Query(Some(RENDERED), "ΟΔΟΣ"), Instant::now()).unwrap();
         assert_eq!(h.fetch(RENDERED, 2, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [4]);

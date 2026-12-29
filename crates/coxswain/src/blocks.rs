@@ -468,6 +468,10 @@ struct State {
     within_of: u64,
     /// A search went to the cursor's line: the next draw shows the row the match is in.
     to_match: bool,
+    /// The size a wrapped text was drawn at when its move shown (`Role::Match`) was last gone
+    /// to (#1458); none for a new revision, so it is gone to again, and a scroll or a focus
+    /// change leaves the user's place.
+    followed: Option<(u16, u64)>,
     /// The part of the cursor's line chosen to pick (Enter, then ← →, then Enter): its span.
     span: Option<u32>,
     rows: Window<Vec<Styled>>,
@@ -1747,10 +1751,7 @@ impl Viewer {
         }
         let Some(id) = self.search_wanted.take() else { return };
         // A PDF page's text is there once the draw has fetched its new page (`draw_pager`).
-        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else {
-            let coming = self.view.blocks.iter().any(|p| matches!(p.block, B::Pager { current, .. } if self.states.get(&p.id).is_none_or(|s| s.page_shown.as_ref().is_none_or(|(n, _)| *n != current))));
-            return self.search_wanted = coming.then_some(id);
-        };
+        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else { return self.search_wanted = Some(id) };
         let c = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
             Ok(c) => c,
             // Still on its way: asked again when it has come.
@@ -1981,6 +1982,10 @@ impl Viewer {
         }
         if let Some(g) = self.gfx.as_mut() {
             g.finish(f.buffer_mut());
+        }
+        // Drawn, and nothing on its way: a block searched that is not here is not coming.
+        if !self.driver.waiting() && self.search_wanted.is_some_and(|id| self.placed(id).is_none()) {
+            self.search_wanted = None;
         }
         // A fetch refused while a call is out is asked again on a later draw, still the user's.
         if !self.driver.waiting() {
@@ -2334,9 +2339,9 @@ impl Viewer {
         s.page = h;
         keep_in_sight(s, n);
         // Fetched when a line on screen is missing: the screen and a screen's margin each way. A
-        // text that wraps and follows its move shown (below) is fetched whole, as the desktop
+        // text that wraps and goes to its move shown (below) is fetched whole, as the desktop
         // app does, when it is not long: the move may be anywhere in it.
-        let follows = wrap && !focused && n <= WRAP_MOST;
+        let follows = wrap && s.followed != Some((area.width, h)) && n <= WRAP_MOST;
         if !s.lines.covers(&shown(s, h, n)) || follows && !s.lines.covers(&(0..n)) {
             let want = if follows { 0..n } else { window(s.top, h, n, pv::MAX_LINES) };
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
@@ -2358,11 +2363,39 @@ impl Viewer {
             let w = (at.width as usize).saturating_sub(gutter);
             buf.set_stringn(at.x + gutter as u16, at.y, fit(&shown, w), w, pen.header);
         }
-        // Focused, wrapped lines take more rows than one each: the top moves down until the
-        // cursor's line fits, so ↓ and PgDn keep the cursor on screen (#1572).
-        let cols = (area.width as usize).saturating_sub(gutter);
-        if wrap && focused && cols > 0 && s.cursor > s.top {
-            let mut rows: std::collections::VecDeque<usize> = (s.top..=s.cursor).map(|r| s.lines.get(r).map_or(1, |l| by_columns(&pen.cells(l), cols).len().max(1))).collect();
+        if s.within_of != s.cursor {
+            (s.within, s.within_of) = (0, s.cursor);
+        }
+        s.tall = 0;
+        let w = (area.width as usize).saturating_sub(gutter);
+        // The row of `l` holding the first run in `role`.
+        let row_of = |l: &Styled, role: Role| {
+            let k = l.iter().position(|x| x.role == role)?;
+            let at: usize = l[..k].iter().map(|x| printable(&x.text).chars().count()).sum();
+            let mut seen = 0;
+            Some(by_columns(&pen.cells(l), w).iter().take_while(|c| {
+                seen += c.len();
+                seen <= at
+            }).count())
+        };
+        // A text that wraps goes to its move shown once for each revision and size (a game's
+        // move text, #1458). Focused, only a text with parts to pick does: a move was picked.
+        let size = (area.width, h);
+        if wrap && w > 0 && s.followed != Some(size) && s.lines.covers(&if n <= WRAP_MOST { 0..n } else { shown(s, h, n) }) {
+            s.followed = Some(size);
+            let parts = |r: u64| s.marks.keys().any(|t| matches!(t, Target::Span(q, _) if *q == r));
+            let found = s.lines.asked.clone().find_map(|r| Some((r, row_of(s.lines.get(r)?, Role::Match)?))).filter(|&(r, _)| !focused || parts(r));
+            // A search on its way to the screen comes first.
+            if let Some((r, k)) = found.filter(|_| !s.to_match) {
+                s.cursor = r;
+                keep_in_sight(s, n);
+                (s.within, s.within_of) = ((k + 1).saturating_sub(h as usize), r);
+            }
+        }
+        // Wrapped lines take more rows than one each: the top moves down until the cursor's line
+        // fits, so ↓ and PgDn keep the cursor on screen (#1572).
+        if wrap && w > 0 && s.cursor > s.top {
+            let mut rows: std::collections::VecDeque<usize> = (s.top..=s.cursor).map(|r| s.lines.get(r).map_or(1, |l| by_columns(&pen.cells(l), w).len().max(1))).collect();
             let mut total: usize = rows.iter().sum();
             while total > h as usize && rows.len() > 1 {
                 total -= rows.pop_front().unwrap_or(0);
@@ -2384,58 +2417,22 @@ impl Viewer {
                 }
             }
         }
-        let w = (area.width as usize).saturating_sub(gutter);
-        // Not focused, a text that wraps (a game's move text) keeps its `match` run, the move
-        // shown, in view (#1458): the cursor goes to its line, and a line taller than the block
-        // starts at the row that holds it.
+        // A line taller than the block is scrolled row by row (`text_key`); a search's hit far
+        // down it is shown.
         let mut skip = 0;
-        // Focused, a line taller than the block is scrolled row by row (`text_key`), and a
-        // search's hit far down it is shown.
-        if s.within_of != s.cursor {
-            (s.within, s.within_of) = (0, s.cursor);
-        }
-        s.tall = 0;
-        if wrap && focused && w > 0 {
-            if let Some(l) = s.lines.get(s.cursor) {
-                let cells = pen.cells(l);
-                let chunks = by_columns(&cells, w);
-                s.tall = chunks.len().saturating_sub(h as usize);
-                let at = l.iter().position(|x| x.role == Role::Match).map(|k| l[..k].iter().map(|x| printable(&x.text).chars().count()).sum::<usize>());
-                if let Some(at) = at.filter(|_| std::mem::take(&mut s.to_match)) {
-                    let mut seen = 0;
-                    let k = chunks.iter().take_while(|c| {
-                        seen += c.len();
-                        seen <= at
-                    });
-                    s.within = (k.count() + 1).saturating_sub(h as usize);
-                }
-                s.within = s.within.min(s.tall);
-                skip = s.within;
+        if wrap && w > 0
+            && let Some(l) = s.lines.get(s.cursor)
+        {
+            s.tall = by_columns(&pen.cells(l), w).len().saturating_sub(h as usize);
+            // A hit that is the move shown keeps that role.
+            if std::mem::take(&mut s.to_match)
+                && let Some(k) = row_of(l, Role::Hit).or_else(|| row_of(l, Role::Match))
+            {
+                s.within = (k + 1).saturating_sub(h as usize);
             }
-        } else if wrap && w > 0 {
-            let hit = s.lines.asked.clone().find_map(|r| {
-                let l = s.lines.get(r)?;
-                let k = l.iter().position(|x| x.role == Role::Match)?;
-                Some((r, l[..k].iter().map(|x| printable(&x.text).chars().count()).sum::<usize>()))
-            });
-            if let Some((r, at)) = hit {
-                s.cursor = r;
-                keep_in_sight(s, n);
-                let rows = |l: &Styled| by_columns(&pen.cells(l), w).len().max(1);
-                let cells = s.lines.get(r).map(|l| pen.cells(l)).unwrap_or_default();
-                let mut seen = 0;
-                let k = by_columns(&cells, w)
-                    .iter()
-                    .take_while(|c| {
-                        seen += c.len();
-                        seen <= at
-                    })
-                    .count();
-                let above: usize = (s.top..r).map(|q| s.lines.get(q).map_or(1, rows)).sum();
-                if above + k >= h as usize {
-                    s.top = r;
-                    skip = (k + 1).saturating_sub(h as usize);
-                }
+            s.within = s.within.min(s.tall);
+            if s.top == s.cursor {
+                skip = s.within;
             }
         }
         let top = s.top;
@@ -3373,7 +3370,7 @@ struct Pen {
     light: Color,
     dark: Color,
     tints: [Option<Color>; 4],
-    roles: [Style; 17],
+    roles: [Style; 18],
 }
 
 impl Pen {
@@ -3398,6 +3395,7 @@ impl Pen {
             fg(&theme.git_deleted),                                        // Removed
             fg(&theme.git_modified),                                       // Changed
             sty(&theme.search_hit),                                        // Match
+            sty(&theme.search_hit),                                        // Hit
             fg(&theme.git_modified).add_modifier(Modifier::BOLD),          // Warning
             base.fg(alert).add_modifier(Modifier::BOLD),                   // Error
         ];
