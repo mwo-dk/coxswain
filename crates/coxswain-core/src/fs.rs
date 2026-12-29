@@ -1268,13 +1268,13 @@ impl MadeDir {
     /// What the disk refuses of these leaves the folder closed or undated, which is no error; one
     /// only when an ACL set in part could not be taken off again (`carry_acl`).
     #[cfg(unix)]
-    fn keep_and_set(&self, src: &Path, from: Option<&fs::File>) -> io::Result<()> {
+    fn keep_and_set(&self, src: &Path, from: Option<&fs::File>, opened: bool) -> io::Result<()> {
         let Ok((f, m)) = self.open() else { return Ok(()) };
         let cut = keep_on(&self.meta, from, Onto::Handle(&f));
         match (self.give(&f, &m, Some(0o7777), cut), from) {
             (Ok(()), Some(from)) => {
                 carry_acl(src, from, &f, cut)?;
-                if cut == Cut::Carry {
+                if opened && cut == Cut::Carry {
                     owner_bits(&f, &self.meta);
                 }
                 Ok(())
@@ -2083,13 +2083,15 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     // given back where the move leaves it (`close`). Not one whose ACL the change would drop or
     // rewrite: it moves only where its files may go without it.
     #[cfg(unix)]
-    {
+    let opened = {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let mode = meta.permissions().mode();
-        if mode & 0o700 != 0o700 && !chmod_changes_acl(src) && fs::set_permissions(src, fs::Permissions::from_mode(mode | 0o700)).is_ok() {
+        let opened = mode & 0o700 != 0o700 && !chmod_changes_acl(src) && fs::set_permissions(src, fs::Permissions::from_mode(mode | 0o700)).is_ok();
+        if opened {
             log.opened.push((src.to_path_buf(), meta.dev(), meta.ino(), mode));
         }
-    }
+        opened
+    };
     // For this user alone until its files are in and it has its own mode, below.
     own_dir().create(to)?;
     let made = MadeDir::new(to, meta.clone());
@@ -2125,7 +2127,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     // date. Its whole mode, as a rename keeps it; through a handle that is still the folder
     // made, not by its name (#1789, #1883).
     #[cfg(unix)]
-    if let Err(e) = made.keep_and_set(src, from.as_ref()) {
+    if let Err(e) = made.keep_and_set(src, from.as_ref(), opened) {
         // Its copy may be open wider than it: closed, and the original folder stays, for the files
         // to come back to.
         let _ = made.set(None);
@@ -2336,8 +2338,9 @@ fn carry_acl(src: &Path, from: &fs::File, onto: &fs::File, cut: Cut) -> io::Resu
 
 /// The owner's bits of `onto` as its original's, `meta`, were before the move: an ACL read from a
 /// folder opened for the move (`555`, with only a default ACL, on UFS) brings the owner the right to write.
-/// Not on ZFS, where a change of mode may drop the ACL: a folder with one there is never opened
-/// (`chmod_changes_acl`), so these are the same.
+/// Only for a folder that was opened, so never one with an ACL on ZFS or an NFSv4 server
+/// (`chmod_changes_acl`): there a change of mode may drop the ACL, and the owner's bits may differ from
+/// the original's by right (an entry that names the copy's owner counts into them).
 #[cfg(unix)]
 fn owner_bits(onto: &fs::File, meta: &fs::Metadata) {
     use std::os::unix::fs::PermissionsExt;
