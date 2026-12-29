@@ -187,36 +187,19 @@ struct UiConfig {
     looks: BTreeMap<String, String>,
     /// Which themes draw the tube (`Theme::crt`), by name.
     crt: BTreeMap<String, bool>,
-    /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
-    builtin_themes: Vec<(&'static str, &'static str)>,
     glyphs: Glyphs,
     show_hidden: bool,
     folder_sizes: bool,
     confirm_delete: bool,
-    start: [PathBuf; 2],
-    duplicates: Option<Vec<PathBuf>>,
-    /// Pick mode: what is asked for, its status line, and the actions it refuses.
-    pick: Option<coxswain_core::pick::Request>,
+    /// Pick mode's question for the status line, in the language in use.
     pick_ask: String,
-    /// The key of Show all (`pick::SHOW_ALL_KEY`).
-    pick_key: &'static str,
-    pick_refused: Vec<&'static str>,
-    /// Start with Settings open, at this section ("" for the top).
-    open_settings: Option<String>,
-    /// The language in use (resolved from `language`), its texts, and whether it is written
-    /// right to left.
+    /// The language in use (resolved from `language`) and whether it is written right to left;
+    /// its texts are `strings`.
     language: &'static str,
-    strings: std::collections::HashMap<String, serde_json::Value>,
     rtl: bool,
-    /// Every language Coxswain has, by region; where to help improve a new translation.
-    languages: &'static [coxswain_core::i18n::Language],
-    improve_url: &'static str,
     /// The config file's raw values, for the Settings window, by option name.
     settings: serde_json::Map<String, serde_json::Value>,
-    /// What Settings shows: every option with its area and costs, every name it can be opened
-    /// at, what can leave the machine, and where things are kept.
-    options: &'static [coxswain_core::settings::Opt],
-    sections: Vec<(&'static str, coxswain_core::settings::Area, Option<&'static str>)>,
+    /// What can leave the machine (`settings::outbound`).
     outbound: Vec<coxswain_core::settings::Out>,
     /// The server search by meaning and Ask use (`settings::server_url`).
     server_url: String,
@@ -224,19 +207,63 @@ struct UiConfig {
     /// to, when not this machine: a server elsewhere, or the cloud an Ollama here sends a model on to.
     meaning_leaves: Option<String>,
     ask_leaves: Option<String>,
-    /// The server the update check asks, whether or not it is on.
-    update_host: String,
     /// The host the built-in models are downloaded from, and what to know beside *Model mirror*.
     hub_host: String,
     mirror_note: Option<String>,
-    paths: Vec<(&'static str, Option<PathBuf>)>,
     /// The search level the settings make (none for a mix), and each level's costs.
     level: Option<coxswain_core::settings::Level>,
     levels: Vec<(coxswain_core::settings::Level, Vec<coxswain_core::settings::Badge>)>,
     /// Each option's cost badges with the settings as they are, by option name.
     badges: std::collections::BTreeMap<&'static str, Vec<coxswain_core::settings::Badge>>,
-    config_path: Option<PathBuf>,
     gui: GuiConfig,
+    /// Settings → Modules: each module, its line and whether it is on.
+    modules: Vec<coxswain_core::modules::Row>,
+    /// The first-run guide's keys.
+    guide_keys: Vec<(String, String)>,
+    /// Step 1's line on the action menu and right-clicks.
+    guide_menu: String,
+    guide_features: String,
+    /// The guide's steps by number, in order: the images step only with a container tool.
+    guide_steps: Vec<usize>,
+    /// Ask's chat model as the user sees it: a built-in one by its name.
+    ask_name: String,
+    /// The language's texts: in every whole config, and in a reply to a change only when the
+    /// change took the language (`ui_changes`): the page keeps them, about 1 MB with German.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    strings: Option<std::collections::HashMap<String, serde_json::Value>>,
+    /// What stays as it is while the app runs: in the whole config (`get_config`) only.
+    #[serde(flatten)]
+    fixed: Option<UiFixed>,
+}
+
+/// The part of `UiConfig` no setting changes, nor the language: tables, endings, where things
+/// are, and whether video and sound can play here (looked up only when `get_config` is asked). Sent
+/// once; the page keeps it.
+#[derive(Serialize)]
+struct UiFixed {
+    /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
+    builtin_themes: Vec<(&'static str, &'static str)>,
+    start: [PathBuf; 2],
+    duplicates: Option<Vec<PathBuf>>,
+    /// Pick mode: what is asked for, its status line, and the actions it refuses.
+    pick: Option<coxswain_core::pick::Request>,
+    /// The key of Show all (`pick::SHOW_ALL_KEY`).
+    pick_key: &'static str,
+    pick_refused: Vec<&'static str>,
+    /// Start with Settings open, at this section ("" for the top).
+    open_settings: Option<String>,
+    /// Every language Coxswain has, by region; where to help improve a new translation.
+    languages: &'static [coxswain_core::i18n::Language],
+    improve_url: &'static str,
+    /// What Settings shows: every option with its area and costs, and every name it can be
+    /// opened at.
+    options: &'static [coxswain_core::settings::Opt],
+    sections: Vec<(&'static str, coxswain_core::settings::Area, Option<&'static str>)>,
+    /// The server the update check asks, whether or not it is on.
+    update_host: String,
+    /// Where things are kept.
+    paths: Vec<(&'static str, Option<PathBuf>)>,
+    config_path: Option<PathBuf>,
     home: PathBuf,
     sep: char,
     version: &'static str,
@@ -271,22 +298,12 @@ struct UiConfig {
     viewer_reads: BTreeMap<&'static str, coxswain_core::viewers::Read>,
     /// The module that shows each kind (`modules::of`); a kind of none is always shown.
     viewer_modules: BTreeMap<&'static str, &'static str>,
-    /// Settings → Modules: each module, its line and whether it is on.
-    modules: Vec<coxswain_core::modules::Row>,
-    /// Open the first-run guide at start; its keys and themes.
+    /// Open the first-run guide at start; its themes.
     guide: bool,
-    guide_keys: Vec<(String, String)>,
-    /// Step 1's line on the action menu and right-clicks.
-    guide_menu: String,
-    guide_features: String,
     guide_themes: [&'static str; 5],
-    /// The guide's steps by number, in order: the images step only with a container tool.
-    guide_steps: Vec<usize>,
     /// The line that installs each search tool and the icon font here, where Coxswain knows one
     /// (a preview tool's comes with its engines, `preview_engines`).
     installs: BTreeMap<&'static str, Option<String>>,
-    /// Ask's chat model as the user sees it: a built-in one by its name.
-    ask_name: String,
     /// The trash gives back what went into it, so Ctrl+Z undoes a move to the trash.
     trash_restores: bool,
     /// The endings of recordings whose speech can be transcribed (`transcribe::FORMATS`).
@@ -306,14 +323,69 @@ async fn get_config(app: tauri::AppHandle) -> Res<UiConfig> {
     with_ctx(app, ui_config).await
 }
 
+/// The whole config: what changes with the settings, the texts and what stays as it is.
 fn ui_config(ctx: &Ctx) -> Res<UiConfig> {
-    // A copy: what is installed is looked up along PATH, and a save must not wait for that.
+    ui_reply(ctx, None)
+}
+
+/// The reply to a change of the settings (a save, a preview tool, a plugin's choices): what
+/// changes with them, and the texts only when the language is no longer `language_was`. The
+/// page keeps the rest from `get_config` (`withChanges` in `app.svelte.js`).
+pub(crate) fn ui_changes(ctx: &Ctx, language_was: &str) -> Res<UiConfig> {
+    ui_reply(ctx, Some(language_was))
+}
+
+fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
+    // A copy: a save must not wait while the reply is made.
     let cfg = ctx.cfg().clone();
     // Every way the config is read again ends here: the core's gate follows the page's.
     coxswain_core::modules::set_off(&cfg.modules.off);
     // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
     #[cfg(feature = "plugins")]
     coxswain_core::plugins::registry::now();
+    ui_from(&cfg, ctx.pick.as_ref(), coxswain_core::i18n::language(), language_was, || UiFixed {
+        builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
+        start: ctx.start.clone(),
+        duplicates: ctx.duplicates.clone(),
+        pick: ctx.pick.clone(),
+        pick_key: coxswain_core::pick::SHOW_ALL_KEY,
+        pick_refused: Action::ALL.iter().filter(|a| coxswain_core::pick::changes_files(**a)).map(|a| a.name()).collect(),
+        open_settings: ctx.open_settings.clone(),
+        languages: coxswain_core::i18n::LANGUAGES,
+        improve_url: coxswain_core::i18n::IMPROVE_URL,
+        options: coxswain_core::settings::OPTIONS,
+        sections: coxswain_core::settings::sections(),
+        update_host: coxswain_core::update::host(),
+        paths: Config::paths(),
+        config_path: Config::path(),
+        home: coxswain_core::dirs::home_dir().unwrap_or_default(),
+        sep: std::path::MAIN_SEPARATOR,
+        version: coxswain_core::update::VERSION,
+        media_missing: coxswain_core::tools::media_missing(),
+        media_in_memory: page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
+        pack_formats: coxswain_core::archive::PACK_FORMATS,
+        archive_endings: coxswain_core::archive::endings(),
+        disk_endings: coxswain_core::disk_image::endings(),
+        picture_endings: coxswain_core::pictures::endings(),
+        media_endings: coxswain_core::media::endings(),
+        media_ops: coxswain_core::media::Program::ALL.map(|p| coxswain_core::media::Op::menu(p).iter().map(|o| o.id()).collect()),
+        geo_endings: coxswain_core::geo::endings(),
+        ptool_endings: coxswain_core::preview_tools::endings(),
+        viewer_rules: coxswain_core::viewers::rules(),
+        viewer_reads: coxswain_core::viewers::reads_by_kind(),
+        viewer_modules: coxswain_core::modules::MODULES.iter().flat_map(|m| m.kinds.iter().map(|k| (*k, m.id))).collect(),
+        guide: ctx.guide && ctx.pick.is_none(),
+        guide_themes: coxswain_core::guide::THEMES,
+        trash_restores: coxswain_core::undo::trash_restores(),
+        speech_endings: coxswain_core::transcribe::FORMATS,
+        plugins: cfg!(feature = "plugins"),
+        installs: ["tesseract", "pdftoppm", "soffice", "gs"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
+    })
+}
+
+/// The page's config from `cfg` in `language`; `fixed` makes what stays as it is, asked for only
+/// in the whole config (no `language_was`).
+fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language: &'static str, language_was: Option<&str>, fixed: impl FnOnce() -> UiFixed) -> Res<UiConfig> {
     let server_url = coxswain_core::settings::server_url(&cfg.search);
     let themes = cfg
         .themes
@@ -332,77 +404,49 @@ fn ui_config(ctx: &Ctx) -> Res<UiConfig> {
         themes,
         looks: cfg.themes.iter().map(|(name, t)| (name.clone(), t.look.clone())).collect(),
         crt: cfg.themes.iter().map(|(name, t)| (name.clone(), t.crt)).collect(),
-        builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
         glyphs: cfg.glyphs(),
         show_hidden: cfg.show_hidden,
         folder_sizes: cfg.folder_sizes,
         confirm_delete: cfg.confirm_delete,
-        start: ctx.start.clone(),
-        duplicates: ctx.duplicates.clone(),
-        pick: ctx.pick.clone(),
-        pick_ask: ctx.pick.as_ref().map(|r| r.ask()).unwrap_or_default(),
-        pick_key: coxswain_core::pick::SHOW_ALL_KEY,
-        pick_refused: Action::ALL.iter().filter(|a| coxswain_core::pick::changes_files(**a)).map(|a| a.name()).collect(),
-        open_settings: ctx.open_settings.clone(),
-        language: coxswain_core::i18n::language(),
-        strings: coxswain_core::i18n::catalogue(coxswain_core::i18n::language()),
-        rtl: coxswain_core::i18n::is_rtl(coxswain_core::i18n::language()),
-        languages: coxswain_core::i18n::LANGUAGES,
-        improve_url: coxswain_core::i18n::IMPROVE_URL,
+        pick_ask: pick.map(|r| r.ask()).unwrap_or_default(),
+        language,
+        rtl: coxswain_core::i18n::is_rtl(language),
         settings: coxswain_core::settings::values(&cfg, true),
-        options: coxswain_core::settings::OPTIONS,
-        sections: coxswain_core::settings::sections(),
         outbound: coxswain_core::settings::outbound(&cfg),
         meaning_leaves: coxswain_core::settings::leaves_to(&cfg.search, "meaning_url"),
         ask_leaves: coxswain_core::settings::leaves_to(&cfg.search, "ask_model").or_else(|| coxswain_core::settings::leaves_to(&cfg.search, "ask_code_model")),
         server_url,
-        update_host: coxswain_core::update::host(),
         hub_host: coxswain_core::meaning::hub_host_of(&cfg.search),
         mirror_note: coxswain_core::meaning::mirror_note(&cfg.search),
-        paths: Config::paths(),
         level: coxswain_core::settings::level(&cfg.search),
         levels: coxswain_core::settings::Level::ALL.iter().map(|l| (*l, l.badges(&cfg.search))).collect(),
         badges: coxswain_core::settings::OPTIONS.iter().map(|o| (o.name, o.badges(&cfg.search))).collect(),
-        config_path: Config::path(),
         gui: cfg.gui.clone(),
-        home: coxswain_core::dirs::home_dir().unwrap_or_default(),
-        sep: std::path::MAIN_SEPARATOR,
-        version: coxswain_core::update::VERSION,
-        media_missing: coxswain_core::tools::media_missing(),
-        media_in_memory: page_plays_blobs().then_some(coxswain_core::notices::MEDIA_IN_MEMORY),
-        pack_formats: coxswain_core::archive::PACK_FORMATS,
-        archive_endings: coxswain_core::archive::endings(),
-        disk_endings: coxswain_core::disk_image::endings(),
-        picture_endings: coxswain_core::pictures::endings(),
-        media_endings: coxswain_core::media::endings(),
-        media_ops: coxswain_core::media::Program::ALL.map(|p| coxswain_core::media::Op::menu(p).iter().map(|o| o.id()).collect()),
-        geo_endings: coxswain_core::geo::endings(),
-        ptool_endings: coxswain_core::preview_tools::endings(),
-        viewer_rules: coxswain_core::viewers::rules(),
-        viewer_reads: coxswain_core::viewers::reads_by_kind(),
-        viewer_modules: coxswain_core::modules::MODULES.iter().flat_map(|m| m.kinds.iter().map(|k| (*k, m.id))).collect(),
         modules: coxswain_core::modules::rows(&cfg.modules.off),
-        guide: ctx.guide && ctx.pick.is_none(),
         guide_keys: coxswain_core::guide::keys(&cfg),
         guide_menu: coxswain_core::guide::menu_line(&cfg),
         guide_features: coxswain_core::guide::features_line(&cfg),
-        guide_themes: coxswain_core::guide::THEMES,
         guide_steps: coxswain_core::guide::plan(&cfg),
         ask_name: coxswain_core::chat::shown(&cfg.search.ask_model),
-        trash_restores: coxswain_core::undo::trash_restores(),
-        speech_endings: coxswain_core::transcribe::FORMATS,
-        plugins: cfg!(feature = "plugins"),
-        installs: ["tesseract", "pdftoppm", "soffice", "gs"].into_iter().map(|p| (p, coxswain_core::tools::install(p))).collect(),
+        strings: texts(language, language_was),
+        fixed: language_was.is_none().then(fixed),
     })
+}
+
+/// The catalogue of `language`, unless the page has it: it got it in `language_was`.
+fn texts(language: &'static str, language_was: Option<&str>) -> Option<std::collections::HashMap<String, serde_json::Value>> {
+    (language_was != Some(language)).then(|| coxswain_core::i18n::catalogue(language))
 }
 
 // ---------------------------------------------------------------- settings
 
 /// Write the changed settings into config.toml, keeping its comments and layout, then use
-/// the new config at once. Returns the new UI config (texts in the new language and so on).
+/// the new config at once. Returns what changed of the UI config (`ui_changes`: the texts only
+/// in a new language).
 #[tauri::command]
 async fn save_settings(changes: serde_json::Map<String, serde_json::Value>, app: tauri::AppHandle) -> Res<UiConfig> {
     with_ctx(app, move |ctx| {
+        let language_was = coxswain_core::i18n::language();
         let cfg = coxswain_core::settings::save(&changes)?;
         // An open games session follows the save (notation, engine).
         blocks::config_saved(&cfg);
@@ -411,7 +455,7 @@ async fn save_settings(changes: serde_json::Map<String, serde_json::Value>, app:
         if changes.keys().any(|k| coxswain_core::settings::find(k).is_some_and(|o| o.restarts_helper())) {
             ctx.index.restart();
         }
-        ui_config(ctx)
+        ui_changes(ctx, language_was)
     })
     .await
 }
@@ -422,9 +466,10 @@ async fn save_settings(changes: serde_json::Map<String, serde_json::Value>, app:
 async fn set_preview_tool(kind: String, choice: String, app: tauri::AppHandle) -> Res<UiConfig> {
     with_ctx(app, move |ctx| {
         let path = coxswain_core::config::Config::path().ok_or_else(|| coxswain_core::t!("err.no_config_folder"))?;
+        let language_was = coxswain_core::i18n::language();
         let cfg = coxswain_core::preview_tools::set_choice(&path, &kind, &choice)?;
         *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
-        ui_config(ctx)
+        ui_changes(ctx, language_was)
     })
     .await
 }
@@ -4115,6 +4160,22 @@ mod tests {
         // The built-in guide, and the clipboard.
         "manual_search", "copy_text", "clip_set",
     ];
+
+    /// A change of the settings that leaves the language as it is sends neither the catalogue nor
+    /// what stays as it is (bytes counted); a new language sends its texts, the whole config all.
+    #[test]
+    fn a_change_sends_the_texts_only_in_a_new_language() {
+        let cfg = Config::default();
+        let language = coxswain_core::i18n::language();
+        let catalogue = serde_json::to_vec(&coxswain_core::i18n::catalogue(language)).unwrap().len();
+        let change = serde_json::to_vec(&ui_from(&cfg, None, language, Some(language), || unreachable!("asked only for the whole config")).unwrap()).unwrap();
+        let change_text = String::from_utf8_lossy(&change);
+        assert!(!change_text.contains("\"strings\"") && !change_text.contains("\"viewer_rules\""), "no texts, nothing fixed");
+        assert!(change.len() * 4 < catalogue, "a change is {} bytes, the catalogue {catalogue}", change.len());
+        assert!(texts(language, Some("xx")).is_some(), "a new language: its texts");
+        assert!(texts(language, None).is_some(), "the whole config: the texts");
+        assert!(texts(language, Some(language)).is_none());
+    }
 
     #[test]
     fn only_named_commands_run_on_the_main_thread() {

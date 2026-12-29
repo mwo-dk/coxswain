@@ -327,6 +327,10 @@ export const themeIds = () => {
 /** A theme's name as shown: translated when built in, else as the user named it. */
 export const themeName = (id) => (builtinIds().set.has(id) ? t(`theme.${id}`) : id);
 
+/** The config after a change of the settings: the reply (`ui_changes`) holds what changes with
+ *  them, and the texts only in a new language; the rest stays as `get_config` sent it. */
+export const withChanges = (reply) => ({ ...ui.cfg, ...reply });
+
 /** Show a theme; with `save`, also store it in config.toml, as Settings does. */
 export async function setTheme(name, save = false) {
   if (!ui.cfg.themes[name]) name = "nord";
@@ -334,7 +338,7 @@ export async function setTheme(name, save = false) {
   applyTheme(ui.cfg.themes[name], ui.cfg.gui, ui.cfg.looks[name], ui.cfg.crt?.[name]);
   if (!save) return;
   try {
-    ui.cfg = await invoke("save_settings", { changes: { theme: name } });
+    ui.cfg = withChanges(await invoke("save_settings", { changes: { theme: name } }));
   } catch (e) {
     ui.status = String(e);
   }
@@ -729,7 +733,7 @@ export function stopSearchable() {
 /** Choose how the kind `r` (a `preview_tools::Row`) is made ("" follows How previews are made):
  *  written into config.toml (core forgets a pick made in the preview for it), the preview made again. */
 export async function setPreviewTool(r, choice) {
-  ui.cfg = await invoke("set_preview_tool", { kind: r.kind, choice });
+  ui.cfg = withChanges(await invoke("set_preview_tool", { kind: r.kind, choice }));
   ui.toolsChanged++;
 }
 
@@ -773,7 +777,7 @@ export async function longFiles(e = item(tab())) {
   } catch (err) {
     return void (ui.status = String(err));
   }
-  const save = (c) => invoke("save_settings", { changes: c.changes }).then((cfg) => ((ui.cfg = cfg), (ui.status = t("long.saved", { name: e.name }))), (err) => (ui.status = String(err)));
+  const save = (c) => invoke("save_settings", { changes: c.changes }).then((cfg) => ((ui.cfg = withChanges(cfg)), (ui.status = t("long.saved", { name: e.name }))), (err) => (ui.status = String(err)));
   const items = choices.map((c, i) => ({ key: String(i + 1), label: c.label, sub: c.cost, run: () => (c.current ? null : save(c)) }));
   ui.modal = { kind: "menu", feature: "long_files", title: `${actionLabel("long_files")} ${e.name}`, direct: true, filter: "", cursor: 0, items };
 }
