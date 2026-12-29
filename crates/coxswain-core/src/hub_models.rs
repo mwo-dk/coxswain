@@ -645,8 +645,8 @@ fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted
     };
     // A folder with a record was finished once: never deleted here, and never written over with
     // another revision that starts with the same eight characters.
-    let finished = dir.join(RECORD).exists();
-    if finished && std::fs::read(dir.join(RECORD)).ok().and_then(|b| serde_json::from_slice::<Record>(&b).ok()).is_some_and(|r| r.revision != record.revision) {
+    let finished = dir.join(chat_hub::RECORD).exists();
+    if finished && std::fs::read(dir.join(chat_hub::RECORD)).ok().and_then(|b| serde_json::from_slice::<Record>(&b).ok()).is_some_and(|r| r.revision != record.revision) {
         return Err(io::Error::other(t!("models.not_expected", "file" => format!("{}@{}", record.repo, record.revision))));
     }
     let pins: Vec<Pinned> = wanted.iter().map(|f| Pinned { repo: &record.repo, revision: &record.revision, name: &f.name, sha: f.sha256.as_deref(), len: f.size }).collect();
