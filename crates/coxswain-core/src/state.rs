@@ -268,9 +268,9 @@ impl AppState {
         for map in [&mut st.tags, &mut st.notes] {
             map.retain(|p, _| text(p));
         }
-        for side in st.terminal_tabs.iter_mut().flat_map(|t| &mut t.sides) {
-            side.active -= side.tabs.iter().take(side.active).filter(|t| !text(&t.dir)).count();
-            side.tabs.retain(|t| text(&t.dir));
+        // A tab stays, in the folder above, so the one shown is still the one shown.
+        for tab in st.terminal_tabs.iter_mut().flat_map(|t| &mut t.sides).flat_map(|s| &mut s.tabs) {
+            while !text(&tab.dir) && tab.dir.pop() {}
         }
         // Notes, tags, favourites and recent folders: readable by the user alone.
         crate::fs::replace(path, &serde_json::to_vec_pretty(&st)?, true)
@@ -456,14 +456,14 @@ mod tests {
         st.recent_repos.push(odd.into());
         st.set_tag(odd, "red");
         st.set_tag(Path::new("/src/good"), "blue");
-        // The terminal app's tabs: the other tabs stay, and the one shown is still shown.
+        // The terminal app's tabs: all stay, the odd one in the folder above it.
         let tab = |dir: &Path| crate::panel_tabs::SavedTab { dir: dir.into(), ..Default::default() };
         let side = |tabs: Vec<_>, active| crate::panel_tabs::SavedSide { tabs, active };
         st.terminal_tabs = crate::panel_tabs::Saved::of([side(vec![tab(odd), tab(Path::new("/a")), tab(Path::new("/b"))], 2), side(vec![tab(odd)], 0)]);
         st.save_to(&d.join("state.json")).unwrap();
         let back = AppState::load_from(&d.join("state.json"));
         let sides = back.terminal_tabs.unwrap().sides;
-        assert_eq!(sides, [side(vec![tab(Path::new("/a")), tab(Path::new("/b"))], 1), side(vec![], 0)]);
+        assert_eq!(sides, [side(vec![tab(Path::new("/src")), tab(Path::new("/a")), tab(Path::new("/b"))], 2), side(vec![tab(Path::new("/src"))], 0)]);
         assert_eq!(back.recent_repos, [PathBuf::from("/src/good")]);
         assert_eq!(back.tags.into_iter().collect::<Vec<_>>(), [(PathBuf::from("/src/good"), "blue".to_string())]);
         std::fs::remove_dir_all(&d).unwrap();
