@@ -1374,6 +1374,7 @@ mod tests {
         let rev = c.revision;
         let lines = h.fetch(HTML, rev, Want::Lines(0..10), Instant::now(), |a| a.spans.iter().map(|s| (a.str(&s.text).to_string(), s.role)).collect::<Vec<_>>()).unwrap();
         assert!(lines.contains(&("Title".to_string(), Role::Heading)) && lines.iter().any(|(t, r)| t == "link" && *r == Role::Link), "{lines:?}");
+        assert!(!crate::preview::host::searched(&mut h).is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }
 

@@ -1546,3 +1546,17 @@ fn only_shogi_draughts_and_xiangqi_mark_the_pieces_that_can_move() {
     assert!(pickable("d.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 18-23 *\n") > 0, "draughts");
     assert!(pickable("s.csa", "V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n") > 0, "shogi");
 }
+
+/// The moves beside a board are searched like any text (#2020).
+#[test]
+fn a_games_move_text_is_searched() {
+    let (_d, p) = Dir::new("one.pgn", "[White \"Ann\"]\n[Black \"Bob\"]\n\n1. Nf3 Nf6 2. Ng1 Ng8 *\n");
+    let mut h = crate::preview::Host::<Session>::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 24), std::time::Instant::now()).unwrap();
+    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+    while h.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, Block::Grid { .. }))).unwrap() {
+        h.event(Event::Tick, std::time::Instant::now()).unwrap();
+        assert!(std::time::Instant::now() < limit, "the board never came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(!crate::preview::host::searched(&mut h).is_empty());
+}

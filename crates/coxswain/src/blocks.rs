@@ -461,6 +461,13 @@ struct State {
     numbers: Vec<u64>,
     /// The widest number shown so far: the gutter does not grow and shrink as the window moves.
     widest: u64,
+    /// A wrapped line taller than the block: the rows of it scrolled past (`within`), of at
+    /// most `tall` as last drawn, and the line that is so scrolled (another starts at its top).
+    within: usize,
+    tall: usize,
+    within_of: u64,
+    /// A search went to the cursor's line: the next draw shows the row the match is in.
+    to_match: bool,
     /// The part of the cursor's line chosen to pick (Enter, then ← →, then Enter): its span.
     span: Option<u32>,
     rows: Window<Vec<Styled>>,
@@ -1211,6 +1218,8 @@ impl Viewer {
         let saves = key.code == KeyCode::F(2) || key.ctrl && !key.alt && key.code == KeyCode::Char('s');
         let at = now();
         let held = self.save_key.is_some_and(|(k, t)| k == key && at.duration_since(t) < HELD);
+        // A search still on its way does not move a user who has gone on.
+        self.search_wanted = None;
         self.save_key = saves.then_some((key, at));
         // The app keeps the keys until the save has ended (`App::hold`).
         if self.saving.is_some() {
@@ -1293,6 +1302,8 @@ impl Viewer {
                 KeyCode::Enter => match self.typing.take() {
                     Some(Typing::Prompt { button, value, .. }) => self.send(Event::Press(&button, Some(&value))),
                     Some(Typing::Query { block, value }) => {
+                        // Looked up before the event: a PDF page's text goes with the old revision.
+                        let text = self.placed(block).is_some_and(|(_, p)| matches!(p.block, B::Text { .. }));
                         self.send(Event::Query(Some(block), &value));
                         if let Some(s) = self.view.blocks.iter().find(|p| p.id == block).map(|p| p.revision) {
                             let s = self.state(block, s);
@@ -1301,7 +1312,6 @@ impl Viewer {
                             s.top = 0;
                         }
                         // A text goes to what was searched for; a table's query filters.
-                        let text = self.placed(block).is_some_and(|(_, p)| matches!(p.block, B::Text { .. }));
                         self.search_wanted = (text && !value.is_empty()).then_some(block);
                         self.go_to_first_hit();
                     }
@@ -1496,7 +1506,7 @@ impl Viewer {
                 match code {
                     KeyCode::Left => s.left = s.left.saturating_sub(8),
                     KeyCode::Right => s.left = s.left.saturating_add(8),
-                    _ => rows_key(s, code, n),
+                    _ => text_key(s, code, n),
                 }
             }
             B::Bytes { range, .. } => {
@@ -1736,7 +1746,8 @@ impl Viewer {
             return;
         }
         let Some(id) = self.search_wanted.take() else { return };
-        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else { return };
+        // A PDF page's text is there once the draw has fetched its new page (`draw_pager`).
+        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else { return self.search_wanted = Some(id) };
         let c = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
             Ok(c) => c,
             // Still on its way: asked again when it has come.
@@ -1748,6 +1759,7 @@ impl Viewer {
         if let Some(&h) = c.hits.first() {
             s.cursor = h;
             s.top = h.saturating_sub(s.page / 2);
+            s.to_match = true;
             s.hits = Some(c.hits);
         } else {
             self.said = Some(t!("preview.no_more_hits"));
@@ -1773,6 +1785,7 @@ impl Viewer {
         match at {
             Some(h) => {
                 s.cursor = h;
+                s.to_match = true;
                 if h < s.top || h >= s.top.saturating_add(s.page.max(1)) {
                     s.top = h.saturating_sub(s.page / 2);
                 }
@@ -2181,6 +2194,7 @@ impl Viewer {
                     && !page.blocks.iter().any(|b| matches!(b.block, B::Pager { .. }))
                     && !page.blocks.is_empty()
                 {
+                    self.go_to_first_hit();
                     self.draw_block(buf, pen, &page, 0, rest, depth + 1);
                 }
             }
@@ -2372,10 +2386,31 @@ impl Viewer {
         // shown, in view (#1458): the cursor goes to its line, and a line taller than the block
         // starts at the row that holds it.
         let mut skip = 0;
-        // Focused, the same for the cursor's line: a search's hit far down a long paragraph.
-        if wrap && w > 0 {
-            let lines = if focused { s.cursor..s.cursor.saturating_add(1) } else { s.lines.asked.clone() };
-            let hit = lines.into_iter().find_map(|r| {
+        // Focused, a line taller than the block is scrolled row by row (`text_key`), and a
+        // search's hit far down it is shown.
+        if s.within_of != s.cursor {
+            (s.within, s.within_of) = (0, s.cursor);
+        }
+        s.tall = 0;
+        if wrap && focused && w > 0 {
+            if let Some(l) = s.lines.get(s.cursor) {
+                let cells = pen.cells(l);
+                let chunks = by_columns(&cells, w);
+                s.tall = chunks.len().saturating_sub(h as usize);
+                let at = l.iter().position(|x| x.role == Role::Match).map(|k| l[..k].iter().map(|x| printable(&x.text).chars().count()).sum::<usize>());
+                if let Some(at) = at.filter(|_| std::mem::take(&mut s.to_match)) {
+                    let mut seen = 0;
+                    let k = chunks.iter().take_while(|c| {
+                        seen += c.len();
+                        seen <= at
+                    });
+                    s.within = (k.count() + 1).saturating_sub(h as usize);
+                }
+                s.within = s.within.min(s.tall);
+                skip = s.within;
+            }
+        } else if wrap && w > 0 {
+            let hit = s.lines.asked.clone().find_map(|r| {
                 let l = s.lines.get(r)?;
                 let k = l.iter().position(|x| x.role == Role::Match)?;
                 Some((r, l[..k].iter().map(|x| printable(&x.text).chars().count()).sum::<usize>()))
@@ -2989,6 +3024,29 @@ fn rows_key(s: &mut State, code: KeyCode, n: u64) {
         _ => return,
     };
     keep_in_sight(s, n);
+}
+
+/// A text block's keys: in a line taller than the block the arrows and Page Up and Down scroll its
+/// rows first; a line come to from below starts at its end.
+fn text_key(s: &mut State, code: KeyCode, n: u64) {
+    let (page, within) = ((s.page.max(1) as usize), s.within.min(s.tall));
+    let within = match code {
+        KeyCode::Down if within < s.tall => within + 1,
+        KeyCode::PageDown if within < s.tall => (within + page).min(s.tall),
+        KeyCode::Up if within > 0 => within - 1,
+        KeyCode::PageUp if within > 0 => within.saturating_sub(page),
+        _ => {
+            let from = s.cursor;
+            rows_key(s, code, n);
+            if s.cursor != from {
+                // The draw keeps it within the line's rows.
+                s.within = if matches!(code, KeyCode::Up | KeyCode::PageUp | KeyCode::End) { usize::MAX } else { 0 };
+                (s.within_of, s.tall) = (s.cursor, 0);
+            }
+            return;
+        }
+    };
+    s.within = within;
 }
 
 fn keep_in_sight(s: &mut State, n: u64) {

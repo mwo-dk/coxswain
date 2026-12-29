@@ -2318,17 +2318,20 @@ fn the_cursor_stays_on_screen_in_wrapped_text() {
     assert!(screen(&mut v, 18, 12).contains("burn_99()"));
 }
 
-/// A wrapped line taller than the block starts at the top, the cursor's line first (#1572).
+/// A wrapped line taller than the block starts at the top, the cursor's line first (#1572);
+/// ↓ goes through its rows before the next line (#2020).
 #[test]
 fn a_wrapped_line_taller_than_the_block_starts_at_the_top() {
     let mut v = viewer("tabbed", Files::default());
     screen(&mut v, 8, 7);
-    for _ in 0..3 {
+    let mut presses = 0;
+    while v.states[&2].cursor < 3 {
         v.key(key(KeyCode::Down), None);
         screen(&mut v, 8, 7);
+        presses += 1;
     }
     let s = screen(&mut v, 8, 7);
-    assert_eq!(v.states[&2].cursor, 3);
+    assert!(presses > 3, "{presses}");
     assert_eq!(v.states[&2].top, 3, "{s}");
 }
 
@@ -2454,5 +2457,93 @@ fn a_markdown_file_is_searched_as_drawn_and_as_typed() {
     // As typed, the stars part the word: only the later one matches.
     let s = search(&mut v);
     assert!(s.contains("SelftestZebra again"), "{s}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A paragraph taller than the block is scrolled a row at a time by the arrows, and left when its
+/// end shows (#2020).
+#[test]
+fn a_paragraph_taller_than_the_screen_scrolls_row_by_row() {
+    use coxswain_core::preview::Session;
+    let d = scratch("md-tall");
+    let p = d.join("tall.md");
+    let para: String = (100..300).map(|i| format!("word{i} is here\n")).collect();
+    std::fs::write(&p, format!("{para}\nafter it\n")).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "markdown", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "tall.md".into(), None);
+    screen(&mut v, 80, 12);
+    let press = |v: &mut Viewer, code| {
+        v.key(key(code), None);
+        screen(v, 80, 12)
+    };
+    let first = screen(&mut v, 80, 12);
+    assert!(first.contains("word100 ") && !first.contains("word299 "), "{first}");
+    // One row: the top row goes, the next comes.
+    let s = press(&mut v, KeyCode::Down);
+    assert!(!s.contains("word100 ") && s != first, "{s}");
+    assert_eq!(press(&mut v, KeyCode::Up), first);
+    // Every word comes by, and then the line after.
+    let mut all = first.clone();
+    for _ in 0..80 {
+        all += &press(&mut v, KeyCode::Down);
+    }
+    let rows: String = all.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!((100..300).all(|i| rows.contains(&format!("word{i}"))) && all.contains("after it"), "{rows}");
+    // Up into it from below shows its end.
+    let mut s = String::new();
+    for _ in 0..3 {
+        s = press(&mut v, KeyCode::Up);
+        if s.contains("word299") {
+            break;
+        }
+    }
+    assert!(s.contains("word299") && !s.contains("word100 "), "{s}");
+    // Page Up goes up the paragraph, not past it.
+    let s = press(&mut v, KeyCode::PageUp);
+    assert!(s.contains("word2") && !s.contains("word100 ") && !s.contains("word299"), "{s}");
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// `/` in a PDF's text goes to the first hit, though the text is a page inside a pager (#2020).
+#[test]
+fn a_search_in_a_pdf_page_goes_to_the_hit() {
+    use coxswain_core::preview::Session;
+    let d = scratch("pdf-search");
+    let p = d.join("a.pdf");
+    let text: String = (0..60).map(|i| format!("BT /F1 8 Tf 72 {} Td (row {i}{}) Tj ET\n", 760 - i * 12, if i == 55 { " OARLOCK" } else { "" })).collect();
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>".into(),
+        format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len()),
+    ];
+    let mut out = String::from("%PDF-1.7\n");
+    let mut at = vec![];
+    for (i, o) in objs.iter().enumerate() {
+        at.push(out.len());
+        out += &format!("{} 0 obj\n{o}\nendobj\n", i + 1);
+    }
+    let start = out.len();
+    out += &format!("xref\n0 6\n0000000000 65535 f \n{}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n", at.iter().map(|a| format!("{a:010} 00000 n \n")).collect::<String>());
+    std::fs::write(&p, out).unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), "pdf", Offer::terminal("en-GB", 80, 16), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "a.pdf".into(), None);
+    let mut s;
+    screen(&mut v, 80, 16);
+    // Past the buttons to the tabs, to Text, to its pager and the page's text.
+    for k in [KeyCode::Tab, KeyCode::Tab, KeyCode::Right, KeyCode::Tab, KeyCode::Tab] {
+        v.key(key(k), None);
+        screen(&mut v, 80, 16);
+    }
+    s = screen(&mut v, 80, 16);
+    assert!(s.contains("row 0") && !s.contains("OARLOCK"), "{s}");
+    v.key(ch('/'), None);
+    for c in "oarlock".chars() {
+        v.key(ch(c), None);
+    }
+    v.key(key(KeyCode::Enter), None);
+    s = screen(&mut v, 80, 16);
+    assert!(s.contains("OARLOCK"), "{s}");
     std::fs::remove_dir_all(d).unwrap();
 }
