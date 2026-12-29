@@ -50,8 +50,9 @@ thread_local! {
     pub(crate) static CHILD: std::cell::Cell<&'static str> = const { std::cell::Cell::new("draw") };
 }
 
-/// The processor time a test's child gets: it is a debug build, many times slower than the apps'.
-const DEBUG_TIME: Duration = Duration::from_secs(10);
+/// The processor time a test's child gets: it is a debug build, many times slower than the apps',
+/// and a virtual machine on a busy host counts the host's other work as its own.
+const DEBUG_TIME: Duration = Duration::from_secs(30);
 
 /// How long the `slow` child waits before it draws.
 pub(crate) const SLOW: Duration = Duration::from_millis(600);

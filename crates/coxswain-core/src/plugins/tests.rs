@@ -583,7 +583,8 @@ fn direction_characters_never_reach_the_apps_and_a_question_names_the_plugin() {
 
 #[test]
 fn what_the_apps_keep_of_one_block_is_bounded() {
-    let (_f, mut l) = live("big-tiles");
+    let (_f, r) = open_unhurried("big-tiles", &Limits::default(), false);
+    let mut l = r.unwrap().0;
     let fetched = (0..5).take_while(|i| l.fetch(1, 0, Want::Tile(0, *i, 0)).is_ok()).count();
     assert_eq!(fetched, 4, "64 MiB kept: the fourth 20 MiB tile passes it, the fifth is refused");
 }
@@ -600,7 +601,8 @@ fn a_pages_own_blocks_are_fetched() {
 
 #[test]
 fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
-    let (_f, mut l) = live("big-tiles");
+    let (_f, r) = open_unhurried("big-tiles", &Limits::default(), false);
+    let mut l = r.unwrap().0;
     for _ in 0..10 {
         l.fetch(1, 0, Want::Tile(0, 0, 0)).unwrap();
     }
