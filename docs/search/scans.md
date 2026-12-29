@@ -155,7 +155,9 @@ have words and there are thousands.
 #### Does it read my scanned PDFs page by page?
 
 The first 30 pages, turned into pictures at 200 dpi by `pdftoppm` and read by tesseract. Only a PDF
-with no text of its own is handled so.
+with no text of its own is handled so. One PDF gets fifteen minutes in all, its pictures made and
+its pages read; a page that takes tesseract its whole two minutes ends the reading there, and
+what was read of the pages before is kept.
 
 #### Can I get the words of a scan into the PDF itself?
 
