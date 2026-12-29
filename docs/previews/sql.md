@@ -129,7 +129,7 @@ function in `coxswain-core` (`sql::open`), which sets, before the query runs:
 | Each value is cut to 201 characters inside DuckDB | A long value is never handed over whole |
 | `autoinstall_known_extensions`, `autoload_known_extensions` and `allow_community_extensions` off | No extension is installed or loaded |
 | `temp_directory` empty | Nothing spills to disk |
-| `memory_limit` 512 MB, at most four threads | A query whose data needs more ends with *Out of Memory Error* |
+| `memory_limit` 512 MB, at most four threads and four that read ahead | A query whose data needs more ends with *Out of Memory Error* |
 | The process held to 2 GB of memory by the system (below) | What DuckDB does not count against its 512 MB (long values built whole, such as five `repeat('x', 400000000)` in one row) is held too: the query ends with *Out of Memory Error: Allocation failure*, or, when the process is stopped, the SQL tab says *The query ended without an answer*; the app goes on |
 | `lock_configuration` on | A query cannot change any of these back |
 
