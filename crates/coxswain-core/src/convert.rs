@@ -525,8 +525,12 @@ fn build(cfg: &PreviewConfig, tool: &str, engine: &str, path: &Path, out: &Path,
         }
         ("libreoffice", _) => {
             // Its own profile, so a running LibreOffice does not swallow the conversion, with
-            // macros and link updates off.
-            let url = crate::extract::installed::libreoffice_profile("libreoffice-profile").ok_or_else(|| t!("err.no_cache_folder"))?;
+            // macros and link updates off. It reads a path as text: one that is none would open
+            // the file whose name it is shown as.
+            for p in [path, out] {
+                crate::images::text(p)?;
+            }
+            let url = crate::extract::installed::libreoffice_profile("libreoffice-profile")?;
             c.arg(format!("-env:UserInstallation={url}")).args(["--headless", "--convert-to", "pdf", "--outdir"]).arg(out).arg(path);
             let _one = LIBREOFFICE.lock().map_err(|e| e.to_string())?;
             return wait(c, timeout, None);
@@ -585,15 +589,16 @@ fn installed_kroki_args(kind: &str) -> Vec<&'static str> {
 /// holds a `"` (or a control character) would add options of its own (a `-javaagent:` from that
 /// folder): `None`, and the installed program is not run there. A path-list separator (`:`, `;`
 /// on Windows) would allow a second folder the name chooses, since PlantUML splits the allowlist
-/// on it: such a folder gets no allowlist, so the diagram is drawn but includes nothing.
+/// on it: such a folder gets no allowlist, so the diagram is drawn but includes nothing. So does
+/// one whose path is no valid text: as text it would allow another folder.
 fn plantuml_java_options(user: Option<String>, dir: &Path) -> Option<String> {
     // Not `env::join_paths`: on Windows it quotes a `;` instead of refusing it.
     let separator = if cfg!(windows) { ';' } else { ':' };
-    let dir = dir.to_string_lossy();
-    if dir.chars().any(|ch| ch == '"' || ch.is_control()) {
+    let shown = dir.to_string_lossy();
+    if shown.chars().any(|ch| ch == '"' || ch.is_control()) {
         return None;
     }
-    let allow = (!dir.contains(separator)).then(|| format!("-Dplantuml.allowlist.path=\"{dir}\""));
+    let allow = dir.to_str().filter(|d| !d.contains(separator)).map(|d| format!("-Dplantuml.allowlist.path=\"{d}\""));
     Some(user.into_iter().chain(allow).collect::<Vec<_>>().join(" "))
 }
 
@@ -982,6 +987,29 @@ mod tests {
         let other = if cfg!(windows) { "C:\\d\\x;C:\\Users" } else { "/d/x:/home" };
         assert_eq!(plantuml_java_options(None, Path::new(other)).unwrap(), "");
         assert_eq!(plantuml_java_options(Some("-Xmx1g".into()), Path::new(other)).unwrap(), "-Xmx1g");
+        // A path that is no valid text would allow the folder it is shown as (#2000).
+        #[cfg(unix)]
+        assert_eq!(plantuml_java_options(Some("-Xmx1g".into()), Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/d/a\xff"))).unwrap(), "-Xmx1g");
+    }
+
+    /// LibreOffice reads a path as text, and would convert the file a broken name is shown as.
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn libreoffice_never_converts_a_look_alike() {
+        if which("soffice").is_none() {
+            return;
+        }
+        let d = crate::fs::Scratch::new().unwrap();
+        let bad = d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb.txt"));
+        std::fs::write(&bad, "asked for").unwrap();
+        std::fs::write(d.join("a\u{fffd}b.txt"), "the other").unwrap();
+        let out = d.join("out");
+        std::fs::create_dir(&out).unwrap();
+        let e = run(&PreviewConfig::default(), "libreoffice", "local:soffice", &bad, &out, &out.join("a.pdf")).unwrap_err();
+        assert!(e.ends_with(&t!("err.odd_path")), "{e}");
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+        assert_eq!(crate::extract::installed::office(&bad, 1 << 20), None);
     }
 
     #[test]

@@ -466,7 +466,7 @@ pub(crate) fn graph_log(at: &At, max: usize) -> io::Result<(Vec<Commit>, bool)> 
     let spec = spec(at);
     // A file's history on its branch goes on past its renames, as `log` does; git rewrites no
     // parents then, so its commits are one line, as they are on that branch.
-    let follow = spec != "." && at.scope == Scope::Branch;
+    let follow = at.target != at.base && at.scope == Scope::Branch;
     if at.scope == Scope::Upstream && rev_oid(&at.base, "@{upstream}").is_none() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -476,7 +476,7 @@ pub(crate) fn graph_log(at: &At, max: usize) -> io::Result<(Vec<Commit>, bool)> 
     let mut c = git(&at.base);
     c.args(["log", "-z", GRAPH_FORMAT, "--date-order", "-n", &(max + 1).to_string()]);
     c.arg(if follow { "--follow" } else { "--parents" });
-    c.args(at.scope.revs()).args(["--", &spec]);
+    c.args(at.scope.revs()).arg("--").arg(spec);
     let mut out = vec![];
     let cut = records(c, 0, |rec| {
         out.extend(graph_commit(rec));
@@ -508,16 +508,10 @@ pub(crate) fn graph_log(at: &At, max: usize) -> io::Result<(Vec<Commit>, bool)> 
     Ok((out, more))
 }
 
-/// What git calls `target` from `base`: its name, or `.` for the folder itself.
-fn spec(at: &At) -> String {
-    if at.target == at.base {
-        ".".into()
-    } else {
-        at.target
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| ".".into())
-    }
+/// What git calls `target` from `base`: its name as it is on the disk, or `.` for the folder
+/// itself.
+fn spec(at: &At) -> &Path {
+    Path::new(at.target.file_name().filter(|_| at.target != at.base).unwrap_or(".".as_ref()))
 }
 
 /// One commit, by its id or name.
@@ -616,6 +610,8 @@ pub fn list(dir: &Path, at: &At) -> io::Result<Vec<Entry>> {
         }));
         return Ok(out);
     };
+    // Its folder at the commit leaves names that are no text out: the one like it would show.
+    crate::images::text(spec(at)).map_err(io::Error::other)?;
     let vcs = crate::vcs::of(&at.base);
     let when = vcs.show(&at.base, rev)?.time;
     let mut out = vec![up(dir.parent().unwrap_or(dir).to_path_buf())];
@@ -716,9 +712,9 @@ pub(crate) fn git_diff(base: &Path, rev: &str, inner: &str) -> io::Result<Vec<u8
     run(c)
 }
 
-pub(crate) fn git_read(base: &Path, rev: &str, inner: &str, max: usize) -> io::Result<(Vec<u8>, bool)> {
+pub(crate) fn git_read(base: &Path, rev: &str, inner: impl AsRef<Path>, max: usize) -> io::Result<(Vec<u8>, bool)> {
     let mut c = git(base);
-    c.args(["cat-file", "blob", &format!("{rev}:./{inner}")]);
+    c.args(["cat-file", "blob"]).arg(crate::tools::with_path(&format!("{rev}:./"), inner.as_ref()));
     read_out(c, max)
 }
 
@@ -1153,11 +1149,12 @@ static COMMITS: Keyed<Arc<Vec<Commit>>> = Mutex::new(None);
 /// column ask for the same, and for a file seldom changed git walks the whole history.
 fn commits_of(at: &At) -> io::Result<Arc<Vec<Commit>>> {
     let vcs = crate::vcs::of(&at.base);
-    let spec = format!("{:?} {}", at.scope, spec(at));
+    // (`{:?}`: two names that read the same as text are two.)
+    let key_spec = format!("{:?} {:?}", at.scope, spec(at));
     // Jujutsu's working-copy commit moves without HEAD moving: its list is not kept.
     let key = list_key(at)
         .filter(|_| vcs.name() == "git")
-        .map(|oid| (at.base.clone(), oid, spec));
+        .map(|oid| (at.base.clone(), oid, key_spec));
     if let Some(hit) = key
         .as_ref()
         .and_then(|k| COMMITS.lock().unwrap().as_ref()?.get(k).cloned())
@@ -1168,7 +1165,8 @@ fn commits_of(at: &At) -> io::Result<Arc<Vec<Commit>>> {
     let (commits, more) = if vcs.name() == "git" {
         graph_log(at, MAX_COMMITS)?
     } else {
-        vcs.log(&at.base, &self::spec(at), MAX_COMMITS)?
+        // The others are asked by a path below their root, as text.
+        vcs.log(&at.base, crate::images::text(spec(at)).map_err(io::Error::other)?, MAX_COMMITS)?
     };
     let commits = Arc::new(commits);
     // `more` is also a walk stopped for time; a list cut at MAX_COMMITS stays cut, so it is kept.
@@ -1193,7 +1191,9 @@ pub(crate) fn walk(base: &Path, rev: &str, inner: &str) -> io::Result<(Lasts, bo
         .split(|&b| b == 0)
         .filter_map(|rec| {
             Some(
-                String::from_utf8_lossy(rec)
+                // (A name that is no text has no last commit: read as text it would be another's.)
+                std::str::from_utf8(rec)
+                    .ok()?
                     .split_once('\t')?
                     .1
                     .strip_prefix(&prefix)?
@@ -1227,7 +1227,7 @@ pub(crate) fn walk(base: &Path, rev: &str, inner: &str) -> io::Result<(Lasts, bo
             now = commit(rec).as_ref().map(Last::from);
             return true;
         }
-        let name = String::from_utf8_lossy(rec);
+        let Ok(name) = std::str::from_utf8(rec) else { return true };
         let name = name.trim_start_matches('\n');
         let Some(first) = name.strip_prefix(&prefix).and_then(|r| r.split('/').next()) else {
             return true;
@@ -1242,14 +1242,18 @@ pub(crate) fn walk(base: &Path, rev: &str, inner: &str) -> io::Result<(Lasts, bo
     Ok((found, !(cut && left > 0)))
 }
 
+/// What `lasts` says of `e`: nothing of one whose name is no valid text, as the name it is shown
+/// as is another's.
+pub fn last_of<'a>(lasts: &'a Lasts, e: &Entry) -> Option<&'a Option<Last>> {
+    // (Its own name alone: a folder above it, or the file whose history this lists, may be none.)
+    if e.path.file_name().is_some_and(|n| n.to_str().is_none()) { None } else { lasts.get(&e.name) }
+}
+
 /// Sort entries by their last commit, newest first (`..` first, folders before files, as
 /// `fs::sort` does); entries without one last.
 pub fn sort_by_last(entries: &mut [Entry], lasts: &Lasts, reverse: bool) {
     let when = |e: &Entry| {
-        lasts
-            .get(&e.name)
-            .and_then(|l| l.as_ref())
-            .map_or(0, |l| l.time)
+        last_of(lasts, e).and_then(|l| l.as_ref()).map_or(0, |l| l.time)
     };
     crate::fs::sort_keyed(entries, false, |a, ka, b, kb| {
         let group = |e: &Entry| (!e.is_parent(), !e.is_dir);
