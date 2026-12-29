@@ -45,6 +45,13 @@ pub struct OldPicture {
     pages: usize,
 }
 
+/// A link a preview shows, made safe to show and open (`coxswain_core::preview::weblink`, the
+/// rule the terminal app follows too), or `None` when it must not open.
+#[tauri::command]
+pub fn web_link(link: String) -> Option<(String, String)> {
+    coxswain_core::preview::weblink::web_link(&link).map(|w| (w.href, w.host))
+}
+
 /// Page `page` of an old picture (TIFF, TGA, IFF, PCX, PSD, JPEG XL, …) as a PNG no wider or
 /// taller than `side`, made once and kept in the preview cache (`pictures::png`). `None`: the
 /// file is no such picture after all (a `.hdr` of another program), shown as text instead. A

@@ -582,10 +582,7 @@ impl Converted {
                 changed = true;
             }
             State::Running { made, image, pulling } => {
-                let line = image.as_ref().and_then(|i| crate::images::pulling().remove(i)).map(|l| {
-                    let short = image.as_deref().unwrap_or_default().split('@').next().unwrap_or_default().to_string();
-                    format!("{} {l}", t!("convert.pulling", "image" => short))
-                });
+                let line = image.as_ref().and_then(|i| crate::images::pulling().remove(i)).map(|l| crate::images::pulling_line(image.as_deref().unwrap_or_default(), &l));
                 let line = line.unwrap_or_default();
                 if *pulling != line {
                     *pulling = line;

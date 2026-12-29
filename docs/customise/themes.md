@@ -202,8 +202,8 @@ desktop app shows Nord, the terminal app NC.
 The terminal app takes a theme's **colours only**: the text and background of each
 [colour slot](own-theme.md#the-colour-slots). The look (corners, bevels, fonts, title bars) is
 the desktop app's; the terminal app's panels always have NC's double borders, and its font is
-the terminal's. Slots only the desktop app has (`accent`, `sidebar`, `tab`, `tab_active`,
-`preview`) are not used there.
+the terminal's. Slots only the desktop app has (`accent`, `sidebar`, `preview`) are not used there; `tab` and
+`tab_active` colour the tab line above a panel with more than one tab.
 
 Pick its theme in its own Settings: **F12** → *Looks* → *Theme of the terminal app*,
 **Enter**, then **↑** **↓** and **Enter** (or **Space** for the next one). The list has the same
