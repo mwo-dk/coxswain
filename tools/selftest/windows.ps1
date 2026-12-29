@@ -55,7 +55,7 @@ if ($install.ExitCode -ne 0) { throw "the installer ended with $($install.ExitCo
 $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Coxswain'
 if ($entry.DisplayVersion -ne $Version) { throw "installed: $($entry.DisplayVersion), not $Version" }
 $gui = Join-Path $entry.InstallLocation.Trim('"') 'coxswain-gui.exe'
-Set-Content "$work\t.csv" "a,b`n40,2"
+Set-Content "$work\t.csv" "a,b`n40,2`n" -NoNewline # one kind of line end: DuckDB refuses a mix
 
 # Read once before the DLLs go: PowerShell's own module for it may load them.
 Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null
