@@ -42,17 +42,9 @@ jobs:
           persist-credentials: false
 
       # The desktop app embeds gui/dist; the frontend builds here, not in the VM.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/frontend # what the desktop app embeds
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
-      - name: Frontend
-        working-directory: gui
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          rm -rf node_modules
+          npm-cache: "true"
 
       # The sample plugin for the plugin tests in the VM, built here, where Rust has the
       # wasm32 target; only the component and its package go into the checkout the VM sees.
@@ -109,9 +101,7 @@ jobs:
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
             cargo test -p coxswain-core --features sql --locked --lib sql::
-            # The login class's data limit, raised as the release jobs do: ld linking the SQL programs was killed (#1563).
-            ulimit -H -d unlimited 2>/dev/null || true
-            ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
+            . packaging/bsd-data-limit.sh # the login class's data limit, raised as the release jobs do (#1563)
             cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
             # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample
             # and the sample separate program (examples/plugin_program.rs), then both apps built
@@ -161,7 +151,11 @@ jobs:
           if-no-files-found: ignore
 
       - name: Pack the archive as a release does
-        run: sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-openbsd out dist packaging/openbsd/coxswain_index
+        # The desktop archive is packed too (its layout checked), then dropped: nothing here installs
+        # it, and the debug build in it would go to the machine and back with dist/.
+        run: |
+          sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-openbsd out dist packaging/openbsd/coxswain_index
+          rm -f dist/coxswain-desktop-*
 
       - name: Install it as a user does, and the search helper from boot
         shell: vmsh {0}
