@@ -81,8 +81,8 @@ pub const MOST_ROWS: usize = 100_000;
 pub const MOST_CELLS: usize = 2_000_000;
 pub const MOST_BYTES: usize = 64 << 20;
 
-/// Characters shown of a value.
-const CELL: usize = 200;
+/// Characters shown of a value, here and in the table previews.
+pub(crate) const CELL: usize = 200;
 
 /// The longest query the child reads.
 const MAX_SQL: usize = 1 << 20;
@@ -239,10 +239,10 @@ impl Drop for Query {
     }
 }
 
-/// A value as a cell shows it: on one line, cut to `CELL` characters. No tab or newline is left
-/// in it, which the child's answer relies on.
-#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
-fn cell(s: &str) -> String {
+/// A value as a cell shows it, here and in the table previews (`preview::tables`): on one line,
+/// cut to `CELL` characters. No tab or newline is left in it, which the child's answer relies on.
+#[cfg_attr(not(any(feature = "data", all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))), allow(dead_code))]
+pub(crate) fn cell(s: &str) -> String {
     let mut out: String = s.chars().take(CELL + 1).map(|c| if c.is_control() { ' ' } else { c }).collect();
     if out.chars().count() > CELL {
         out = out.chars().take(CELL - 1).chain(['…']).collect();
@@ -251,8 +251,8 @@ fn cell(s: &str) -> String {
 }
 
 /// A text as an SQL string literal.
-#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
-fn literal(s: &str) -> String {
+#[cfg_attr(not(any(feature = "data", all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))), allow(dead_code))]
+pub(crate) fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
