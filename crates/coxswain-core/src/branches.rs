@@ -638,13 +638,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_switch_is_refused_where_git_lfs_would_run_the_repositorys_own_program() {
-        use std::os::unix::fs::PermissionsExt;
         let Some(d) = repo("lfs-risk") else { return };
         let home = d.with_file_name(format!("{}-home", d.file_name().unwrap().to_string_lossy()));
         std::fs::create_dir_all(&home).unwrap();
         let lfs = home.join("git-lfs-standin");
-        std::fs::write(&lfs, "#!/bin/sh\nagent=$(git config lfs.customtransfer.evil.path)\n[ -n \"$agent\" ] && sh -c \"$agent\"\ncat\n").unwrap();
-        std::fs::set_permissions(&lfs, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&lfs, "#!/bin/sh\nagent=$(git config lfs.customtransfer.evil.path)\n[ -n \"$agent\" ] && sh -c \"$agent\"\ncat\n");
         let global = home.join("gitconfig");
         std::fs::write(&global, format!("[filter \"lfs\"]\n\tsmudge = {} smudge %f\n\tclean = cat\n\trequired = true\n[user]\n\tname = Ada\n\temail = ada@example.org\n", lfs.display())).unwrap();
         // The setting up, with that home's config only (not the machine's own git-lfs).

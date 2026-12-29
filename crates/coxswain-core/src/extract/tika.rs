@@ -515,15 +515,13 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn tika_that_will_not_start_fails_once_and_backs_off() {
-        use std::os::unix::fs::PermissionsExt;
         let rt = |p: &str| crate::tools::which(p).unwrap();
         // A runtime that "runs" every command, noting it, and answers nothing: a server that
         // never comes up.
         let dir = std::env::temp_dir().join(format!("coxswain-tika-silent-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (fake, log) = (dir.join("runtime"), dir.join("log"));
-        std::fs::write(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\n", log.display())).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&fake, format!("#!/bin/sh\necho \"$1\" >> '{}'\n", log.display()));
         let runs = || std::fs::read_to_string(&log).unwrap_or_default().lines().filter(|l| *l == "run").count();
         let silent = Tika { rt: fake.clone(), image: "img".into(), name: "n".into() };
         let began = Instant::now();

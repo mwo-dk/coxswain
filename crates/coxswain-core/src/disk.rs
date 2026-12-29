@@ -1039,14 +1039,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_former_default_image_is_listed_to_clear() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-disk-former-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let cfg = PreviewConfig::default();
         let now = cfg.images["imagemagick"].clone();
         let rt = d.join("podman");
-        std::fs::write(&rt, format!("#!/bin/sh\n[ \"$1 $2\" = 'image inspect' ] && grep -qxF \"$5\" {}/has && echo 1000\n", d.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\n[ \"$1 $2\" = 'image inspect' ] && grep -qxF \"$5\" {}/has && echo 1000\n", d.display()));
         std::fs::write(d.join("has"), format!("{now}\ndocker.io/dstmodders/imagemagick:latest\n")).unwrap();
         let items = images_in(&cfg, "podman", &rt, &[]);
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
@@ -1065,7 +1063,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_older_pin_is_listed_and_cleared_only_when_it_would_go() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-disk-older-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -1077,8 +1074,7 @@ mod tests {
         let rt = d.join("podman");
         // `image inspect --format F image` and `image rm name`: what each image says is in the
         // files `id_<n>`, `tags_<n>` of the test's folder; `has` lists the names the runtime knows.
-        std::fs::write(&rt, format!("#!/bin/sh\nf=$(echo \"$5\" | tr '/:@' '___')\ncase \"$1 $2\" in\n'image inspect') grep -qxF \"$5\" {0}/has || exit 1; case \"$4\" in\n*Id*) cat {0}/id_$f 2>/dev/null || echo \"$5\";;\n*RepoTags*) cat {0}/tags_$f;;\n*) [ \"$5\" = '{1}' ] && echo 3600 || echo 1000;; esac;;\n'image rm') echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display(), old)).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\nf=$(echo \"$5\" | tr '/:@' '___')\ncase \"$1 $2\" in\n'image inspect') grep -qxF \"$5\" {0}/has || exit 1; case \"$4\" in\n*Id*) cat {0}/id_$f 2>/dev/null || echo \"$5\";;\n*RepoTags*) cat {0}/tags_$f;;\n*) [ \"$5\" = '{1}' ] && echo 3600 || echo 1000;; esac;;\n'image rm') echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display(), old));
         let slug = |i: &str| i.replace(['/', ':', '@'], "_");
         let setup = |tags: &str, id_old: Option<&str>| {
             std::fs::write(d.join("has"), format!("{new}\n{old}\n")).unwrap();

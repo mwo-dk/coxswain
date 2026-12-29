@@ -564,3 +564,13 @@ export async function vectorsQuestion(changes, go, show, ask = invoke) {
   if (question) show(question);
   else await go();
 }
+
+/** `f`, each call started once the one before it has ended, failed or not. */
+export function inTurn(f) {
+  let last = Promise.resolve();
+  return (...args) => {
+    const done = last.then(() => f(...args));
+    last = done.catch(() => {});
+    return done;
+  };
+}

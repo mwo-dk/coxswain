@@ -1492,12 +1492,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_stuck_runtime_is_not_waited_for_for_ever() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-stuck-rt-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let (rt, started) = (d.join("podman"), d.join("started"));
-        std::fs::write(&rt, format!("#!/bin/sh\ntouch '{}'\nexec sleep 600\n", started.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\ntouch '{}'\nexec sleep 600\n", started.display()));
         let (tx, rx) = std::sync::mpsc::channel();
         let asked = rt.clone();
         std::thread::spawn(move || tx.send(image_size_within(&asked, "x", Duration::from_secs(1))).unwrap());

@@ -752,15 +752,9 @@ fn a_xiangqi_tree_move_is_played_by_the_rules() {
 #[cfg(unix)]
 #[test]
 fn the_engine_on_answers_at_each_position() {
-    use std::os::unix::fs::PermissionsExt;
     let (d, p) = Dir::new("two.pgn", TWO);
     let engine = d.0.join("engine");
-    std::fs::write(
-        &engine,
-        "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 1'; echo uciok;; isready) echo readyok;; go*) echo 'info depth 9 multipv 1 score cp 30 pv e2e4 e7e5'; echo 'bestmove e2e4';; quit) exit 0;; esac; done\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::test_script(&engine, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 1'; echo uciok;; isready) echo readyok;; go*) echo 'info depth 9 multipv 1 score cp 30 pv e2e4 e7e5'; echo 'bestmove e2e4';; quit) exit 0;; esac; done\n");
     let mut g = open(&p, None);
     let mut cfg = crate::config::Config::default();
     cfg.chess.engine = engine.display().to_string();

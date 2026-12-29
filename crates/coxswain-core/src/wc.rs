@@ -1987,10 +1987,8 @@ more</msg></logentry>
             // A program the working copy names for updates never runs.
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
                 let prog = d.join("prog.sh");
-                std::fs::write(&prog, format!("#!/bin/sh\ntouch {}\n", d.join("ran").display())).unwrap();
-                std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+                crate::test_script(&prog, format!("#!/bin/sh\ntouch {}\n", d.join("ran").display()));
                 std::fs::write(wc.join("CVS/Update.prog"), format!("{}\n", prog.display())).unwrap();
             }
             let read = |p: &Path| crate::history::read(&crate::history::split(p).unwrap(), 100).unwrap().0;

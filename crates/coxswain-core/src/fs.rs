@@ -178,8 +178,8 @@ pub(crate) fn passing(path: &Path) -> PathBuf {
 pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = passing(path);
-    #[cfg(unix)]
     let old = fs::metadata(path).ok();
+    let was = old.as_ref().map(look);
     let done = (|| {
         if own {
             private(dir, None)?;
@@ -213,7 +213,7 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         if own {
             private(dir, Some(&tmp))?;
         }
-        fs::rename(&tmp, path)
+        over(&tmp, path, was)
     })();
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -1736,6 +1736,11 @@ fn short(to: &Path) -> String {
 /// file where no hard link is made, by a rename that replaces nothing (`rename_new`, #1332), tried
 /// again on Windows for just under a second (`while_held`).
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    put_within(SHORT, tmp, to)
+}
+
+/// `put`, tried again `tries` times at most.
+pub(crate) fn put_within(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     meanwhile(to);
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
@@ -1767,7 +1772,7 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     if CAME.get() {
         fs::write(to, "theirs")?;
     }
-    while_held(SHORT, || rename_new(tmp, to))
+    while_held(tries, || rename_new(tmp, to))
 }
 
 /// `from` renamed to `to`, a name that is free: never over what another program made there since
@@ -1822,24 +1827,50 @@ fn meanwhile(to: &Path) {
 }
 
 /// How often `while_held` tries again, every 20 ms: for just under a second in a file operation,
-/// whose Stop is answered within one, and in what the terminal app's editor waits for (`put`).
+/// whose Stop is answered within one.
 pub(crate) const SHORT: u32 = 45;
 /// For two seconds: work of its own thread, with nothing on the screen waiting.
 pub(crate) const LONG: u32 = 100;
 
-/// `rename`, tried again on Windows, up to `tries` times (`SHORT`, `LONG`), while another program holds what it
+/// For a tenth of a second (a refusal of its own, such as a read-only file, too): what is saved on the terminal app's screen thread too (the state, the
+/// config, the editor's file). A scanner is mostly done with a small file by then, and it is too
+/// short to be felt; a save that still fails says so and the old file stays.
+pub(crate) const BRIEF: u32 = 5;
+
+/// `tmp`, the new content of `to`, renamed over it, tried again on Windows for a moment (`BRIEF`).
+/// `was`: `to` as it was (`look`) before `tmp` was written, none when it was not there. What the
+/// program that held it, or another save, put there since is newer: it stays, and this save is
+/// refused as `SaveError::Changed`.
+pub(crate) fn over(tmp: &Path, to: &Path, was: Option<Look>) -> io::Result<()> {
+    let mut waited = false;
+    while_held(BRIEF, || {
+        if std::mem::replace(&mut waited, true) && fs::metadata(to).ok().as_ref().map(look) != was {
+            return Err(io::Error::other(crate::edit::SaveError::Changed));
+        }
+        fs::rename(tmp, to)
+    })
+}
+
+/// A file's length and time of change, by which `over` knows it changed.
+pub(crate) type Look = (u64, Option<std::time::SystemTime>);
+
+pub(crate) fn look(m: &fs::Metadata) -> Look {
+    (m.len(), m.modified().ok())
+}
+
+/// `rename`, tried again on Windows, up to `tries` times (`BRIEF`, `SHORT`, `LONG`), while another program holds what it
 /// moves or replaces: a folder with any open file in it cannot be renamed there, nor a file
 /// replaced that is open without letting it be deleted, and a virus scanner reads what was just
 /// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. Stop
 /// is not looked at in between.
-pub(crate) fn while_held(tries: u32, rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn while_held<T>(tries: u32, rename: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
     let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
     again_while(held, tries, std::time::Duration::from_millis(20), rename)
 }
 
 /// `f`, tried again up to `tries` times, `pause` between them, while its error is one `held` takes.
-pub(crate) fn again_while(held: impl Fn(&io::Error) -> bool, tries: u32, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn again_while<T>(held: impl Fn(&io::Error) -> bool, tries: u32, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     for _ in 0..tries {
         match f() {
             Err(e) if held(&e) => {
@@ -6441,6 +6472,38 @@ mod tests {
         assert_eq!(super::put(&new, &taken).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read_to_string(taken.join("b.txt")).unwrap(), "theirs");
         assert!(new.join("sub/a.txt").exists());
+    }
+
+    /// Another program holds the file a save replaces (#2024): the save waits a moment for it.
+    /// Held for good, the save fails, the old file stays and nothing is left beside it. What the
+    /// other program wrote meanwhile is never replaced.
+    #[cfg(windows)]
+    #[test]
+    fn a_save_waits_for_a_reader_and_never_replaces_what_it_wrote() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = Scratch::named("replace-held");
+        let f = d.join("state.json");
+        fs::write(&f, "old").unwrap();
+        // Shared for reading and writing (1 and 2), not for deleting: no rename over it.
+        let hold = || fs::OpenOptions::new().read(true).share_mode(3).open(&f).unwrap();
+        let held = hold();
+        super::ON_HELD.set(Some(Box::new(move || drop(held))));
+        super::replace(&f, b"new", false).unwrap();
+        assert!(super::ON_HELD.take().is_none(), "it waited");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new");
+        let held = hold();
+        let e = super::replace(&f, b"newer", false).unwrap_err();
+        assert!(matches!(e.raw_os_error(), Some(5 | 32)), "{e:?}");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new");
+        let at = f.clone();
+        super::ON_HELD.set(Some(Box::new(move || {
+            fs::write(at, "written elsewhere").unwrap();
+            drop(held);
+        })));
+        let e = super::replace(&f, b"newer", false).unwrap_err();
+        assert_eq!(e.downcast::<crate::edit::SaveError>().unwrap(), crate::edit::SaveError::Changed);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "written elsewhere");
+        assert_eq!(fs::read_dir(&*d).unwrap().count(), 1, "nothing left beside it");
     }
 
     /// F6: what another program makes at the new name after the look at it is never replaced
