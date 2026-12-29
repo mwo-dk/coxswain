@@ -9,7 +9,7 @@
   import { invoke, webLink, keyString, keysToBoard, keyShown } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport, pageScripts } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, isWeb, symbol, store, boardOf, around, dropTiles, pickStart, wakes, serial } from "./blocks.js";
+  import { buttonFor, buttonsOf, isWeb, symbol, store, boardOf, around, dropTiles, wakes, serial } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -185,12 +185,24 @@
     if (event !== "tick") asleep = false;
     let r;
     try {
-      r = await inOrder(() => invoke("preview_event", { id: opened.id, event }));
+      r = await inOrder(() => invoke("preview_event", { id: opened.id, event, other: otherFile() }));
     } catch (e) {
       said = String(e);
       return;
     }
-    if (gone) return r;
+    if (!gone) took(r);
+    return r;
+  }
+
+  /** The file under the other pane's cursor: what a file a session asks for starts as (core
+   *  decides, `preview::control`). */
+  const otherFile = () => {
+    const it = ui.dual ? item(otherTab()) : null;
+    return it && !it.is_dir ? it.path : null;
+  };
+
+  /** Does what an answer says (`next`), and says its line. */
+  function took(r) {
     if (r.asleep) asleep = true;
     // A plugin that switched its kind of view: its sealed web view opened anew, or closed (#1434).
     if ("web" in r) opened.web = r.web;
@@ -198,23 +210,13 @@
     else if (r.next === "propose") propose(r);
     else if (r.next === "show") show_in_pane(r.path, r.dir);
     else if (r.next === "pick_file") {
-      // Any session's second file: the file under the other pane's cursor, at once for a
-      // built-in preview (a BOM's or provenance's compare, as the views did); else the line
-      // starts as it, and a plugin is always asked.
-      const start = pickStart(ui.dual ? item(otherTab()) : null, opened.path);
-      const ask = () => {
-        picking = { prompt: r.prompt, value: start };
-        tick().then(() => root?.querySelector(".pick-file input")?.focus());
-      };
-      // A file that cannot be taken (online only, say): the line asks, filled in with it.
-      if (start && !opened.plugin) send({ picked: start }).then((p) => p === undefined && !gone && ask());
-      else ask();
+      picking = { prompt: r.prompt, value: r.start };
+      tick().then(() => root?.querySelector(".pick-file input")?.focus());
     }
     // Another file's preview at a place in it (a game Find this position found there): in a
     // window of its own.
     else if (r.next === "open") ui.modal = { kind: "blocks", path: r.path, state: r.state, any: opened.kind, feature: ui.modal?.feature ?? "chess" };
     if (r.said) said = r.said;
-    return r;
   }
 
   /** A file or folder the session names, in a pane: the other pane (so the preview stays), else
@@ -270,8 +272,8 @@
   async function decided(r) {
     proposing = false;
     if (gone) return;
-    if (r.next === "view") show(r.view);
-    said = r.said ?? "";
+    said = "";
+    took(r);
     if (r.undo) {
       await refreshUndo(r.said);
       said = ui.status;

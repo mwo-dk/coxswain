@@ -212,8 +212,8 @@ impl Controller {
     }
 
     /// The file the user picked, as typed ([`Files::typed`]); none when the question was left. An
-    /// error is said and the question stays: no such file, or one only in the cloud, which is not
-    /// downloaded unasked.
+    /// error is said and the question stays: no such file, one the session cannot use, or one only
+    /// in the cloud, which is not downloaded unasked.
     pub fn pick<S: Asked + ?Sized>(&mut self, s: &mut S, typed: Option<&str>, now: Instant) -> Result<Told, String> {
         if !self.picking {
             return Err("no file was asked for".into());
@@ -229,8 +229,16 @@ impl Controller {
             }
         };
         self.picking = false;
+        let picked = source.is_some();
         let r = s.picked(source, now);
-        Ok(self.answered(s, r, now))
+        match self.answered(s, r, now) {
+            // Not a file the session can use: another may be typed.
+            Told { answer: Answer::Failed(why), .. } if picked => {
+                self.picking = true;
+                Err(why)
+            }
+            told => Ok(told),
+        }
     }
 
     /// Whether a change is being fetched.
@@ -390,13 +398,16 @@ mod tests {
         }
         assert_eq!(s.heard, ["picked b.txt"]);
         assert!(c.pick(&mut s, Some("c.txt"), now).is_err() && c.picking(), "no such file: the question stays");
+        s.next.push(Err(Error::Failed("no BOM".into())));
+        assert_eq!(c.pick(&mut s, Some("b.txt"), now), Err("no BOM".into()));
+        assert!(c.picking(), "another may be typed");
         assert_eq!(c.pick(&mut s, Some("b.txt"), now).unwrap().answer, Answer::View, "beside file 0");
         assert!(!c.picking());
         let mut p = Controller::new(&s.files, true);
         p.other(Some(b.clone()));
         assert_eq!(p.answered(&mut s, ask(), now).answer, Answer::PickFile { prompt: "older".into(), start: b.display().to_string() });
         p.pick(&mut s, None, now).unwrap();
-        assert_eq!(s.heard, ["picked b.txt", "picked b.txt", "no file"]);
+        assert_eq!(s.heard, ["picked b.txt", "picked b.txt", "picked b.txt", "no file"]);
     }
 
     #[test]

@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use coxswain_core::preview::{Error, Event, Files, Next, Proposal, Source, Step, Stop, Target, Want, propose};
+use coxswain_core::preview::{Error, Event, Files, Next, Proposal, Source, Stop, Want, propose};
+use coxswain_core::preview::control::{Asked, OwnedEvent};
 use coxswain_core::t;
 
 use super::{Chunk, Driver, View};
@@ -29,66 +30,8 @@ const KEPT_BYTES: usize = 64 * 1024 * 1024;
 /// dropped rather than replayed for minutes.
 const MOST_OUT: usize = 8;
 
-/// An event with its texts owned, to go to the thread.
-enum Owned {
-    Pick(u32, Target),
-    Press(String, Option<String>),
-    Choose(String, u32),
-    Answer(Option<u32>),
-    Step(u32, Step),
-    Sort(u32, u32, bool),
-    Query(Option<u32>, String),
-    Follow(String),
-    Picked(Option<u32>),
-    Point(u32, Target),
-    Tick,
-    Message(String),
-    Heard(String),
-    Unplayable(u32),
-}
-
-impl Owned {
-    fn of(e: Event<'_>) -> Owned {
-        match e {
-            Event::Pick(b, t) => Owned::Pick(b, t),
-            Event::Point(b, t) => Owned::Point(b, t),
-            Event::Press(id, line) => Owned::Press(id.into(), line.map(Into::into)),
-            Event::Choose(id, o) => Owned::Choose(id.into(), o),
-            Event::Answer(a) => Owned::Answer(a),
-            Event::Step(b, s) => Owned::Step(b, s),
-            Event::Sort(b, c, d) => Owned::Sort(b, c, d),
-            Event::Query(b, q) => Owned::Query(b, q.into()),
-            Event::Follow(l) => Owned::Follow(l.into()),
-            Event::Picked(n) => Owned::Picked(n),
-            Event::Tick => Owned::Tick,
-            Event::Message(m) => Owned::Message(m.into()),
-            Event::Heard(m) => Owned::Heard(m.into()),
-            Event::Unplayable(b) => Owned::Unplayable(b),
-        }
-    }
-
-    fn event(&self) -> Event<'_> {
-        match self {
-            Owned::Pick(b, t) => Event::Pick(*b, *t),
-            Owned::Point(b, t) => Event::Point(*b, *t),
-            Owned::Press(id, line) => Event::Press(id, line.as_deref()),
-            Owned::Choose(id, o) => Event::Choose(id, *o),
-            Owned::Answer(a) => Event::Answer(*a),
-            Owned::Step(b, s) => Event::Step(*b, *s),
-            Owned::Sort(b, c, d) => Event::Sort(*b, *c, *d),
-            Owned::Query(b, q) => Event::Query(*b, q),
-            Owned::Follow(l) => Event::Follow(l),
-            Owned::Picked(n) => Event::Picked(*n),
-            Owned::Tick => Event::Tick,
-            Owned::Message(m) => Event::Message(m),
-            Owned::Heard(m) => Event::Heard(m),
-            Owned::Unplayable(b) => Event::Unplayable(*b),
-        }
-    }
-}
-
 enum Call {
-    Event(Owned, Instant),
+    Event(OwnedEvent, Instant),
     Picked(Option<Source>, Instant),
     Decided(bool, Instant),
     /// The proposal waiting, fetched and kept aside until the flag is set.
@@ -318,6 +261,42 @@ impl Worker {
     }
 }
 
+impl Asked for Worker {
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
+        self.next(Call::Picked(source, now))
+    }
+    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
+        self.next(Call::Decided(saved, now))
+    }
+    /// Never asked for here: the thread fetches them itself ([`stage`](Asked::stage)).
+    fn proposed(&mut self, _: u64, _: &mut Vec<u8>) -> Result<(), Error> {
+        Err(Error::Stopped)
+    }
+    /// Made on the thread, file 0's bytes copied there too: the app keeps drawing, and it comes to
+    /// `stage_late`. A small change is there within the wait, as any answer.
+    fn stage(&mut self, seen: &propose::Seen, p: &Proposal) -> Option<Result<propose::Staged, String>> {
+        let stop = Arc::new(AtomicBool::new(false));
+        self.staging = Some(stop.clone());
+        if self.calls.send(Call::Stage(seen.clone(), p.clone(), stop)).is_err() {
+            self.gone();
+            return self.staged.take();
+        }
+        self.out += 1;
+        self.settle(false);
+        self.staged.take()
+    }
+    /// Esc: the thread ends it at its next read or chunk, and removes what it kept aside.
+    fn stage_stop(&mut self) {
+        if let Some(stop) = self.staging.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.staged = None;
+    }
+    fn files(&self) -> Files {
+        self.files.clone()
+    }
+}
+
 impl Driver for Worker {
     fn view(&mut self) -> Option<View> {
         // Only the first view is waited for; a later one comes with its answer.
@@ -336,7 +315,7 @@ impl Driver for Worker {
         if matches!(e, Event::Query(..)) {
             self.files.interrupt();
         }
-        self.next(Call::Event(Owned::of(e), now))
+        self.next(Call::Event(OwnedEvent::from(e), now))
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
         self.chunk(block, revision, want, Some(now))
@@ -344,42 +323,9 @@ impl Driver for Worker {
     fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
         self.chunk(block, revision, want, None)
     }
-    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
-        self.next(Call::Picked(source, now))
-    }
-    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
-        self.next(Call::Decided(saved, now))
-    }
-    /// Never asked for here: the thread fetches them itself ([`stage`](Driver::stage)).
-    fn proposed(&mut self, _: u64, _: &mut Vec<u8>) -> Result<(), Error> {
-        Err(Error::Stopped)
-    }
-    /// Made on the thread, file 0's bytes copied there too: the app keeps drawing, and it comes to
-    /// `stage_late`. A small change is there within the wait, as any answer.
-    fn stage(&mut self, seen: &propose::Seen, p: &Proposal) -> Option<Result<propose::Staged, String>> {
-        let stop = Arc::new(AtomicBool::new(false));
-        self.staging = Some(stop.clone());
-        if self.calls.send(Call::Stage(seen.clone(), p.clone(), stop)).is_err() {
-            self.gone();
-            return self.staged.take();
-        }
-        self.out += 1;
-        self.settle(false);
-        self.staged.take()
-    }
     fn stage_late(&mut self) -> Option<Result<propose::Staged, String>> {
         self.drain();
         self.staged.take()
-    }
-    /// Esc: the thread ends it at its next read or chunk, and removes what it kept aside.
-    fn stage_stop(&mut self) {
-        if let Some(stop) = self.staging.take() {
-            stop.store(true, Ordering::Relaxed);
-        }
-        self.staged = None;
-    }
-    fn files(&self) -> Files {
-        self.files.clone()
     }
     /// The thread sweeps; here only what has come is taken in.
     fn idle(&mut self, _: Instant) -> bool {

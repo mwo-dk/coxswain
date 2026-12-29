@@ -361,12 +361,6 @@ export function treeList(rootCount, open, kids) {
   };
 }
 
-/** What the line for a file a session asks for (`pick_file`) starts as: the file under the other
- *  pane's cursor, unless that is a folder or the file previewed. */
-export function pickStart(other, previewed) {
-  return other && !other.is_dir && other.path !== previewed ? other.path : "";
-}
-
 /** A queue that runs what it is given one after another: each call's work starts once the
  *  one before has ended, failed or not. A session's events go through one, so their answers come
  *  back in the order they were sent (#1454). */

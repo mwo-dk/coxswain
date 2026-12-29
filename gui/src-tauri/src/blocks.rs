@@ -9,7 +9,8 @@ use coxswain_core::preview::{
     self as p, Arena, Error, Event, Files, Host, Kind, Next, Offer, Preview, Session, Step, Stop, Target, Want,
 };
 use coxswain_core::preview::view::{Block, Chunk, Pixels, Placed, Run, View, as_base64, clean as shown};
-use coxswain_core::preview::{place, propose};
+use coxswain_core::preview::control::{Answer, Controller, OwnedEvent, Told};
+use coxswain_core::preview::place;
 use coxswain_core::preview_keys;
 use coxswain_core::t;
 use serde::Deserialize;
@@ -38,25 +39,15 @@ struct Open<P: Preview> {
     ranges: HashMap<u32, (u32, Range<u64>)>,
     /// The generation `ranges` belong to.
     generation: u32,
-    /// The session asked for a file (`pick_file`): only then is one handed in.
-    picking: bool,
-    /// File 0 as the session read it: what a proposed change is checked against at Save.
-    seen: Option<propose::Seen>,
-    /// A proposed change kept aside, shown in Compare until Save or Discard.
-    staged: Option<(u64, propose::Staged)>,
-    /// The number of the last proposal staged: `preview_decide` must name it.
-    nonce: u64,
+    /// What the session asks for and proposes.
+    control: Controller,
     /// The sealed web view of a `web` view, by its token: closed with the preview.
     web: Option<String>,
 }
 
 impl<P: Preview> Drop for Open<P> {
-    /// Closed with a change still proposed: what was kept aside for it goes; a sealed web view
-    /// closes with it.
+    /// A sealed web view closes with it.
     fn drop(&mut self) {
-        if let Some((_, s)) = self.staged.take() {
-            s.discard();
-        }
         if let Some(token) = &self.web {
             crate::sealed::close(token);
         }
@@ -66,8 +57,8 @@ impl<P: Preview> Drop for Open<P> {
 impl<P: Preview> Open<P> {
     fn new(host: Host<P>) -> Self {
         let files = host.files().clone();
-        let seen = propose::Seen::of(&files);
-        Open { generation: host.generation(), host, files, ranges: HashMap::new(), picking: false, seen, staged: None, nonce: 0, web: None }
+        let control = Controller::new(&files, !host.built_in());
+        Open { generation: host.generation(), host, files, ranges: HashMap::new(), control, web: None }
     }
 }
 
@@ -198,73 +189,17 @@ fn media_type(m: &str) -> bool {
     picture_type(m) || m == "application/pdf" || ["audio/", "video/", "font/"].iter().any(|p| m.starts_with(p) && m.len() > p.len() && m.bytes().all(|b| b.is_ascii_alphanumeric() || b"/+-.".contains(&b)))
 }
 
-/// A thing the page names, as JSON sends it: a node's id as a string (a u64 is no JS number).
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum To {
-    Row(u64),
-    Node(#[serde(with = "id")] u64),
-    Cell(u32, u32),
-    Item(u64),
-    Region(u32),
-    /// A span of a text line: its row, its index in the line.
-    Span(u64, u32),
-}
-
-mod id {
-    use serde::{Deserialize, Deserializer};
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
-        String::deserialize(d)?.parse().map_err(serde::de::Error::custom)
-    }
-}
-
-impl From<To> for Target {
-    fn from(t: To) -> Target {
-        match t {
-            To::Row(n) => Target::Row(n),
-            To::Node(n) => Target::Node(n),
-            To::Cell(c, r) => Target::Cell(c, r),
-            To::Item(n) => Target::Item(n),
-            To::Region(n) => Target::Region(n),
-            To::Span(r, k) => Target::Span(r, k),
-        }
-    }
-}
-
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum Move {
-    By(i64),
-    First,
-    Last,
-    Aside(i64),
-}
-
-/// An event from the page (`preview::Event`, owned), or `view` (the view again: after a stale
-/// fetch) and `open_again` (after a cap).
+/// An event from the page (`preview::Event`, owned), the file picked for the session, or `view`
+/// (the view again: after a stale fetch) and `open_again` (after a cap).
 #[derive(Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Ev {
-    Pick(u32, To),
-    /// The cursor rests on a thing of a tree, table or text (`follow`).
-    Point(u32, To),
-    Press(String, Option<String>),
-    Choose(String, u32),
-    Answer(Option<u32>),
-    Step(u32, Move),
-    Sort(u32, u32, bool),
-    Query(Option<u32>, String),
-    Follow(String),
-    /// The file the user picked after `pick_file`, or none.
-    Picked(Option<PathBuf>),
-    Tick,
-    Message(String),
-    /// A message from the web frame while the user is not in it (`Event::Heard`).
-    Heard(String),
-    /// The page's player could not play the media block with this id.
-    Unplayable(u32),
     View,
     OpenAgain,
+    /// The file the user picked after `pick_file`, or none.
+    Picked(Option<PathBuf>),
+    #[serde(untagged)]
+    To(OwnedEvent),
 }
 
 /// What the page asks a large block for (`preview::Want`), or `bytes` of a block whose file
@@ -315,116 +250,65 @@ impl<P: Preview> Open<P> {
     fn event(&mut self, ev: Ev, now: Instant) -> Res<Value> {
         // A session stopped while idle wakes only for the user: a tick, or the page asking for
         // the view again (after a redraw found it stopped), keeps the view it has.
-        if matches!(ev, Ev::Tick | Ev::View) && self.host.stopped() == Some(&Stop::Idle) {
+        if matches!(ev, Ev::To(OwnedEvent::Tick) | Ev::View) && self.host.stopped() == Some(&Stop::Idle) {
             return Ok(json!({ "next": "same", "asleep": true }));
         }
-        let r = match &ev {
+        let r = match ev {
             Ev::View => Ok(Next::View),
             Ev::OpenAgain => self.host.open_again(now).map(|()| Next::View),
-            Ev::Picked(_) if !self.picking => return Err("no file was asked for".into()),
             Ev::Picked(typed) => {
-                // As typed, read as the terminal app reads it (`Files::typed`); not a file, the
-                // question stays and the page asks again.
-                let path = match typed {
-                    Some(t) => Some(self.files.typed(&t.to_string_lossy()).ok_or_else(|| t!("preview.no_file", "path" => t.display()))?),
-                    None => None,
-                };
-                if let Some(p) = &path {
-                    crate::here(p)?;
-                }
-                self.picking = false;
-                self.host.picked(path.map(p::Source::Path), now)
+                let told = self.control.pick(&mut self.host, typed.as_deref().map(|t| t.to_string_lossy()).as_deref(), now)?;
+                return self.told(told);
             }
-            ev => self.host.event(event(ev), now),
+            Ev::To(ev) => self.host.event(ev.event(), now),
         };
-        if let Ok(Next::PickFile(_)) = &r {
-            self.picking = true;
-        }
-        self.answered(r, now)
+        let told = self.control.answered(&mut self.host, r, now);
+        self.told(told)
     }
 
-    fn answered(&mut self, r: Result<Next, Error>, now: Instant) -> Res<Value> {
-        Ok(match r {
-            // The host took a switch of kind as a new view (`Host::answer`): the view says its kind.
-            Ok(Next::View | Next::Switch(_)) => json!({ "next": "view", "view": self.view() }),
-            Ok(Next::Same) => json!({ "next": "same" }),
-            Ok(Next::Propose(pr)) => self.propose(&pr, now),
-            Ok(Next::PickFile(prompt)) => json!({ "next": "pick_file", "prompt": shown(&prompt) }),
-            Ok(Next::Reply(text)) => json!({ "next": "reply", "text": text }),
-            // Another file's preview at a place in it: the page opens it in a window of its own.
-            Ok(Next::Open(path, state)) => json!({ "next": "open", "path": path, "state": String::from_utf8_lossy(&state) }),
-            // Only what is there, and not only in the cloud; the page shows it in a pane.
-            Ok(Next::Show(path)) if path.exists() && crate::here(&path).is_ok() && path.to_str().is_some() => {
-                json!({ "next": "show", "path": path.to_str(), "dir": path.is_dir() })
-            }
-            Ok(Next::Show(_)) => json!({ "next": "same" }),
-            Err(Error::Capped(_) | Error::Stopped) => json!({ "next": "view", "view": self.view() }),
-            Err(e) => return Err(e.to_string()),
-        })
-    }
-
-    /// A proposed change fetched and kept aside: `{ next: "propose", summary, old, new, name,
-    /// new_file }` for Compare; refused, the session hears it was not saved and the page gets
-    /// `{ next, said }`.
-    fn propose(&mut self, pr: &p::Proposal, now: Instant) -> Value {
-        if let Some((_, old)) = self.staged.take() {
-            old.discard();
-        }
-        let host = &mut self.host;
-        let staged = match &self.seen {
-            Some(seen) => propose::stage(seen, pr, &Default::default(), |at, out| host.proposed(at, out)),
-            None => Err(coxswain_core::t!("propose.gone")),
+    /// What the controller says, for the page: `next` and what goes with it, and a line `said`.
+    fn told(&mut self, told: Told) -> Res<Value> {
+        let mut v = match told.answer {
+            // A stopped session's view says why.
+            Answer::View | Answer::Stopped => json!({ "next": "view", "view": self.view() }),
+            Answer::Same | Answer::Staging => json!({ "next": "same" }),
+            Answer::Proposed => self.proposed(),
+            Answer::PickFile { prompt, start } => json!({ "next": "pick_file", "prompt": shown(&prompt), "start": start }),
+            Answer::Reply(text) => json!({ "next": "reply", "text": text }),
+            // The page opens it in a window of its own.
+            Answer::Open(path, state) => json!({ "next": "open", "path": path, "state": String::from_utf8_lossy(&state) }),
+            Answer::Show(path) => match path.to_str() {
+                Some(name) => json!({ "next": "show", "path": name, "dir": path.is_dir() }),
+                None => json!({ "next": "same" }),
+            },
+            Answer::Failed(why) => return Err(why),
         };
-        match staged {
-            Ok(s) => {
-                self.nonce += 1;
-                // A new file from a file inside an archive: Save asks where it goes.
-                let archived = s.archived().filter(|_| s.is_new()).map(|a| json!({ "archive": shown(&a.archive.file_name().unwrap_or_default().to_string_lossy()), "writable": a.writable }));
-                let v = json!({ "next": "propose", "nonce": self.nonce, "summary": shown(&pr.summary), "old": s.old, "new": s.new, "name": shown(&s.name()), "new_file": s.is_new(), "archived": archived });
-                self.staged = Some((self.nonce, s));
-                v
-            }
-            Err(why) => {
-                let mut v = self.decided(false, now);
-                v["said"] = shown(&why).into();
-                v
-            }
+        if let Some(said) = told.said {
+            v["said"] = shown(&said).into();
         }
+        Ok(v)
     }
 
-    /// The session told what the user decided, and what it answers.
-    fn decided(&mut self, saved: bool, now: Instant) -> Value {
-        match self.host.decided(saved, now) {
-            Ok(Next::View) | Err(Error::Capped(_) | Error::Stopped) => json!({ "next": "view", "view": self.view() }),
-            _ => json!({ "next": "same" }),
-        }
+    /// The change kept aside, for Compare: `{ next: "propose", nonce, summary, old, new, name,
+    /// new_file, archived }`.
+    fn proposed(&self) -> Value {
+        let Some(s) = self.control.proposal() else { return json!({ "next": "same" }) };
+        // A new file from a file inside an archive: Save asks where it goes.
+        let archived = s.archived().filter(|_| s.is_new()).map(|a| json!({ "archive": shown(&a.archive.file_name().unwrap_or_default().to_string_lossy()), "writable": a.writable }));
+        json!({ "next": "propose", "nonce": self.control.nonce(), "summary": shown(&s.summary), "old": s.old, "new": s.new, "name": shown(&s.name()), "new_file": s.is_new(), "archived": archived })
     }
 
-    /// Save or Discard of the change proposed: `{ next, view?, said }`, and the record for Undo.
-    /// `nonce`: the proposal the user was shown; another one is never saved in its place.
-    fn decide(&mut self, save: bool, nonce: u64, to: &place::Place, now: Instant) -> (Value, Option<coxswain_core::undo::Record>) {
-        if self.staged.as_ref().is_none_or(|(n, _)| *n != nonce) {
-            return (json!({ "next": "same", "said": coxswain_core::t!("propose.gone") }), None);
+    /// Save or Discard of the change proposed, and the record for Undo. `nonce`: the proposal the
+    /// user was shown; another one is never saved in its place.
+    fn decide(&mut self, save: bool, nonce: u64, to: &place::Place, now: Instant) -> Res<(Value, Option<coxswain_core::undo::Record>)> {
+        if self.control.proposal().is_none() || self.control.nonce() != nonce {
+            return Ok((json!({ "next": "same", "said": t!("propose.gone") }), None));
         }
-        let Some((_, s)) = self.staged.take() else { return (json!({ "next": "same" }), None) };
-        let (said, record) = if save {
-            match s.save_to(to, &Default::default()) {
-                Ok(done) => {
-                    // The session's own change is what it reads from now on.
-                    if let Some(seen) = done.seen {
-                        self.seen = Some(seen);
-                    }
-                    (Ok(done.said), Some(done.record))
-                }
-                Err(why) => (Err(why), None),
-            }
-        } else {
-            s.discard();
-            (Ok(coxswain_core::t!("propose.discarded")), None)
+        let (told, record) = match self.control.take().filter(|_| save) {
+            Some(s) => self.control.saved(&mut self.host, s.save_to(to, &Default::default()), now),
+            None => (self.control.discard(&mut self.host, now), None),
         };
-        let mut v = self.decided(save && said.is_ok(), now);
-        v["said"] = shown(&said.unwrap_or_else(|e| e)).into();
-        (v, record)
+        Ok((self.told(told)?, record))
     }
 
     /// `redraw`: no user asked (a count grown while busy): it neither keeps the session alive
@@ -471,31 +355,6 @@ impl<P: Preview> Open<P> {
     }
 }
 
-fn event(ev: &Ev) -> Event<'_> {
-    match ev {
-        Ev::Pick(b, t) => Event::Pick(*b, (*t).into()),
-        Ev::Point(b, t) => Event::Point(*b, (*t).into()),
-        Ev::Press(id, text) => Event::Press(id, text.as_deref()),
-        Ev::Choose(id, o) => Event::Choose(id, *o),
-        Ev::Answer(o) => Event::Answer(*o),
-        Ev::Step(b, by) => Event::Step(
-            *b,
-            match by {
-                Move::By(n) => Step::By(*n),
-                Move::First => Step::First,
-                Move::Last => Step::Last,
-                Move::Aside(n) => Step::Aside(*n),
-            },
-        ),
-        Ev::Sort(b, c, d) => Event::Sort(*b, *c, *d),
-        Ev::Query(b, q) => Event::Query(*b, q),
-        Ev::Follow(l) => Event::Follow(l),
-        Ev::Message(m) => Event::Message(m),
-        Ev::Heard(m) => Event::Heard(m),
-        Ev::Unplayable(b) => Event::Unplayable(*b),
-        Ev::Tick | Ev::View | Ev::OpenAgain | Ev::Picked(_) => Event::Tick,
-    }
-}
 
 /// The one door of the preview (#1325): opens a session on `path` (at `state`, when given), read as `kind`
 /// (`viewers::detect_any`), for a pane of `width` x `height` CSS pixels, and names its arm:
@@ -691,13 +550,14 @@ pub async fn preview_web(id: u64, block: u32) -> Res<crate::sealed::Opened> {
 /// `{ next: "pick_file", prompt }` or `{ next: "reply", text }`. A view of a session a cap stopped
 /// is `{ stopped: why }`.
 #[tauri::command]
-pub async fn preview_event(id: u64, event: Ev) -> Res<Value> {
+pub async fn preview_event(id: u64, event: Ev, other: Option<PathBuf>) -> Res<Value> {
     let o = get(id)?;
-    if matches!(event, Ev::Query(..)) {
+    if matches!(event, Ev::To(OwnedEvent::Query(..))) {
         interrupt(id);
     }
     crate::blocking(move || {
         let mut o = o.lock().unwrap_or_else(|e| e.into_inner());
+        o.control.other(other);
         o.event_web(event, Instant::now())
     })
     .await
@@ -741,7 +601,7 @@ pub async fn preview_decide(id: u64, save: bool, nonce: u64, place: Option<Where
         return Err(coxswain_core::t!("pick.refused"));
     }
     let o = get(id)?;
-    let (mut v, record) = crate::blocking(move || Ok(o.lock().unwrap_or_else(|e| e.into_inner()).decide(save, nonce, &place.map(Where::into_place).unwrap_or(place::Place::Beside), Instant::now()))).await?;
+    let (mut v, record) = crate::blocking(move || o.lock().unwrap_or_else(|e| e.into_inner()).decide(save, nonce, &place.map(Where::into_place).unwrap_or(place::Place::Beside), Instant::now())).await?;
     if let Some(r) = record.filter(|r| !r.is_empty()) {
         v["undo"] = r.label().into();
         ctx.undo.lock().map_err(|e| e.to_string())?.push(r);
@@ -855,24 +715,24 @@ mod tests {
     #[test]
     fn a_proposal_is_kept_aside_then_saved_with_an_undo_or_discarded() {
         let (mut o, d) = demo("propose");
-        let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
+        let r = o.event(Ev::To(OwnedEvent::Press("edit".into(), None)), Instant::now()).unwrap();
         assert_eq!((r["next"].as_str(), r["summary"].as_str()), (Some("propose"), Some("Up\u{FFFD}")), "{r}");
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789", "nothing written before Save");
         assert_eq!(std::fs::read(r["new"].as_str().unwrap()).unwrap(), b"ABC3456789");
         let n = r["nonce"].as_u64().unwrap();
         // A second proposal while the first is shown is refused; a stale number saves nothing.
-        assert!(o.event(Ev::Press("edit".into(), None), Instant::now()).is_err());
-        let (_, undo) = o.decide(true, n + 1, &place::Place::Beside, Instant::now());
+        assert!(o.event(Ev::To(OwnedEvent::Press("edit".into(), None)), Instant::now()).is_err());
+        let (_, undo) = o.decide(true, n + 1, &place::Place::Beside, Instant::now()).unwrap();
         assert!(undo.is_none());
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
-        let (r, undo) = o.decide(false, n, &place::Place::Beside, Instant::now());
+        let (r, undo) = o.decide(false, n, &place::Place::Beside, Instant::now()).unwrap();
         assert!(undo.is_none() && r["said"].is_string());
         assert_eq!(std::fs::read(&d.0).unwrap(), b"0123456789");
-        let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
-        let (_, undo) = o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+        let r = o.event(Ev::To(OwnedEvent::Press("edit".into(), None)), Instant::now()).unwrap();
+        let (_, undo) = o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now()).unwrap();
         assert_eq!(std::fs::read(&d.0).unwrap(), b"ABC3456789");
         // Closed with a change still proposed (after its own change saved): the copy kept aside goes.
-        let r = o.event(Ev::Press("edit".into(), None), Instant::now()).unwrap();
+        let r = o.event(Ev::To(OwnedEvent::Press("edit".into(), None)), Instant::now()).unwrap();
         let kept = PathBuf::from(r["new"].as_str().unwrap());
         drop(o);
         assert!(!kept.exists());
@@ -899,19 +759,19 @@ mod tests {
         let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
         while o.host.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, Block::Grid { .. }))).unwrap_or(true) {
             assert!(Instant::now() < limit, "the game never showed");
-            let _ = o.event(Ev::Tick, Instant::now());
+            let _ = o.event(Ev::To(OwnedEvent::Tick), Instant::now());
             std::thread::sleep(Duration::from_millis(2));
         }
         o.host.event(Event::Step(2, coxswain_core::preview::Step::By(2)), Instant::now()).unwrap();
         // Discard: nothing written.
-        let r = o.event(Ev::Press("save".into(), None), Instant::now()).unwrap();
+        let r = o.event(Ev::To(OwnedEvent::Press("save".into(), None)), Instant::now()).unwrap();
         assert_eq!(r["next"], "propose", "{r}");
-        let (_, undo) = o.decide(false, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+        let (_, undo) = o.decide(false, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now()).unwrap();
         assert!(undo.is_none() && !d.join("one line.pgn").exists());
         // Save, twice: beside the games file, the second under a free name.
         for name in ["one line.pgn", "one line (2).pgn"] {
-            let r = o.event(Ev::Press("save".into(), None), Instant::now()).unwrap();
-            o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+            let r = o.event(Ev::To(OwnedEvent::Press("save".into(), None)), Instant::now()).unwrap();
+            o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now()).unwrap();
             let line = std::fs::read_to_string(d.join(name)).unwrap();
             assert!(line.contains("1. e4 e5") && !line.contains("Nf3"), "{name}: {line}");
         }
@@ -919,8 +779,8 @@ mod tests {
         let Some(Session::Games(g)) = o.host.session_mut() else { panic!() };
         let node = g.review_game().unwrap().main_line()[0];
         g.set_review(Some(Review { engine: "Fish".into(), plies: vec![Ply { node, cp: 30, eval: "+0.30".into(), mark: None, best: vec![] }], total: 3, done: true, ..Default::default() }));
-        let r = o.event(Ev::Press("annotated".into(), None), Instant::now()).unwrap();
-        o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now());
+        let r = o.event(Ev::To(OwnedEvent::Press("annotated".into(), None)), Instant::now()).unwrap();
+        o.decide(true, r["nonce"].as_u64().unwrap(), &place::Place::Beside, Instant::now()).unwrap();
         assert!(std::fs::read_to_string(d.join("one annotated.pgn")).unwrap().contains("[%eval 0.3"));
         assert!(std::fs::read_to_string(&p).unwrap().ends_with("2. Nf3 *\n"), "the games file as it was");
         let _ = std::fs::remove_dir_all(&d);
@@ -985,9 +845,9 @@ mod tests {
         let r = o.event(e, now).unwrap();
         assert_eq!(r["view"]["blocks"][2]["current"], 3);
         assert_eq!(r["view"]["kind"], "blocks");
-        assert_eq!(o.event(Ev::Tick, now).unwrap()["next"], "same");
+        assert_eq!(o.event(Ev::To(OwnedEvent::Tick), now).unwrap()["next"], "same");
         // A switch to the web view: a view, of that kind.
-        let r = o.event(Ev::Press("web".into(), None), now).unwrap();
+        let r = o.event(Ev::To(OwnedEvent::Press("web".into(), None)), now).unwrap();
         assert_eq!((&r["next"], &r["view"]["kind"]), (&json!("view"), &json!("web")));
 
         let w: Wants = serde_json::from_value(json!({ "lines": [0, 50] })).unwrap();
@@ -1109,11 +969,10 @@ mod tests {
         assert_eq!(key("esc", true).as_deref(), Some("Esc"));
         assert_eq!(key("tab", true), None);
         let to: Ev = serde_json::from_value(json!({ "pick": [3, { "node": "18446744073709551615" }] })).unwrap();
-        assert_eq!(to, Ev::Pick(3, To::Node(u64::MAX)));
+        assert_eq!(to, Ev::To(OwnedEvent::Pick(3, Target::Node(u64::MAX))));
         // A span of a text line, both ways.
         let to: Ev = serde_json::from_value(json!({ "pick": [3, { "span": [7, 2] }] })).unwrap();
-        assert_eq!(to, Ev::Pick(3, To::Span(7, 2)));
-        assert_eq!(Target::from(To::Span(7, 2)), Target::Span(7, 2));
+        assert_eq!(to, Ev::To(OwnedEvent::Pick(3, Target::Span(7, 2))));
         assert_eq!(json!(Target::Span(7, 2)), json!({ "span": [7, 2] }));
         assert_eq!(as_base64(b"Man"), "TWFu");
         assert_eq!(as_base64(b"Ma"), "TWE=");
@@ -1188,12 +1047,12 @@ mod tests {
             let first = o.switched_web(Kind::Web).unwrap();
             let token = first["token"].as_str().unwrap().to_string();
             let now = Instant::now();
-            let r = o.event_web(Ev::Message("blocks".into()), now).unwrap();
+            let r = o.event_web(Ev::To(OwnedEvent::Message("blocks".into())), now).unwrap();
             assert_eq!((&r["web"], &r["view"]["kind"]), (&Value::Null, &json!("blocks")));
             assert!(o.web.is_none());
-            let r = o.event_web(Ev::Press("to-web".into(), None), now).unwrap();
+            let r = o.event_web(Ev::To(OwnedEvent::Press("to-web".into(), None)), now).unwrap();
             assert!(r["web"]["url"].as_str().is_some() && r["web"]["token"] != json!(token), "{r}");
-            let r = o.event_web(Ev::Message("hello".into()), now).unwrap();
+            let r = o.event_web(Ev::To(OwnedEvent::Message("hello".into())), now).unwrap();
             assert!(r.get("web").is_none() && o.web.is_some(), "no switch, the web view kept: {r}");
             std::fs::remove_file(&f).unwrap();
         }
@@ -1230,7 +1089,7 @@ mod tests {
             let (live, kind) = Live::start(&plugin, &c, files.clone(), &offer, None, &Limits::default(), None).unwrap();
             let mut o = Open::new(Host::with(files, coxswain_core::plugins::KIND, offer, Session::Plugin(Box::new(live)), kind, Instant::now()));
             let now = Instant::now();
-            let r = o.event_web(Ev::Press("web".into(), None), now).unwrap();
+            let r = o.event_web(Ev::To(OwnedEvent::Press("web".into(), None)), now).unwrap();
             assert_eq!(r["view"]["kind"], "web", "{r}");
             assert!(r["web"]["url"].as_str().is_some_and(|u| u.ends_with("/web/index.html")), "{r}");
             let page: Ev = serde_json::from_value(json!({ "message": "blocks" })).unwrap();

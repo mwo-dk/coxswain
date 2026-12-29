@@ -3323,7 +3323,7 @@ impl App {
     /// A session in blocks, full screen; a second file it asks for starts as the file under the
     /// other panel's cursor (an older BOM to compare with), as before.
     fn open_preview(&mut self, host: Host<Session>, file: &Path) {
-        let other = self.panels[self.active ^ 1].current().filter(|o| !o.is_dir && o.path != file).map(|o| o.path.display().to_string());
+        let other = self.panels[self.active ^ 1].current().filter(|o| !o.is_dir && o.path != file).map(|o| o.path.clone());
         self.host_blocks(host, file);
         if let (Some(Dialog::Preview(v)), Some(o)) = (&mut self.dialog, other) {
             v.pick_from(o);

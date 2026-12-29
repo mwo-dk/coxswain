@@ -1240,6 +1240,25 @@ struct Slow {
     asked: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
+impl Asked for Slow {
+    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
+        Asked::picked(&mut self.host, source, now)
+    }
+    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
+        Asked::decided(&mut self.host, saved, now)
+    }
+    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+        self.asked.store(true, std::sync::atomic::Ordering::Relaxed);
+        if self.slow_bytes {
+            let _ = self.gate.recv();
+        }
+        Asked::proposed(&mut self.host, offset, out)
+    }
+    fn files(&self) -> Files {
+        Asked::files(&self.host)
+    }
+}
+
 impl Driver for Slow {
     fn view(&mut self) -> Option<View> {
         Driver::view(&mut self.host)
@@ -1259,22 +1278,6 @@ impl Driver for Slow {
             let _ = self.gate.recv();
         }
         Driver::refetch(&mut self.host, block, revision, want)
-    }
-    fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
-        Driver::picked(&mut self.host, source, now)
-    }
-    fn decided(&mut self, saved: bool, now: Instant) -> Result<Next, Error> {
-        Driver::decided(&mut self.host, saved, now)
-    }
-    fn proposed(&mut self, offset: u64, out: &mut Vec<u8>) -> Result<(), Error> {
-        self.asked.store(true, std::sync::atomic::Ordering::Relaxed);
-        if self.slow_bytes {
-            let _ = self.gate.recv();
-        }
-        Driver::proposed(&mut self.host, offset, out)
-    }
-    fn files(&self) -> Files {
-        Driver::files(&self.host)
     }
     fn idle(&mut self, now: Instant) -> bool {
         Driver::idle(&mut self.host, now)
@@ -1593,7 +1596,7 @@ fn esc_leaves_a_proposal_whose_session_does_not_answer_and_its_copies_go() {
         go.send(()).unwrap();
         v.send(Event::Press("splice", None));
         let start = Instant::now();
-        while !v.staging {
+        while !v.control.staging() {
             assert!(start.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "never staged");
             std::thread::sleep(Duration::from_millis(1));
             v.poll();
@@ -1654,7 +1657,7 @@ fn a_proposal_and_its_save_copy_nothing_on_the_drawing_thread() {
     if let (Some(before), Some(after)) = (before, thread_bytes()) {
         assert!(after - before < 1 << 20, "{} bytes", after - before);
     }
-    let (s, _) = v.proposal.as_ref().expect("the difference is shown");
+    let s = v.control.proposal().expect("the difference is shown");
     let new = std::fs::read(&s.new).unwrap();
     assert!(new.len() == 12 << 20 && new[4 << 20] == b'b' && new[8 << 20] == b'a');
     let before = thread_bytes();
@@ -1991,8 +1994,8 @@ fn a_pick_and_a_decision_reach_a_session_far_behind() {
         assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_ok());
     }
     assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_err(), "a ninth key is refused, and said");
-    assert!(Driver::decided(&mut w, false, Instant::now()).is_ok(), "a decision is not refused");
-    assert!(Driver::picked(&mut w, None, Instant::now()).is_ok(), "nor a pick left");
+    assert!(Asked::decided(&mut w, false, Instant::now()).is_ok(), "a decision is not refused");
+    assert!(Asked::picked(&mut w, None, Instant::now()).is_ok(), "nor a pick left");
     for _ in 0..8 {
         go.send(()).unwrap();
     }
@@ -2108,12 +2111,12 @@ fn a_built_in_preview_takes_the_other_panels_file_at_once_and_a_plugin_asks() {
     let other = scratch("pick-other").join("older.cdx.json");
     std::fs::write(&other, "{}").unwrap();
     let mut v = viewer_by("mixed", Files::default(), None);
-    v.pick_from(other.display().to_string());
+    v.pick_from(other.clone());
     v.answered(Ok(Next::PickFile("older".into())));
     assert!(v.typing.is_none());
     assert_eq!(events(), vec!["Picked(Some(0))"]);
     let mut v = viewer("mixed", Files::default());
-    v.pick_from(other.display().to_string());
+    v.pick_from(other.clone());
     v.answered(Ok(Next::PickFile("older".into())));
     assert!(matches!(&v.typing, Some(Typing::File { value, .. }) if *value == other.display().to_string()));
     assert!(events().is_empty());
