@@ -16,7 +16,7 @@ use super::handed::Handed;
 pub(super) use super::screen::*;
 use super::limits::{MAX_READ, MAX_RESULT};
 use super::wasi::{self, Wasi};
-use super::{Error, Limits, Usage};
+use super::{Error, Limits};
 use crate::preview::Files;
 use std::time::{Duration, Instant};
 use std::sync::Arc;
@@ -445,18 +445,7 @@ pub(super) struct Instance {
     previewer: Option<Previewer>,
     parallel: Option<(Split, Work)>,
     switch_view: Option<SwitchView>,
-    limits: Limits,
-    /// Fuel left in the session's store.
-    tank: u64,
-    /// What the last call used (`coxswain --plugin test`).
-    pub(super) usage: Usage,
-    /// The instance trapped, or ran past a cap: it takes no more calls.
-    dead: bool,
-    /// The least the next call takes from the fuel store, whatever it used (`floor`).
-    floor: u64,
-    /// While the session opens: when all of it must be done, its start and the call that opens
-    /// it together (#1512). None once it is open (`deadline`).
-    pub(super) opening: Option<Instant>,
+    pub(super) meter: Meter,
 }
 
 impl Plugin {
@@ -479,12 +468,7 @@ impl Plugin {
             previewer: None,
             parallel: None,
             switch_view: None,
-            limits: limits.clone(),
-            tank: limits.fuel.saturating_mul(TANK_CALLS),
-            usage: Usage::default(),
-            dead: false,
-            floor: 0,
-            opening: Some(Instant::now() + limits.deadline),
+            meter: Meter::new(limits),
         };
         let (pre, parallel, switching) = (self.pre.clone(), self.parallel, self.switching);
         let (p, par, v) = i.run(true, true, move |store, _| {
@@ -503,12 +487,6 @@ impl Plugin {
 }
 
 impl Instance {
-    /// The next call takes at least a twentieth of a call's fuel from the store: a call no user
-    /// asked for (a tick, a frame's message) that answers cheaply still empties it in time.
-    pub(super) fn floor(&mut self) {
-        self.floor = self.limits.fuel / 20;
-    }
-
     /// `parallel::split`: none when the plugin does not export it.
     pub(super) fn split(&mut self, kind: &str, parts: u32) -> Parallel<Vec<(u64, u64)>> {
         let (f, _) = self.parallel?;
@@ -527,39 +505,6 @@ impl Instance {
     #[cfg(test)]
     pub(super) fn handed(&mut self) -> &mut Handed {
         &mut self.store.data_mut().files
-    }
-
-    /// The fuel left in the store, to share one store among several instances.
-    pub(super) fn tank(&mut self, fuel: u64) {
-        self.tank = fuel;
-    }
-
-    /// The fuel left in the store.
-    pub(super) fn tank_left(&self) -> u64 {
-        self.tank
-    }
-
-    /// `spend_call` for `fuel`; false, and nothing taken, when the store holds less.
-    pub(super) fn spend(&mut self, fuel: u64) -> bool {
-        let Some(left) = self.tank.checked_sub(fuel) else { return false };
-        self.tank = left;
-        true
-    }
-
-    /// One call's fuel, and what the session's store holds now.
-    pub(super) fn fuel(&self) -> (u64, u64) {
-        (self.limits.fuel, self.tank)
-    }
-
-    /// The session stops, as at a cap: no call is made after this.
-    pub(super) fn stop(&mut self) {
-        self.dead = true;
-    }
-
-    /// The session is open: each call from now on ends at `d`.
-    pub(super) fn deadline(&mut self, d: Duration) {
-        self.opening = None;
-        self.limits.deadline = d;
     }
 
     /// One call into the plugin: `input` when it is made for the user (it fills the fuel store
@@ -590,42 +535,20 @@ impl Instance {
         starting: bool,
         f: impl FnOnce(&mut Store<State>, ()) -> wasmtime::Result<T> + Send,
     ) -> Result<T, Error> {
-        if self.dead {
-            return Err(Error::Trap("the plugin is not running".into()));
-        }
-        // Stopped: no call starts, said as a deadline passed (the caller knows its Stop).
-        if self.store.data().stopped() {
-            self.dead = true;
-            return Err(Error::TimedOut);
-        }
-        if input {
-            self.tank = self.limits.fuel.saturating_mul(TANK_CALLS);
-        }
-        let fuel = self.limits.fuel.min(self.tank);
-        if fuel == 0 {
-            self.dead = true;
-            return Err(Error::OutOfFuel);
-        }
-        let time = self.opening.map_or(self.limits.deadline, |end| end.saturating_duration_since(Instant::now()));
-        if time.is_zero() {
-            self.dead = true;
-            return Err(Error::TimedOut);
-        }
+        let (fuel, end) = self.meter.begin(input, self.store.data().stopped())?;
         // Before the plugin runs: without it no deadline would pass.
         let ticked = Ticked::start(&self.engine)?;
         let store = &mut self.store;
         store.set_fuel(fuel).map_err(|e| Error::Load(e.to_string()))?;
-        store.data_mut().wasi.renew(fuel);
+        store.data_mut().wasi.sealed.renew(fuel);
         #[cfg(test)]
         {
             store.data_mut().host = 0;
         }
-        store.data_mut().wasi.output.clear();
-        store.data_mut().wasi.dropped = 0;
         // What lifting the answer may allocate here, counted by wasmtime per string and element as
         // it copies them out, so an answer past it costs no more than this.
         store.set_hostcall_fuel(MAX_RESULT);
-        store.data_mut().end = Instant::now() + time;
+        store.data_mut().end = end;
         store.set_epoch_deadline(1);
         let got = std::thread::scope(|s| {
             std::thread::Builder::new()
@@ -637,30 +560,14 @@ impl Instance {
                 .unwrap_or_else(|_| Err(wasmtime::Error::msg("the call panicked")))
         });
         drop(ticked);
-        let left = store.get_fuel().unwrap_or(0);
-        let w = &mut store.data_mut().wasi;
-        let used = fuel.saturating_sub(left).saturating_add(w.spent).max(std::mem::take(&mut self.floor));
-        self.usage = Usage {
-            fuel: used,
-            // Memories only grow, so what they hold now is the most they held.
-            memory: 0,
-            output: std::mem::take(&mut w.output),
-            output_dropped: w.dropped,
-            #[cfg(test)]
-            host: w.spent,
-        };
+        let ran = fuel.saturating_sub(store.get_fuel().unwrap_or(0));
+        let d = store.data_mut();
         #[cfg(test)]
-        {
-            self.usage.host += self.store.data().host;
-        }
-        self.usage.memory = self.store.data().memory_used;
-        self.tank = self.tank.saturating_sub(used);
-        got.map_err(|e| {
-            self.dead = true;
-            let e = fail(&self.store, e, starting);
-            // The store ran dry, not the call: the session's cap, said as such.
-            if e == Error::OutOfFuel && fuel < self.limits.fuel { Error::OutOfFuel } else { e }
-        })
+        let host = d.host;
+        #[cfg(not(test))]
+        let host = 0;
+        self.meter.end(ran, d.memory_used, host, &mut d.wasi.sealed);
+        got.map_err(|e| self.meter.failed(fail(&self.store, e, starting)))
     }
 }
 

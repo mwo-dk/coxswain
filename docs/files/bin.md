@@ -206,11 +206,12 @@ and the notice *The disk … did not answer in time* names it (terminal app: the
 desktop app: *Settings → What's new*), once each time it stops answering; the question before
 a restore, delete for good or Empty names it too. Nothing in it is deleted or changed. That look goes on
 by itself and no other is started on that share until it ends, so later listings do not wait
-again; once the server answers, the next listing shows the share's bin again. A file deleted
-on that share meanwhile goes to the home bin (on illumos, as from any disk but the home
-folder's, Coxswain asks to delete it for good). A share that answers, only slowly, is listed with
+again; once the server answers, the next listing shows the share's bin again. **F8** on a file
+of that share meanwhile leaves it where it is and says so
+([Delete](delete.md#why-does-f8-say-that-the-disk-did-not-answer)). A share that answers, only slowly, is listed with
 what its last look found while the next one runs. A disk mounted inside a share is looked at
-the same way, as it is reached through it.
+the same way, as it is reached through it. A disk that lies under a folder another disk was
+mounted over later is out of sight, and so is its bin.
 
 Restore, delete for good and Empty act on the bins their question counted, so Empty never
 deletes from a share that came back after you were asked, and an undo puts back only out of
