@@ -34,6 +34,7 @@ mod pdf;
 pub mod provenance;
 pub mod html;
 mod media;
+pub mod control;
 pub mod place;
 pub mod propose;
 pub mod weblink;
@@ -253,13 +254,13 @@ impl Default for Count {
 }
 
 /// A thing the user can pick, named within its block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
     /// A row of a table, or a line of a text block.
     Row(u64),
     /// A tree node, by its id.
-    Node(#[serde(serialize_with = "view::as_text")] u64),
+    Node(#[serde(serialize_with = "view::as_text", deserialize_with = "view::from_text")] u64),
     /// A grid cell or point: column, row, from the top left.
     Cell(u32, u32),
     /// A page of a pager, or a step of a timeline.
@@ -273,7 +274,7 @@ pub enum Target {
 }
 
 /// A step in a timeline or pager.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {
     /// By a count; negative is back.

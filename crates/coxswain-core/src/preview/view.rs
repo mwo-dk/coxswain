@@ -504,6 +504,10 @@ pub(super) fn as_text<S: Serializer>(id: &u64, to: S) -> Result<S::Ok, S::Error>
     to.collect_str(id)
 }
 
+pub(super) fn from_text<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u64, D::Error> {
+    <String as serde::Deserialize>::deserialize(from)?.parse().map_err(serde::de::Error::custom)
+}
+
 pub(super) fn maybe_text<S: Serializer>(id: &Option<u64>, to: S) -> Result<S::Ok, S::Error> {
     match id {
         Some(id) => to.collect_str(id),
