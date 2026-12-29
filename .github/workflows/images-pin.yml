@@ -1,0 +1,121 @@
+name: Image pins
+
+# Sundays at 16:47 UTC, after the Saturday rebuilds of our own images and after the week's
+# release, so new pins get a nightly run and a rehearsal before they ship: tools/images-pin.py asks
+# each registry which digest every pinned tag has now and writes the new ones (the preview
+# tools' defaults, packaging/images/*/Dockerfile, the images CI runs, the docs). When
+# anything moved, one pull request "Move the pinned images" on the branch images-pin holds the
+# table; a pull request still open from an earlier week is updated, not doubled, unless
+# its branch holds a commit that is not this workflow's: then the run stops. When a default moved,
+# the pull request carries a changelog.d/ row for the next release.
+#
+# The push and the pull request use RELEASE_PR_TOKEN, on that step only: a pull request made with
+# GITHUB_TOKEN starts no checks, so it could never merge. The token also needs the Workflows
+# permission (read and write): the script moves pins inside .github/workflows files too.
+# Nothing is pulled: the script reads digests from the registries' manifests.
+on:
+  schedule:
+    - cron: "47 16 * * 0" # Sundays, 16:47 UTC
+  workflow_dispatch: # by hand: the same, now
+  pull_request:
+    paths:
+      - .github/workflows/images-pin.yml
+      - tools/images-pin.py
+
+permissions:
+  contents: read
+
+concurrency:
+  # A pull request's check never takes the weekly run's place in the queue.
+  group: images-pin-${{ github.event_name == 'pull_request' && github.ref || 'weekly' }}
+  cancel-in-progress: false
+
+jobs:
+  pin:
+    # Started by hand on another branch, the pull request would carry that branch's commits.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    env:
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Move the pins
+        # --check on a pull request that changes this file or the script: the registries are read,
+        # nothing is written or opened. --verify stops the job, before the step with the token,
+        # when anything but digests changed.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 tools/images-pin.py --check
+            exit 0
+          fi
+          rc=0; python3 tools/images-pin.py > "$RUNNER_TEMP/table.md" 2> "$RUNNER_TEMP/unread.txt" || rc=$?
+          cat "$RUNNER_TEMP/table.md" "$RUNNER_TEMP/unread.txt"
+          [ "$rc" = 0 ] || exit "$rc"
+          python3 tools/images-pin.py --verify
+          if git diff --quiet; then
+            echo "::notice title=Pins current::no tag has a new digest."
+          fi
+      - name: Open or update the pull request
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+        run: |
+          git diff --quiet && exit 0
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error title=RELEASE_PR_TOKEN is not set::Pins moved but no pull request can be opened that starts checks. Save a fine-grained token (Contents, Pull requests and Workflows: read and write) as the repository secret RELEASE_PR_TOKEN."
+            exit 1
+          fi
+          branch=images-pin
+          # Only a pull request from this repository's own branch: `gh pr list --head` would also
+          # find a fork's branch of the same name.
+          open=$(gh api "repos/$REPO/pulls?state=open&base=master&head=${REPO%%/*}:$branch" -q '[.[] | select(.head.repo.full_name == env.REPO)][0].number // empty')
+          # The branch as it is now ("" when there is none): the push replaces exactly that, or fails.
+          was=$(gh api "repos/$REPO/git/matching-refs/heads/$branch" -q '.[] | select(.ref == "refs/heads/images-pin") | .object.sha')
+          if [ -n "$was" ]; then
+            others=$(gh api "repos/$REPO/compare/master...$was" -q '[.commits[] | select(.commit.committer.name != "images-pin.yml")] | length')
+            if [ "$others" != 0 ]; then
+              echo "::error title=Pins not updated::the branch $branch${open:+ (#$open)} has commits that are not this workflow's. Merge its pull request or delete the branch, then run Image pins by hand."
+              exit 1
+            fi
+          fi
+          if [ -n "$open" ]; then
+            # Nobody has reviewed the digests that come now.
+            auto=$(gh api "repos/$REPO/pulls/$open" -q '.auto_merge != null')
+            if [ "$auto" = true ]; then
+              gh pr merge -R "$REPO" --disable-auto "$open"
+            fi
+          fi
+          # A default moved exactly when the list of earlier defaults (images.rs) changed.
+          if ! git diff --quiet -- crates/coxswain-core/src/images.rs; then
+            echo '| **The container tools use newer builds of their images.** Each pinned image moved to the build its tag has now, so a new pull fetches the newer build; with *Keep images up to date* on, the old copy is removed after the next pull. Images already on disk are pulled again only when you update them. | [Containers](previews/containers.md) |' > "changelog.d/$branch.md"
+            git add "changelog.d/$branch.md"
+          fi
+          read -r id login < <(gh api user -q '"\(.id) \(.login)"')
+          git switch -qc "$branch"
+          git add -u
+          GIT_COMMITTER_NAME=images-pin.yml git -c user.name="$login" -c user.email="$id+$login@users.noreply.github.com" commit -qm "Move the pinned images to the builds their tags have now"
+          git push -q --force-with-lease="$branch:$was" "https://x-access-token:$GH_TOKEN@github.com/$REPO.git" "$branch"
+          {
+            echo "Made by \`images-pin.yml\` with \`tools/images-pin.py\`: each pinned image at the digest its tag has now."
+            echo
+            cat "$RUNNER_TEMP/table.md"
+            echo
+            echo "Check each image's release notes and the sizes in \`preview_tools::IMAGES\` before merging."
+          } > body.md
+          if [ -n "$open" ]; then
+            gh api -X PATCH "repos/$REPO/pulls/$open" -F body=@body.md --silent
+            echo "::notice title=Pull request updated::#$open"
+          else
+            url=$(gh pr create -R "$REPO" --head "$branch" --base master --title "Move the pinned images to the builds their tags have now" --body-file body.md)
+            echo "::notice title=Pull request opened::$url"
+          fi
+      # The other pins have moved; an image gone from its registry must not go unnoticed for ever.
+      - name: Every image was read
+        if: github.event_name != 'pull_request'
+        run: |
+          if [ -s "$RUNNER_TEMP/unread.txt" ]; then
+            echo "::error title=Images not read::see the warnings of the step Move the pins: run it again, or fix the image's name."
+            exit 1
+          fi
