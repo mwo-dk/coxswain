@@ -43,6 +43,11 @@ function Assert-Says([string]$said, [string]$pattern, [string]$what) {
   if ($said -notmatch $pattern) { throw "$what : not the answer expected ($pattern)" }
 }
 
+# The program and what it started; one of those already gone is no fault of the app.
+function Stop-App($app) {
+  try { $app.Kill($true) } catch { Write-Host "Stopping it: $_" }
+}
+
 function Test-Sql([string]$exe) {
   foreach ($q in @(@('select a+b as s from data', '(?m)^42\r?$'), @('select nosuch from data', 'Binder Error.*nosuch'))) {
     Assert-Says (Invoke-App $exe @('--sql-query', 'csv', "$work\t.csv") "$($q[0].Length)`n$($q[0])") $q[1] "SQL in $exe"
@@ -84,7 +89,7 @@ try {
   Start-Sleep 15
   if ($tui.HasExited) { throw "the terminal app ended by itself: $($tui.ExitCode)" }
   Write-Host 'The terminal app is up.'
-  $tui.Kill($true)
+  Stop-App $tui
 
   # The desktop app: its window, and the web view's process it starts once it draws its page. A
   # time limit against a hang only.
@@ -102,7 +107,7 @@ try {
   $app.Refresh()
   if ($app.HasExited) { throw "the desktop app did not stay up: $($app.ExitCode)" }
   Write-Host "The desktop app is up: window '$($app.MainWindowTitle)', web view process $($web.ProcessId -join ', ')."
-  $app.Kill($true)
+  Stop-App $app
 } finally {
   $env:PATH = $path
   $moved | ForEach-Object { Rename-Item "$_.aside" (Split-Path $_ -Leaf) }
