@@ -4,7 +4,7 @@
   // Miller columns: two ancestor levels, the current folder, and a peek into the folder
   // under the cursor. Left/Right walk the hierarchy (handled in App).
   import { ui, cd, openItem, pickDim, toggleMark, gitFacts, dragOut, newId } from "./app.svelte.js";
-  import { invoke, parent, TAG_COLORS } from "./lib.js";
+  import { invoke, isOdd, parent, TAG_COLORS } from "./lib.js";
   import { Paged, SPAN } from "./paged.svelte.js";
   import { t as tr, i18n } from "./i18n.svelte.js"; // `t` is the tab here
   import Rows from "./Rows.svelte";
@@ -77,7 +77,7 @@
   // The folder under the cursor, as a path: rows that come again do not make it new.
   const under = $derived.by(() => {
     const e = t.items.at(t.cursor);
-    return e?.is_dir && e.name !== ".." ? e.path : null;
+    return e?.is_dir && e.name !== ".." && !isOdd(e.name) ? e.path : null;
   });
   $effect(() => {
     const dir = under;

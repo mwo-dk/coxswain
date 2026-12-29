@@ -432,8 +432,10 @@ called that. The program gets the name byte for byte, for `%f`, `%s`, `%d`, your
 editor and the viewer, so it works on the file under the cursor and never on the other one. In
 the dialog that asks first, and in the line printed before a command runs, the byte is shown by its
 number, `a\xffb`. The command line holds text only: **Ctrl+Enter** does not add such a name and
-says so on the status line. The desktop app shows an error instead of a folder that holds such a
-name: use the terminal app there.
+says so on the status line. The desktop app shows such a file and refuses
+to run anything on it
+([why](../panels/the-screen.md#the-desktop-app-shows-a-file-and-refuses-everything-i-do-with-it-why)):
+use the terminal app there.
 
 #### Should I put quotes around %f?
 
