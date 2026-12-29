@@ -213,7 +213,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             # Its installer with it, for the next step.
             exe="$exe.exe"
-            (cd gui && npx tauri build --debug --ci --features sql --bundles nsis)
+            (cd gui && npx tauri build --debug --ci --features sql --bundles nsis -- --locked)
           else
             cargo build -p coxswain-gui --features sql --locked
           fi

@@ -77,7 +77,10 @@ def programs(path):
     if path.suffix not in (".msi", ".zip") and not path.name.endswith("-setup.exe"):
         return
     with tempfile.TemporaryDirectory() as inside:
-        subprocess.run(["7z", "x", "-y", "-bso0", f"-o{inside}", str(path.resolve())], check=True)
+        unpack = ["7z", "x", "-y", "-bso0", f"-o{inside}", str(path.resolve())]
+        subprocess.run(unpack, check=True)
+        if path.suffix == ".msi":  # 7z goes straight to its app.cab: its tables too, for the DLLs it runs itself
+            subprocess.run([*unpack, "-tCompound"], check=True)
         for f in sorted(pathlib.Path(inside).rglob("*")):
             if f.is_file():
                 yield f"{path.name}: {f.relative_to(inside).as_posix()}", f.read_bytes()

@@ -315,7 +315,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 - **Does Coxswain need Full Disk Access on a Mac?** No, and it never asks; Desktop, Documents and Downloads are asked for once each. [Answer](systems/macos.md#does-coxswain-need-full-disk-access)
 - **Do I need Ollama for search by meaning on a Mac?** No: the built-in model runs on the Mac's GPU (Metal); the setup guide recommends it when no server answers. [Answer](systems/macos.md#do-i-need-ollama-for-search-by-meaning-on-a-mac)
 - **Which installer do I need on a Snapdragon laptop?** `Coxswain_<version>_arm64-setup.exe`: native, no emulation. [Answer](systems/windows-arm.md#which-installer-do-i-need-on-a-snapdragon-laptop)
-- **On Windows the app does not start: *MSVCP140.dll was not found*.** Install the newest version: 3.1.0 to 3.3.0 needed Microsoft's Visual C++ runtime, on x64 and ARM. [Answer](systems/windows-arm.md#the-app-does-not-start-msvcp140dll-was-not-found-what-now)
+- **On Windows the app does not start: *MSVCP140.dll was not found*.** Install a version after 3.3.0: 3.1.0 to 3.3.0 needed Microsoft's Visual C++ runtime, on x64 and ARM. [Answer](systems/windows-arm.md#the-app-does-not-start-msvcp140dll-was-not-found-what-now)
 
 ## Coming from 1.x
 

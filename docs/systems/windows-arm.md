@@ -96,7 +96,7 @@ Task Manager, *Details* tab: the *Architecture* column shows *ARM64* for `coxswa
 
 #### The app does not start: *MSVCP140.dll was not found*. What now?
 
-Install the newest version. The files of 3.1.0 to 3.3.0, x64 and ARM, both apps, needed
+Install a version after 3.3.0. The files of 3.1.0 to 3.3.0, x64 and ARM, both apps, needed
 Microsoft's Visual C++ runtime, which Windows does not bring by itself; many PCs have it from
 another program, and there they start. In the terminal, `coxswain.exe` may end without a word
 instead of showing the message. Later versions do not need it. To keep an affected

@@ -145,6 +145,12 @@ jobs:
               1) update_new "$id" "$@"; return ;;
               2) return 1 ;;
             esac
+            # On WinGet already, by whomever: anyone may file a version of ours.
+            first=$(printf %s "${id:0:1}" | tr '[:upper:]' '[:lower:]')
+            if out=$(gh api "repos/microsoft/winget-pkgs/contents/manifests/$first/${id//.//}/$v" --silent 2>&1); then
+              echo "$id $v is on WinGet already"; return 0
+            fi
+            grep -q 'HTTP 404' <<<"$out" || { echo "::error::could not tell whether $id $v is on WinGet: $out"; return 1; }
             has=0; packaging/winget-listed.sh "$id" "$v" "$me" || has=$?
             # shellcheck disable=SC2016 # expanded by the inner shell
             case $has in
@@ -152,7 +158,7 @@ jobs:
               # --skip-pr-check: anyone's open pull request for the version stops Komac otherwise,
               # which then files nothing and still ends well (3.3.0, 28 Dec: a bot's). Ours is
               # looked for above and before each try, so a try that failed after filing is not
-              # followed by a second pull request.
+              # followed by a second one (once GitHub's search has it).
               1) packaging/retry.sh bash -c 'id=$1 v=$2 me=$3 notes=$4; shift 4
                   has=0; packaging/winget-listed.sh "$id" "$v" "$me" || has=$?
                   [ $has = 1 ] || exit $has
@@ -167,8 +173,8 @@ jobs:
               n=$(pr_of "$id" "$v"); [ -n "$n" ] || sleep 30
             done
             [ -n "$n" ] || { echo "::error::no pull request found for $id $v"; return 1; }
-            # Komac's output names any pull request it met, so the author is asked for.
-            by=$(packaging/retry.sh gh api "repos/microsoft/winget-pkgs/pulls/$n" -q .user.login) || return 1
+            # Only a pull request of ours counts: once another account's was taken for it (28 Dec).
+            by=$(packaging/retry.sh gh api "repos/microsoft/winget-pkgs/pulls/$n" -q .user.login | tail -1) || return 1
             [ "$by" = "$me" ] || { echo "::error::microsoft/winget-pkgs#$n for $id $v is $by's, not $me's: nothing of ours was filed"; return 1; }
             echo "$id $v: microsoft/winget-pkgs#$n"
             # Ours, still open, for an older version of this package: superseded.

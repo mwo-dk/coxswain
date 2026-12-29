@@ -29,8 +29,8 @@ function Invoke-App([string]$exe, [string[]]$arguments, [string]$text) {
   $app = [Diagnostics.Process]::Start($start)
   $out = $app.StandardOutput.ReadToEndAsync()
   $err = $app.StandardError.ReadToEndAsync()
-  $app.StandardInput.Write($text)
-  $app.StandardInput.Flush()
+  # A program that died at its start has closed it: its exit code, below, says why.
+  try { $app.StandardInput.Write($text); $app.StandardInput.Flush() } catch [IO.IOException] { Write-Host "$exe took no input" }
   if (-not $app.WaitForExit(120000)) { $app.Kill($true); throw "$exe $arguments did not end in two minutes" }
   $app.WaitForExit()
   # A DLL that is not found ends the program with 0xC0000135 before its first line.
@@ -62,7 +62,8 @@ Get-CimInstance Win32_Process -Filter "ProcessId=$PID" | Out-Null
 $path = $env:PATH
 $moved = @()
 try {
-  foreach ($dll in Get-ChildItem $system -File | Where-Object Name -Match '^(msvcp|vcruntime|concrt|vccorlib)140.*\.dll$') {
+  # Not *_clr0400.dll: .NET Framework's own copies, part of Windows, which no program asks for by the runtime's names.
+  foreach ($dll in Get-ChildItem $system -File | Where-Object Name -Match '^(msvcp|vcruntime|concrt|vccorlib)140(?!.*_clr0400).*\.dll$') {
     Rename-Item $dll.FullName "$($dll.Name).aside"
     $moved += $dll.FullName
   }
