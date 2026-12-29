@@ -1121,27 +1121,42 @@ fn remove_made(dirs: &[MadeDir]) -> io::Result<()> {
 #[cfg(target_vendor = "apple")]
 fn remove_made(dirs: &[MadeDir]) -> io::Result<()> {
     let made: Vec<_> = dirs.iter().filter_map(|d| d.id).collect();
-    let (top, _) = dirs[0].open().map_err(|_| crate::pinned::changed())?;
-    take_out(&crate::pinned::dir::Dir::of(top), &made, &MacAcl::clear)?;
-    // Only ever an empty folder.
-    fs::remove_dir(&dirs[0].path)
+    remove_top(&dirs[0], &|s| made.iter().any(|&(dev, ino, uid)| (dev, u128::from(ino), uid) == (s.id.dev, s.id.ino, s.uid)))
 }
 
-/// All in the folder `dir`, one of `made` (device, inode, owner), removed. `clear` frees an entry
-/// that cannot go: `dir` itself, and a file of this user's with no other name. Anything else, a folder not in
-/// `made` among it, stops it there.
+#[cfg(target_vendor = "apple")]
+fn remove_top(top: &MadeDir, ours: &dyn Fn(&crate::pinned::Stat) -> bool) -> io::Result<()> {
+    let (f, _) = top.open().map_err(|_| crate::pinned::changed())?;
+    take_out(&crate::pinned::dir::Dir::of(f), ours, &MacAcl::clear)?;
+    // Only ever an empty folder.
+    fs::remove_dir(&top.path)
+}
+
+/// The passing folder `top` (`passing_dir`), with what is left in it, taken away. On macOS an entry of
+/// its ACL may forbid it, as in `remove_made`. It is this user's alone, so every folder of this
+/// user's in it was made there.
+pub(crate) fn remove_passing(top: &MadeDir) -> io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    // SAFETY: geteuid cannot fail.
+    return remove_top(top, &|s| s.uid == unsafe { libc::geteuid() });
+    #[cfg(not(target_vendor = "apple"))]
+    fs::remove_dir_all(&top.path)
+}
+
+/// All in the folder `dir` removed. `clear` frees an entry that cannot go: `dir` itself, and a file of
+/// this user's with no other name. Anything else, a folder that is not `ours` among it, stops it there.
 #[cfg(any(target_vendor = "apple", all(unix, test)))]
-fn take_out(dir: &crate::pinned::dir::Dir, made: &[(u64, u64, u32)], clear: &dyn Fn(&fs::File) -> io::Result<()>) -> io::Result<()> {
+fn take_out(dir: &crate::pinned::dir::Dir, ours: &dyn Fn(&crate::pinned::Stat) -> bool, clear: &dyn Fn(&fs::File) -> io::Result<()>) -> io::Result<()> {
     use crate::pinned::{Kind, changed};
     // One that cannot be cleared may still be emptied.
     let _ = clear(&dir.file()?);
     for name in dir.names()? {
         let s = dir.stat_at(&name)?;
         if s.kind == Kind::Dir {
-            if !made.iter().any(|&(dev, ino, uid)| (dev, u128::from(ino), uid) == (s.id.dev, s.id.ino, s.uid)) {
+            if !ours(&s) {
                 return Err(changed());
             }
-            take_out(&dir.sub(&name, s.id, true)?, made, clear)?;
+            take_out(&dir.sub(&name, s.id, true)?, ours, clear)?;
         }
         if let Err(e) = dir.remove(&name, &s) {
             if s.kind != Kind::File {
@@ -1201,7 +1216,7 @@ fn own_dir() -> fs::DirBuilder {
 /// A folder a copy or a move made: where, its original's metadata, and (unix) which folder it is
 /// on its disk, so a link or another folder put at its name meanwhile is never set instead.
 #[cfg_attr(not(unix), allow(dead_code))]
-struct MadeDir {
+pub(crate) struct MadeDir {
     path: PathBuf,
     meta: fs::Metadata,
     /// Device, inode and owner, from a handle opened right after it was made.
@@ -1276,7 +1291,7 @@ fn owners_mapped(f: &fs::File) -> bool {
 }
 
 impl MadeDir {
-    fn new(path: &Path, meta: fs::Metadata) -> Self {
+    pub(crate) fn new(path: &Path, meta: fs::Metadata) -> Self {
         #[cfg(unix)]
         let id = {
             use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -1905,14 +1920,16 @@ struct Freed {
 
 #[cfg(target_vendor = "apple")]
 impl Freed {
-    /// `None` when nothing in its ACL denies anything, or it is no file or folder of this user's.
+    /// `None` when nothing in its ACL denies anything, or it is no file or folder of this user's, or a
+    /// file with another name: one of this user's own that another put at the passing name, as anyone
+    /// may give a file a name where they can write.
     fn of(tmp: &Path) -> Option<Self> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
         let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(tmp).ok()?;
         let meta = f.metadata().ok()?;
         let acl = MacAcl::of(&f).ok().flatten()?;
         // SAFETY: geteuid cannot fail.
-        if !acl.denies() || meta.uid() != unsafe { libc::geteuid() } {
+        if !acl.denies() || meta.uid() != unsafe { libc::geteuid() } || !meta.is_dir() && meta.nlink() != 1 {
             return None;
         }
         // Closed before its entries go: they may keep out a user its mode lets in.
@@ -5856,6 +5873,14 @@ mod tests {
         let had = seen(&passing);
         let named = super::put(&passing, &d.join("named"));
         let now = seen(&d.join("named"));
+        // One with another name, which someone else may have put at the passing name, is not freed.
+        let (own, swapped) = (d.join("own"), d.join("swapped"));
+        std::fs::write(&own, "o").unwrap();
+        chmod(&["+a", "everyone deny delete"], &own);
+        let was = seen(&own);
+        std::fs::hard_link(&own, &swapped).unwrap();
+        let refused = super::put(&swapped, &d.join("named"));
+        let kept = seen(&own) == was;
         let mut names: Vec<_> = std::fs::read_dir(&giving).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
         names.sort();
         let of = |n: &str| ["", "sub", "sub/in"].map(|i| seen(&giving.join(n).join(i)));
@@ -5869,6 +5894,7 @@ mod tests {
             assert_eq!((made.1.len(), &whole.1, &out.1), (1, &made.1, &made.1));
         }
         assert!(had.1.len() == 1 && !passing.exists());
+        assert!(refused.is_err() && kept, "{refused:?}");
         assert_eq!(now, had);
     }
 
@@ -5893,8 +5919,8 @@ mod tests {
             std::fs::create_dir_all(top.join("sub")).unwrap();
             std::fs::write(top.join("sub/in"), "i").unwrap();
             std::os::unix::fs::symlink(&theirs, top.join("sub/link")).unwrap();
-            let made: Vec<_> = [top.clone(), top.join("sub")].iter().map(|p| std::fs::metadata(p).unwrap()).map(|m| (m.dev(), m.ino(), m.uid())).collect();
-            (top, made)
+            let made: Vec<_> = [top.clone(), top.join("sub")].iter().map(|p| std::fs::metadata(p).unwrap()).map(|m| (m.dev(), u128::from(m.ino()), m.uid())).collect();
+            (top, move |s: &crate::pinned::Stat| made.contains(&(s.id.dev, s.id.ino, s.uid)))
         };
         let shut = |p: &Path, mode: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
         let open = |p: &Path| Dir::of(std::fs::File::open(p).unwrap());

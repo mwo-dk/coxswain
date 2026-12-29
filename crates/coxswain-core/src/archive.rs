@@ -4246,6 +4246,7 @@ pub(crate) fn copy_out_noting(
         std::fs::create_dir_all(parent)?;
     }
     let dir = crate::fs::passing_dir(&to)?;
+    let passing = crate::fs::MadeDir::new(&dir, std::fs::symlink_metadata(&dir)?);
     let tmp = dir.join(to.file_name().unwrap_or_default());
     let r = copy_out_with(
         &archive,
@@ -4263,7 +4264,7 @@ pub(crate) fn copy_out_noting(
     if !nothing && (r.is_ok() || (!whole && crate::stop::asked() && crate::fs::put(&tmp, &to).is_ok())) {
         *made = Some(to.clone());
     }
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = crate::fs::remove_passing(&passing);
     r.map(|_| to)
 }
 
