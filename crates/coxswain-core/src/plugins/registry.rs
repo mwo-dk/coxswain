@@ -147,7 +147,7 @@ pub(crate) fn installed() -> Installed {
         install::list()
             .into_iter()
             .flatten()
-            .filter(|(m, _)| m.kind == Kind::Wasm && m.runs_here())
+            .filter(|(m, _)| m.runs_here())
             .collect(),
     );
     // Replaced by the other app, which took its choices out of config.toml before it did: they
