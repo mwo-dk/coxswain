@@ -2902,7 +2902,9 @@ mod tests {
         assert_eq!(edit_command("nvim", std::path::Path::new("/c/config.toml"), Some(7)).cmd, "nvim +7 /c/config.toml");
         assert_eq!(edit_command("/usr/bin/nvim -p", std::path::Path::new("/c/config.toml"), Some(7)).cmd, "/usr/bin/nvim -p +7 /c/config.toml");
         assert_eq!(edit_command("code --wait", std::path::Path::new("/c/config.toml"), Some(7)).cmd, "code --wait /c/config.toml");
-        assert_eq!(edit_command("nvim", std::path::Path::new("/c/a b.txt"), None).cmd, "nvim '/c/a b.txt'");
+        // On Windows a name that needs quotes goes in by a variable.
+        let spaced = if cfg!(windows) { "nvim \"%COXSWAIN_0%\"" } else { "nvim '/c/a b.txt'" };
+        assert_eq!(edit_command("nvim", std::path::Path::new("/c/a b.txt"), None).cmd, spaced);
     }
 
     #[test]
