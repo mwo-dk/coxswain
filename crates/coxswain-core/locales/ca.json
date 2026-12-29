@@ -403,6 +403,7 @@
  },
  "ask.helper_none": "el model de xat integrat només s'executa a l'assistent de cerca, que no s'ha iniciat: torneu a preguntar d'aquí a un moment",
  "ask.helper_odd_reply": "l'assistent de cerca ha respost una altra cosa",
+ "ask.helper_older": "un Coxswain més antic que encara és obert manté en marxa el seu assistent de cerca: tanqueu-lo i torneu a iniciar aquest per preguntar al model de xat integrat",
  "ask.helper_outdated": "Coxswain s'ha actualitzat a {version}: reinicieu-lo per preguntar al model de xat integrat",
  "ask.helper_slow": "l'assistent de cerca no ha respost en deu minuts: potser està ocupat amb una altra resposta; torneu a preguntar més tard",
  "ask.helper_stopped": "l'assistent de cerca s'ha aturat durant la resposta: torneu a preguntar i es tornarà a iniciar",

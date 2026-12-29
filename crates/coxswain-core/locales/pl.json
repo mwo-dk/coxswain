@@ -409,6 +409,7 @@
  },
  "ask.helper_none": "wbudowany model czatu działa tylko w pomocniku wyszukiwania, który się nie uruchomił: zapytaj ponownie za chwilę",
  "ask.helper_odd_reply": "pomocnik wyszukiwania odpowiedział czymś innym",
+ "ask.helper_older": "starszy Coxswain, który jest nadal otwarty, utrzymuje własnego pomocnika wyszukiwania: zamknij go, a potem uruchom ten ponownie, aby pytać wbudowany model czatu",
  "ask.helper_outdated": "Coxswain zaktualizowano do {version}: uruchom go ponownie, aby pytać wbudowany model czatu",
  "ask.helper_slow": "pomocnik wyszukiwania nie odpowiedział przez dziesięć minut: może jest zajęty inną odpowiedzią; zapytaj później",
  "ask.helper_stopped": "pomocnik wyszukiwania zatrzymał się w trakcie odpowiedzi: zapytaj ponownie, a uruchomi się od nowa",

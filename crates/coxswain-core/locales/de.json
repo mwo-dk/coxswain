@@ -397,6 +397,7 @@
  },
  "ask.helper_none": "das eingebaute Chatmodell läuft nur im Suchhelfer, der nicht gestartet ist: frag gleich noch einmal",
  "ask.helper_odd_reply": "der Suchhelfer hat etwas anderes geantwortet",
+ "ask.helper_older": "ein älteres Coxswain, das noch offen ist, hält seinen eigenen Suchhelfer am Laufen: Schließe es und starte dann dieses neu, um das eingebaute Chatmodell zu fragen",
  "ask.helper_outdated": "Coxswain wurde auf {version} aktualisiert: Starte es neu, um das eingebaute Chatmodell zu fragen",
  "ask.helper_slow": "der Suchhelfer hat zehn Minuten lang nicht geantwortet: vielleicht ist er mit einer anderen Antwort beschäftigt; frag später noch einmal",
  "ask.helper_stopped": "der Suchhelfer hat sich während der Antwort beendet: frag noch einmal, dann startet er neu",

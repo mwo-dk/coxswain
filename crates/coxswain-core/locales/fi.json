@@ -397,6 +397,7 @@
  },
  "ask.helper_none": "sisäänrakennettu keskustelumalli toimii vain hakuapurissa, joka ei käynnistynyt: kysy hetken päästä uudelleen",
  "ask.helper_odd_reply": "hakuapuri vastasi jotain muuta",
+ "ask.helper_older": "vanhempi Coxswain, joka on yhä auki, pitää oman hakuapurinsa käynnissä: sulje se ja käynnistä sitten tämä uudelleen kysyäksesi sisäänrakennetulta keskustelumallilta",
  "ask.helper_outdated": "Coxswain päivitettiin versioon {version}: käynnistä se uudelleen kysyäksesi sisäänrakennetulta keskustelumallilta",
  "ask.helper_slow": "hakuapuri ei vastannut kymmeneen minuuttiin: se voi olla varattu toisella vastauksella; kysy myöhemmin uudelleen",
  "ask.helper_stopped": "hakuapuri lopetti kesken vastauksen: kysy uudelleen, niin se käynnistyy uudestaan",

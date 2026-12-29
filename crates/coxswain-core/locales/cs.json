@@ -403,6 +403,7 @@
  },
  "ask.helper_none": "vestavěný chatovací model běží jen v pomocníkovi hledání, který se nespustil: zeptejte se znovu za chvíli",
  "ask.helper_odd_reply": "pomocník hledání odpověděl něco jiného",
+ "ask.helper_older": "starší Coxswain, který je stále otevřený, drží v běhu svého pomocníka hledání: zavřete ho a pak tento spusťte znovu, abyste se mohli ptát vestavěného chatovacího modelu",
  "ask.helper_outdated": "Coxswain byl aktualizován na {version}: restartujte ho, abyste se mohli ptát vestavěného chatovacího modelu",
  "ask.helper_slow": "pomocník hledání deset minut neodpověděl: možná je zaneprázdněn jinou odpovědí; zeptejte se později znovu",
  "ask.helper_stopped": "pomocník hledání během odpovědi skončil: zeptejte se znovu a spustí se znovu",

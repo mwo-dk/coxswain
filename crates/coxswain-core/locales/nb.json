@@ -397,6 +397,7 @@
  },
  "ask.helper_none": "den innebygde chatmodellen kjører bare i søkehjelperen, som ikke startet: spør igjen om et øyeblikk",
  "ask.helper_odd_reply": "søkehjelperen svarte noe annet",
+ "ask.helper_older": "et eldre Coxswain som fortsatt er åpent, holder sin egen søkehjelper i gang: lukk det, og start så dette på nytt for å spørre den innebygde chatmodellen",
  "ask.helper_outdated": "Coxswain ble oppdatert til {version}: start det på nytt for å spørre den innebygde chatmodellen",
  "ask.helper_slow": "søkehjelperen svarte ikke på ti minutter: den er kanskje opptatt med et annet svar; spør igjen senere",
  "ask.helper_stopped": "søkehjelperen stoppet under svaret: spør igjen, så starter den på nytt",

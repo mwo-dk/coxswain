@@ -362,6 +362,7 @@
  },
  "ask.helper_none": "內建聊天模型只在搜尋輔助程式中執行，而它沒有啟動：請稍後再問一次",
  "ask.helper_odd_reply": "搜尋輔助程式回了別的東西",
+ "ask.helper_older": "仍然開啟的舊版 Coxswain 讓它自己的搜尋輔助程式一直執行：請關閉它，再重新啟動這個 Coxswain，才能向內建聊天模型提問",
  "ask.helper_outdated": "Coxswain 已更新到 {version}：請重新啟動它，才能向內建聊天模型提問",
  "ask.helper_slow": "搜尋輔助程式十分鐘沒有回應：它可能正忙於另一個回答；請稍後再問",
  "ask.helper_stopped": "搜尋輔助程式在回答途中停止了：再問一次，它會重新啟動",

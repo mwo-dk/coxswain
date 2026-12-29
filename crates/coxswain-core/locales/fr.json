@@ -403,6 +403,7 @@
  },
  "ask.helper_none": "le modèle de discussion intégré ne tourne que dans l’assistant de recherche, qui n’a pas démarré : reposez la question dans un instant",
  "ask.helper_odd_reply": "l’assistant de recherche a répondu autre chose",
+ "ask.helper_older": "un Coxswain plus ancien encore ouvert maintient son propre assistant de recherche en marche : fermez-le, puis redémarrez celui-ci pour interroger le modèle de discussion intégré",
  "ask.helper_outdated": "Coxswain a été mis à jour en {version} : redémarrez-le pour interroger le modèle de discussion intégré",
  "ask.helper_slow": "l’assistant de recherche n’a pas répondu pendant dix minutes : il est peut-être occupé par une autre réponse ; reposez la question plus tard",
  "ask.helper_stopped": "l’assistant de recherche s’est arrêté pendant la réponse : reposez la question et il redémarrera",

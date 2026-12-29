@@ -403,6 +403,7 @@
  },
  "ask.helper_none": "el modelo de chat integrado solo se ejecuta en el asistente de búsqueda, que no se inició: preguntá de nuevo en un momento",
  "ask.helper_odd_reply": "el asistente de búsqueda respondió otra cosa",
+ "ask.helper_older": "un Coxswain más antiguo que sigue abierto mantiene en marcha su propio asistente de búsqueda: cerralo y después reiniciá este para preguntarle al modelo de chat integrado",
  "ask.helper_outdated": "Coxswain se actualizó a {version}: reinicialo para preguntarle al modelo de chat integrado",
  "ask.helper_slow": "el asistente de búsqueda no respondió en diez minutos: quizá esté ocupado con otra respuesta; preguntá de nuevo más tarde",
  "ask.helper_stopped": "el asistente de búsqueda se detuvo durante la respuesta: preguntá de nuevo y vuelve a iniciarse",

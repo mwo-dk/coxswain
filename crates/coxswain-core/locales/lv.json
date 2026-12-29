@@ -403,6 +403,7 @@
  },
  "ask.helper_none": "iebūvētais tērzēšanas modelis darbojas tikai meklēšanas palīgā, kas nepalaidās: pēc brīža jautājiet vēlreiz",
  "ask.helper_odd_reply": "meklēšanas palīgs atbildēja ko citu",
+ "ask.helper_older": "vecāks Coxswain, kas joprojām ir atvērts, uztur darbībā savu meklēšanas palīgu: aizveriet to un pēc tam restartējiet šo, lai jautātu iebūvētajam tērzēšanas modelim",
  "ask.helper_outdated": "Coxswain tika atjaunināts uz {version}: restartējiet to, lai jautātu iebūvētajam tērzēšanas modelim",
  "ask.helper_slow": "meklēšanas palīgs desmit minūtes neatbildēja: varbūt tas ir aizņemts ar citu atbildi; jautājiet vēlāk vēlreiz",
  "ask.helper_stopped": "meklēšanas palīgs apstājās atbildes laikā: jautājiet vēlreiz, un tas palaidīsies no jauna",

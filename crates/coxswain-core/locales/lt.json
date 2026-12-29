@@ -403,6 +403,7 @@
  },
  "ask.helper_none": "įtaisytasis pokalbių modelis veikia tik paieškos pagalbinėje programoje, kuri nepasileido: po akimirkos paklauskite dar kartą",
  "ask.helper_odd_reply": "paieškos pagalbinė programa atsakė kažką kita",
+ "ask.helper_older": "vis dar atverta senesnė Coxswain laiko paleistą savo paieškos pagalbinę programą: užverkite ją, tada paleiskite šią iš naujo, kad galėtumėte klausti įtaisytojo pokalbių modelio",
  "ask.helper_outdated": "Coxswain atnaujinta į {version}: paleiskite iš naujo, kad galėtumėte klausti įtaisytojo pokalbių modelio",
  "ask.helper_slow": "paieškos pagalbinė programa neatsakė dešimt minučių: galbūt ji užimta kitu atsakymu; paklauskite vėliau",
  "ask.helper_stopped": "paieškos pagalbinė programa sustojo atsakymo metu: paklauskite dar kartą ir ji pasileis iš naujo",

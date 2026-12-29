@@ -79,7 +79,8 @@ pages longer. While it transcribes in a container of docker's, or in any contain
 only the end of a part (some minutes) gives the clear look: pause it by hand there before a benchmark.
 
 The low priority is for the work that takes long, which never holds the search store meanwhile. Your
-searches are answered at the normal priority and never wait for it.
+searches are answered at the normal priority and never wait for it, nor do your questions to
+[Ask](ask.md) and *Translate this page*, also while reading is paused by hand.
 
 ## What each system can say
 

@@ -397,6 +397,7 @@
  },
  "ask.helper_none": "sisseehitatud vestlusmudel töötab ainult otsinguabilises, mis ei käivitunud: küsi hetke pärast uuesti",
  "ask.helper_odd_reply": "otsinguabiline vastas midagi muud",
+ "ask.helper_older": "vanem Coxswain, mis on veel avatud, hoiab oma otsinguabilist töös: sulge see ja taaskäivita siis käesolev, et sisseehitatud vestlusmudelilt küsida",
  "ask.helper_outdated": "Coxswain uuendati versioonile {version}: taaskäivita see, et sisseehitatud vestlusmudelilt küsida",
  "ask.helper_slow": "otsinguabiline ei vastanud kümme minutit: see võib olla hõivatud teise vastusega; küsi hiljem uuesti",
  "ask.helper_stopped": "otsinguabiline lõpetas vastamise ajal: küsi uuesti ja see käivitub uuesti",

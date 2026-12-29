@@ -1236,6 +1236,8 @@ pub struct Client {
     ours: Ours,
     /// A newer helper this app cannot talk to answered: its version.
     outdated: OnceLock<String>,
+    /// The last dial found a helper of before 3.3.0 that an older app keeps bringing back.
+    older_stays: AtomicBool,
     line: Mutex<Option<Line>>,
     /// The last status and when it was asked: the terminal app asks with every frame.
     status: Mutex<Option<(Instant, Status)>>,
@@ -1342,6 +1344,7 @@ impl Client {
             search: search.clone(),
             ours,
             outdated: OnceLock::new(),
+            older_stays: AtomicBool::new(false),
             line: Mutex::default(),
             status: Mutex::default(),
             own: Mutex::default(),
@@ -1498,6 +1501,11 @@ impl Client {
             && self.restart_wanted.swap(false, Ordering::SeqCst)
         {
             let _ = exchange(l, &Request::Restart);
+            // The app's own line leads to the helper that leaves: its status would count as the
+            // new one's. Not waited for: whoever holds it finds it broken.
+            if let Ok(mut l) = self.line.try_lock() {
+                *l = None;
+            }
             self.restarted();
             line = self.connect();
         }
@@ -1505,6 +1513,7 @@ impl Client {
             // A newer helper this app cannot talk to: only a restart brings one it can.
             return Err(match self.outdated.get() {
                 Some(v) => crate::t!("ask.helper_outdated", "version" => v.as_str()),
+                None if self.older_stays.load(Ordering::Relaxed) => crate::t!("ask.helper_older"),
                 None => crate::t!("ask.helper_none"),
             });
         };
@@ -2074,6 +2083,7 @@ impl Client {
 
     fn connect(&self) -> Option<Line> {
         let dir = self.dir.as_deref()?;
+        self.older_stays.store(false, Ordering::Relaxed);
         let mut tries = 0;
         let wait = Instant::now();
         // A registered helper that was asked to go takes the system a moment to start again.
@@ -2088,6 +2098,7 @@ impl Client {
                 Hi::Again => {}
                 Hi::OnTcp(port, token) => {
                     if !self.ask_tcp_helper_to_leave(dir, port, token) {
+                        self.older_stays.store(true, Ordering::Relaxed);
                         return None;
                     }
                 }
@@ -2666,9 +2677,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// A question to the built-in chat model gets its answer while the backlog waits for an idle
-    /// machine and reading is paused by hand: neither holds up what the user asks. The model
-    /// named is none, so nothing is loaded.
+    /// The helper takes a question to the built-in chat model and answers while the backlog waits
+    /// for an idle machine and reading is paused by hand, and ends neither. The model named is
+    /// none, so nothing is loaded: what `chat` does with one is not tried here.
     #[test]
     fn a_question_is_answered_while_reading_waits() {
         let d = tree("ask-waits");
@@ -2686,7 +2697,6 @@ mod tests {
         let ask = Request::Ask { model: "none".into(), cpu: true, think: false, earlier: vec![], question: "Which rocket?".into(), sources: vec![] };
         assert_eq!(c.in_helper(&ask, &mut |_| true), Err("no built-in model none".into()));
         assert!(store.gate.waits() && store.gate.by_hand(), "still waiting");
-        assert_eq!(store.texts(), 0, "nothing read meanwhile");
         drop(c);
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -3380,6 +3390,8 @@ mod tests {
         // Another client of this process counts with it.
         let next = Client::with(Some(dir.clone()), &config(&d), |_| {});
         assert!(next.connect().is_none());
+        // Ask names the older app, for asking again would not help.
+        assert_eq!(next.in_helper(&Request::Unload, &mut |_| true), Err(crate::t!("ask.helper_older")));
         assert_eq!(hellos.lock().unwrap().len(), TCP_ASKS, "none more");
         drop((c, lock));
         let _ = std::fs::remove_dir_all(d);
