@@ -5116,6 +5116,7 @@
  "settings.suggest_translation_hint": "Enter pārlūkā atver jaunu GitHub pieteikumu ar jau aizpildītu valodu un versiju un nokopē tā adresi. Coxswain pati neko nesūta.",
  "settings.suggest_translation_hint_gui": "Pārlūkā atver jaunu GitHub pieteikumu ar jau aizpildītu valodu un versiju. Coxswain pati neko nesūta.",
  "notice.sync_binned": "Mapju sinhronizācija, kas beidzās pirms laika, bija nolikusi malā {n} failus ({size}), ko tā aizstāja vai dzēsa mapē {folder}. Tie tagad ir atkritnē, no kurienes varat tos atjaunot; {undo} vairs neatsauc šo sinhronizāciju.",
+ "notice.unfinished_copy": "Iepriekšējā palaišana beidzās, pirms kopija bija pabeigta, un atstāja to šeit: {path} ({size}). Tā ir nepabeigta kopija, un to drīkst dzēst. Coxswain to nedara pats, jo nevar būt drošs, ka viss tajā ir viņa paša: vispirms ieskatieties tajā.",
  "notice.sync_kept": "Beigusies mapju sinhronizācija nolika malā {n} failus ({size}), ko tā aizstāja vai dzēsa, un atkritne šeit tos nevar pieņemt, tāpēc tie joprojām ir {path}. {undo} vairs neatsauc šo sinhronizāciju. Noņemiet tos sadaļā Iestatījumi → Privātums un atjauninājumi → Diska lietojums, kad tie vairs nav vajadzīgi.",
  "disk.head.yours": "Jūsu pašu faili, ko Coxswain nolicis malā",
  "disk.yours_hint": "Jūsu faili, kas nekad netiek notīrīti kopā ar pārējo: katrs pazūd tikai tad, kad to noņemat tā rindā.",

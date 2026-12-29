@@ -151,6 +151,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         };
         all.push(Notice::new(l.id(), text, (!l.binned).then_some("disk_yours")));
     }
+    // An unfinished copy an earlier run left, which the start did not take away. Each once.
+    for l in crate::spill::left() {
+        let text = t!("notice.unfinished_copy", "path" => l.path.display(), "size" => crate::settings::human(l.bytes));
+        all.push(Notice::new(format!("unfinished:{}", l.path.display()), text, None));
+    }
     // Search has stalled: why, before anything else. Dismissed, it comes back with another why.
     if let Some(why) = &status.error {
         all.push(Notice::new(

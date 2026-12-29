@@ -65,9 +65,11 @@ An empty target cancels too. **F5** is also *Copy* in the F9 command list
   which is not copied`): a pipe would wait for ever.
 - A new folder is copied under a passing name beside the target (`.photos.coxswain-tmp-…`) and
   gets its name only when it is complete, so a copy that fails half way leaves nothing behind
-  and can simply be tried again. When the app itself is ended half way (killed, a crash, the
-  power gone), the next start of either app removes that passing copy, and only names of its
-  own made by the run that ended (noted in `staging/` in the cache folder). The same holds for a
+  and can simply be tried again. Until then no one but you can open it. When the app itself is
+  ended half way (killed, a crash, the power gone), the next start of either app removes that
+  passing copy, and only what the run that ended made (noted in `staging/` in the cache folder);
+  one it cannot be sure of [stays, and a notice names it](#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
+  The same holds for a
   file copied out of an archive, a history or a version-control export, and for one Sync folders
   brings over: each comes in under a passing name and takes its own only when whole, so a kill
   never leaves a cut-off file under the real name. A copy you stop keeps what it copied (below). A move to
@@ -235,10 +237,26 @@ takes that away again. See [Stopping it](#stopping-it).
 
 #### The app crashed during a copy. Is a half copy left in the target?
 
-Only until the next start of either app. A copy is written under a passing name
+As a rule only until the next start of either app. A copy is written under a passing name
 (`.photos.coxswain-tmp-…`) that becomes the real name only when it is whole, and each run notes
-the folders it writes such names in. The next start removes what a run that ended without
-finishing left there: names of its own, of that run, never a file of yours.
+the folders it writes such names in and which passing folders it made. The next start removes
+what a run that ended without finishing left there: names of its own, of that run, never a file
+of yours. A disk that is not there at that start is looked at again at a later one.
+
+A passing **folder** with something in it goes only when Coxswain can show that it is the very
+folder it made and that no one else can have put anything in it. Where it cannot, the folder
+stays and a notice says so once, with its path and size: *An earlier run ended before a copy was
+finished and left it in …*. That is so:
+
+- on a network share, and on a FAT, exFAT or NTFS disk outside Windows, where the owners shown are not the real ones;
+- on a Mac disk that ignores ownership (*Ignore ownership on this volume* in Finder's Get Info, usual for external disks);
+- on Windows;
+- on ZFS or UFS on FreeBSD, NetBSD and illumos, when the folder copied into hands an ACL down;
+- after a crash of version 3.3.0 or older, which did not note which folder it made.
+
+Its name starts with a dot, so show hidden files (**Alt+.**) to see it. Look into it, then delete
+it like any folder. The terminal app shows the notice in its status line, the desktop app under
+*Settings → Overview → What's new*.
 
 #### Why does the copy seem to do nothing for a while?
 

@@ -491,7 +491,8 @@ is removed, also when you stop it. After a crash, or the power going, the next s
 removes the `.….coxswain-tmp` files that write left (the run notes the folder as it starts), and
 nothing else. A folder that does not answer then (a network share gone) is left for the start
 after: each folder is looked into on its own, so it holds back neither the others nor the start
-(which waits a minute at most).
+(which waits a minute at most). A folder that was being copied out of an archive may stay instead, named in a
+notice: [The app crashed during a copy](copy.md#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
 
 #### Can I change one archive from the desktop app and the terminal app at once?
 

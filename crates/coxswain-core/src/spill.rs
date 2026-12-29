@@ -138,8 +138,9 @@ pub fn run() -> &'static str {
     })
 }
 
-/// This run's list of the folders it wrote passing names in, `staging/<run>` in the cache, held
-/// locked while the run lives: a list no one holds is a run that ended.
+/// This run's list of the folders it wrote passing names in and the passing folders it made,
+/// `staging/<run>` in the cache, held locked while the run lives: a list no one holds is a run
+/// that ended.
 struct Journal {
     file: std::fs::File,
     seen: std::collections::HashSet<PathBuf>,
@@ -162,6 +163,52 @@ pub(crate) fn staging_in(dir: &Path) {
     {
         return;
     }
+    in_journal(|j| {
+        if j.seen.insert(dir.to_path_buf()) {
+            let _ = writeln!(j.file, "{}", line_of(dir));
+        }
+    });
+}
+
+/// The passing folder at `path` was made by this run, is `id`, and no one else can put anything
+/// in it (`fs::Passing`): noted before anything is written in it, so the start after a crash
+/// may take away all of it, and only it. Once per folder, after the one it is in (`staging_in`).
+#[cfg(unix)]
+pub(crate) fn made(path: &Path, id: &crate::pinned::Id) {
+    let line = serde_json::to_string(&Line { path: path.to_path_buf(), dev: None, made: Some(*id) }).unwrap_or_default();
+    in_journal(|j| {
+        let _ = writeln!(j.file, "{line}");
+        sync_soon(&j.file);
+    });
+}
+
+/// The list brought to the disk within a second, for when the power goes, on a thread of its
+/// own: a copy never waits for it, and many small ones share one. (A run that crashes or is
+/// killed needs none: what was written stays with the system.)
+#[cfg(unix)]
+fn sync_soon(list: &std::fs::File) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    if WAITING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let Ok(list) = list.try_clone() else {
+        WAITING.store(false, Ordering::Relaxed);
+        return;
+    };
+    let waits = std::thread::Builder::new().spawn(move || {
+        std::thread::sleep(Duration::from_secs(1));
+        // Before it: a line written meanwhile gets a turn of its own.
+        WAITING.store(false, Ordering::Relaxed);
+        let _ = list.sync_data();
+    });
+    if waits.is_err() {
+        WAITING.store(false, Ordering::Relaxed);
+    }
+}
+
+/// `f` with this run's list, made when there is none yet; not at all where none can be made.
+fn in_journal(f: impl FnOnce(&mut Journal)) {
     use std::sync::atomic::Ordering;
     if NO_JOURNAL.load(Ordering::Relaxed) {
         return;
@@ -173,20 +220,47 @@ pub(crate) fn staging_in(dir: &Path) {
             NO_JOURNAL.store(true, Ordering::Relaxed);
         }
     }
-    let Some(j) = j.as_mut() else { return };
-    if j.seen.insert(dir.to_path_buf()) {
-        let _ = writeln!(j.file, "{}", line_of(dir));
+    if let Some(j) = j.as_mut() {
+        f(j);
     }
 }
 
-/// A folder as a line of a run's list (`path_json`), so the sweep finds the very folder.
-fn line_of(dir: &Path) -> String {
-    serde_json::to_string(&path_json::value(dir)).unwrap_or_default()
+/// A line of a run's list: a folder passing names were written in, or with `made` a passing
+/// folder and which one it is. Up to 3.3.0 a line was the folder's path alone.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Line {
+    #[serde(with = "path_json")]
+    path: PathBuf,
+    /// The disk the folder is on (unix), so another one there at the start is not taken for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dev: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    made: Option<crate::pinned::Id>,
 }
 
-/// `line_of` read back; `None` for a line it does not give.
-fn folder_of(line: &str) -> Option<PathBuf> {
-    path_json::path(serde_json::from_str(line).ok()?)
+/// The number of the disk the folder `dir` is on, on unix.
+fn dev_of(dir: &Path) -> Option<u64> {
+    #[cfg(unix)]
+    return std::fs::metadata(dir).ok().map(|m| std::os::unix::fs::MetadataExt::dev(&m));
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// A folder as a line of a run's list, so the sweep finds the very folder.
+fn line_of(dir: &Path) -> String {
+    serde_json::to_string(&Line { path: dir.to_path_buf(), dev: dev_of(dir), made: None }).unwrap_or_default()
+}
+
+/// A line of a run's list read back; `None` for one it does not give: cut short, or a newer version's.
+fn read_line(line: &[u8]) -> Option<Line> {
+    let v: serde_json::Value = serde_json::from_slice(line).ok()?;
+    if v.is_object() {
+        return serde_json::from_value(v).ok();
+    }
+    Some(Line { path: path_json::path(v)?, dev: None, made: None })
 }
 
 /// A path in JSON, every path whole: a string, or where it is not UTF-8 (possible on the BSDs,
@@ -280,7 +354,9 @@ fn ours(name: &str, run: Option<&str>) -> bool {
 
 /// At start: what runs that ended without tidying (a crash, a kill, the power gone) left beside
 /// their copies, removed: only names of `ours` with that run's name, in the folders its list
-/// names, never through a link. A list a running app holds is left.
+/// names, never through a link; a folder with something in it only when the list says which one
+/// was made and it is that one still, this user's alone (`fs::remove_noted`). Any other is left,
+/// and a notice names it (`left`). A list a running app holds is left.
 pub fn sweep_staging() {
     if let Some(dir) = staging_dir() {
         sweep_staging_in(&dir, SWEEP_WAIT);
@@ -294,8 +370,15 @@ const SWEEP_WAIT: Duration = Duration::from_secs(60);
 /// Each ended run's list swept on a thread of its own, waited for up to `wait` in all.
 fn sweep_staging_in(dir: &Path, wait: Duration) {
     let (done, all_done) = std::sync::mpsc::channel();
-    let mut started = 0;
+    let mut started = 1;
     let end = std::time::Instant::now() + wait;
+    {
+        let (done, dir) = (done.clone(), dir.to_path_buf());
+        std::thread::spawn(move || {
+            forget_gone(&dir);
+            let _ = done.send(());
+        });
+    }
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         if name == run() || run_of(&name) != Some(name.as_str()) {
@@ -316,9 +399,14 @@ fn sweep_staging_in(dir: &Path, wait: Duration) {
     }
 }
 
+/// A list something is still open in (a disk not there, a line that cannot be read) is looked
+/// through again at each start for this long after its run, then forgotten; nothing it names is
+/// removed for that.
+const LIST_KEPT: Duration = Duration::from_secs(365 * 24 * 3600);
+
 /// One ended run's list at `path`: each folder it names swept on a thread of its own, so a
 /// folder that does not answer (a network mount gone) holds back none of the others; when all
-/// were swept by `end`, the list is removed, else it stays for the next start.
+/// were swept by `end`, the list is removed, else it stays for the next start (`LIST_KEPT`).
 // ponytail: a thread per folder named; a hung one stays blocked until the run ends. Lists name
 // a few folders each (where files were written), so that is a few threads at most.
 fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
@@ -333,20 +421,33 @@ fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
         return;
     };
     // Read through the handle that holds the lock: Windows refuses any other.
-    let mut text = String::new();
-    let _ = list.0.read_to_string(&mut text);
+    let mut text = vec![];
+    let mut whole = list.0.read_to_end(&mut text).is_ok();
+    let mut folders: std::collections::HashMap<PathBuf, Vec<Line>> = Default::default();
+    for line in text.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
+        match read_line(line) {
+            Some(l) if l.made.is_some() => match l.path.parent() {
+                Some(p) => folders.entry(p.to_path_buf()).or_default().push(l),
+                None => whole = false,
+            },
+            Some(l) => folders.entry(l.path.clone()).or_default().push(l),
+            None => whole = false,
+        }
+    }
     let (done, all_done) = std::sync::mpsc::channel();
-    let mut started = 0;
-    for folder in text.lines().filter_map(folder_of) {
-        let (done, run) = (done.clone(), run.to_string());
-        started += 1;
+    let started = folders.len();
+    let lists = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    for (folder, lines) in folders {
+        let (done, run, lists) = (done.clone(), run.to_string(), lists.clone());
         std::thread::spawn(move || {
-            sweep_folder(&folder, &run);
-            let _ = done.send(());
+            let _ = done.send(sweep_folder(&folder, &run, &lines, &lists));
         });
     }
-    let whole = (0..started).all(|_| all_done.recv_timeout(end.saturating_duration_since(std::time::Instant::now())).is_ok());
-    if whole {
+    for _ in 0..started {
+        whole &= all_done.recv_timeout(end.saturating_duration_since(std::time::Instant::now())).unwrap_or(false);
+    }
+    let old = || list.0.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default() > LIST_KEPT);
+    if whole || old() {
         // Removed while still held, so no run takes it up between.
         let _ = std::fs::remove_file(path);
     }
@@ -357,8 +458,10 @@ fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
 #[cfg(test)]
 static HANG: std::sync::Mutex<Option<(PathBuf, Duration)>> = std::sync::Mutex::new(None);
 
-/// The run's passing names in `folder` removed: folders whole, files, links as links.
-fn sweep_folder(folder: &Path, run: &str) {
+/// The run's passing names in `folder` removed: files, empty folders, and the folders `lines` say
+/// it made; any other is noted in `lists` as left. Whether the folder was there, on the disk it was
+/// on: else nothing may be known of it yet.
+fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool {
     #[cfg(test)]
     {
         let hang = HANG.lock().unwrap().clone();
@@ -366,15 +469,96 @@ fn sweep_folder(folder: &Path, run: &str) {
             std::thread::sleep(d);
         }
     }
-    for left in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-        if !ours(&left.file_name().to_string_lossy(), Some(run)) {
+    let Ok(there) = std::fs::read_dir(folder) else { return false };
+    let dev = dev_of(folder);
+    let mut whole = lines.iter().all(|l| l.dev.is_none() || l.dev == dev);
+    for entry in there {
+        let Ok(entry) = entry else {
+            whole = false;
+            break;
+        };
+        if !ours(&entry.file_name().to_string_lossy(), Some(run)) {
             continue;
         }
-        let _ = match std::fs::symlink_metadata(left.path()) {
-            Ok(m) if m.is_dir() => std::fs::remove_dir_all(left.path()),
-            Ok(m) if m.is_file() => std::fs::remove_file(left.path()),
-            _ => Ok(()),
-        };
+        let path = entry.path();
+        match std::fs::symlink_metadata(&path) {
+            Ok(m) if m.is_file() => drop(std::fs::remove_file(&path)),
+            // Only ever an empty one, whoever made it.
+            Ok(m) if m.is_dir() && std::fs::remove_dir(&path).is_err() && !remove_made(&path, lines) => note_left(lists, &path),
+            _ => {}
+        }
+    }
+    whole
+}
+
+/// The passing folder at `path` removed, when `lines` say which one was made there and it is.
+fn remove_made(path: &Path, lines: &[Line]) -> bool {
+    #[cfg(unix)]
+    return lines.iter().filter(|l| l.path == path).filter_map(|l| l.made.as_ref()).any(|id| crate::fs::remove_noted(path, id).is_ok());
+    // shortcut: Windows notes none, as a folder there does not say who may put something in it
+    // without its ACL being read; one with something in it stays and is named.
+    #[cfg(not(unix))]
+    {
+        let _ = (path, lines);
+        false
+    }
+}
+
+/// An unfinished copy that was left where it is, as it cannot be shown that all in it is
+/// Coxswain's own: named once in a notice (`notices`), until it is gone.
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Left {
+    #[serde(with = "path_json")]
+    pub path: PathBuf,
+    pub bytes: u64,
+}
+
+/// A note of one left, among the runs' lists: a file each, so no two starts write over one another.
+const LEFT: &str = "left-";
+
+/// The passing folder at `path` could not be taken away, and nothing else says so.
+pub(crate) fn left_here(path: &Path) {
+    if let Some(lists) = staging_dir().filter(|d| crate::fs::private_dir(d).is_ok()) {
+        note_left(&lists, path);
+    }
+}
+
+fn note_left(lists: &Path, path: &Path) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    path.hash(&mut h);
+    let note = lists.join(format!("{LEFT}{:016x}", h.finish()));
+    if read_left(&note).is_some_and(|l| l.path == path) {
+        return;
+    }
+    let left = Left { path: path.to_path_buf(), bytes: crate::fs::dir_size(path).0 };
+    let _ = std::fs::write(note, serde_json::to_vec(&left).unwrap_or_default());
+}
+
+fn read_left(note: &Path) -> Option<Left> {
+    serde_json::from_slice(&std::fs::read(note).ok()?).ok()
+}
+
+/// The notes of what was left, and what they say.
+fn lefts(lists: &Path) -> Vec<(PathBuf, Left)> {
+    let notes = std::fs::read_dir(lists).into_iter().flatten().flatten();
+    let mut v: Vec<_> = notes.filter(|e| e.file_name().to_string_lossy().starts_with(LEFT)).filter_map(|e| Some((e.path(), read_left(&e.path())?))).collect();
+    v.sort_by(|a, b| a.1.path.cmp(&b.1.path));
+    v
+}
+
+/// The unfinished copies the starts left, for the notices. The disks they are on are not asked.
+pub fn left() -> Vec<Left> {
+    staging_dir().map(|d| lefts(&d).into_iter().map(|(_, l)| l).collect()).unwrap_or_default()
+}
+
+/// The notes of those the user has taken away since; one whose disk is not there stays.
+fn forget_gone(lists: &Path) {
+    for (note, left) in lefts(lists) {
+        let gone = std::fs::symlink_metadata(&left.path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if gone && left.path.parent().is_some_and(Path::is_dir) {
+            let _ = std::fs::remove_file(note);
+        }
     }
 }
 
@@ -716,7 +900,9 @@ mod tests {
     }
 
     /// The crash case: a run noted a folder and left a half copy there, then died (its list is
-    /// not locked); the next start removes the half copy and the list, and nothing else.
+    /// not locked); the next start removes the half copy and the list, and nothing else. The list
+    /// is one of 3.3.0, which does not say which folder the run made: one with something in it stays, and
+    /// is named with its size.
     #[test]
     fn a_dead_runs_half_copies_are_removed_at_start() {
         let d = folder("sweep");
@@ -741,7 +927,9 @@ mod tests {
             .unwrap();
         held.lock().unwrap();
         sweep_staging_in(&lists, SWEEP_WAIT);
-        assert!(!target.join(".photos.coxswain-tmp-4242-0-a").exists());
+        let photos = target.join(".photos.coxswain-tmp-4242-0-a");
+        assert!(photos.join("sub/x.jpg").exists());
+        assert_eq!(lefts(&lists).into_iter().map(|(_, l)| l).collect::<Vec<_>>(), [Left { path: photos.clone(), bytes: 1 }]);
         assert!(!target.join(".a.txt.coxswain-tmp-4242-1").exists());
         assert!(!target.join(".disk.4242.coxswain-tmp").exists());
         assert!(!lists.join("4242").exists());
@@ -749,7 +937,81 @@ mod tests {
         assert!(target.join("a.txt").exists());
         assert!(live.exists());
         drop(held);
+        // Taken away by hand: the next start forgets it.
+        std::fs::remove_dir_all(&photos).unwrap();
+        sweep_staging_in(&lists, SWEEP_WAIT);
+        assert!(lefts(&lists).is_empty());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A run's list of `lines`, as one that crashed left it, swept as the next start does.
+    fn sweep_lines(lists: &Path, run: &str, lines: &str) {
+        std::fs::create_dir_all(lists).unwrap();
+        std::fs::write(lists.join(run), lines).unwrap();
+        sweep_staging_in(lists, SWEEP_WAIT);
+    }
+
+    /// A folder the crashed run made goes with all in it, whatever modes it has by then, and only
+    /// while it is that one and still this user's alone: a folder of the user's put at its name,
+    /// and one that was opened to others, stay and are named.
+    #[test]
+    #[cfg(unix)]
+    fn only_the_folder_a_run_made_is_swept() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        let d = folder("made");
+        let (target, lists) = (d.join("target"), d.join("staging"));
+        std::fs::create_dir(&target).unwrap();
+        let mut lines = format!("{}\n", line_of(&target));
+        let at = |n: &str| target.join(format!(".{n}.coxswain-tmp-4251-0-a"));
+        for n in ["half", "swapped", "opened"] {
+            std::fs::create_dir(at(n)).unwrap();
+            mode(&at(n), 0o700);
+            std::fs::create_dir(at(n).join("sub")).unwrap();
+            std::fs::write(at(n).join("sub/x"), "x").unwrap();
+            mode(&at(n).join("sub"), 0o500);
+            let id = crate::pinned::dir::Dir::root(&at(n)).unwrap().stat().unwrap().id;
+            lines += &format!("{}\n", serde_json::to_string(&Line { path: at(n), dev: None, made: Some(id) }).unwrap());
+        }
+        std::os::unix::fs::symlink(&target, at("half").join("link")).unwrap();
+        std::fs::rename(at("swapped"), d.join("aside")).unwrap();
+        std::fs::create_dir(at("swapped")).unwrap();
+        mode(&at("swapped"), 0o700);
+        std::fs::write(at("swapped").join("mine"), "m").unwrap();
+        mode(&at("opened"), 0o770);
+        sweep_lines(&lists, "4251", &lines);
+        assert!(!at("half").exists() && target.exists());
+        assert!(at("swapped").join("mine").exists() && at("opened").join("sub/x").exists());
+        assert_eq!(lefts(&lists).into_iter().map(|(_, l)| l.path).collect::<Vec<_>>(), [at("opened"), at("swapped")]);
+        assert!(!lists.join("4251").exists(), "all of it is known");
+        mode(&at("opened").join("sub"), 0o700);
+        mode(&d.join("aside/sub"), 0o700);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A line that cannot be read, a folder that is not there and another disk in its place: the
+    /// list stays for a later start, and nothing it cannot say is removed.
+    #[test]
+    #[cfg(unix)]
+    fn a_list_not_all_understood_or_a_disk_not_there_waits() {
+        let d = folder("waits");
+        let (target, lists) = (d.join("target"), d.join("staging"));
+        let half = target.join(".a.coxswain-tmp-4252-0-a");
+        std::fs::create_dir_all(half.join("sub")).unwrap();
+        let line = line_of(&target);
+        let other = line.replace("\"dev\":", "\"dev\":9");
+        assert_ne!(line, other);
+        for lines in [format!("{line}\n{{\"path\":\"/x"), format!("{line}\n{}\n", line_of(&d.join("gone"))), other] {
+            sweep_lines(&lists, "4252", &lines);
+            assert!(lists.join("4252").exists() && half.join("sub").exists(), "{lines}");
+        }
+        // Past a year it is forgotten.
+        let list = std::fs::File::options().write(true).open(lists.join("4252")).unwrap();
+        list.set_modified(SystemTime::now() - LIST_KEPT - DAY).unwrap();
+        drop(list);
+        sweep_staging_in(&lists, SWEEP_WAIT);
+        assert!(!lists.join("4252").exists() && half.join("sub").exists());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// A folder that does not answer holds back none of the others named in the same list:
@@ -810,7 +1072,7 @@ mod tests {
         }
         let ours: Vec<PathBuf> = text
             .lines()
-            .filter_map(folder_of)
+            .filter_map(|l| read_line(l.as_bytes()).filter(|l| l.made.is_none()).map(|l| l.path))
             .filter(|l| l.to_string_lossy().contains("coxswain-spill-noted"))
             .collect();
         assert_eq!(ours, vec![d.clone()], "{text}");
@@ -829,9 +1091,9 @@ mod tests {
         if std::fs::create_dir(&target).is_err() {
             return;
         }
-        assert_eq!(folder_of(&line_of(&target)), Some(target.clone()));
+        assert_eq!(read_line(line_of(&target).as_bytes()).map(|l| l.path), Some(target.clone()));
         assert_eq!(
-            folder_of(&line_of(Path::new("/a/ok"))),
+            read_line(line_of(Path::new("/a/ok")).as_bytes()).map(|l| l.path),
             Some(PathBuf::from("/a/ok"))
         );
         std::fs::write(target.join(".a.txt.coxswain-tmp-4245-1"), "half").unwrap();

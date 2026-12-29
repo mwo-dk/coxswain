@@ -5025,6 +5025,7 @@
  "settings.suggest_translation_hint": "Enter opent in de browser een nieuwe issue op GitHub, met de taal en de versie al ingevuld, en kopieert het adres. Coxswain zelf verstuurt niets.",
  "settings.suggest_translation_hint_gui": "Opent in de browser een nieuwe issue op GitHub, met de taal en de versie al ingevuld. Coxswain zelf verstuurt niets.",
  "notice.sync_binned": "Een mapsynchronisatie die stopte voordat ze klaar was, had {n} bestanden ({size}) opzijgezet die ze in {folder} verving of verwijderde. Ze staan nu in de prullenbak, waar je ze kunt terugzetten; {undo} maakt die synchronisatie niet meer ongedaan.",
+ "notice.unfinished_copy": "Een eerdere sessie eindigde voordat een kopie klaar was en liet die achter in {path} ({size}). Het is een onvoltooide kopie die verwijderd mag worden. Coxswain doet dat niet zelf, omdat het niet zeker weet dat alles erin van zichzelf is: kijk er eerst in.",
  "notice.sync_kept": "Een beëindigde mapsynchronisatie zette {n} bestanden ({size}) opzij die ze verving of verwijderde, en de prullenbak kan ze hier niet opnemen, dus ze staan nog in {path}. {undo} maakt die synchronisatie niet meer ongedaan. Verwijder ze bij Instellingen → Privacy en updates → Schijfgebruik zodra je ze niet meer nodig hebt.",
  "disk.head.yours": "Je eigen bestanden, door Coxswain opzijgezet",
  "disk.yours_hint": "Jouw bestanden, nooit gewist met de rest: elk gaat alleen weg als je het op zijn eigen regel verwijdert.",

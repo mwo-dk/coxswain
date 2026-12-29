@@ -6,6 +6,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+#[cfg(unix)]
+use crate::pinned::dir::Dir;
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Entry {
     pub name: String,
@@ -1081,7 +1084,8 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
         *made = (!folder).then(|| to.to_path_buf());
         return Ok(());
     }
-    let tmp = passing_dir(to)?;
+    let passing = passing_dir(to, false)?;
+    let tmp = passing.path.clone();
     dirs.push(MadeDir::new(&tmp, meta));
     let filled = (|| {
         for de in fs::read_dir(src)? {
@@ -1090,18 +1094,24 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
         }
         Ok(())
     })();
-    // Settled while still under the passing name, inside which no one else can change anything,
-    // then named. Stopped, it is named with what was copied so far.
+    // What is in it is settled while still under the passing name, inside which no one else can
+    // change anything; then it is named, and only then given its own mode and date, so a passing
+    // folder is shut for as long as it has that name (`Passing::remove`). A crash between the two
+    // leaves the finished copy its owner's alone, which needs no repair. Stopped, it is named with
+    // what was copied so far.
     let named = (filled.is_ok() || crate::stop::asked()).then(|| {
-        settle(&dirs, true);
+        settle(&dirs[1..], true);
         put(&tmp, to)
     });
     if matches!(named, Some(Ok(()))) {
+        passing.opened();
+        dirs[0].path = to.to_path_buf();
+        settle(&dirs[..1], true);
         *made = Some(to.to_path_buf());
     } else {
         // This user's alone again, so all of it can go.
         settle(&dirs, false);
-        if let Err(left) = fs::remove_dir_all(&tmp) {
+        if let Err(left) = passing.remove() {
             return filled.and(named.unwrap_or(Ok(()))).map_err(|e| left_behind(e, &tmp, &left));
         }
     }
@@ -1118,8 +1128,10 @@ pub(crate) fn left_behind(e: io::Error, at: &Path, why: &io::Error) -> io::Error
 
 /// A new, empty folder under a passing name beside `to`, for what is written before it gets its
 /// name: made here, never one that is there (nor a link to one), since the destination may be
-/// shared.
-pub(crate) fn passing_dir(to: &Path) -> io::Result<PathBuf> {
+/// shared. On macOS it is shut to those the folder it is in lets in (`Passing::shut`), and what is
+/// made in it gets the entries it would have got in the finished folder, or with `within`, for
+/// what is taken out of it (`Passing::put_out`), those it would have got beside it.
+pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<Passing> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     // Noted first: a crash before the rename leaves it for the next start to remove.
     crate::spill::staging_in(to.parent().unwrap_or(Path::new(".")));
@@ -1140,9 +1152,231 @@ pub(crate) fn passing_dir(to: &Path) -> io::Result<PathBuf> {
         }
         match own_dir().create(&tmp) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
-            r => return r.map(|()| tmp),
+            r => {
+                r?;
+                #[cfg(test)]
+                if let Some(meanwhile) = PASSING_MADE.take() {
+                    meanwhile(&tmp);
+                }
+                return Passing::shut(tmp, within);
+            }
         }
     }
+}
+
+/// A folder under a passing name (`passing_dir`). What is in it is only ever taken away, by this
+/// run or by the start after a crash, while no one else can have put anything there: it is the
+/// folder made, still this user's alone (`only_mine`).
+pub(crate) struct Passing {
+    pub(crate) path: PathBuf,
+    /// The folder made, held open. `None` when it could not be opened as this user's own.
+    #[cfg(unix)]
+    dir: Option<Dir>,
+    /// The entries it got from the folder it is in, set aside while it is filled.
+    #[cfg(target_vendor = "apple")]
+    acl: Option<MacAcl>,
+}
+
+impl Passing {
+    /// The folder just made at `path`, found again through a handle, shut where it needs it, and
+    /// noted for the start after a crash (`spill::made`) once it is this user's alone.
+    fn shut(path: PathBuf, within: bool) -> io::Result<Passing> {
+        #[cfg(not(target_vendor = "apple"))]
+        let _ = within;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // SAFETY: geteuid cannot fail.
+            let me = unsafe { libc::geteuid() };
+            let dir = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(&path).ok().map(Dir::of);
+            let dir = dir.filter(|d| d.stat().is_ok_and(|s| s.uid == me));
+            #[cfg(target_vendor = "apple")]
+            let acl = match &dir {
+                Some(d) => hand_down_only(d, &path, within).map_err(|e| left_behind(e, &path, &crate::pinned::changed()))?,
+                None => None,
+            };
+            if let Some(d) = dir.as_ref().filter(|d| only_mine(d)) {
+                crate::spill::made(&path, &d.stat()?.id);
+            }
+            Ok(Passing {
+                path,
+                dir,
+                #[cfg(target_vendor = "apple")]
+                acl,
+            })
+        }
+        #[cfg(not(unix))]
+        Ok(Passing { path })
+    }
+
+    /// It has its own name now: on macOS it gets the entries it was made with.
+    fn opened(&self) {
+        #[cfg(target_vendor = "apple")]
+        if let (Some(dir), Some(acl)) = (&self.dir, &self.acl) {
+            // One the disk refuses leaves it without them, its mode alone.
+            let _ = dir.file().and_then(|f| acl.give(&f));
+        }
+    }
+
+    /// `tmp`, whole in this folder, under its name `to` (`put`). On macOS an entry such as `deny
+    /// delete`, which it has from the folder `to` is in, would keep it from leaving this one: it
+    /// is taken off, and given back once it has its name; meanwhile it is its owner's alone.
+    pub(crate) fn put_out(&self, tmp: &Path, to: &Path) -> io::Result<()> {
+        #[cfg(target_vendor = "apple")]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(tmp);
+            let had = f.ok().and_then(|f| Some((MacAcl::of(&f).ok()??, f.metadata().ok()?.permissions(), f)));
+            if let Some((acl, mode, f)) = had.filter(|(acl, ..)| acl.denies()) {
+                f.set_permissions(fs::Permissions::from_mode(mode.mode() & 0o700))?;
+                MacAcl::clear(&f)?;
+                put(tmp, to)?;
+                // Refused, it stays its owner's alone.
+                if acl.give(&f).is_ok() {
+                    let _ = f.set_permissions(mode);
+                }
+                return Ok(());
+            }
+        }
+        put(tmp, to)
+    }
+
+    /// What was made in it is through, with `r`: it goes. One that cannot is said with why `r`
+    /// failed, or in a notice when it did not.
+    pub(crate) fn end(self, r: io::Result<()>) -> io::Result<()> {
+        match (self.remove(), r) {
+            (Err(left), Err(e)) => Err(left_behind(e, &self.path, &left)),
+            (Err(_), Ok(())) => {
+                crate::spill::left_here(&self.path);
+                Ok(())
+            }
+            (Ok(()), r) => r,
+        }
+    }
+
+    /// Taken away, with what is left in it. Another folder at its name is left, which is an error;
+    /// where it cannot be shown to be this user's alone (a share, Windows), it goes by its name.
+    pub(crate) fn remove(&self) -> io::Result<()> {
+        // Empty, as when what it held has its name: nothing to look at.
+        if fs::remove_dir(&self.path).is_ok() {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        if let Some(dir) = &self.dir {
+            use std::os::unix::fs::MetadataExt;
+            let (here, held) = (fs::symlink_metadata(&self.path)?, dir.stat()?);
+            if (here.dev(), u128::from(here.ino())) != (held.id.dev, held.id.ino) {
+                return Err(crate::pinned::changed());
+            }
+            if only_mine(dir) {
+                take_out(dir, held.id.dev)?;
+                return fs::remove_dir(&self.path);
+            }
+        }
+        fs::remove_dir_all(&self.path)
+    }
+}
+
+/// The folder `was`, noted at `path` by a run that ended (`spill::made`), taken away with what is
+/// in it: only while it is that very folder and still this user's alone.
+#[cfg(unix)]
+pub(crate) fn remove_noted(path: &Path, was: &crate::pinned::Id) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = Dir::of(fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(path)?);
+    let now = dir.stat()?.id;
+    // A disk may get another number at the next start of the machine: its own number and the moment it was
+    // made, to the nanosecond, then say it is the same folder.
+    let same = now.same_not_reused(was) || (now.ino == was.ino && now.born.is_some() && now.born == was.born);
+    if !same || !only_mine(&dir) {
+        return Err(crate::pinned::changed());
+    }
+    take_out(&dir, now.dev)?;
+    fs::remove_dir(path)
+}
+
+/// Whether no one but this user (and root) can have put anything in the open folder `dir`: it is
+/// this user's, its mode lets no one else in, nor does an ACL, and its disk says so itself (`owners_mapped`).
+#[cfg(unix)]
+fn only_mine(dir: &Dir) -> bool {
+    let (Ok(s), Ok(f)) = (dir.stat(), dir.file()) else { return false };
+    // SAFETY: geteuid cannot fail.
+    if s.uid != unsafe { libc::geteuid() } || s.mode & 0o077 != 0 || owners_mapped(&f) {
+        return false;
+    }
+    // The mask of a POSIX ACL is the mode's group bits, so on Linux none lets anyone in.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    return true;
+    #[cfg(target_vendor = "apple")]
+    {
+        // A disk with *Ignore ownership on this volume* (an external one, as a rule) shows each user
+        // everything as their own, so its modes keep no one out.
+        // SAFETY: an open descriptor and a structure the call fills.
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        let told = unsafe { libc::fstatfs(std::os::fd::AsRawFd::as_raw_fd(&f), &mut st) } == 0;
+        told && st.f_flags & libc::MNT_IGNORE_OWNERSHIP as u32 == 0 && MacAcl::of(&f).is_ok_and(|a| a.is_none_or(|a| !a.lets_in()))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    !has_acl(&f)
+}
+
+/// All in the folder `dir`, which is this user's alone (`only_mine`), removed, through handles all
+/// the way. What is on another disk than `dev` (one mounted there) stops it.
+#[cfg(unix)]
+fn take_out(dir: &Dir, dev: u64) -> io::Result<()> {
+    use crate::pinned::{Kind, changed};
+    use std::os::unix::fs::PermissionsExt;
+    // A folder that has its original's mode already may be read-only; an entry may forbid it too.
+    let f = dir.file()?;
+    let _ = f.set_permissions(fs::Permissions::from_mode(0o700));
+    #[cfg(target_vendor = "apple")]
+    let _ = MacAcl::clear(&f);
+    for name in dir.names()? {
+        let s = dir.stat_at(&name)?;
+        if s.id.dev != dev {
+            return Err(changed());
+        }
+        if s.kind == Kind::Dir {
+            take_out(&dir.sub(&name, s.id, true)?, dev)?;
+        }
+        let gone = dir.remove(&name, &s);
+        // A file's own `deny delete`: off with it, unless the file has another name too.
+        #[cfg(target_vendor = "apple")]
+        let gone = gone.or_else(|e| {
+            if s.kind != Kind::File || s.nlink != 1 {
+                return Err(e);
+            }
+            MacAcl::clear(&dir.open_file(&name, s.id)?.0)?;
+            dir.remove(&name, &s)
+        });
+        gone?;
+    }
+    Ok(())
+}
+
+/// The new, empty folder `dir` at `path` shut to those an entry it got from the folder it is in
+/// lets in, whom its mode (`0700`) does not keep out: one could move a folder of this user's into
+/// it, to be taken away with it. Its entries only hand down from now on, so what is made in it has
+/// them all the same (`within`: those of the folder it is in, as if made there). What it had, to
+/// give back. An error when something is in it already. Where the disk takes no such change it stays as it was
+/// (`only_mine` says so).
+#[cfg(target_vendor = "apple")]
+fn hand_down_only(dir: &Dir, path: &Path, within: bool) -> io::Result<Option<MacAcl>> {
+    let f = dir.file()?;
+    if owners_mapped(&f) {
+        return Ok(None);
+    }
+    let parent = path.parent().filter(|p| within && !p.as_os_str().is_empty());
+    let above = parent.and_then(|p| MacAcl::of(&fs::File::open(p).ok()?).ok().flatten());
+    let (acl, own) = (MacAcl::of(&f)?, MacAcl::of(&f)?);
+    let Some(gives) = above.or(own) else { return Ok(None) };
+    let empty = || if dir.names()?.is_empty() { Ok(()) } else { Err(crate::pinned::changed()) };
+    // Before it, so nothing of another's is changed, and after it, when no one can add any more.
+    empty()?;
+    if gives.only_hand_down().and_then(|()| gives.give(&f)).is_err() {
+        return Ok(None);
+    }
+    empty()?;
+    Ok(acl)
 }
 
 /// A maker of folders for this user alone (`0700` on unix): what a copy fills is never open
@@ -1502,6 +1736,8 @@ thread_local! {
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// What another program does right after a copy made its passing folder there. Once.
+    static PASSING_MADE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the passing name of a small file's copy, before
     /// it is made.
     static PASSING_FILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
@@ -2825,6 +3061,8 @@ unsafe extern "C" {
     fn acl_init(count: libc::c_int) -> *mut libc::c_void;
     fn acl_get_entry(acl: *mut libc::c_void, which: libc::c_int, entry: *mut *mut libc::c_void) -> libc::c_int;
     fn acl_to_text(acl: *mut libc::c_void, len: *mut libc::ssize_t) -> *mut libc::c_char;
+    fn acl_get_flagset_np(entry: *mut libc::c_void, flags: *mut *mut libc::c_void) -> libc::c_int;
+    fn acl_add_flag_np(flags: *mut libc::c_void, flag: libc::c_int) -> libc::c_int;
 }
 
 #[cfg(target_vendor = "apple")]
@@ -2873,6 +3111,40 @@ impl MacAcl {
         }
         let _ = Self::clear(onto);
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Its entries made to count only for what is made in the folder that has them, not for itself.
+    fn only_hand_down(&self) -> io::Result<()> {
+        // `ACL_FIRST_ENTRY`, then `ACL_NEXT_ENTRY`; past the last one the call fails.
+        let (mut which, mut entry, mut flags) = (0, std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: an ACL not freed yet, its entry just got, and the flags inside that entry.
+        unsafe {
+            while acl_get_entry(self.0, which, &mut entry) == 0 {
+                // `ACL_ENTRY_ONLY_INHERIT`
+                if acl_get_flagset_np(entry, &mut flags) != 0 || acl_add_flag_np(flags, 1 << 8) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                which = -1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an entry allows someone something on the folder itself.
+    fn lets_in(&self) -> bool {
+        self.any(|flags| !flags.contains(&"deny") && !flags.contains(&"only_inherit"))
+    }
+
+    /// Whether an entry denies something.
+    fn denies(&self) -> bool {
+        self.any(|flags| flags.contains(&"deny"))
+    }
+
+    /// Whether `is` takes one of its entries, by its kind and flags (`allow`, `inherited` …). One
+    /// whose words cannot be had counts.
+    fn any(&self, is: impl Fn(&[&str]) -> bool) -> bool {
+        let Some(text) = self.text() else { return true };
+        String::from_utf8_lossy(&text).lines().skip(1).any(|l| l.split(':').nth(4).is_none_or(|f| is(&f.split(',').collect::<Vec<_>>())))
     }
 
     /// Its own entries in words, without those it inherited (`…:deny,inherited:read`).
@@ -5298,6 +5570,125 @@ mod tests {
         let c = super::canonical(&d).unwrap();
         assert!(!c.to_string_lossy().starts_with(r"\\?\"), "{}", c.display());
         assert_eq!(std::fs::canonicalize(&c).unwrap(), std::fs::canonicalize(&*d).unwrap());
+    }
+
+    /// A folder being copied is shut, and noted as the one made, until it has its name; only then
+    /// has it its original's mode. One taken away goes whole, read-only folders in it too, but never
+    /// another folder put at its name.
+    #[test]
+    #[cfg(unix)]
+    fn a_passing_folder_is_shut_until_named_and_only_it_is_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let d = super::Scratch::named("passing-shut");
+        let from = d.join("from");
+        // No file in it: the hook below is for the folder's own name.
+        std::fs::create_dir_all(from.join("sub")).unwrap();
+        for p in ["sub", ""] {
+            std::fs::set_permissions(from.join(p), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        super::MEANWHILE.set(Some(|to| {
+            let passing = std::fs::read_dir(to.parent().unwrap()).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().contains(".coxswain-tmp-")).unwrap();
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+            assert_eq!((mode(&passing), mode(&passing.join("sub"))), (0o700, 0o755));
+            std::fs::write(to.with_file_name("looked"), "").unwrap();
+        }));
+        super::copy(&from, &d.join("to")).unwrap();
+        super::MEANWHILE.set(None);
+        assert!(d.join("looked").exists());
+        assert_eq!((mode(&d.join("to")), mode(&d.join("to/sub"))), (0o755, 0o755));
+
+        for swapped in [false, true] {
+            let passing = super::passing_dir(&d.join("a"), true).unwrap();
+            std::fs::create_dir(passing.path.join("sub")).unwrap();
+            std::fs::write(passing.path.join("sub/x"), "x").unwrap();
+            std::fs::set_permissions(passing.path.join("sub"), std::fs::Permissions::from_mode(0o500)).unwrap();
+            if swapped {
+                std::fs::rename(&passing.path, d.join("aside")).unwrap();
+                std::fs::create_dir(&passing.path).unwrap();
+                std::fs::write(passing.path.join("mine"), "m").unwrap();
+            }
+            assert_eq!(passing.remove().is_err(), swapped);
+            assert_eq!(passing.path.join("mine").exists(), swapped);
+            assert_eq!(passing.path.exists(), swapped);
+        }
+        std::fs::set_permissions(d.join("aside/sub"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    /// On macOS a folder may hand down an entry that lets anyone add folders. No one gets into a
+    /// passing folder by it, a folder of this user's moved into one before it was shut stays, and
+    /// what is copied or taken out of an archive has the entries it would have had, made there,
+    /// `deny delete` among them.
+    #[test]
+    #[cfg(target_vendor = "apple")]
+    fn a_macs_passing_folder_lets_no_one_in_and_hands_down_the_same() {
+        // SAFETY: geteuid cannot fail. No ACL holds root back.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let d = super::Scratch::named("mac-shut");
+        let chmod = |args: &[&str], p: &Path| assert!(std::process::Command::new("/bin/chmod").args(args).arg(p).status().unwrap().success());
+        let seen = |p: &Path| {
+            let out = std::process::Command::new("/bin/ls").arg("-lde").arg(p).output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let mode = text.chars().take(10).collect::<String>();
+            (mode, text.lines().skip(1).map(|l| l.trim().to_string()).collect::<Vec<_>>())
+        };
+        let lets_in = |p: &Path| super::MacAcl::of(&std::fs::File::open(p).unwrap()).unwrap().is_some_and(|a| a.lets_in());
+        let left = |p: &Path| std::fs::read_dir(p).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains(".coxswain-tmp-")).collect::<Vec<_>>();
+        let from = d.join("whole");
+        std::fs::create_dir_all(from.join("sub")).unwrap();
+        std::fs::write(from.join("sub/in"), "i").unwrap();
+        let zip = d.join("z.zip");
+        crate::archive::create(&zip, &[from.clone()]).unwrap();
+        for (n, deny) in [false, true].into_iter().enumerate() {
+            let giving = d.join(format!("giving{n}"));
+            std::fs::create_dir(&giving).unwrap();
+            for entry in [
+                "everyone allow add_subdirectory,delete_child,file_inherit,directory_inherit",
+                "everyone allow readattr,file_inherit",
+                "everyone allow readextattr,directory_inherit,limit_inherit",
+            ] {
+                chmod(&["+a", entry], &giving);
+            }
+            if deny {
+                chmod(&["+a", "everyone deny delete,file_inherit,directory_inherit"], &giving);
+            }
+            std::fs::create_dir_all(giving.join("made/sub")).unwrap();
+            std::fs::write(giving.join("made/sub/in"), "i").unwrap();
+            std::fs::write(giving.join("alone"), "i").unwrap();
+            assert!(lets_in(&giving.join("made")), "without `shut` they get in");
+            for within in [false, true] {
+                let dir = super::passing_dir(&giving.join("x"), within).unwrap();
+                assert!(!lets_in(&dir.path));
+                std::fs::create_dir(dir.path.join("x")).unwrap();
+                assert_eq!(seen(&dir.path.join("x")).1, seen(&giving.join(if within { "made" } else { "made/sub" })).1, "{within}");
+                dir.remove().unwrap();
+            }
+            for (src, to, like) in [(from.clone(), "copied", "made"), (zip.join("whole"), "unpacked", "made"), (zip.join("whole/sub/in"), "file", "alone")] {
+                super::copy(&src, &giving.join(to)).unwrap();
+                for i in ["", "sub", "sub/in"].iter().take(if like == "made" { 3 } else { 1 }) {
+                    let at = |n: &str| if i.is_empty() { giving.join(n) } else { giving.join(n).join(i) };
+                    assert_eq!(seen(&at(to)), seen(&at(like)), "{to} {i} {deny}");
+                }
+            }
+            assert_eq!(left(&giving), Vec::<PathBuf>::new());
+            if deny {
+                // Lets the test's own folder go again.
+                chmod(&["-R", "-N"], &giving);
+                continue;
+            }
+            let theirs = giving.join("theirs");
+            for (n, (src, to)) in [(from.clone(), "c"), (zip.join("whole"), "u")].into_iter().enumerate() {
+                std::fs::create_dir(&theirs).unwrap();
+                std::fs::write(theirs.join("kept"), "k").unwrap();
+                super::PASSING_MADE.set(Some(|p| std::fs::rename(p.with_file_name("theirs"), p.join("theirs")).unwrap()));
+                let e = super::copy(&src, &giving.join(to)).unwrap_err().to_string();
+                assert!(super::PASSING_MADE.take().is_none() && !giving.join(to).exists());
+                assert!(e.contains(".coxswain-tmp-"), "{e}");
+                assert_eq!(left(&giving).iter().filter(|p| p.join("theirs/kept").exists()).count(), n + 1);
+            }
+        }
     }
 
     /// A passing name for a file whose name is as long as names may be stays within 255

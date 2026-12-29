@@ -5116,6 +5116,7 @@
  "settings.suggest_translation_hint": "Enter naršyklėje atveria naują GitHub pranešimą su jau įrašyta kalba ir versija ir nukopijuoja jo adresą. Pati Coxswain nieko nesiunčia.",
  "settings.suggest_translation_hint_gui": "Naršyklėje atveria naują GitHub pranešimą su jau įrašyta kalba ir versija. Pati Coxswain nieko nesiunčia.",
  "notice.sync_binned": "Aplankų sinchronizavimas, kuris nutrūko nebaigtas, buvo atidėjęs {n} failų ({size}), kuriuos pakeitė ar ištrynė aplanke {folder}. Dabar jie šiukšlinėje, iš kurios galite juos atkurti; {undo} to sinchronizavimo nebeatšaukia.",
+ "notice.unfinished_copy": "Ankstesnis paleidimas baigėsi nebaigus kopijos ir paliko ją čia: {path} ({size}). Tai nebaigta kopija, ją galima ištrinti. Coxswain pats to nedaro, nes negali būti tikras, kad viskas joje yra jo: pirmiausia pažiūrėkite, kas viduje.",
  "notice.sync_kept": "Pasibaigęs aplankų sinchronizavimas atidėjo {n} failų ({size}), kuriuos pakeitė ar ištrynė, ir šiukšlinė čia jų priimti negali, todėl jie vis dar yra {path}. {undo} to sinchronizavimo nebeatšaukia. Pašalinkite juos skiltyje Parametrai → Privatumas ir naujinimai → Disko naudojimas, kai jų nebereikės.",
  "disk.head.yours": "Jūsų pačių failai, Coxswain atidėti",
  "disk.yours_hint": "Jūsų failai, niekada neišvalomi kartu su kitais: kiekvienas dingsta tik tada, kai jį pašalinate jo eilutėje.",

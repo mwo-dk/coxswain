@@ -4945,6 +4945,7 @@
  "settings.suggest_translation_hint": "Enter 會在瀏覽器中開啟 GitHub 上的新 issue，並填好語言和版本，同時複製其網址。Coxswain 本身不傳送任何資料。",
  "settings.suggest_translation_hint_gui": "在瀏覽器中開啟 GitHub 上的新 issue，並填好語言和版本。Coxswain 本身不傳送任何資料。",
  "notice.sync_binned": "一次未完成就結束的資料夾同步，曾把它在 {folder} 中取代或刪除的 {n} 個檔案（{size}）放在一旁。它們現在在垃圾桶裡，可以從那裡還原；{undo} 已不能再復原那次同步。",
+ "notice.unfinished_copy": "先前的一次執行在複製完成前就結束了，把未完成的副本留在 {path}（{size}）。這是未完成的副本，可以刪除。Coxswain 無法確定其中的內容都是自己寫入的，所以不會自行刪除：請先看看裡面有什麼。",
  "notice.sync_kept": "一次已結束的資料夾同步，把它取代或刪除的 {n} 個檔案（{size}）放在一旁，而這裡的垃圾桶收不下它們，所以它們仍在 {path} 中。{undo} 已不能再復原那次同步。不再需要時，請在「設定 → 隱私與更新 → 磁碟用量」中移除。",
  "disk.head.yours": "你自己的檔案，由 Coxswain 放在一旁保存",
  "disk.yours_hint": "你的檔案，不會跟其他項目一起清除：只有在它自己那一列按移除時才會刪掉。",

@@ -4245,8 +4245,8 @@ pub(crate) fn copy_out_noting(
     if let Some(parent) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
-    let dir = crate::fs::passing_dir(&to)?;
-    let tmp = dir.join(to.file_name().unwrap_or_default());
+    let dir = crate::fs::passing_dir(&to, true)?;
+    let tmp = dir.path.join(to.file_name().unwrap_or_default());
     let r = copy_out_with(
         &archive,
         &inner,
@@ -4259,15 +4259,17 @@ pub(crate) fn copy_out_noting(
     );
     // Nothing but links below it: they are left out, and nothing was made.
     let nothing = r.is_ok() && std::fs::symlink_metadata(&tmp).is_err();
-    let r = r.and_then(|()| if nothing { Ok(()) } else { crate::fs::put(&tmp, &to) });
-    if !nothing && (r.is_ok() || (!whole && crate::stop::asked() && crate::fs::put(&tmp, &to).is_ok())) {
-        *made = Some(to.clone());
-    }
-    let gone = std::fs::remove_dir_all(&dir);
-    r.map(|_| to).map_err(|e| match gone {
-        Ok(()) => e,
-        Err(left) => crate::fs::left_behind(e, &dir, &left),
-    })
+    // Stopped, what came out so far gets its name, unless it all must come (a move).
+    let r = if !nothing && (r.is_ok() || (!whole && crate::stop::asked())) {
+        let named = dir.put_out(&tmp, &to);
+        if named.is_ok() {
+            *made = Some(to.clone());
+        }
+        r.and(named)
+    } else {
+        r
+    };
+    dir.end(r).map(|()| to)
 }
 
 /// Files larger than this inside an archive are not copied out just to be looked at.

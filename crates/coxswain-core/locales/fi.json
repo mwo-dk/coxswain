@@ -5025,6 +5025,7 @@
  "settings.suggest_translation_hint": "Enter avaa selaimessa uuden GitHub-issuen, jossa kieli ja versio on valmiiksi täytetty, ja kopioi sen osoitteen. Coxswain ei itse lähetä mitään.",
  "settings.suggest_translation_hint_gui": "Avaa selaimessa uuden GitHub-issuen, jossa kieli ja versio on valmiiksi täytetty. Coxswain ei itse lähetä mitään.",
  "notice.sync_binned": "Kansioiden synkronointi, joka päättyi kesken, oli siirtänyt sivuun {n} tiedostoa ({size}), jotka se korvasi tai poisti kansiossa {folder}. Ne ovat nyt roskakorissa, josta voit palauttaa ne; {undo} ei enää kumoa sitä synkronointia.",
+ "notice.unfinished_copy": "Aiempi ajokerta päättyi ennen kuin kopio valmistui ja jätti sen kohteeseen {path} ({size}). Se on keskeneräinen kopio, ja sen voi poistaa. Coxswain ei tee sitä itse, koska ei ole varmaa, että kaikki siinä on sen omaa: katso ensin sisään.",
  "notice.sync_kept": "Päättynyt kansioiden synkronointi siirsi sivuun {n} tiedostoa ({size}), jotka se korvasi tai poisti, eikä roskakori voi ottaa niitä täällä, joten ne ovat yhä kansiossa {path}. {undo} ei enää kumoa sitä synkronointia. Poista ne kohdassa Asetukset → Yksityisyys ja päivitykset → Levyn käyttö, kun et enää tarvitse niitä.",
  "disk.head.yours": "Omat tiedostosi, Coxswainin sivuun siirtämät",
  "disk.yours_hint": "Omia tiedostojasi, joita ei koskaan tyhjennetä muiden mukana: kukin poistuu vain, kun poistat sen omalta riviltään.",
