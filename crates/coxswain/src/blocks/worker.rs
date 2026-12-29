@@ -332,6 +332,10 @@ impl Driver for Worker {
         if e == Event::Tick && self.out > 0 {
             return Ok(Next::Same);
         }
+        // A search the thread is still at gives way to a new one.
+        if matches!(e, Event::Query(..)) {
+            self.files.interrupt();
+        }
         self.next(Call::Event(Owned::of(e), now))
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
@@ -423,6 +427,7 @@ impl Driver for Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         self.stage_stop();
+        self.files.interrupt();
     }
 }
 
