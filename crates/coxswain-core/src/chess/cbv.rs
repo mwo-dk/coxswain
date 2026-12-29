@@ -73,41 +73,31 @@ pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn 
     let mut f = File::open(cbv)?;
     let plan = bragd_gamefiles::chess::cbv::plan(&mut f)?;
     let run = crate::archive::run_folder("cbv", false)?;
-    let dir = run.join(format!("{:016x}", {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (cbv, size, time).hash(&mut h);
-        h.finish()
-    }));
     let total: u64 = plan.members.iter().map(|(_, m)| m.size).sum();
     if crate::fs::free_space(&run).is_some_and(|free| free < total.saturating_add(SPARE)) {
         return Err(io::Error::new(io::ErrorKind::StorageFull, "not enough free space in the cache to unpack the archive"));
     }
-    // Unpacked into a folder of its own first, so two opens of the same archive never write
-    // into one folder, and a folder in the list is always whole.
-    static PART: AtomicU64 = AtomicU64::new(0);
-    let part = run.join(format!("part-{}", PART.fetch_add(1, Ordering::Relaxed)));
-    crate::fs::private_dir(&part)?;
+    // Each unpacking into a folder of its own, so two opens of the same archive never write into
+    // one folder, and in the list only once it is whole. It stays there: Windows refuses to move
+    // a folder while a virus scanner still reads a file just written in it.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let dir = run.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
+    crate::fs::private_dir(&dir)?;
     let mut read = 0u64;
     let written = plan.members.iter().try_for_each(|(name, m)| {
-        let to = File::create(part.join(name))?;
+        let to = File::create(dir.join(name))?;
         bragd_gamefiles::chess::cbv::unpack(&mut f, m, to, stop, &mut |n| progress(read + n, plan.packed))?;
         read += m.packed;
         Ok(())
     });
     if let Err(e) = written {
-        let _ = std::fs::remove_dir_all(&part);
+        let _ = std::fs::remove_dir_all(&dir);
         return Err(e);
     }
     let mut done = UNPACKED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(out) = current(&done) {
-        let _ = std::fs::remove_dir_all(&part);
+        let _ = std::fs::remove_dir_all(&dir);
         return Ok(out);
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-    if let Err(e) = std::fs::rename(&part, &dir) {
-        let _ = std::fs::remove_dir_all(&part);
-        return Err(e);
     }
     // This archive's older unpacking goes, then the oldest not in use past the four last kept
     // (the search store reading many archives keeps no more than that in the cache). When all
@@ -124,9 +114,7 @@ pub(crate) fn unpacked_with(cbv: &Path, stop: &dyn Fn() -> bool, progress: &dyn 
     }
     drop(in_use);
     for old in gone {
-        if let Some(d) = old.3.first().and_then(|p| p.parent())
-            && d != dir
-        {
+        if let Some(d) = old.3.first().and_then(|p| p.parent()) {
             let _ = std::fs::remove_dir_all(d);
         }
     }
