@@ -585,8 +585,9 @@ pub enum Dialog {
     /// open it there (`archive::beside`).
     Beside { title: String, text: String, beside: Box<coxswain_core::archive::Beside> },
     /// Restore, delete for good or empty the bin: `paths` (none to empty it), asked first;
-    /// `free_name`: a restore whose place is taken comes back beside it.
-    Bin { title: String, text: String, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool },
+    /// `free_name`: a restore whose place is taken comes back beside it; `asked`: the bins the
+    /// question counted, the only ones it acts on.
+    Bin { title: String, text: String, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked },
     /// Switch to the branch `entry` of the list of branches `dir`.
     Switch { title: String, text: String, dir: PathBuf, entry: String },
     /// Run the F2 entry `line` in `dir`, which may give a file's name to a program that reads
@@ -964,6 +965,9 @@ pub struct App {
     /// time; the question being worked out.
     media: Option<runs::Run>,
     media_plan: Option<mpsc::Receiver<MediaPlan>>,
+    /// *Long files*' choices for a folder being worked out (the store's cost of each): the
+    /// folder's name and the choices.
+    long_files_plan: Option<mpsc::Receiver<(String, Vec<coxswain_core::long_files::Choice>)>>,
     /// calibre on its thread (`ebook`), one run at a time, converting books into a format; and its
     /// question being worked out.
     ebook: Option<runs::Run>,
@@ -1351,6 +1355,7 @@ impl App {
             searchable_plan: None,
             media: None,
             media_plan: None,
+            long_files_plan: None,
             ebook: None,
             ebook_plan: None,
             #[cfg(feature = "plugins")]
@@ -3939,15 +3944,40 @@ impl App {
 
     /// *Long files: sample or everything…* on the folder under the cursor: *Everything here*,
     /// *Sample here* or *Like the folders above*, each with what it would cost
-    /// (`long_files::choices`); the one taken is written into config.toml.
+    /// (`long_files::choices`); the one taken is written into config.toml. The store works the
+    /// costs out on a thread, so the panels never wait for it.
     fn long_files(&mut self) {
         let Some(dir) = self.panel().current().filter(|e| e.is_dir && e.name != "..").map(|e| e.path.clone()) else {
             return self.status = Some(t!("long.on_folder"));
         };
-        let measured = self.index.status().meaning_ms_per_passage;
-        let index = self.index.clone();
+        let (index, search) = (self.index.clone(), self.cfg.search.clone());
         let name = dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned());
-        let items = coxswain_core::long_files::choices(&self.cfg.search, &dir, measured, |r| index.long_files_cost(r))
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let measured = index.status().meaning_ms_per_passage;
+            let choices = coxswain_core::long_files::choices(&search, &dir, measured, |r| index.long_files_cost(r, Some(&dir)));
+            let _ = tx.send((name, choices));
+        });
+        self.long_files_plan = Some(rx);
+    }
+
+    /// *Long files*' choices, once worked out: the menu.
+    fn poll_long_files_plan(&mut self) {
+        let Some(rx) = &self.long_files_plan else { return };
+        let (name, choices) = match rx.try_recv() {
+            Ok(done) => done,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.long_files_plan = None;
+                return;
+            }
+        };
+        self.long_files_plan = None;
+        // Something else opened meanwhile: the menu is not put over it.
+        if self.dialog.is_some() {
+            return;
+        }
+        let items = choices
             .into_iter()
             .enumerate()
             .map(|(i, c)| MenuItem { key: (i + 1).to_string(), label: c.cost.map_or_else(|| c.label.clone(), |w| format!("{}: {w}", c.label)), run: MenuRun::Save(c.changes, name.clone()), group: None })
@@ -4698,19 +4728,19 @@ impl App {
         if op != Op::Empty && paths.is_empty() {
             return;
         }
-        let Some(text) = coxswain_core::bin::question(op, &paths) else { return self.status = Some(t!("bin.empty")) };
+        let Some((text, asked)) = coxswain_core::bin::question(op, &paths) else { return self.status = Some(t!("bin.empty")) };
         let title = Action::from_bin(op).label();
-        self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name: false });
+        self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name: false, asked });
     }
 
     // ponytail: on the UI thread; a bin of many gigabytes deletes for seconds. On a job thread if
     // that is felt.
-    fn bin_run(&mut self, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool) {
+    fn bin_run(&mut self, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked) {
         use coxswain_core::bin::Op;
         let r = match op {
-            Op::Restore => coxswain_core::bin::restore(&paths, free_name),
-            Op::Delete => coxswain_core::bin::delete(&paths),
-            Op::Empty => coxswain_core::bin::empty(),
+            Op::Restore => coxswain_core::bin::restore(&paths, free_name, &asked),
+            Op::Delete => coxswain_core::bin::delete(&paths, &asked),
+            Op::Empty => coxswain_core::bin::empty(&asked),
         };
         self.status = Some(match op {
             Op::Restore => t!("bin.restored", "what" => coxswain_core::tn!("items", r.done)),
@@ -4722,7 +4752,7 @@ impl App {
             self.dialog = Some(failure(t!("bin.failed"), &r.failed.join("\n")));
         } else if !r.taken.is_empty() {
             let what = if r.taken.len() == 1 { r.taken[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { coxswain_core::tn!("items", r.taken.len()) };
-            self.dialog = Some(Dialog::Bin { title: Action::BinRestore.label(), text: t!("bin.taken", "what" => what), op: Op::Restore, paths: r.taken, free_name: true });
+            self.dialog = Some(Dialog::Bin { title: Action::BinRestore.label(), text: t!("bin.taken", "what" => what), op: Op::Restore, paths: r.taken, free_name: true, asked });
         }
     }
 
@@ -5138,6 +5168,7 @@ impl App {
             || self.searchable_plan.is_some()
             || self.media.is_some()
             || self.media_plan.is_some()
+            || self.long_files_plan.is_some()
             || self.ebook.is_some()
             || self.ebook_plan.is_some()
             || self.work.is_some()
@@ -5350,10 +5381,10 @@ impl App {
                     self.dialog = Some(Dialog::Input { title, label, value, prompt });
                 }
             },
-            Dialog::Bin { title, text, op, paths, free_name } => match (key.code, ch) {
-                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.bin_run(op, paths, free_name),
+            Dialog::Bin { title, text, op, paths, free_name, asked } => match (key.code, ch) {
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.bin_run(op, paths, free_name, asked),
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
-                _ => self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name }),
+                _ => self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name, asked }),
             },
             Dialog::Overwrite { title, text, path } => match (key.code, ch) {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
@@ -6448,6 +6479,7 @@ impl App {
         self.poll_export_plan();
         self.poll_media();
         self.poll_media_plan();
+        self.poll_long_files_plan();
         self.poll_ebook();
         self.poll_ebook_plan();
         #[cfg(feature = "plugins")]

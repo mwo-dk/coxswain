@@ -97,6 +97,41 @@ pub static LIMITED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// it elsewhere): the notice says once why its items are not listed.
 pub static UNTRUSTED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
+/// The tops of the disks that may answer from another machine (NFS, SMB, FUSE) whose bins the
+/// last listing left out, as they did not answer in time (`fd::Far`): the notice names each.
+/// Each listing sets it anew, so a disk that answers again is no longer named.
+pub static SILENT: Mutex<Vec<fd::Silent>> = Mutex::new(vec![]);
+
+/// The bins a question counted (`question`): its restore, delete for good or Empty acts on
+/// these only, so it never reaches a bin the question left out (a disk that did not answer
+/// then), and one of them that does not answer now is said, not waited for. Empty off the
+/// freedesktop.org bin (Windows, a Mac), where the system's own bin is asked.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Asked(pub Vec<PathBuf>);
+
+// As bytes, so a bin's folder whose name is not UTF-8 goes to the desktop app's page and back
+// as it is.
+impl Serialize for Asked {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[cfg(unix)]
+        let bytes = |p: &PathBuf| std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str()).to_vec();
+        #[cfg(not(unix))]
+        let bytes = |p: &PathBuf| p.to_string_lossy().into_owned().into_bytes();
+        s.collect_seq(self.0.iter().map(bytes))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Asked {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let all = <Vec<Vec<u8>> as serde::Deserialize>::deserialize(d)?;
+        #[cfg(unix)]
+        let path = |b: Vec<u8>| PathBuf::from(<std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(b));
+        #[cfg(not(unix))]
+        let path = |b: Vec<u8>| PathBuf::from(String::from_utf8_lossy(&b).into_owned());
+        Ok(Asked(all.into_iter().map(path).collect()))
+    }
+}
+
 /// What is in the bin, newest first. A folder's `size` is 0: `list_sized` measures it.
 pub fn list() -> io::Result<Vec<Item>> {
     listed(false)
@@ -115,12 +150,20 @@ pub fn watch() -> Vec<PathBuf> {
 }
 
 fn listed(sized: bool) -> io::Result<Vec<Item>> {
+    asked_list(sized).map(|(items, ..)| items)
+}
+
+/// `listed`, the bins it listed, and the far disks it left out.
+fn asked_list(sized: bool) -> io::Result<(Vec<Item>, Asked, Vec<fd::Silent>)> {
     if limited_here() {
         LIMITED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    let mut items = sys::list(sized)?;
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+    let (mut items, asked, silent) = sys::list_asked(sized);
+    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"))))]
+    let (mut items, asked, silent) = (sys::list(sized)?, Asked::default(), vec![]);
     items.sort_by(|a, b| b.deleted.cmp(&a.deleted).then_with(|| a.name.cmp(&b.name)));
-    Ok(items)
+    Ok((items, asked, silent))
 }
 
 /// A Flatpak sees its own bin only; a Mac's bin is the user's but cannot be put back from.
@@ -268,9 +311,10 @@ pub enum Op {
 }
 
 /// The question asked before `op` on `paths` (the bin's items; all of them to empty it):
-/// how many, their size, and that it cannot be undone. `None` when none of them is in the bin.
-pub fn question(op: Op, paths: &[PathBuf]) -> Option<String> {
-    let all = list_sized().ok()?;
+/// how many, their size, and that it cannot be undone; and the bins it counted, which the
+/// answer's `restore`, `delete` or `empty` is given. `None` when none of them is in the bin.
+pub fn question(op: Op, paths: &[PathBuf]) -> Option<(String, Asked)> {
+    let (all, asked, silent) = asked_list(true).ok()?;
     let paths: std::collections::HashSet<&PathBuf> = paths.iter().collect();
     let chosen: Vec<&Item> = all
         .iter()
@@ -285,7 +329,7 @@ pub fn question(op: Op, paths: &[PathBuf]) -> Option<String> {
         crate::tn!("items", chosen.len())
     };
     let size = crate::settings::human(chosen.iter().map(|i| i.size).sum());
-    Some(match op {
+    let text = match op {
         Op::Restore => crate::t!("bin.ask_restore", "what" => what, "size" => size),
         Op::Delete => crate::t!("bin.ask_delete", "what" => what, "size" => size),
         // Finder empties every disk's bin, not only the one listed (`~/.Trash`).
@@ -295,7 +339,13 @@ pub fn question(op: Op, paths: &[PathBuf]) -> Option<String> {
             crate::t!("bin.finder_all_disks")
         ),
         Op::Empty => crate::t!("bin.ask_empty", "what" => what, "size" => size),
-    })
+    };
+    // What it does not count: the far disks that did not answer.
+    let text = std::iter::once(text)
+        .chain(silent.iter().map(|s| crate::t!("notice.bin_silent", "path" => s.top.display())))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some((text, asked))
 }
 
 /// What a restore did: how many came back, the items whose place is taken (left in the bin,
@@ -308,25 +358,44 @@ pub struct Done {
 }
 
 /// Put `paths` (items of the bin) back where they were. One whose place is taken stays, and is
-/// listed in `taken`; with `free_name` it comes back beside it, as `name (2)`.
-pub fn restore(paths: &[PathBuf], free_name: bool) -> Done {
+/// listed in `taken`; with `free_name` it comes back beside it, as `name (2)`. Only from the
+/// bins `asked` (the question's).
+pub fn restore(paths: &[PathBuf], free_name: bool, asked: &Asked) -> Done {
     if !restores() {
         return Done {
             failed: vec![crate::t!("bin.no_restore")],
             ..Done::default()
         };
     }
-    sys::restore(paths, free_name)
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+    return sys::restore(paths, free_name, asked);
+    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"))))]
+    {
+        let _ = asked;
+        sys::restore(paths, free_name)
+    }
 }
 
-/// Delete `paths` (items of the bin) for good; how many went, and what failed.
-pub fn delete(paths: &[PathBuf]) -> Done {
-    sys::delete(paths)
+/// Delete `paths` (items of the bin `asked`) for good; how many went, and what failed.
+pub fn delete(paths: &[PathBuf], asked: &Asked) -> Done {
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+    return sys::delete(paths, asked);
+    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"))))]
+    {
+        let _ = asked;
+        sys::delete(paths)
+    }
 }
 
-/// Everything in the bin deleted for good.
-pub fn empty() -> Done {
-    sys::empty()
+/// Everything in the bins `asked` (the question's, which counted it) deleted for good.
+pub fn empty(asked: &Asked) -> Done {
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+    return sys::empty(asked);
+    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"))))]
+    {
+        let _ = asked;
+        sys::empty()
+    }
 }
 
 /// The free name for `name` in `dir`: itself, else `name (2)`, `name (3)` … (`fs::numbered`, as
@@ -521,12 +590,45 @@ pub(crate) mod fd {
         dirs.into_iter().map(Bin::at).collect()
     }
 
-    /// The bins of this machine: the home one, then each disk's.
+    /// The bins of this machine: the home one, then each disk's, sorted by folder (the order
+    /// their locks are taken in). A disk that may answer from another machine and did not in
+    /// time is left out, and named in `SILENT` for the notice.
     pub fn bins() -> Vec<Bin> {
+        looked().bins
+    }
+
+    /// A far disk that did not answer in time: its top, and when the look it did not answer
+    /// began (seconds since 1970), which tells one silence from the next for the notice.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Silent {
+        pub top: PathBuf,
+        pub since: u64,
+    }
+
+    /// What one look at the bins found (`looked`).
+    #[derive(Clone, Debug, Default)]
+    pub struct Looked {
+        pub bins: Vec<Bin>,
+        /// The far disks that did not answer in time.
+        pub silent: Vec<Silent>,
+    }
+
+    impl Looked {
+        fn is_silent(&self, top: &Path) -> bool {
+            self.silent.iter().any(|s| s.top == top)
+        }
+    }
+
+    /// `bins`, and the far disks left out. Sets `UNTRUSTED` and `SILENT` for the notices; each
+    /// look sets them anew, so a bin put right since, or a disk that answers again, is no
+    /// longer named.
+    pub fn looked() -> Looked {
         let mut dirs: Vec<PathBuf> = crate::dirs::data_dir()
             .map(|d| d.join("Trash"))
             .into_iter()
             .collect();
+        #[allow(unused_mut)]
+        let mut far: Vec<FarTop> = vec![];
         // The disks' bins, at each mount point's top; never in tests, which have a home of
         // their own and must not look at the machine's disks. A Flatpak sees only its own.
         #[cfg(all(
@@ -539,7 +641,9 @@ pub(crate) mod fd {
             not(target_os = "solaris")
         ))]
         if crate::tools::flatpak().is_none() {
-            dirs.extend(disk_candidates(bin_tops(crate::machine::mount_table()).into_iter()));
+            let (near, f) = split_far(bin_tops(crate::machine::mount_table()));
+            dirs.extend(disk_candidates(near.into_iter()));
+            far = f;
         }
         #[cfg(all(
             not(any(test, feature = "test-home")),
@@ -548,18 +652,246 @@ pub(crate) mod fd {
         dirs.extend(disk_candidates(
             crate::machine::mounted().into_iter().map(|m| m.mount),
         ));
-        dirs.sort();
-        dirs.dedup();
-        usable(dirs)
+        let (looked, refused) = looked_with(dirs, &far, far_looks());
+        *UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()) = refused;
+        *SILENT.lock().unwrap_or_else(|e| e.into_inner()) = looked.silent.clone();
+        looked
     }
 
-    /// The bins of `dirs` that pass `real`. One refused with items in it is kept in
-    /// `UNTRUSTED`, for the notice; each look sets it anew, so a bin put right since is no
-    /// longer named.
-    pub(crate) fn usable(dirs: Vec<PathBuf>) -> Vec<Bin> {
-        let (ok, refused) = judged(dirs);
-        *UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()) = refused;
-        ok
+    /// The bins of `dirs` (on this machine's own disks) and of the far disks `far`, each of
+    /// those looked at by `looks`; and one refused with items in it, for the notice.
+    pub(crate) fn looked_with(mut dirs: Vec<PathBuf>, far: &[FarTop], looks: &Far) -> (Looked, Option<PathBuf>) {
+        dirs.sort();
+        dirs.dedup();
+        let (mut bins, mut refused) = judged(dirs);
+        let mut silent = vec![];
+        for ((top, _), answer) in far.iter().zip(looks.answers(far)) {
+            match answer {
+                Ok((ok, r)) => {
+                    bins.extend(ok);
+                    refused = refused.or(r);
+                }
+                Err(since) => silent.push(Silent { top: top.clone(), since }),
+            }
+        }
+        bins.sort_by(|a, b| a.dir.cmp(&b.dir));
+        bins.dedup();
+        (Looked { bins, silent }, refused)
+    }
+
+    /// A far disk: its top, and what tells this mount from another made there since
+    /// (`machine::mount_table`), so a look that hangs on a share that is gone does not keep out
+    /// the one mounted at its place after.
+    pub(crate) type FarTop = (PathBuf, String);
+
+    /// The tops of the disks on this machine (`.0`) and the far ones (`.1`: NFS, SMB, FUSE;
+    /// `machine::is_network`), whose bins are looked at under a time limit (`Far`). A top
+    /// mounted more than once (one disk mounted over another) is far when any of its mounts is,
+    /// as a look at it may reach that one, and so is one mounted under a far disk, reached
+    /// through it; each top once, with its last mount's identity, the one in sight.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[cfg_attr(any(test, feature = "test-home"), allow(dead_code))]
+    pub(crate) fn split_far(tops: Vec<(PathBuf, String, String)>) -> (Vec<PathBuf>, Vec<FarTop>) {
+        let far_points: std::collections::HashSet<PathBuf> = tops.iter().filter(|t| crate::machine::is_network(&t.1)).map(|t| t.0.clone()).collect();
+        // A disk mounted under a far one is reached through it: far too.
+        let far_points: std::collections::HashSet<PathBuf> = tops.iter().map(|t| t.0.clone()).filter(|p| far_points.iter().any(|f| p.starts_with(f))).collect();
+        let (mut near, mut far): (Vec<PathBuf>, Vec<FarTop>) = (vec![], vec![]);
+        for (top, _, id) in tops {
+            if far_points.contains(&top) {
+                match far.iter_mut().find(|f| f.0 == top) {
+                    Some(f) => f.1 = id,
+                    None => far.push((top, id)),
+                }
+            } else if !near.contains(&top) {
+                near.push(top);
+            }
+        }
+        (near, far)
+    }
+
+    /// What a look at a far disk's top found: its bins that pass `real`, and one refused with
+    /// items in it (`judged`).
+    pub(crate) type Answer = (Vec<Bin>, Option<PathBuf>);
+
+    /// How long a listing waits for a far disk (NFS, SMB, FUSE) to show its bins. One that has
+    /// not answered by then is left out and named in a notice (`SILENT`); its look goes on, and
+    /// no other look at that disk starts until it ends, so a server that is gone costs a
+    /// listing this wait once, not each time.
+    pub(crate) const FAR_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+    /// How long a far disk whose last look answered, but after its deadline (a slow share, not
+    /// a gone one), is given by the look after: listings meanwhile show that last answer at
+    /// once, and the disk is silent only when this look too runs past it.
+    pub(crate) const FAR_SLOW_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// The looks at the far disks of this machine.
+    pub(crate) fn far_looks() -> &'static Far {
+        static FAR: std::sync::LazyLock<Far> = std::sync::LazyLock::new(|| Far::new(FAR_LIMIT, FAR_SLOW_LIMIT, std::sync::Arc::new(far_look)));
+        &FAR
+    }
+
+    /// A far disk's look, on a thread of its own: everything a listing then asks of its bins'
+    /// folders (the candidates, `.Trash`, `info`, `files`, the top), and the first info file
+    /// in each bin opened and read, which NFS asks its server for (it may answer a folder's
+    /// look from its cache), so a listing after it finds the server there. Not every item.
+    fn far_look(top: &Path) -> Answer {
+        #[cfg(unix)]
+        let (ok, refused) = judged(disk_candidates(std::iter::once(top.to_path_buf())));
+        #[cfg(not(unix))]
+        let (ok, refused): Answer = (vec![], { let _ = top; None });
+        for b in &ok {
+            let first = fs::read_dir(b.dir.join("info")).ok().and_then(|mut rd| rd.find_map(|e| e.ok()));
+            if let Some(e) = first {
+                let _ = fs::File::open(e.path()).and_then(|mut f| io::Read::read(&mut f, &mut [0u8; 64]));
+            }
+        }
+        (ok, refused)
+    }
+
+    /// The looks at far disks: one at a time per disk, each on a thread of its own, every caller
+    /// that comes during it waiting for that same look until its deadline and given the same
+    /// answer, so a healthy disk is never left out of one listing and kept in another by two
+    /// looks. A look still under way at its deadline: the disk is silent, for every caller,
+    /// until that look ends (a hung look's thread is the only one left behind per disk).
+    pub(crate) struct Far {
+        limit: std::time::Duration,
+        slow_limit: std::time::Duration,
+        look: std::sync::Arc<dyn Fn(&Path) -> Answer + Send + Sync>,
+        disks: Mutex<HashMap<FarTop, std::sync::Arc<FarDisk>>>,
+    }
+
+    #[derive(Default)]
+    pub(crate) struct FarDisk {
+        state: Mutex<FarState>,
+        done: std::sync::Condvar,
+    }
+
+    #[derive(Default)]
+    struct FarState {
+        /// The deadline of the look under way; `None` when none is.
+        until: Option<std::time::Instant>,
+        /// When the look under way, or the last one, began: seconds since 1970.
+        since: u64,
+        /// The answer of the last look that ended (`None` after one that ended with none).
+        answer: Option<Answer>,
+        /// The last look ended with an answer after its deadline: a slow disk, whose answer
+        /// listings take while the next look is under way and on time.
+        late: bool,
+        /// No thread could be started for the look: silent, and the next caller tries again.
+        unstarted: bool,
+        /// How many looks were started: a test's count.
+        started: usize,
+    }
+
+    /// Ends a look whatever its thread does, a panic too: its answer, if any, kept, and every
+    /// caller waiting for it woken.
+    struct Ending(std::sync::Arc<FarDisk>, Option<Answer>);
+
+    impl Drop for Ending {
+        fn drop(&mut self) {
+            let mut s = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+            s.answer = self.1.take();
+            s.late = s.answer.is_some() && s.until.is_some_and(|u| std::time::Instant::now() > u);
+            s.until = None;
+            self.0.done.notify_all();
+        }
+    }
+
+    impl Far {
+        pub(crate) fn new(limit: std::time::Duration, slow_limit: std::time::Duration, look: std::sync::Arc<dyn Fn(&Path) -> Answer + Send + Sync>) -> Far {
+            Far { limit, slow_limit, look, disks: Mutex::new(HashMap::new()) }
+        }
+
+        /// Each of `tops` as its look found it, or when the look it did not answer by its
+        /// deadline began: every look started first, then waited for, so silent disks cost one
+        /// wait of the limit, not one each (a caller that joins a look another started later
+        /// may wait a little longer).
+        pub(crate) fn answers(&self, tops: &[FarTop]) -> Vec<Result<Answer, u64>> {
+            let disks: Vec<_> = tops.iter().map(|t| self.start(t)).collect();
+            disks.iter().map(|d| Far::wait(d)).collect()
+        }
+
+        fn disk(&self, top: &FarTop) -> std::sync::Arc<FarDisk> {
+            self.disks.lock().unwrap_or_else(|e| e.into_inner()).entry(top.clone()).or_default().clone()
+        }
+
+        /// A look at `top` started, unless one is under way (on time or not), which the caller
+        /// then waits for.
+        pub(crate) fn start(&self, top: &FarTop) -> std::sync::Arc<FarDisk> {
+            let d = self.disk(top);
+            let mut s = d.state.lock().unwrap_or_else(|e| e.into_inner());
+            if s.until.is_none() || s.unstarted {
+                let now = std::time::Instant::now();
+                s.until = Some(now + if s.late { self.slow_limit.max(self.limit) } else { self.limit });
+                s.since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
+                s.unstarted = false;
+                s.started += 1;
+                let (disk, look, at) = (d.clone(), self.look.clone(), top.0.clone());
+                let spawned = std::thread::Builder::new().name("bin-far-look".into()).spawn(move || {
+                    let mut ending = Ending(disk, None);
+                    ending.1 = Some(look(&at));
+                });
+                // No thread: no answer; silent now (a put keeps out of it too), tried again next.
+                if spawned.is_err() {
+                    s.until = Some(now);
+                    s.unstarted = true;
+                }
+            }
+            drop(s);
+            d
+        }
+
+        /// The answer of the look `d` started or joined, or when it began if it is not in by its
+        /// deadline.
+        pub(crate) fn wait(d: &FarDisk) -> Result<Answer, u64> {
+            let mut s = d.state.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                let Some(until) = s.until else { return s.answer.clone().ok_or(s.since) };
+                let now = std::time::Instant::now();
+                if now >= until {
+                    return Err(s.since);
+                }
+                // A slow disk's last answer, while its next look is on time.
+                if s.late
+                    && let Some(a) = &s.answer
+                {
+                    return Ok(a.clone());
+                }
+                s = d.done.wait_timeout(s, until - now).unwrap_or_else(|e| e.into_inner()).0;
+            }
+        }
+
+        /// Whether `top`'s look is under way past its deadline: a disk that did not answer, and
+        /// is left out of every listing until that look ends.
+        pub(crate) fn silent(&self, top: &FarTop) -> bool {
+            let Some(d) = self.disks.lock().unwrap_or_else(|e| e.into_inner()).get(top).cloned() else { return false };
+            let until = d.state.lock().unwrap_or_else(|e| e.into_inner()).until;
+            until.is_some_and(|u| std::time::Instant::now() >= u)
+        }
+
+        #[cfg(test)]
+        pub(crate) fn started(&self, top: &FarTop) -> usize {
+            self.disk(top).state.lock().unwrap().started
+        }
+    }
+
+    /// The bins of `asked` (a question's) among those `now` found, and a line for each asked
+    /// bin not among them: never one the question did not count, never a wait for one that is
+    /// silent, and none counted and passed over without a word.
+    pub fn asked_in(asked: &Asked, now: Looked) -> (Vec<Bin>, Vec<String>) {
+        let mut lines: Vec<String> = asked
+            .0
+            .iter()
+            .filter(|d| !now.bins.iter().any(|b| &b.dir == *d))
+            .map(|d| match Bin::at(d.clone()).top.filter(|t| now.is_silent(t)) {
+                Some(t) => crate::t!("notice.bin_silent", "path" => t.display()),
+                None => crate::t!("bin.asked_gone", "path" => d.display()),
+            })
+            .collect();
+        lines.sort();
+        lines.dedup();
+        let bins = now.bins.into_iter().filter(|b| asked.0.contains(&b.dir)).collect();
+        (bins, lines)
     }
 
     /// `usable` without the notice: the bins that pass, and one refused with items in it.
@@ -645,17 +977,14 @@ pub(crate) mod fd {
         out
     }
 
-    /// The tops of the disks in the mount `table` that may hold a bin: never the kernel's own
-    /// file systems, which hold no file of the user's (`/proc`, `/sys`, cgroups) or would mount
-    /// what an automounter serves when looked into. The put looks for its disk's top among the
-    /// same (`fs::put_bin`), so no put goes into a bin this list leaves out.
+    /// The tops of the disks in the mount `table` that may hold a bin, with their file system's
+    /// type: never the kernel's own file systems, which hold no file of the user's (`/proc`,
+    /// `/sys`, cgroups) or would mount what an automounter serves when looked into. The put
+    /// looks for its disk's top among the same (`fs::put_bin`), and leaves out a far disk the
+    /// listing finds silent (`Far::silent`), so no put goes into a bin a listing leaves out.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-    pub(crate) fn bin_tops(table: Vec<(PathBuf, String)>) -> Vec<PathBuf> {
-        table
-            .into_iter()
-            .filter(|(_, fstype)| !crate::machine::kernel_fs(fstype))
-            .map(|(top, _)| top)
-            .collect()
+    pub(crate) fn bin_tops(table: Vec<(PathBuf, String, String)>) -> Vec<(PathBuf, String, String)> {
+        table.into_iter().filter(|(_, fstype, _)| !crate::machine::kernel_fs(fstype)).collect()
     }
 
     /// The bins' `info` folders: what changes when something goes in or comes out.
@@ -1590,21 +1919,29 @@ pub(crate) mod fd {
 mod sys {
     use super::*;
 
-    pub fn list(sized: bool) -> io::Result<Vec<Item>> {
-        let bins = fd::bins();
-        Ok(if sized { fd::list_sized_in(&bins) } else { fd::list_in(&bins) })
+    pub fn list_asked(sized: bool) -> (Vec<Item>, Asked, Vec<fd::Silent>) {
+        let looked = fd::looked();
+        let items = if sized { fd::list_sized_in(&looked.bins) } else { fd::list_in(&looked.bins) };
+        (items, Asked(looked.bins.into_iter().map(|b| b.dir).collect()), looked.silent)
     }
     pub fn watch() -> Vec<PathBuf> {
         fd::watch()
     }
-    pub fn restore(paths: &[PathBuf], free_name: bool) -> Done {
-        fd::restore_in(&fd::bins(), paths, free_name)
+    pub fn restore(paths: &[PathBuf], free_name: bool, asked: &Asked) -> Done {
+        in_asked(asked, |bins| fd::restore_in(bins, paths, free_name))
     }
-    pub fn delete(paths: &[PathBuf]) -> Done {
-        fd::delete_in(&fd::bins(), paths)
+    pub fn delete(paths: &[PathBuf], asked: &Asked) -> Done {
+        in_asked(asked, |bins| fd::delete_in(bins, paths))
     }
-    pub fn empty() -> Done {
-        fd::empty_in(&fd::bins())
+    pub fn empty(asked: &Asked) -> Done {
+        in_asked(asked, fd::empty_in)
+    }
+    /// `act` on the bins `asked` that answer now, and a line for each that does not.
+    fn in_asked(asked: &Asked, act: impl FnOnce(&[fd::Bin]) -> Done) -> Done {
+        let (bins, silent) = fd::asked_in(asked, fd::looked());
+        let mut done = act(&bins);
+        done.failed.extend(silent);
+        done
     }
 }
 
@@ -2731,11 +3068,33 @@ mod tests {
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn bins_are_looked_for_on_disks_not_on_the_kernels_file_systems() {
-        let table: Vec<(PathBuf, String)> = [("/", "ext4"), ("/proc", "proc"), ("/sys/fs/cgroup", "cgroup2"), ("/net", "autofs"), ("/dev", "devtmpfs"), ("/mnt/nas", "nfs4"), ("/mnt/drive", "fuse.rclone"), ("/media/usb", "vfat"), ("/tmp", "tmpfs"), ("/mnt/test", "")]
+        let table: Vec<(PathBuf, String, String)> = [("/", "ext4"), ("/proc", "proc"), ("/sys/fs/cgroup", "cgroup2"), ("/net", "autofs"), ("/dev", "devtmpfs"), ("/mnt/nas", "nfs4"), ("/mnt/drive", "fuse.rclone"), ("/media/usb", "vfat"), ("/tmp", "tmpfs"), ("/mnt/test", "")]
             .iter()
-            .map(|(p, t)| (PathBuf::from(p), t.to_string()))
+            .map(|(p, t)| (PathBuf::from(p), t.to_string(), String::new()))
             .collect();
-        assert_eq!(bin_tops(table), ["/", "/dev", "/mnt/nas", "/mnt/drive", "/media/usb", "/tmp", "/mnt/test"].map(PathBuf::from));
+        let tops = bin_tops(table);
+        assert_eq!(tops.iter().map(|t| t.0.clone()).collect::<Vec<_>>(), ["/", "/dev", "/mnt/nas", "/mnt/drive", "/media/usb", "/tmp", "/mnt/test"].map(PathBuf::from));
+        // The network share and the FUSE disk are looked at under a time limit (`Far`).
+        let (near, far) = split_far(tops);
+        assert_eq!(near, ["/", "/dev", "/media/usb", "/tmp", "/mnt/test"].map(PathBuf::from));
+        assert_eq!(far, ["/mnt/nas", "/mnt/drive"].map(|p| (PathBuf::from(p), String::new())));
+        // A share mounted over a local folder, twice at one top: far, once, as the mount in
+        // sight; a stick read by ntfs-3g is this machine's.
+        let table = [("/", "ext4", "1"), ("/srv", "ext4", "2"), ("/srv", "nfs4", "3"), ("/srv", "nfs4", "4"), ("/media/stick", "fuseblk", "5"), ("/", "ext4", "6")]
+            .iter()
+            .map(|(p, t, i)| (PathBuf::from(p), t.to_string(), i.to_string()))
+            .collect();
+        let (near, far) = split_far(bin_tops(table));
+        assert_eq!(near, ["/", "/media/stick"].map(PathBuf::from));
+        assert_eq!(far, vec![(PathBuf::from("/srv"), "4".to_string())]);
+        // A disk mounted under a share is reached through it: far.
+        let table = [("/", "ext4", "1"), ("/mnt/nas", "nfs", "2"), ("/mnt/nas/usb", "ext4", "3"), ("/mnt/nasty", "ext4", "4")]
+            .iter()
+            .map(|(p, t, i)| (PathBuf::from(p), t.to_string(), i.to_string()))
+            .collect();
+        let (near, far) = split_far(bin_tops(table));
+        assert_eq!(near, ["/", "/mnt/nasty"].map(PathBuf::from));
+        assert_eq!(far, [("/mnt/nas", "2"), ("/mnt/nas/usb", "3")].map(|(p, i)| (PathBuf::from(p), i.to_string())));
     }
 
     /// An info file named `..`, `.` or nothing names `files` or the bin itself: never an item.
@@ -3083,5 +3442,188 @@ mod tests {
         let (p, a) = finder(false);
         assert_eq!(p, "osascript");
         assert!(a[1].contains("open trash") && a[1].contains("activate"));
+    }
+
+    /// A far disk's look the test lets go of: says when it starts, then waits for the word.
+    fn held_look(answer: Answer) -> (std::sync::Arc<dyn Fn(&Path) -> Answer + Send + Sync>, std::sync::mpsc::Receiver<()>, std::sync::mpsc::Sender<()>) {
+        let (started, heard) = std::sync::mpsc::channel();
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (started, wait) = (Mutex::new(started), Mutex::new(wait));
+        let look = move |_: &Path| {
+            let _ = started.lock().unwrap().send(());
+            let _ = wait.lock().unwrap().recv();
+            answer.clone()
+        };
+        (std::sync::Arc::new(look), heard, go)
+    }
+
+    /// Two listings at once wait for one look at a far disk and get its one answer: the second
+    /// never leaves out a disk the first finds answering (#1949). Counted: one look started.
+    #[test]
+    fn far_disks_one_look_is_waited_for_by_every_listing_during_it() {
+        let top = (PathBuf::from("/mnt/nas"), "7".to_string());
+        let bin = Bin::at(top.0.join(".Trash-1000"));
+        let (look, heard, go) = held_look((vec![bin.clone()], None));
+        let far = std::sync::Arc::new(Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, look));
+        let first = {
+            let (far, top) = (far.clone(), top.clone());
+            std::thread::spawn(move || far.answers(&[top]))
+        };
+        heard.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).unwrap();
+        // The second comes while the look is under way: it joins it.
+        let second = far.start(&top);
+        assert_eq!(far.started(&top), 1);
+        go.send(()).unwrap();
+        let want = Ok((vec![bin], None));
+        assert_eq!(Far::wait(&second), want);
+        assert_eq!(first.join().unwrap(), vec![want]);
+        assert_eq!(far.started(&top), 1);
+        assert!(!far.silent(&top));
+    }
+
+    /// A far disk that has not answered by its look's deadline is left out and silent for
+    /// every listing after, which starts no other look on it while that one hangs; once it
+    /// answers, the next listing looks anew and lists it.
+    #[test]
+    fn a_silent_far_disk_is_left_out_and_looked_at_once_while_it_hangs() {
+        let top = (PathBuf::from("/mnt/gone"), "8".to_string());
+        let bin = Bin::at(top.0.join(".Trash-1000"));
+        let (look, heard, go) = held_look((vec![bin.clone()], None));
+        // A deadline already passed when it is looked at: no clock in the proof.
+        let far = Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, look);
+        let Some(Err(since)) = far.answers(std::slice::from_ref(&top)).pop() else { panic!("answered") };
+        heard.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).unwrap();
+        assert!(far.silent(&top));
+        assert_eq!(far.answers(std::slice::from_ref(&top)), vec![Err(since)]);
+        assert_eq!(far.started(&top), 1);
+        // Another share mounted at its place since is looked at on its own.
+        let other = (top.0.clone(), "9".to_string());
+        assert!(!far.silent(&other));
+        let _ = far.answers(std::slice::from_ref(&other));
+        assert_eq!(far.started(&other), 1);
+        go.send(()).unwrap();
+        // It answers: the hung look ends.
+        go.send(()).unwrap();
+        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        while far.silent(&top) {
+            assert!(std::time::Instant::now() < limit, "the look never ended");
+            std::thread::yield_now();
+        }
+        assert!(!far.silent(&top));
+        // The next listing starts a look of its own.
+        go.send(()).unwrap();
+        let _ = far.answers(std::slice::from_ref(&top));
+        assert_eq!(far.started(&top), 2);
+    }
+
+    /// A listing has the bins of this machine's disks and of each far disk that answered, and
+    /// names the far disk that did not; those of the far disks are judged as the others are.
+    #[cfg(unix)]
+    #[test]
+    fn a_listing_has_the_answering_far_disks_and_names_the_silent_one() {
+        let d = crate::fs::Scratch::named("bin-far");
+        let (near_top, near) = disk(&d.join("near"), 0o755);
+        let (far_top, far_bin) = disk(&d.join("far"), 0o755);
+        let gone = d.join("gone/top");
+        fs::create_dir_all(&gone).unwrap();
+        let (look, _heard, _go) = held_look((vec![], None));
+        let (far_top, gone) = ((far_top, String::new()), (gone, String::new()));
+        let real_look: std::sync::Arc<dyn Fn(&Path) -> Answer + Send + Sync> = {
+            let gone = gone.clone();
+            std::sync::Arc::new(move |t: &Path| {
+                if t == gone.0 {
+                    look(t)
+                } else {
+                    judged(disk_candidates(std::iter::once(t.to_path_buf())))
+                }
+            })
+        };
+        let far = Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, real_look);
+        // The answering far disk is looked at by a look that ends at once: given the time a
+        // look needs (no deadline passed yet), it is listed.
+        let far_ok = Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, std::sync::Arc::new(|t: &Path| judged(disk_candidates(std::iter::once(t.to_path_buf())))));
+        let (l, refused) = looked_with(disk_candidates(std::iter::once(near_top.clone())), std::slice::from_ref(&far_top), &far_ok);
+        assert_eq!((l.bins, l.silent, refused), (vec![far_bin.clone(), near.clone()], vec![], None));
+        let (l, _) = looked_with(disk_candidates(std::iter::once(near_top)), std::slice::from_ref(&gone), &far);
+        assert_eq!((l.bins, l.silent.into_iter().map(|s| s.top).collect::<Vec<_>>()), (vec![near], vec![gone.0]));
+    }
+
+    /// Delete for good and Empty act on the bins the question counted only: a bin it did not
+    /// count keeps its items, and one it counted on a disk now silent is said, not waited for.
+    #[cfg(unix)]
+    #[test]
+    fn empty_takes_only_the_bins_the_question_counted() {
+        let d = crate::fs::Scratch::named("bin-asked");
+        let (_, counted) = disk(&d.join("a"), 0o755);
+        let (gone_top, later) = disk(&d.join("b"), 0o755);
+        let a = trashed(&counted, "a.txt", "a.txt");
+        let b = trashed(&later, "b.txt", "b.txt");
+        fs::write(&a, "a").unwrap();
+        fs::write(&b, "b").unwrap();
+        let asked = Asked(vec![counted.dir.clone()]);
+        // The disk the question left out answers now: it is not emptied.
+        let (bins, lines) = asked_in(&asked, Looked { bins: vec![counted.clone(), later.clone()], silent: vec![] });
+        assert_eq!((bins.clone(), lines), (vec![counted.clone()], vec![]));
+        assert_eq!(empty_in(&bins).done, 1);
+        assert!(!a.exists() && b.exists());
+        // Delete for good of an item in a bin the question did not count: not in the bin.
+        let done = delete_in(&bins, std::slice::from_ref(&b));
+        assert_eq!((done.done, done.failed.len()), (0, 1));
+        assert!(b.exists());
+        // A counted disk that does not answer now: left, and said.
+        let asked = Asked(vec![counted.dir.clone(), later.dir.clone()]);
+        let (bins, lines) = asked_in(&asked, Looked { bins: vec![counted.clone()], silent: vec![Silent { top: gone_top.clone(), since: 1 }] });
+        assert_eq!(bins, vec![counted.clone()]);
+        assert_eq!(lines, vec![crate::t!("notice.bin_silent", "path" => gone_top.display())]);
+        // One that answered with no bin (unmounted, refused now): left, and said too.
+        let (bins, lines) = asked_in(&asked, Looked { bins: vec![counted.clone()], silent: vec![] });
+        assert_eq!(bins, vec![counted]);
+        assert_eq!(lines, vec![crate::t!("bin.asked_gone", "path" => later.dir.display())]);
+    }
+
+    /// A look whose thread panics ends all the same: its callers are not kept waiting, and the
+    /// next listing looks anew.
+    #[test]
+    fn a_far_look_that_panics_ends_and_is_tried_again() {
+        let top = (PathBuf::from("/mnt/odd"), String::new());
+        let tries = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let look: std::sync::Arc<dyn Fn(&Path) -> Answer + Send + Sync> = {
+            let tries = tries.clone();
+            std::sync::Arc::new(move |_: &Path| {
+                if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    panic!("a look that fails");
+                }
+                (vec![], None)
+            })
+        };
+        let far = Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, look);
+        assert!(far.answers(std::slice::from_ref(&top))[0].is_err());
+        assert!(!far.silent(&top));
+        assert_eq!(far.answers(std::slice::from_ref(&top)), vec![Ok((vec![], None))]);
+        assert_eq!(far.started(&top), 2);
+    }
+
+    /// A slow share, whose look answers after its deadline: the next listing shows that answer
+    /// at once while its next look runs, on a longer deadline, so it is listed, not silent.
+    #[test]
+    fn a_slow_far_disk_is_listed_with_its_last_answer() {
+        let top = (PathBuf::from("/mnt/slow"), String::new());
+        let bin = Bin::at(top.0.join(".Trash-1000"));
+        let (look, heard, go) = held_look((vec![bin.clone()], None));
+        let far = Far::new(std::time::Duration::ZERO, crate::test_limit(std::time::Duration::from_secs(10)), look);
+        assert!(far.answers(std::slice::from_ref(&top))[0].is_err());
+        heard.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).unwrap();
+        // It answers, late.
+        go.send(()).unwrap();
+        let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        while far.silent(&top) {
+            assert!(std::time::Instant::now() < limit, "the look never ended");
+            std::thread::yield_now();
+        }
+        // The next look is under way (held), on its longer deadline: the last answer, at once.
+        assert_eq!(far.answers(std::slice::from_ref(&top)), vec![Ok((vec![bin], None))]);
+        assert_eq!(far.started(&top), 2);
+        assert!(!far.silent(&top));
+        drop(go);
     }
 }

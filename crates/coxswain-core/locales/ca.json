@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "trieu una carpeta…",
  "dupes.clear_marks": "Esborra les marques",
  "dupes.close": "Tanca (Esc)",
+ "dupes.confirm_check": "Primer es llegeix sencera cada còpia i es compara amb una que es conserva. La que és diferent no es toca.",
  "dupes.confirm_ok": "Mou a la paperera",
  "dupes.confirm_text": {
   "many": "Voleu moure {n} de còpies ({size}) a la paperera? Se'n conserva almenys una còpia de cada.",
@@ -1053,6 +1054,7 @@
   "one": "{n} còpia",
   "other": "{n} còpies"
  },
+ "dupes.differs": "No és (o ja no és) igual que la còpia que es conserva.",
  "dupes.each": "{size} cadascun",
  "dupes.each_files": {
   "many": "{size} cadascun, {n} de fitxers",
@@ -1073,10 +1075,13 @@
   "one": "{n} carpeta idèntica",
   "other": "{n} carpetes idèntiques"
  },
+ "dupes.in_bin": "S'ha mogut a la paperera, però després no s'ha trobat sense canvis la còpia que es conserva: restaureu aquesta de la paperera. {why}",
  "dupes.keep_newest": "Marca-ho tot menys el més nou",
  "dupes.keep_oldest": "Marca-ho tot menys el més antic",
  "dupes.keep_one": "Cada grup conserva almenys una còpia.",
  "dupes.keep_under": "Marca-ho tot menys el que és dins de",
+ "dupes.kept_unsure": "La còpia que es conserva, {path}: {why}",
+ "dupes.left": "Sense tocar: {n}",
  "dupes.look_in": "Cerca a",
  "dupes.mark_tip": "Marca per moure a la paperera",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} de {total} · {n} fitxer trobat · {size} llegits",
   "other": "{phase} · {done} de {total} · {n} fitxers trobats · {size} llegits"
  },
+ "dupes.same_file": "El mateix fitxer que la còpia que es conserva, per un altre camí: no és una segona còpia.",
  "dupes.scan": "Analitza",
  "dupes.scan_again": "Torna a analitzar",
  "dupes.scanned": {
@@ -5313,6 +5319,7 @@
  "sidebar.bin_tip": "Obre la paperera en un plafó; clic dret per buidar-la",
  "bin.empty": "Buida",
  "bin.ask_restore": "Tornar {what} ({size}) on era? Desfés no ho reverteix.",
+ "bin.asked_gone": "{path}: aquesta paperera ja no hi és o ja no es pot fer servir; no s'ha tocat res del que conté.",
  "bin.ask_delete": "Suprimir {what} ({size}) definitivament? No es pot desfer.",
  "bin.ask_empty": "Buida la paperera: suprimir {what} ({size}) definitivament? No es pot desfer.",
  "bin.taken": "Un altre fitxer ocupa ara el lloc de {what}. El restaures al costat amb un nom lliure com «nom (2)»?",
@@ -5347,6 +5354,7 @@
  "notice.bin_mac": "macOS: Coxswain llista la paperera només amb accés total al disc (Configuració del Sistema → Privacitat i seguretat → Accés total al disc); sense, la paperera s'obre al Finder. Des de Coxswain els fitxers no es poden tornar, només suprimir definitivament.",
  "notice.bin_flatpak": "Al Flatpak, Coxswain només veu la seva pròpia paperera, no la del sistema: el que altres apps i Suprimeix de Coxswain hi posen no hi surt.",
  "notice.bin_shadowed": "Una carpeta real anomenada @bin a la carpeta personal ({path}) amaga la paperera: Paperera obre aquesta carpeta. Canvieu-li el nom o moveu-la per tornar a veure la paperera.",
+ "notice.bin_silent": "El disc {path} no ha respost a temps (una carpeta de xarxa el servidor de la qual ja no hi és?): la seva paperera no es mostra, no se'n restaura res ni es buida fins que torni a respondre.",
  "notice.bin_untrusted": "La paperera {path} no és només teva: un altre usuari la pot haver creada o la pot canviar. Els seus elements no es mostren, no es restauren ni es buiden. Comprova de qui són la paperera i les seves carpetes files i info.",
  "notice.plugin_cache": "Els connectors compilats no es poden desar a {path}: {why}. Fins que no es corregeixi, cada connector es torna a compilar cada vegada que s'inicia Coxswain, i els grans no es carreguen.",
  "hint.bin": "{key}: restaura el que hi ha sota el cursor, suprimeix-ho definitivament o buida la paperera",

@@ -775,13 +775,13 @@ fn index_report(path: &Path, bytes: u64, f: crate::index::Facts) -> Report {
     );
     // Files only in the cloud are named here; the store knows which, and leaves their text.
     if live
-        && let Some(s) = crate::store::Store::path()
-            .and_then(|p| crate::store::facts(&p).ok())
-            .filter(|s| s.cloud > 0)
+        && let Some(cloud) = crate::store::Store::path()
+            .and_then(|p| crate::store::cloud_count(&p).ok())
+            .filter(|n| *n > 0)
     {
         left.push((
             t!("disk.report.cloud"),
-            t!("disk.report.cloud_value", "n" => count(s.cloud)),
+            t!("disk.report.cloud_value", "n" => count(cloud)),
         ));
     }
     Report {

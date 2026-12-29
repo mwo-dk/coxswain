@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "vyberte složku…",
  "dupes.clear_marks": "Zrušit označení",
  "dupes.close": "Zavřít (Esc)",
+ "dupes.confirm_check": "Každá kopie se nejdřív celá přečte a porovná s kopií, která zůstává. Odlišná se nechá být.",
  "dupes.confirm_ok": "Přesunout do koše",
  "dupes.confirm_text": {
   "few": "Přesunout {n} kopie ({size}) do koše? Od každého zůstane aspoň jedna kopie.",
@@ -1053,6 +1054,7 @@
   "one": "{n} kopie",
   "other": "{n} kopií"
  },
+ "dupes.differs": "Není (nebo už není) stejná jako kopie, která zůstává.",
  "dupes.each": "{size} každý",
  "dupes.each_files": {
   "few": "{size} každý, {n} soubory",
@@ -1073,10 +1075,13 @@
   "one": "{n} shodná složka",
   "other": "{n} shodných složek"
  },
+ "dupes.in_bin": "Přesunuto do koše, ale kopie, která zůstává, se potom nenašla beze změny: obnovte tuto z koše. {why}",
  "dupes.keep_newest": "Označit vše kromě nejnovějšího",
  "dupes.keep_oldest": "Označit vše kromě nejstaršího",
  "dupes.keep_one": "Každá skupina si ponechá aspoň jednu kopii.",
  "dupes.keep_under": "Označit vše kromě kopie ve složce",
+ "dupes.kept_unsure": "Kopie, která zůstává, {path}: {why}",
+ "dupes.left": "Ponecháno: {n}",
  "dupes.look_in": "Hledat v",
  "dupes.mark_tip": "Označit k přesunu do koše",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} z {total} · nalezen {n} soubor · přečteno {size}",
   "other": "{phase} · {done} z {total} · nalezeno {n} souborů · přečteno {size}"
  },
+ "dupes.same_file": "Tentýž soubor jako kopie, která zůstává, jen jinou cestou: není to druhá kopie.",
  "dupes.scan": "Prohledat",
  "dupes.scan_again": "Prohledat znovu",
  "dupes.scanned": {
@@ -5316,6 +5322,7 @@
  "sidebar.bin_tip": "Otevře koš v panelu; pravým kliknutím ho vysypete",
  "bin.empty": "Prázdný",
  "bin.ask_restore": "Vrátit {what} ({size}) tam, kde bylo? Zpět to nevrátí.",
+ "bin.asked_gone": "{path}: tento koš už neexistuje nebo ho už nelze použít; ničeho v něm se nikdo nedotkl.",
  "bin.ask_delete": "Trvale smazat {what} ({size})? Nelze to vrátit.",
  "bin.ask_empty": "Vysypat koš: trvale smazat {what} ({size})? Nelze to vrátit.",
  "bin.taken": "Místo {what} teď zabírá jiný soubor. Obnovit vedle něj pod volným názvem, třeba „název (2)“?",
@@ -5350,6 +5357,7 @@
  "notice.bin_mac": "macOS: Coxswain vypíše koš jen s plným přístupem k disku (Nastavení systému → Soukromí a zabezpečení → Plný přístup k disku); bez něj se koš otevře ve Finderu. Z Coxswainu nelze soubory vrátit, jen trvale smazat.",
  "notice.bin_flatpak": "Ve Flatpaku vidí Coxswain jen vlastní koš, ne systémový: co do koše dají jiné aplikace a Smazat v Coxswainu, tam není.",
  "notice.bin_shadowed": "Skutečná složka @bin v domovské složce ({path}) zakrývá koš: Koš otevře místo něj tuto složku. Přejmenujte ji nebo ji přesuňte a koš bude znovu vidět.",
+ "notice.bin_silent": "Disk {path} neodpověděl včas (síťové sdílení, jehož server zmizel?): jeho koš se nezobrazuje, nic se z něj neobnovuje a nevyprazdňuje se, dokud znovu neodpoví.",
  "notice.bin_untrusted": "Koš {path} není jen váš: jiný uživatel ho mohl vytvořit nebo ho může měnit. Jeho položky se nezobrazují, neobnovují ani nevyprazdňují. Zkontrolujte, kdo vlastní koš a jeho složky files a info.",
  "notice.plugin_cache": "Zkompilované moduly nelze ukládat do {path}: {why}. Dokud se to nenapraví, každý modul se při každém spuštění Coxswainu kompiluje znovu a velký se nenačte.",
  "hint.bin": "{key}: obnovte to, co je pod kurzorem, trvale to smažte, nebo vysypte koš",

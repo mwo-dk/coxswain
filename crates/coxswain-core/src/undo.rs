@@ -296,9 +296,10 @@ impl Listed {
         let mut listed = Listed::default();
         #[cfg(test)]
         LISTINGS.set(LISTINGS.get() + 1);
-        // Each bin's info files, read only (the bin's own list measures every folder in it).
+        // Each bin's info files, read only (the bin's own list measures every folder in it): the
+        // bins this undo holds, else the bins now.
         #[cfg(not(windows))]
-        for b in crate::bin::fd::bins() {
+        for b in HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.clone())).unwrap_or_else(crate::bin::fd::bins) {
             for e in std::fs::read_dir(b.dir.join("info")).into_iter().flatten().flatten() {
                 let info = e.path();
                 if info.extension() != Some("trashinfo".as_ref()) {
@@ -334,6 +335,47 @@ thread_local! {
     static LISTINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+thread_local! {
+    /// The bins whose locks the undo under way on this thread holds (`Holding`), found by one
+    /// look: the only bins it lists and restores from, so no item comes out of a bin unlocked
+    /// (one on a disk that did not answer when the undo began is refused).
+    static HELD: std::cell::RefCell<Option<crate::bin::fd::Looked>> = const { std::cell::RefCell::new(None) };
+    /// Set when the last restore was refused as its bin's disk did not answer the undo's look:
+    /// the item is still in the bin, so the record keeps it for a later undo.
+    static SILENT_BIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The top of the far disk that did not answer the undo's look whose bin holds the item of info
+/// file `info`, if it is one.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn silent_top(info: &Path) -> Option<PathBuf> {
+    let top = crate::bin::fd::Bin::at(info.parent()?.parent()?.to_path_buf()).top?;
+    HELD.with_borrow(|h| h.as_ref().is_some_and(|h| h.silent.iter().any(|s| s.top == top))).then_some(top)
+}
+
+/// `HELD` for as long as the undo holds those bins' locks.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+struct Holding(#[allow(dead_code)] Vec<crate::bin::fd::Held>);
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+impl Holding {
+    /// The bins of one look, waited for (until Stop).
+    fn wait() -> io::Result<Holding> {
+        let looked = crate::bin::fd::looked();
+        let held = crate::bin::fd::wait(&looked.bins)?;
+        HELD.set(Some(looked));
+        Ok(Holding(held))
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+impl Drop for Holding {
+    fn drop(&mut self) {
+        HELD.set(None);
+    }
+}
+
 /// The freedesktop.org bin's item whose info file is `info` (`<bin>/info/<name>.trashinfo`) put
 /// back as the bin's Restore does (`bin::fd`): never over a file, and across disks too, never
 /// leaving an empty file at the place (#977). The undo holds the locks.
@@ -344,6 +386,19 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
         return Err(gone());
     };
     let bin = crate::bin::fd::Bin::at(bin.to_path_buf());
+    // Only out of a bin this undo holds (before its info file is read, which on a silent disk
+    // would hang); outside an undo, its lock taken for this item alone.
+    // One on a far disk that did not answer the undo's look stays for a later undo.
+    let held = HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.contains(&bin))).map(|ok| (ok, silent_top(info)));
+    let _own = match held {
+        Some((true, _)) => None,
+        Some((false, Some(top))) => {
+            SILENT_BIN.set(true);
+            return Err(io::Error::new(io::ErrorKind::TimedOut, t!("notice.bin_silent", "path" => top.display())));
+        }
+        Some((false, None)) => return Err(gone()),
+        None => Some(crate::bin::fd::wait(std::slice::from_ref(&bin))?),
+    };
     // Put back where the bin's info file says, which must be the place undo asks for (an info
     // file with a relative path is read against its disk's top).
     let origin = crate::bin::fd::read_info(info, bin.top.as_deref());
@@ -485,6 +540,26 @@ impl Record {
         self.sync = Some(u);
     }
 
+    /// `src` to the bin (`Kind::Trash`); `ready` is asked right before the move (`fs::trash_when`).
+    pub(crate) fn trash(&mut self, src: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+        let real = fs::symlink_metadata(src).is_ok();
+        let name = cfs::trash_when(src, password, ready)?.unwrap_or_default();
+        if real && trash_restores() {
+            self.done(src, Path::new(&name));
+        }
+        Ok(())
+    }
+
+    /// Undo the last item alone, at once, and forget it; whether it is back.
+    pub(crate) fn take_back(&mut self) -> bool {
+        let Some(item) = self.items.pop() else { return false };
+        let back = Record { items: vec![item.clone()], ..self.bare() }.undo(|_| {}).done == 1;
+        if !back {
+            self.items.push(item);
+        }
+        back
+    }
+
     /// The operation on `src`, as `fs` and `archive` do it (`dst`: where to, for a copy, a move
     /// or an extract), keeping what it left when that can be undone: not what went into or came
     /// out of an archive for a move, not what was merged into a folder that was there. Stopped
@@ -526,13 +601,7 @@ impl Record {
                 }
                 r?;
             }
-            Kind::Trash => {
-                let real = on_disk(src);
-                let name = cfs::trash_named(src, password)?.unwrap_or_default();
-                if real && trash_restores() {
-                    self.done(src, Path::new(&name));
-                }
-            }
+            Kind::Trash => self.trash(src, password, &|| Ok(()))?,
             Kind::Mkdir => {
                 // Each folder made, the outermost first, so undo removes the innermost first.
                 let mut made: Vec<PathBuf> = src
@@ -675,9 +744,7 @@ impl Record {
         // refuses nothing (the record is used up either way).
         // Stopped while waiting: nothing is done unlocked.
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
-        let _held = match matches!(self.kind, Kind::Trash | Kind::Sync)
-            .then(|| crate::bin::fd::wait(&crate::bin::fd::bins()))
-        {
+        let _held = match matches!(self.kind, Kind::Trash | Kind::Sync).then(Holding::wait) {
             Some(Err(e)) => {
                 return Undone {
                     label: self.label(),
@@ -697,6 +764,25 @@ impl Record {
             held => held,
         };
         if let Some(u) = self.sync.as_ref().filter(|_| self.kind == Kind::Sync) {
+            // Its folder aside in the bin of a far disk that did not answer the undo's look: the
+            // whole undo waits for a later one, the record kept.
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+            if let Some(top) = u.trashed().and_then(|i| silent_top(Path::new(i))) {
+                return Undone {
+                    label: self.label(),
+                    done: 0,
+                    refused: vec![t!("notice.bin_silent", "path" => top.display())],
+                    back: vec![],
+                    touched: vec![],
+                    again: Some(self.clone()),
+                    next: None,
+                    waits: None,
+                    renewed: HashMap::new(),
+                    dead: Dead { rec: self.bare(), last: false },
+                    found: vec![],
+                    freed: false,
+                };
+            }
             (done, refused) = u.undo(|path, name| restore(path, name, self.since));
         } else if self.kind == Kind::Rename {
             let (n, r) = self.undo_renames();
@@ -720,7 +806,14 @@ impl Record {
                     // another, the file it took is gone for good, whatever number the new one got.
                     self.write_back(item).map(|(now, own)| renewed.extend(took(item).zip(item.took).map(|(t, taken)| (t, (taken, own.then_some(now))))))
                 } else {
-                    self.undo_one(item).map_err(|why| (why, false))
+                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+                    SILENT_BIN.set(false);
+                    // A far disk that did not answer: its item waits for a later undo.
+                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+                    let waits = || self.kind == Kind::Trash && SILENT_BIN.replace(false);
+                    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"))))]
+                    let waits = || false;
+                    self.undo_one(item).map_err(|why| (why, waits()))
                 };
                 match r {
                     Err((_, true)) => {
@@ -996,6 +1089,17 @@ pub enum Op {
 }
 
 impl Op {
+    fn kind(self) -> Kind {
+        match self {
+            Op::Copy => Kind::Copy,
+            Op::Move => Kind::Move,
+            Op::Extract => Kind::Extract,
+            Op::Trash | Op::Forever => Kind::Trash,
+            Op::Mkdir => Kind::Mkdir,
+            Op::Pack { .. } => Kind::Pack,
+        }
+    }
+
     /// The folders an operation from `src` to `dst` changes the size of, to forget while it
     /// runs and measure again when it ends. A move, delete or new folder changes `src`; a
     /// copy, move or extract what is in `dst`, a pack `dst` itself.
@@ -1079,7 +1183,24 @@ pub fn run_counted(
     bytes: &Arc<Bytes>,
     at: impl FnMut(usize),
 ) -> Ran {
-    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(|| run_items(op, items, dst, password, at)))))
+    under(stop, bytes, || run_items(op, items, dst, password, at))
+}
+
+/// `run_counted` for an operation of its own on each item: `f`, which keeps what can be undone
+/// in the record it is given.
+pub(crate) fn run_each(
+    op: Op,
+    items: &[PathBuf],
+    stop: &Arc<AtomicBool>,
+    bytes: &Arc<Bytes>,
+    at: impl FnMut(usize),
+    f: impl FnMut(&mut Record, &Path) -> io::Result<()>,
+) -> Ran {
+    under(stop, bytes, || one_by_one(op, items, 0, Record::new(op.kind()), at, f))
+}
+
+fn under<T>(stop: &Arc<AtomicBool>, bytes: &Arc<Bytes>, f: impl FnOnce() -> T) -> T {
+    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(f))))
 }
 
 pub use crate::stop::Bytes;
@@ -1091,14 +1212,7 @@ fn run_items(
     password: Option<&str>,
     mut at: impl FnMut(usize),
 ) -> Ran {
-    let mut rec = Record::new(match op {
-        Op::Copy => Kind::Copy,
-        Op::Move => Kind::Move,
-        Op::Extract => Kind::Extract,
-        Op::Trash | Op::Forever => Kind::Trash,
-        Op::Mkdir => Kind::Mkdir,
-        Op::Pack { .. } => Kind::Pack,
-    });
+    let mut rec = Record::new(op.kind());
     // Nothing is copied, moved, extracted, packed or made into the bin's panel: a real `@bin`
     // folder would hide the bin from then on.
     if !matches!(op, Op::Trash | Op::Forever) && crate::bin::inside(dst) {
@@ -1181,22 +1295,36 @@ fn run_items(
         let (failed, stopped) = put_lists(items, at, |l| cfs::trash_many(l, password));
         return Ran { failed, rec, stopped };
     }
+    one_by_one(op, items, base, rec, |i| at(place[i]), |rec, p| match op {
+        Op::Forever => cfs::delete_locked(p, password),
+        _ => rec.run(p, dst, password),
+    })
+}
+
+/// `f` on every item in turn, `at(i)` before item `i`, until Stop, whose line counts the `base`
+/// items done before these too.
+fn one_by_one(
+    op: Op,
+    items: &[PathBuf],
+    base: usize,
+    mut rec: Record,
+    mut at: impl FnMut(usize),
+    mut f: impl FnMut(&mut Record, &Path) -> io::Result<()>,
+) -> Ran {
+    let stopped = |done: usize| Some(stopped_line(op, base + done, base + items.len()));
+    let mut failed = vec![];
     for (i, p) in items.iter().enumerate() {
         if crate::stop::asked() {
-            return Ran { stopped: stopped(base + i - failed.len()), failed, rec };
+            return Ran { stopped: stopped(i - failed.len()), failed, rec };
         }
-        at(place[i]);
-        let r = match op {
-            Op::Forever => cfs::delete_locked(p, password),
-            _ => rec.run(p, dst, password),
-        };
-        match r {
+        at(i);
+        match f(&mut rec, p) {
             Err(e) if crate::stop::is(&e) => {
-                return Ran { stopped: stopped(base + i - failed.len()), failed, rec };
+                return Ran { stopped: stopped(i - failed.len()), failed, rec };
             }
             // Failed for a cause of its own while Stop was pressed: both are said.
             Err(e) if crate::stop::asked() => {
-                let done = base + i - failed.len();
+                let done = i - failed.len();
                 failed.push((p.clone(), e));
                 return Ran { stopped: stopped(done), failed, rec };
             }
@@ -2123,6 +2251,45 @@ mod tests {
         assert_eq!(restore(&f, Path::new(""), i64::MAX).unwrap_err().kind(), io::ErrorKind::NotFound);
         restore(&f, Path::new(""), 0).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "back");
+    }
+
+    /// An undo restores only out of a bin whose lock it holds: an item in a bin its one look
+    /// left out (a far disk that did not answer then) is refused and stays in the bin, never
+    /// restored unlocked (#1949).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_restores_only_out_of_the_bins_it_holds() {
+        let d = crate::fs::Scratch::named("undo-held");
+        let d = fs::canonicalize(&*d).unwrap();
+        let home = crate::xdg_trash::dir().unwrap();
+        crate::xdg_trash::make(&home).unwrap();
+        let f = d.join("held.txt");
+        fs::write(&f, "held").unwrap();
+        let n = crate::xdg_trash::put_in_bin(&home, &f).unwrap();
+        let info = home.join("info").join(format!("{n}.trashinfo"));
+        // Its one look found no bin: none held.
+        HELD.set(Some(crate::bin::fd::Looked::default()));
+        let r = restore(&f, &info, 0);
+        HELD.set(None);
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert!(fs::symlink_metadata(&f).is_err() && home.join("files").join(&n).exists());
+        // A disk's bin whose disk did not answer: said so, and kept for a later undo.
+        let (top, b) = (d.join("top"), d.join("top/.Trash-1"));
+        fs::create_dir_all(b.join("info")).unwrap();
+        let far_info = b.join("info/x.trashinfo");
+        HELD.set(Some(crate::bin::fd::Looked { bins: vec![], silent: vec![crate::bin::fd::Silent { top: top.clone(), since: 0 }] }));
+        SILENT_BIN.set(false);
+        // A sync's folder aside there makes the whole sync undo wait (`silent_top`).
+        assert_eq!(silent_top(&far_info), Some(top.clone()));
+        let r = restore_item(&far_info, &top.join("x"));
+        HELD.set(None);
+        assert_eq!(r.unwrap_err().to_string(), t!("notice.bin_silent", "path" => top.display()));
+        assert!(SILENT_BIN.replace(false));
+        {
+            let _held = Holding::wait().unwrap();
+            restore(&f, &info, 0).unwrap();
+        }
+        assert_eq!(fs::read_to_string(&f).unwrap(), "held");
     }
 
     /// An undo of many items put in the bin without a name lists the bins once, not once per
@@ -3957,6 +4124,20 @@ mod tests {
             assert_eq!(fs::read_to_string(out.join(n)).unwrap(), n);
         }
         assert!(!out.join("b.txt").exists());
+        // Stopped among those done one at a time: the progress names each by its place among all,
+        // and the line counts what the one pass brought out too.
+        let out = d.join("stopped");
+        fs::create_dir(&out).unwrap();
+        let (stop, mut starts) = (Arc::new(AtomicBool::new(false)), vec![]);
+        let r = super::run(Op::Copy, &items, &out, None, &stop, |i| {
+            starts.push(i);
+            stop.store(i == 2, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert_eq!(starts, [0, 1, 2]);
+        assert_eq!(r.failed.len(), 1);
+        let done = fs::read_dir(&out).unwrap().count();
+        assert!(done > 0);
+        assert_eq!(r.stopped, Some(super::stopped_line(Op::Copy, done, 4)));
     }
 
     /// Stop at any look during a delete of many items from one archive: the archive is as it was

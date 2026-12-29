@@ -279,10 +279,15 @@ pub fn mounted() -> Vec<Mounted> {
         .collect()
 }
 
-/// A file system that may answer from another machine, slowly or not at all.
-#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
-fn is_network(fstype: &str) -> bool {
-    fstype.starts_with("nfs") || fstype == "smbfs" || fstype.starts_with("fuse")
+/// A file system that may answer from another machine, slowly or not at all: NFS, SMB, the
+/// cluster file systems, a virtual machine's host folders, and FUSE (sshfs, rclone, a daemon
+/// that may hang; not `fuseblk`, a disk of this machine read by ntfs-3g or exfat).
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+pub(crate) fn is_network(fstype: &str) -> bool {
+    const FAR: &[&str] = &[
+        "cifs", "smb3", "smbfs", "9p", "afs", "ceph", "glusterfs", "lustre", "davfs", "ncpfs", "coda", "sshfs", "virtiofs", "vboxsf", "ocfs2", "gfs2", "beegfs", "gpfs", "puffs", "perfuse",
+    ];
+    fstype.starts_with("nfs") || (fstype.starts_with("fuse") && fstype != "fuseblk") || FAR.contains(&fstype)
 }
 
 /// `m`'s size and free space as they are now, from statvfs(2), as `df` counts them.
@@ -667,7 +672,7 @@ pub(crate) fn mountinfo(text: &[u8]) -> impl Iterator<Item = Mount> + '_ {
 }
 
 /// Mount points, each with its file system's type.
-type MountTable = Vec<(PathBuf, String)>;
+type MountTable = Vec<(PathBuf, String, String)>;
 
 thread_local! {
     /// The mount table of the operation under way (`mounts_once`): `Some(None)` until read.
@@ -710,10 +715,11 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Every mount point, the kernel's own file systems too, with its file system's type ("" where
-/// a test's table names none), read once in `mounts_once`.
+/// Every mount point, the kernel's own file systems too, with its file system's type and what
+/// tells this mount from another made at the same point since (Linux's mount id with its
+/// source, as ids are given out again; the BSDs' source; "" where a test's table names none), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-pub(crate) fn mount_table() -> Vec<(PathBuf, String)> {
+pub(crate) fn mount_table() -> Vec<(PathBuf, String, String)> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
         return m;
     }
@@ -742,17 +748,17 @@ pub(crate) fn kernel_fs(fstype: &str) -> bool {
 /// (getmntinfo's is shared with other callers), without asking any file system (a
 /// dead network share would hang). None elsewhere.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-fn read_mount_table() -> Vec<(PathBuf, String)> {
+fn read_mount_table() -> Vec<(PathBuf, String, String)> {
     #[cfg(test)]
     {
         READS.set(READS.get() + 1);
         if let Some(t) = TABLE.with_borrow(Clone::clone) {
-            return t.into_iter().map(|p| (p, String::new())).collect();
+            return t.into_iter().map(|p| (p, String::new(), String::new())).collect();
         }
     }
     #[cfg(target_os = "linux")]
     return mountinfo(&read_mountinfo())
-        .map(|m| (m.point, m.fstype))
+        .map(|m| (m.point, m.fstype, format!("{} {}", m.id, m.source)))
         .collect();
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
     return {
@@ -795,7 +801,13 @@ fn read_mount_table() -> Vec<(PathBuf, String)> {
                 // One with no device named has no bin.
                 .filter(|f| f.f_mntfromname[0] != 0)
                 // SAFETY: the names end with a NUL inside their arrays.
-                .map(|f| unsafe { (PathBuf::from(std::ffi::OsStr::from_bytes(CStr::from_ptr(f.f_mntonname.as_ptr()).to_bytes())), CStr::from_ptr(f.f_fstypename.as_ptr()).to_string_lossy().into_owned()) })
+                .map(|f| unsafe {
+                    (
+                        PathBuf::from(std::ffi::OsStr::from_bytes(CStr::from_ptr(f.f_mntonname.as_ptr()).to_bytes())),
+                        CStr::from_ptr(f.f_fstypename.as_ptr()).to_string_lossy().into_owned(),
+                        CStr::from_ptr(f.f_mntfromname.as_ptr()).to_string_lossy().into_owned(),
+                    )
+                })
                 .collect();
         }
     };
@@ -1295,7 +1307,7 @@ mod tests {
         // The sidebar's list (getmntinfo) first: a mount made between the two is in both.
         #[cfg(not(target_os = "linux"))]
         let shown = mounted();
-        let points: Vec<PathBuf> = mount_table().into_iter().map(|(p, _)| p).collect();
+        let points: Vec<PathBuf> = mount_table().into_iter().map(|(p, ..)| p).collect();
         assert!(points.iter().any(|p| p == Path::new("/")), "{points:?}");
         #[cfg(not(target_os = "linux"))]
         assert!(shown.iter().all(|m| m.device.is_empty() || points.contains(&m.mount)), "{points:?}");

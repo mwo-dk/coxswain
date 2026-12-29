@@ -77,7 +77,17 @@ pub(crate) fn bind(host: &Path, at: &str, ro: bool) -> Result<String, String> {
 /// `U+FFFD`, also when they are given the raw bytes, and read a mount as CSV, which makes `\r\n`
 /// a `\n`: the file of that name, if there is one, would be read instead.
 pub(crate) fn exact(path: &Path) -> Result<&str, String> {
-    path.to_str().filter(|p| !p.contains("\r\n")).ok_or_else(|| format!("{}: {}", path.display(), t!("err.odd_path")))
+    text(path).and_then(|p| if p.contains("\r\n") { Err(odd(path)) } else { Ok(p) })
+}
+
+/// `path` as text, or an error where it is none and would read as another path.
+pub(crate) fn text(path: &Path) -> Result<&str, String> {
+    path.to_str().ok_or_else(|| odd(path))
+}
+
+/// Why `path` is refused.
+pub(crate) fn odd(path: &Path) -> String {
+    format!("{}: {}", path.display(), t!("err.odd_path"))
 }
 
 /// A result a run wrote into its scratch folder (`/out`, which the container could write
@@ -701,6 +711,12 @@ fn follow(mut r: impl Read, image: &str) -> String {
 /// An image's name as texts show it: without the digest it is pinned to (`…@sha256:…`).
 pub fn short(image: &str) -> &str {
     image.split('@').next().unwrap_or(image)
+}
+
+/// The line the apps show while `image` is pulled: *Pulling the image* and the runtime's last
+/// progress `line`.
+pub fn pulling_line(image: &str, line: &str) -> String {
+    format!("{} {line}", t!("convert.pulling", "image" => short(image)))
 }
 
 /// Megabytes as "2.8 GB" or "141 MB".

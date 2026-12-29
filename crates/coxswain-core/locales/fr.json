@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "choisir un dossier…",
  "dupes.clear_marks": "Effacer les marques",
  "dupes.close": "Fermer (Esc)",
+ "dupes.confirm_check": "Chaque copie est d’abord lue en entier et comparée à une copie conservée. Celle qui diffère n’est pas touchée.",
  "dupes.confirm_ok": "Placer dans la corbeille",
  "dupes.confirm_text": {
   "many": "Placer {n} copies ({size}) dans la corbeille ? Au moins un exemplaire de chaque fichier est conservé.",
@@ -1053,6 +1054,7 @@
   "one": "{n} copie",
   "other": "{n} copies"
  },
+ "dupes.differs": "Pas (ou plus) identique à la copie conservée.",
  "dupes.each": "{size} chacun",
  "dupes.each_files": {
   "many": "{size} chacun, {n} fichiers",
@@ -1073,10 +1075,13 @@
   "one": "{n} dossier identique",
   "other": "{n} dossiers identiques"
  },
+ "dupes.in_bin": "Placée dans la corbeille, mais la copie conservée n’a pas été retrouvée inchangée ensuite : restaurez celle-ci depuis la corbeille. {why}",
  "dupes.keep_newest": "Tout marquer sauf le plus récent",
  "dupes.keep_oldest": "Tout marquer sauf le plus ancien",
  "dupes.keep_one": "Chaque groupe conserve au moins une copie.",
  "dupes.keep_under": "Tout marquer sauf celui situé dans",
+ "dupes.kept_unsure": "La copie conservée, {path} : {why}",
+ "dupes.left": "Non touchées : {n}",
  "dupes.look_in": "Rechercher dans",
  "dupes.mark_tip": "Marquer pour placer dans la corbeille",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} sur {total} · {n} fichier trouvé · {size} lus",
   "other": "{phase} · {done} sur {total} · {n} fichiers trouvés · {size} lus"
  },
+ "dupes.same_file": "Le même fichier que la copie conservée, par un autre chemin : pas une deuxième copie.",
  "dupes.scan": "Analyser",
  "dupes.scan_again": "Relancer l’analyse",
  "dupes.scanned": {
@@ -5313,6 +5319,7 @@
  "sidebar.bin_tip": "Ouvre la corbeille dans un panneau ; clic droit pour la vider",
  "bin.empty": "Vide",
  "bin.ask_restore": "Remettre {what} ({size}) à sa place ? Annuler ne revient pas dessus.",
+ "bin.asked_gone": "{path} : cette corbeille n'existe plus ou n'est plus utilisable ; rien n'y a été touché.",
  "bin.ask_delete": "Supprimer {what} ({size}) définitivement ? C’est irréversible.",
  "bin.ask_empty": "Vider la corbeille : supprimer {what} ({size}) définitivement ? C’est irréversible.",
  "bin.taken": "Un autre fichier occupe maintenant la place de {what}. Le restaurer à côté, sous un nom libre comme « nom (2) » ?",
@@ -5347,6 +5354,7 @@
  "notice.bin_mac": "macOS : Coxswain ne liste la corbeille qu’avec l’accès complet au disque (Réglages Système → Confidentialité et sécurité → Accès complet au disque) ; sans lui, la corbeille s’ouvre dans le Finder. Coxswain ne peut pas remettre les fichiers en place, seulement les supprimer définitivement.",
  "notice.bin_flatpak": "Dans le Flatpak, Coxswain ne voit que sa propre corbeille, pas celle du système : ce que les autres apps et la suppression de Coxswain y mettent n’y figure pas.",
  "notice.bin_shadowed": "Un vrai dossier nommé @bin dans votre dossier personnel ({path}) masque la corbeille : Corbeille ouvre ce dossier à la place. Renommez-le ou déplacez-le pour revoir la corbeille.",
+ "notice.bin_silent": "Le disque {path} n'a pas répondu à temps (un partage réseau dont le serveur a disparu ?) : sa corbeille n'est ni affichée, ni restaurée, ni vidée tant qu'il ne répond pas de nouveau.",
  "notice.bin_untrusted": "La corbeille {path} n’est pas à vous seul : un autre utilisateur a pu la créer ou peut la modifier. Ses éléments ne sont ni affichés, ni restaurés, ni vidés. Vérifiez à qui appartiennent la corbeille et ses dossiers files et info.",
  "notice.plugin_cache": "Les extensions compilées ne peuvent pas être conservées dans {path} : {why}. Tant que ce n'est pas corrigé, chaque extension est recompilée à chaque démarrage de Coxswain, et une grande ne se charge pas.",
  "hint.bin": "{key} : restaurer ce qui est sous le curseur, le supprimer définitivement ou vider la corbeille",
