@@ -11,7 +11,7 @@ use crate::t;
 use crate::undo::Record;
 
 /// An [`Event`] with its texts owned: to go to another thread, or come from the page as JSON.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnedEvent {
     Pick(u32, Target),

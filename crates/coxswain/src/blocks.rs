@@ -36,7 +36,7 @@ fn tab_shown(chosen: Option<u32>, shown: u32, key: &str, remembered: bool) -> u3
 
 use coxswain_core::config::{Action, Key, KeyCode, Theme};
 use coxswain_core::preview::{
-    self as pv, Arrow, Count, Error, Event, Files, Host, Marks, Next, Preview, Proposal, Role, Source, Step, Stop, Target, Tint, Want,
+    self as pv, Arrow, Count, Error, Event, Files, Host, Marks, Next, Preview, Role, Source, Step, Stop, Target, Tint, Want,
 };
 use coxswain_core::preview::view::{Block as B, Button, Chunk, Cursor, Focus, Node, Pixels, Placed, Region, Run, Styled, View};
 use coxswain_core::preview::control::{Answer, Asked, Controller, Told};
