@@ -745,7 +745,7 @@ const LATE: &str = "coxswain: a value that its column's type would change";
 /// be 3, a date lose its time of day, a time its zone. Such columns are read as text and cast
 /// here, which a value that would lose something stops ([`LATE`]). With `whole`, every row is
 /// looked at first and each such column read with a type that holds them all: `DOUBLE` for whole
-/// numbers (text when one is too long for it, or starts with 0), `TIMESTAMP` for dates, else text.
+/// numbers (text when one is too long for it, starts with 0 or is hex), `TIMESTAMP` for dates, else text.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn csv_view(db: &duck::Db, file: &str, options: &str, whole: bool) -> Result<String, String> {
     let plain = format!("SELECT * FROM read_csv({file}, {options})");
@@ -773,7 +773,8 @@ fn csv_view(db: &duck::Db, file: &str, options: &str, whole: bool) -> Result<Str
     // As found with the types: with text alone every first line looks like a header.
     let header = if options.contains("header = ") { String::new() } else { format!(", header = {header}") };
     // For each column at risk: its name, type, and what is true of a value the type would change.
-    let zone = |c: &str| format!("(regexp_matches({c}, '[A-SU-Za-su-z+]') OR contains(substr({c}, 11), '-'))");
+    let whole_day = |c: &str, time: &str| format!("regexp_full_match(trim({c}), '([0-9]{{4,}}-[0-9]{{1,2}}-[0-9]{{1,2}}{time}|-?infinity|epoch)', 'i')");
+    let zone = |c: &str| format!("((regexp_matches({c}, '[A-SU-Za-su-z+]') OR contains(substr({c}, 11), '-')) AND NOT {})", whole_day(c, ""));
     // `00501` is a code, which the sample would have made text; `0x1E` a whole number.
     let code = |c: &str| format!("(starts_with({c}, '0') AND regexp_full_match({c}, '[0-9]{{2,}}'))");
     let risky: Vec<(String, &str, String)> = found
@@ -784,7 +785,7 @@ fn csv_view(db: &duck::Db, file: &str, options: &str, whole: bool) -> Result<Str
             let changes = match r[2].as_str() {
                 "BIGINT" => format!("((contains({c}, '.') OR contains({c}, 'e') OR contains({c}, 'E') OR {}) AND NOT contains(lower({c}), 'x'))", code(&c)),
                 // A date or time written another way is read by its format, and refuses any other.
-                "DATE" if r[1] == "%Y-%m-%d" => format!("contains({c}, ':')"),
+                "DATE" if r[1] == "%Y-%m-%d" => format!("NOT {}", whole_day(&c, "")),
                 "TIMESTAMP" if r[5].is_empty() => zone(&c),
                 "TIME" => format!("regexp_matches(trim({c}), '[A-Za-z+/ -]')"),
                 _ => return None,
@@ -809,8 +810,10 @@ fn csv_view(db: &duck::Db, file: &str, options: &str, whole: bool) -> Result<Str
         .map(|(n, t, changes)| {
             let c = ident(n);
             let (wide, beyond) = match *t {
-                "BIGINT" => ("DOUBLE", format!("length(split_part({c}, '.', 1)) > 15 OR {}", code(&c))),
-                "DATE" => ("TIMESTAMP", zone(&c)),
+                "BIGINT" => ("DOUBLE", format!("length(ltrim(split_part({c}, '.', 1), ' +-')) > 15 OR regexp_matches({c}, '[xXbB]') OR {}", code(&c))),
+                "DATE" => ("TIMESTAMP", format!("NOT {}", whole_day(&c, "([ T][0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?)?"))),
+                // UTC at every time, as some databases write them, is no loss.
+                "TIMESTAMP" => ("TIMESTAMP", format!("NOT ends_with(trim({c}), ' UTC')")),
                 _ => ("VARCHAR", "false".into()),
             };
             format!("CASE WHEN NOT coalesce(bool_or({changes}), false) THEN '' WHEN bool_or({beyond}) THEN 'VARCHAR' ELSE '{wide}' END")

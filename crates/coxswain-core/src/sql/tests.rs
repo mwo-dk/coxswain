@@ -485,10 +485,16 @@ mod with_duckdb {
             ("2", "15e-1", "DOUBLE"),
             ("2", "3.141592653589793", "DOUBLE"),
             ("9007199254740993", "2.5", "VARCHAR"),
+            ("-123456789012345", "2.5", "DOUBLE"),
+            ("0x1E", "2.5", "VARCHAR"),
             ("20001", "00501", "VARCHAR"),
             ("2026-01-02", "2026-01-03 10:30:00", "TIMESTAMP"),
             ("2026-01-02", "2026-01-03 10:30:00+02", "VARCHAR"),
             ("2026-01-02 10:00:00", "2026-01-03 10:30:00-05", "VARCHAR"),
+            ("2026-01-02", "2026-01-03 abc", "VARCHAR"),
+            ("2026-01-02", "infinity", "DATE"),
+            ("2026-01-02 10:00:00", "infinity", "TIMESTAMP"),
+            ("2026-01-02 10:00:00", "2026-01-03 10:30:00 UTC", "VARCHAR"),
             ("2026-01-02 10:00:00", "2026-01-03 10:30:00 Europe/Paris", "VARCHAR"),
             ("10:00:00", "10:30:00+02", "VARCHAR"),
             ("10:00:00", "2026/01/03 10:30:00", "VARCHAR"),
@@ -501,6 +507,8 @@ mod with_duckdb {
         // Read as DuckDB reads them: hex, and dates and times in a format of their own.
         std::fs::write(&p, "a,b,c\n0x1E,12-11-10 10:00:00,31/12/2026\n").unwrap();
         assert_eq!(one("SELECT * FROM data"), ["30", "2012-11-10 10:00:00", "2026-12-31"]);
+        std::fs::write(&p, "a\n2026-01-02 10:00:00 UTC\n2026-01-03 10:00:00 UTC\n").unwrap();
+        assert_eq!(one("SELECT max(a), typeof(max(a)) FROM data"), ["2026-01-03 10:00:00", "TIMESTAMP"]);
         // Kept from the first type: a column all of one kind, and one no late value touches.
         file("a,b", "1,2", "1,2.5");
         assert_eq!(one("SELECT sum(a), typeof(any_value(a)), sum(b) FROM data"), ["30001", "BIGINT", "60002.5"]);
