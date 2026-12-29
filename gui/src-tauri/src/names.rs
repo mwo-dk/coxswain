@@ -50,6 +50,9 @@ pub fn refused(cmd: &str, args: &Value) -> Option<String> {
             return o.iter().find_map(|(k, v)| match (cmd, k.as_str()) {
                 // Where the cursor and the marks go: a row of the listing, found as the page knows it.
                 ("tab_list", "focus") | ("tab_find", "name") | ("tab_mark", "op") => None,
+                // The file under the other pane's cursor, looked for before it is offered to a preview:
+                // a changed name finds none.
+                ("preview_event", "other") => None,
                 // A file's contents may hold anything.
                 ("edit_save" | "git_line_history", "text") | ("code_language", "head") => None,
                 _ => refused(cmd, &Value::String(k.clone())).or_else(|| refused(cmd, v)),
@@ -83,6 +86,7 @@ mod tests {
         assert_eq!(refused("copy", &json!({ "paths": ["/d/a\u{FFFD}b"], "dest": "/e" })), None);
         assert_eq!(refused("edit_save", &json!({ "path": "/d/a", "text": "\u{FFFD}\0" })), None);
         assert_eq!(refused("tab_list", &json!({ "dir": "/d", "focus": "a\u{FFFD}b\0" })), None);
+        assert_eq!(refused("preview_event", &json!({ "id": 1, "event": "tick", "other": "/d/a\u{FFFD}b\0" })), None);
         // Nor is a tab there saved for the next start.
         assert!(refused("save_session", &json!({ "session": { "panes": [{ "tabs": [{ "dir": "/d/a\u{FFFD}b\0/in" }] }] } })).is_some());
         assert!(refused("tab_list", &json!({ "dir": "/d/a\u{FFFD}b\0" })).is_some());
