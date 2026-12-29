@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "välj en mapp…",
  "dupes.clear_marks": "Rensa markeringar",
  "dupes.close": "Stäng (Esc)",
+ "dupes.confirm_check": "Varje kopia läses först i sin helhet och jämförs med en kopia som blir kvar. En som skiljer sig lämnas orörd.",
  "dupes.confirm_ok": "Flytta till papperskorgen",
  "dupes.confirm_text": {
   "one": "Vill du flytta {n} kopia ({size}) till papperskorgen? Minst en kopia av varje behålls.",
@@ -1023,6 +1024,7 @@
   "one": "{n} kopia",
   "other": "{n} kopior"
  },
+ "dupes.differs": "Inte (längre) likadan som kopian som blir kvar.",
  "dupes.each": "{size} styck",
  "dupes.each_files": {
   "one": "{size} styck, {n} fil",
@@ -1040,10 +1042,13 @@
   "one": "{n} identisk mapp",
   "other": "{n} identiska mappar"
  },
+ "dupes.in_bin": "Flyttad till papperskorgen, men kopian som blir kvar hittades inte oförändrad efteråt: återställ den här från papperskorgen. {why}",
  "dupes.keep_newest": "Markera alla utom den nyaste",
  "dupes.keep_oldest": "Markera alla utom den äldsta",
  "dupes.keep_one": "Varje grupp behåller minst en kopia.",
  "dupes.keep_under": "Markera alla utom den under",
+ "dupes.kept_unsure": "Kopian som blir kvar, {path}: {why}",
+ "dupes.left": "Lämnade orörda: {n}",
  "dupes.look_in": "Sök i",
  "dupes.mark_tip": "Markera för att flytta till papperskorgen",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done} av {total} · {n} fil hittad · {size} läst",
   "other": "{phase} · {done} av {total} · {n} filer hittade · {size} läst"
  },
+ "dupes.same_file": "Samma fil som kopian som blir kvar, nådd via en annan sökväg: ingen andra kopia.",
  "dupes.scan": "Sök igenom",
  "dupes.scan_again": "Sök igenom igen",
  "dupes.scanned": {

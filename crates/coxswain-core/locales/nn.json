@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "vel ei mappe…",
  "dupes.clear_marks": "Fjern merking",
  "dupes.close": "Lukk (Esc)",
+ "dupes.confirm_check": "Kvar kopi blir først lesen heilt gjennom og samanlikna med ein kopi som blir verande. Ein som er annleis, blir ikkje rørt.",
  "dupes.confirm_ok": "Flytt til papirkorga",
  "dupes.confirm_text": {
   "one": "Flytte {n} kopi ({size}) til papirkorga? Minst éin kopi av kvar blir verande.",
@@ -1023,6 +1024,7 @@
   "one": "{n} kopi",
   "other": "{n} kopiar"
  },
+ "dupes.differs": "Ikkje (lenger) lik kopien som blir verande.",
  "dupes.each": "{size} kvar",
  "dupes.each_files": {
   "one": "{size} kvar, {n} fil",
@@ -1040,10 +1042,13 @@
   "one": "{n} identisk mappe",
   "other": "{n} identiske mapper"
  },
+ "dupes.in_bin": "Flytt til papirkorga, men kopien som blir verande, vart etterpå ikkje funnen uendra: legg denne tilbake frå papirkorga. {why}",
  "dupes.keep_newest": "Merk alle unnateke den nyaste",
  "dupes.keep_oldest": "Merk alle unnateke den eldste",
  "dupes.keep_one": "Kvar gruppe beheld minst éin kopi.",
  "dupes.keep_under": "Merk alle unnateke den under",
+ "dupes.kept_unsure": "Kopien som blir verande, {path}: {why}",
+ "dupes.left": "Ikkje rørt: {n}",
  "dupes.look_in": "Søk i",
  "dupes.mark_tip": "Merk for å flytte til papirkorga",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done} av {total} · {n} fil funnen · {size} lese",
   "other": "{phase} · {done} av {total} · {n} filer funne · {size} lese"
  },
+ "dupes.same_file": "Den same fila som kopien som blir verande, nådd via ein annan stig: ikkje ein ekstra kopi.",
  "dupes.scan": "Skann",
  "dupes.scan_again": "Skann på nytt",
  "dupes.scanned": {

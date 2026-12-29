@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "choisir un dossier…",
  "dupes.clear_marks": "Effacer les marques",
  "dupes.close": "Fermer (Esc)",
+ "dupes.confirm_check": "Chaque copie est d’abord lue en entier et comparée à une copie conservée. Celle qui diffère n’est pas touchée.",
  "dupes.confirm_ok": "Placer dans la corbeille",
  "dupes.confirm_text": {
   "many": "Placer {n} copies ({size}) dans la corbeille ? Au moins un exemplaire de chaque fichier est conservé.",
@@ -1053,6 +1054,7 @@
   "one": "{n} copie",
   "other": "{n} copies"
  },
+ "dupes.differs": "Pas (ou plus) identique à la copie conservée.",
  "dupes.each": "{size} chacun",
  "dupes.each_files": {
   "many": "{size} chacun, {n} fichiers",
@@ -1073,10 +1075,13 @@
   "one": "{n} dossier identique",
   "other": "{n} dossiers identiques"
  },
+ "dupes.in_bin": "Placée dans la corbeille, mais la copie conservée n’a pas été retrouvée inchangée ensuite : restaurez celle-ci depuis la corbeille. {why}",
  "dupes.keep_newest": "Tout marquer sauf le plus récent",
  "dupes.keep_oldest": "Tout marquer sauf le plus ancien",
  "dupes.keep_one": "Chaque groupe conserve au moins une copie.",
  "dupes.keep_under": "Tout marquer sauf celui situé dans",
+ "dupes.kept_unsure": "La copie conservée, {path} : {why}",
+ "dupes.left": "Non touchées : {n}",
  "dupes.look_in": "Rechercher dans",
  "dupes.mark_tip": "Marquer pour placer dans la corbeille",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} sur {total} · {n} fichier trouvé · {size} lus",
   "other": "{phase} · {done} sur {total} · {n} fichiers trouvés · {size} lus"
  },
+ "dupes.same_file": "Le même fichier que la copie conservée, par un autre chemin : pas une deuxième copie.",
  "dupes.scan": "Analyser",
  "dupes.scan_again": "Relancer l’analyse",
  "dupes.scanned": {

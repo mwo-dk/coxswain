@@ -983,6 +983,7 @@
  "dupes.choose_folder": "choose a folder…",
  "dupes.clear_marks": "Clear marks",
  "dupes.close": "Close (Esc)",
+ "dupes.confirm_check": "Each one is first read in full and compared with a copy that stays. One that differs is left alone.",
  "dupes.confirm_ok": "Move to bin",
  "dupes.confirm_text": {
   "one": "Move {n} copy ({size}) to the bin? At least one copy of each stays.",
@@ -993,6 +994,7 @@
   "one": "{n} copy",
   "other": "{n} copies"
  },
+ "dupes.differs": "Not the same as the copy that stays (any more).",
  "dupes.each": "{size} each",
  "dupes.each_files": {
   "one": "{size} each, {n} file",
@@ -1010,10 +1012,13 @@
   "one": "{n} identical folder",
   "other": "{n} identical folders"
  },
+ "dupes.in_bin": "Moved to the bin, but the copy that stays could not be found unchanged afterwards: put this one back from the bin. {why}",
  "dupes.keep_newest": "Mark all but the newest",
  "dupes.keep_oldest": "Mark all but the oldest",
  "dupes.keep_one": "Every group keeps at least one copy.",
  "dupes.keep_under": "Mark all but the one under",
+ "dupes.kept_unsure": "The copy that stays, {path}: {why}",
+ "dupes.left": "Left alone: {n}",
  "dupes.look_in": "Look in",
  "dupes.mark_tip": "Mark to move to the bin",
  "dupes.marked": {
@@ -1034,6 +1039,7 @@
   "one": "{phase} · {done} of {total} · {n} file found · {size} read",
   "other": "{phase} · {done} of {total} · {n} files found · {size} read"
  },
+ "dupes.same_file": "The same file as the copy that stays, reached by another path: not a second copy.",
  "dupes.scan": "Scan",
  "dupes.scan_again": "Scan again",
  "dupes.scanned": {

@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "בחירת תיקייה…",
  "dupes.clear_marks": "ניקוי סימונים",
  "dupes.close": "סגירה (Esc)",
+ "dupes.confirm_check": "כל עותק נקרא קודם במלואו ומושווה לעותק שנשאר. עותק ששונה ממנו לא יזוז ממקומו.",
  "dupes.confirm_ok": "העברה לסל המיחזור",
  "dupes.confirm_text": {
   "one": "להעביר עותק אחד ({size}) לסל המיחזור? לפחות עותק אחד מכל קובץ יישאר.",
@@ -1053,6 +1054,7 @@
   "other": "{n} עותקים",
   "two": "{n} עותקים"
  },
+ "dupes.differs": "לא זהה (או כבר לא זהה) לעותק שנשאר.",
  "dupes.each": "{size} כל אחד",
  "dupes.each_files": {
   "one": "{size} כל אחד, קובץ אחד",
@@ -1073,10 +1075,13 @@
   "other": "{n} תיקיות זהות",
   "two": "{n} תיקיות זהות"
  },
+ "dupes.in_bin": "הועבר לסל המיחזור, אבל העותק שנשאר לא נמצא אחר כך ללא שינוי: יש לשחזר את זה מסל המיחזור. {why}",
  "dupes.keep_newest": "סימון הכול מלבד החדש ביותר",
  "dupes.keep_oldest": "סימון הכול מלבד הישן ביותר",
  "dupes.keep_one": "בכל קבוצה נשאר לפחות עותק אחד.",
  "dupes.keep_under": "סימון הכול מלבד זה שתחת",
+ "dupes.kept_unsure": "העותק שנשאר, {path}: {why}",
+ "dupes.left": "נשארו במקומם: {n}",
  "dupes.look_in": "חיפוש ב־",
  "dupes.mark_tip": "סימון להעברה לסל המיחזור",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "other": "{phase} · {done} מתוך {total} · נמצאו {n} קבצים · נקראו {size}",
   "two": "{phase} · {done} מתוך {total} · נמצאו {n} קבצים · נקראו {size}"
  },
+ "dupes.same_file": "אותו קובץ כמו העותק שנשאר, בנתיב אחר: לא עותק שני.",
  "dupes.scan": "סריקה",
  "dupes.scan_again": "סריקה חוזרת",
  "dupes.scanned": {

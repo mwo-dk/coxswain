@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "elegí una carpeta…",
  "dupes.clear_marks": "Quitar marcas",
  "dupes.close": "Cerrar (Esc)",
+ "dupes.confirm_check": "Primero se lee cada copia completa y se compara con una que queda. La que es distinta no se toca.",
  "dupes.confirm_ok": "Mover a la papelera",
  "dupes.confirm_text": {
   "many": "¿Mover {n} copias ({size}) a la papelera? Queda al menos una copia de cada archivo.",
@@ -1053,6 +1054,7 @@
   "one": "{n} copia",
   "other": "{n} copias"
  },
+ "dupes.differs": "No es (o ya no es) igual a la copia que queda.",
  "dupes.each": "{size} cada uno",
  "dupes.each_files": {
   "many": "{size} cada uno, {n} archivos",
@@ -1073,10 +1075,13 @@
   "one": "{n} carpeta idéntica",
   "other": "{n} carpetas idénticas"
  },
+ "dupes.in_bin": "Se movió a la papelera, pero después no se encontró sin cambios la copia que queda: hay que restaurar esta desde la papelera. {why}",
  "dupes.keep_newest": "Marcar todos menos el más nuevo",
  "dupes.keep_oldest": "Marcar todos menos el más antiguo",
  "dupes.keep_one": "Cada grupo conserva al menos una copia.",
  "dupes.keep_under": "Marcar todos menos el que está en",
+ "dupes.kept_unsure": "La copia que queda, {path}: {why}",
+ "dupes.left": "Sin tocar: {n}",
  "dupes.look_in": "Buscar en",
  "dupes.mark_tip": "Marcar para mover a la papelera",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} de {total} · {n} archivo encontrado · {size} leídos",
   "other": "{phase} · {done} de {total} · {n} archivos encontrados · {size} leídos"
  },
+ "dupes.same_file": "El mismo archivo que la copia que queda, por otra ruta: no es una segunda copia.",
  "dupes.scan": "Analizar",
  "dupes.scan_again": "Volver a analizar",
  "dupes.scanned": {

@@ -985,6 +985,7 @@
  "dupes.choose_folder": "フォルダーを選択…",
  "dupes.clear_marks": "マークを解除",
  "dupes.close": "閉じる (Esc)",
+ "dupes.confirm_check": "移動の前に、それぞれの全体を読み、残すコピーと比べます。違うものには手を付けません。",
  "dupes.confirm_ok": "ごみ箱に移動",
  "dupes.confirm_text": {
   "other": "{n} 個のコピー ({size}) をごみ箱に移動しますか？ それぞれ少なくとも 1 つは残ります。"
@@ -993,6 +994,7 @@
  "dupes.copies": {
   "other": "{n} 個のコピー"
  },
+ "dupes.differs": "残すコピーと同じではありません（または同じではなくなりました）。",
  "dupes.each": "各 {size}",
  "dupes.each_files": {
   "other": "各 {size}、{n} 個のファイル"
@@ -1007,10 +1009,13 @@
  "dupes.identical_folders": {
   "other": "{n} 個の同一フォルダー"
  },
+ "dupes.in_bin": "ごみ箱に移動しましたが、その後、残すコピーが元のまま見つかりませんでした。これをごみ箱から元に戻してください。{why}",
  "dupes.keep_newest": "最新以外をすべてマーク",
  "dupes.keep_oldest": "最古以外をすべてマーク",
  "dupes.keep_one": "どの組も少なくとも 1 つは残ります。",
  "dupes.keep_under": "次の場所にあるもの以外をすべてマーク",
+ "dupes.kept_unsure": "残すコピー {path}: {why}",
+ "dupes.left": "そのままにしたもの: {n}",
  "dupes.look_in": "検索場所",
  "dupes.mark_tip": "マークしてごみ箱へ",
  "dupes.marked": {
@@ -1028,6 +1033,7 @@
  "dupes.progress_counted": {
   "other": "{phase} · {done} / {total} · {n} 個のファイルを検出 · {size} 読み取り"
  },
+ "dupes.same_file": "残すコピーと同じファイルを別のパスで見たものです。2 つ目のコピーではありません。",
  "dupes.scan": "スキャン",
  "dupes.scan_again": "再スキャン",
  "dupes.scanned": {

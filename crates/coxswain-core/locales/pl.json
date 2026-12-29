@@ -1069,6 +1069,7 @@
  "dupes.choose_folder": "wybierz folder…",
  "dupes.clear_marks": "Wyczyść zaznaczenie",
  "dupes.close": "Zamknij (Esc)",
+ "dupes.confirm_check": "Każda kopia jest najpierw czytana w całości i porównywana z kopią, która zostaje. Różniąca się nie jest ruszana.",
  "dupes.confirm_ok": "Przenieś do Kosza",
  "dupes.confirm_text": {
   "few": "Przenieść {n} kopie ({size}) do Kosza? Zostaje co najmniej jedna kopia każdego pliku.",
@@ -1083,6 +1084,7 @@
   "one": "{n} kopia",
   "other": "{n} kopii"
  },
+ "dupes.differs": "Nie jest (lub już nie jest) taka sama jak kopia, która zostaje.",
  "dupes.each": "po {size}",
  "dupes.each_files": {
   "few": "po {size}, {n} pliki",
@@ -1106,10 +1108,13 @@
   "one": "{n} identyczny folder",
   "other": "{n} identycznego folderu"
  },
+ "dupes.in_bin": "Przeniesiono do Kosza, ale kopii, która zostaje, nie znaleziono potem bez zmian: przywróć tę z Kosza. {why}",
  "dupes.keep_newest": "Zaznacz wszystkie poza najnowszym",
  "dupes.keep_oldest": "Zaznacz wszystkie poza najstarszym",
  "dupes.keep_one": "W każdej grupie zostaje co najmniej jedna kopia.",
  "dupes.keep_under": "Zaznacz wszystkie poza tym w",
+ "dupes.kept_unsure": "Kopia, która zostaje, {path}: {why}",
+ "dupes.left": "Pozostawione bez zmian: {n}",
  "dupes.look_in": "Szukaj w",
  "dupes.mark_tip": "Zaznacz, aby przenieść do Kosza",
  "dupes.marked": {
@@ -1136,6 +1141,7 @@
   "one": "{phase} · {done} z {total} · znaleziono {n} plik · odczytano {size}",
   "other": "{phase} · {done} z {total} · znaleziono {n} pliku · odczytano {size}"
  },
+ "dupes.same_file": "Ten sam plik co kopia, która zostaje, tylko inną ścieżką: to nie druga kopia.",
  "dupes.scan": "Skanuj",
  "dupes.scan_again": "Skanuj ponownie",
  "dupes.scanned": {

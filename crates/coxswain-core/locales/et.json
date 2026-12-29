@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "vali kaust…",
  "dupes.clear_marks": "Tühista märgistus",
  "dupes.close": "Sulge (Esc)",
+ "dupes.confirm_check": "Iga koopia loetakse enne tervikuna läbi ja võrreldakse koopiaga, mis jääb alles. Erinev jäetakse puutumata.",
  "dupes.confirm_ok": "Teisalda prügikasti",
  "dupes.confirm_text": {
   "one": "Kas teisaldada {n} koopia ({size}) prügikasti? Igast failist jääb alles vähemalt üks koopia.",
@@ -1023,6 +1024,7 @@
   "one": "{n} koopia",
   "other": "{n} koopiat"
  },
+ "dupes.differs": "Pole (enam) sama mis koopia, mis jääb alles.",
  "dupes.each": "{size} tükk",
  "dupes.each_files": {
   "one": "{size} tükk, {n} fail",
@@ -1040,10 +1042,13 @@
   "one": "{n} identne kaust",
   "other": "{n} identset kausta"
  },
+ "dupes.in_bin": "Teisaldatud prügikasti, kuid alles jäävat koopiat ei leitud pärast muutmata kujul: taasta see prügikastist. {why}",
  "dupes.keep_newest": "Märgi kõik peale uusima",
  "dupes.keep_oldest": "Märgi kõik peale vanima",
  "dupes.keep_one": "Igas rühmas jääb alles vähemalt üks koopia.",
  "dupes.keep_under": "Märgi kõik peale selle, mis asub kaustas",
+ "dupes.kept_unsure": "Koopia, mis jääb alles, {path}: {why}",
+ "dupes.left": "Puutumata jäetud: {n}",
  "dupes.look_in": "Otsi asukohast",
  "dupes.mark_tip": "Märgi prügikasti teisaldamiseks",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done}/{total} · leitud {n} fail · loetud {size}",
   "other": "{phase} · {done}/{total} · leitud {n} faili · loetud {size}"
  },
+ "dupes.same_file": "Sama fail mis alles jääv koopia, ainult teise tee kaudu: mitte teine koopia.",
  "dupes.scan": "Skanni",
  "dupes.scan_again": "Skanni uuesti",
  "dupes.scanned": {

@@ -956,6 +956,7 @@
  "dupes.choose_folder": "选择文件夹…",
  "dupes.clear_marks": "清除标记",
  "dupes.close": "关闭（Esc）",
+ "dupes.confirm_check": "每个副本都会先完整读取，并与保留的副本比较。不同的不会动。",
  "dupes.confirm_ok": "移到回收站",
  "dupes.confirm_text": {
   "other": "将 {n} 个副本（{size}）移到回收站？每组至少保留一个。"
@@ -964,6 +965,7 @@
  "dupes.copies": {
   "other": "{n} 个副本"
  },
+ "dupes.differs": "与保留的副本不同（或已不再相同）。",
  "dupes.each": "每个 {size}",
  "dupes.each_files": {
   "other": "每个 {size}，{n} 个文件"
@@ -978,10 +980,13 @@
  "dupes.identical_folders": {
   "other": "{n} 个相同的文件夹"
  },
+ "dupes.in_bin": "已移到回收站，但之后未找到保持不变的保留副本：请从回收站还原这一个。{why}",
  "dupes.keep_newest": "标记最新以外的全部",
  "dupes.keep_oldest": "标记最旧以外的全部",
  "dupes.keep_one": "每组至少保留一个副本。",
  "dupes.keep_under": "标记以下位置以外的全部",
+ "dupes.kept_unsure": "保留的副本 {path}：{why}",
+ "dupes.left": "未动：{n}",
  "dupes.look_in": "查找位置",
  "dupes.mark_tip": "标记以移到回收站",
  "dupes.marked": {
@@ -999,6 +1004,7 @@
  "dupes.progress_counted": {
   "other": "{phase} · {done}/{total} · 找到 {n} 个文件 · 已读取 {size}"
  },
+ "dupes.same_file": "与保留的副本是同一个文件，只是路径不同：不是第二个副本。",
  "dupes.scan": "扫描",
  "dupes.scan_again": "重新扫描",
  "dupes.scanned": {

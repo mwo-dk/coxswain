@@ -956,6 +956,7 @@
  "dupes.choose_folder": "選擇資料夾…",
  "dupes.clear_marks": "清除標記",
  "dupes.close": "關閉（Esc）",
+ "dupes.confirm_check": "每個副本都會先完整讀取，並與保留的副本比較。不同的不會動。",
  "dupes.confirm_ok": "移到垃圾桶",
  "dupes.confirm_text": {
   "other": "將 {n} 個副本（{size}）移到垃圾桶？每組至少保留一個。"
@@ -964,6 +965,7 @@
  "dupes.copies": {
   "other": "{n} 個副本"
  },
+ "dupes.differs": "與保留的副本不同（或已不再相同）。",
  "dupes.each": "每個 {size}",
  "dupes.each_files": {
   "other": "每個 {size}，{n} 個檔案"
@@ -978,10 +980,13 @@
  "dupes.identical_folders": {
   "other": "{n} 個相同的資料夾"
  },
+ "dupes.in_bin": "已移到垃圾桶，但之後找不到保持不變的保留副本：請從垃圾桶還原這一個。{why}",
  "dupes.keep_newest": "標記最新以外的全部",
  "dupes.keep_oldest": "標記最舊以外的全部",
  "dupes.keep_one": "每組至少保留一個副本。",
  "dupes.keep_under": "標記以下位置以外的全部",
+ "dupes.kept_unsure": "保留的副本 {path}：{why}",
+ "dupes.left": "未動：{n}",
  "dupes.look_in": "搜尋位置",
  "dupes.mark_tip": "標記以移到垃圾桶",
  "dupes.marked": {
@@ -999,6 +1004,7 @@
  "dupes.progress_counted": {
   "other": "{phase} · {done}/{total} · 找到 {n} 個檔案 · 已讀取 {size}"
  },
+ "dupes.same_file": "與保留的副本是同一個檔案，只是路徑不同：不是第二個副本。",
  "dupes.scan": "掃描",
  "dupes.scan_again": "重新掃描",
  "dupes.scanned": {

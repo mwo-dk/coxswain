@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "izvēlieties mapi…",
  "dupes.clear_marks": "Notīrīt atzīmes",
  "dupes.close": "Aizvērt (Esc)",
+ "dupes.confirm_check": "Katra kopija vispirms tiek izlasīta pilnībā un salīdzināta ar kopiju, kas paliek. Atšķirīga netiek aiztikta.",
  "dupes.confirm_ok": "Pārvietot uz atkritni",
  "dupes.confirm_text": {
   "one": "Pārvietot {n} kopiju ({size}) uz atkritni? No katra paliks vismaz viena kopija.",
@@ -1053,6 +1054,7 @@
   "other": "{n} kopijas",
   "zero": "{n} kopijas"
  },
+ "dupes.differs": "Nav (vai vairs nav) tāda pati kā kopija, kas paliek.",
  "dupes.each": "katrs {size}",
  "dupes.each_files": {
   "one": "katrs {size}, {n} fails",
@@ -1073,10 +1075,13 @@
   "other": "{n} identiskas mapes",
   "zero": "{n} identiskas mapes"
  },
+ "dupes.in_bin": "Pārvietota uz atkritni, bet kopija, kas paliek, pēc tam netika atrasta nemainīta: atjaunojiet šo no atkritnes. {why}",
  "dupes.keep_newest": "Atzīmēt visus, izņemot jaunāko",
  "dupes.keep_oldest": "Atzīmēt visus, izņemot vecāko",
  "dupes.keep_one": "Katrā grupā paliek vismaz viena kopija.",
  "dupes.keep_under": "Atzīmēt visus, izņemot to, kas atrodas zem",
+ "dupes.kept_unsure": "Kopija, kas paliek, {path}: {why}",
+ "dupes.left": "Neaiztiktas: {n}",
  "dupes.look_in": "Meklēt mapē",
  "dupes.mark_tip": "Atzīmēt pārvietošanai uz atkritni",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "other": "{phase} · {done} no {total} · atrasti {n} faili · nolasīts {size}",
   "zero": "{phase} · {done} no {total} · atrasti {n} faili · nolasīts {size}"
  },
+ "dupes.same_file": "Tas pats fails, kas kopija, kura paliek, tikai pa citu ceļu: tā nav otra kopija.",
  "dupes.scan": "Skenēt",
  "dupes.scan_again": "Skenēt vēlreiz",
  "dupes.scanned": {

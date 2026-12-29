@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "kies een map…",
  "dupes.clear_marks": "Markeringen wissen",
  "dupes.close": "Sluiten (Esc)",
+ "dupes.confirm_check": "Elke kopie wordt eerst helemaal gelezen en vergeleken met een kopie die blijft. Een die afwijkt, blijft staan.",
  "dupes.confirm_ok": "Naar prullenbak",
  "dupes.confirm_text": {
   "one": "{n} kopie ({size}) naar de prullenbak verplaatsen? Van elk bestand blijft minstens één kopie over.",
@@ -1023,6 +1024,7 @@
   "one": "{n} kopie",
   "other": "{n} kopieën"
  },
+ "dupes.differs": "Niet (meer) gelijk aan de kopie die blijft.",
  "dupes.each": "{size} per stuk",
  "dupes.each_files": {
   "one": "{size} per stuk, {n} bestand",
@@ -1040,10 +1042,13 @@
   "one": "{n} identieke map",
   "other": "{n} identieke mappen"
  },
+ "dupes.in_bin": "Naar de prullenbak verplaatst, maar de kopie die blijft was daarna niet ongewijzigd te vinden: zet deze terug uit de prullenbak. {why}",
  "dupes.keep_newest": "Alles behalve de nieuwste markeren",
  "dupes.keep_oldest": "Alles behalve de oudste markeren",
  "dupes.keep_one": "Elke groep houdt minstens één kopie.",
  "dupes.keep_under": "Alles behalve die onder deze map markeren",
+ "dupes.kept_unsure": "De kopie die blijft, {path}: {why}",
+ "dupes.left": "Laten staan: {n}",
  "dupes.look_in": "Zoeken in",
  "dupes.mark_tip": "Markeren om naar de prullenbak te verplaatsen",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done} van {total} · {n} bestand gevonden · {size} gelezen",
   "other": "{phase} · {done} van {total} · {n} bestanden gevonden · {size} gelezen"
  },
+ "dupes.same_file": "Hetzelfde bestand als de kopie die blijft, via een ander pad: geen tweede kopie.",
  "dupes.scan": "Scannen",
  "dupes.scan_again": "Opnieuw scannen",
  "dupes.scanned": {

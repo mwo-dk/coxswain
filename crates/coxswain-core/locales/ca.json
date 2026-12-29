@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "trieu una carpeta…",
  "dupes.clear_marks": "Esborra les marques",
  "dupes.close": "Tanca (Esc)",
+ "dupes.confirm_check": "Primer es llegeix sencera cada còpia i es compara amb una que es conserva. La que és diferent no es toca.",
  "dupes.confirm_ok": "Mou a la paperera",
  "dupes.confirm_text": {
   "many": "Voleu moure {n} de còpies ({size}) a la paperera? Se'n conserva almenys una còpia de cada.",
@@ -1053,6 +1054,7 @@
   "one": "{n} còpia",
   "other": "{n} còpies"
  },
+ "dupes.differs": "No és (o ja no és) igual que la còpia que es conserva.",
  "dupes.each": "{size} cadascun",
  "dupes.each_files": {
   "many": "{size} cadascun, {n} de fitxers",
@@ -1073,10 +1075,13 @@
   "one": "{n} carpeta idèntica",
   "other": "{n} carpetes idèntiques"
  },
+ "dupes.in_bin": "S'ha mogut a la paperera, però després no s'ha trobat sense canvis la còpia que es conserva: restaureu aquesta de la paperera. {why}",
  "dupes.keep_newest": "Marca-ho tot menys el més nou",
  "dupes.keep_oldest": "Marca-ho tot menys el més antic",
  "dupes.keep_one": "Cada grup conserva almenys una còpia.",
  "dupes.keep_under": "Marca-ho tot menys el que és dins de",
+ "dupes.kept_unsure": "La còpia que es conserva, {path}: {why}",
+ "dupes.left": "Sense tocar: {n}",
  "dupes.look_in": "Cerca a",
  "dupes.mark_tip": "Marca per moure a la paperera",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} de {total} · {n} fitxer trobat · {size} llegits",
   "other": "{phase} · {done} de {total} · {n} fitxers trobats · {size} llegits"
  },
+ "dupes.same_file": "El mateix fitxer que la còpia que es conserva, per un altre camí: no és una segona còpia.",
  "dupes.scan": "Analitza",
  "dupes.scan_again": "Torna a analitzar",
  "dupes.scanned": {

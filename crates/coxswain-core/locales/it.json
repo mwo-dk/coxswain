@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "scegli una cartella…",
  "dupes.clear_marks": "Rimuovi contrassegni",
  "dupes.close": "Chiudi (Esc)",
+ "dupes.confirm_check": "Ogni copia viene prima letta per intero e confrontata con una che resta. Quella che è diversa non viene toccata.",
  "dupes.confirm_ok": "Sposta nel cestino",
  "dupes.confirm_text": {
   "many": "Spostare {n} copie ({size}) nel cestino? Resta almeno una copia di ciascun file.",
@@ -1053,6 +1054,7 @@
   "one": "{n} copia",
   "other": "{n} copie"
  },
+ "dupes.differs": "Non è (o non è più) uguale alla copia che resta.",
  "dupes.each": "{size} ciascuno",
  "dupes.each_files": {
   "many": "{size} ciascuno, {n} file",
@@ -1073,10 +1075,13 @@
   "one": "{n} cartella identica",
   "other": "{n} cartelle identiche"
  },
+ "dupes.in_bin": "Spostata nel cestino, ma poi la copia che resta non è stata trovata invariata: ripristina questa dal cestino. {why}",
  "dupes.keep_newest": "Contrassegna tutti tranne il più recente",
  "dupes.keep_oldest": "Contrassegna tutti tranne il più vecchio",
  "dupes.keep_one": "Ogni gruppo conserva almeno una copia.",
  "dupes.keep_under": "Contrassegna tutti tranne quello in",
+ "dupes.kept_unsure": "La copia che resta, {path}: {why}",
+ "dupes.left": "Non toccate: {n}",
  "dupes.look_in": "Cerca in",
  "dupes.mark_tip": "Contrassegna per spostare nel cestino",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} di {total} · {n} file trovato · {size} letti",
   "other": "{phase} · {done} di {total} · {n} file trovati · {size} letti"
  },
+ "dupes.same_file": "Lo stesso file della copia che resta, per un altro percorso: non è una seconda copia.",
  "dupes.scan": "Analizza",
  "dupes.scan_again": "Analizza di nuovo",
  "dupes.scanned": {

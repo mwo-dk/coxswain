@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "vælg en mappe…",
  "dupes.clear_marks": "Ryd markeringer",
  "dupes.close": "Luk (Esc)",
+ "dupes.confirm_check": "Hver kopi læses først helt igennem og sammenlignes med en kopi, der bliver. En, der er anderledes, røres ikke.",
  "dupes.confirm_ok": "Flyt til papirkurven",
  "dupes.confirm_text": {
   "one": "Vil du flytte {n} kopi ({size}) til papirkurven? Mindst én kopi af hver bliver tilbage.",
@@ -1023,6 +1024,7 @@
   "one": "{n} kopi",
   "other": "{n} kopier"
  },
+ "dupes.differs": "Ikke (længere) magen til den kopi, der bliver.",
  "dupes.each": "{size} hver",
  "dupes.each_files": {
   "one": "{size} hver, {n} fil",
@@ -1040,10 +1042,13 @@
   "one": "{n} identisk mappe",
   "other": "{n} identiske mapper"
  },
+ "dupes.in_bin": "Flyttet til papirkurven, men den kopi, der bliver, var bagefter ikke at finde uændret: gendan denne fra papirkurven. {why}",
  "dupes.keep_newest": "Markér alle undtagen den nyeste",
  "dupes.keep_oldest": "Markér alle undtagen den ældste",
  "dupes.keep_one": "Hver gruppe beholder mindst én kopi.",
  "dupes.keep_under": "Markér alle undtagen den under",
+ "dupes.kept_unsure": "Den kopi, der bliver, {path}: {why}",
+ "dupes.left": "Ikke rørt: {n}",
  "dupes.look_in": "Søg i",
  "dupes.mark_tip": "Markér for at flytte til papirkurven",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done} af {total} · {n} fil fundet · {size} læst",
   "other": "{phase} · {done} af {total} · {n} filer fundet · {size} læst"
  },
+ "dupes.same_file": "Den samme fil som den kopi, der bliver, blot ad en anden sti: ikke en ekstra kopi.",
  "dupes.scan": "Scan",
  "dupes.scan_again": "Scan igen",
  "dupes.scanned": {
