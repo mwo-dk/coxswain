@@ -272,6 +272,31 @@ export function closeTab(p, i = p.active) {
   else p.active = Math.min(p.active, p.tabs.length - 1);
 }
 
+/** The active tab of pane `p` moved one place left (`d` -1) or right (1), still active; not
+ *  round the ends (`panel_tabs::Strip::shift`). Whether it moved. */
+export function moveTab(p, d) {
+  const to = p.active + d;
+  if (to < 0 || to >= p.tabs.length) return false;
+  const tb = p.tabs[p.active];
+  p.tabs[p.active] = p.tabs[to];
+  p.tabs[to] = tb;
+  p.active = to;
+  return true;
+}
+
+/** The active tab of pane `i` to the end of the other pane's tabs, active there with the focus,
+ *  and both panes shown. The last tab of a pane stays (`panel_tabs::Strip::take_active`). */
+export function moveTabOther(i = ui.activePane) {
+  const [p, q] = [ui.panes[i], ui.panes[i ^ 1]];
+  if (p.tabs.length === 1) return void (ui.status = t("tabs.last"));
+  const [tb] = p.tabs.splice(p.active, 1);
+  p.active = Math.min(p.active, p.tabs.length - 1);
+  q.tabs.push(tb);
+  q.active = q.tabs.length - 1;
+  ui.dual = true;
+  ui.activePane = i ^ 1;
+}
+
 /** Find, at a kind: `all` (Ctrl+F), `in_files` (Shift+F7) or `ask` (Ctrl+F7). */
 export function openFind(chip) {
   ui.modal = { kind: "search", query: "", chip, here: false, show: chip === "ask" ? "answer" : "list", out: null, cursor: 0, scopeHint: false };
@@ -1714,6 +1739,8 @@ export function subject(tb = tab()) {
     // A drive's top, or a folder measured at 1 GB or more: where Space is worth a hint.
     big: place === "disk" && (cur?.is_dir && list.length === 1 ? (tb.sizes[cur.path] ?? 0) >= 2 ** 30 || ui.disks.some((d) => d.mount === cur.path) : ui.disks.some((d) => d.mount === tb.dir)),
     whisper: !!ui.cfg.settings.search_whisper,
+    // The pane's tabs: closing and moving them is offered once it has more than one.
+    tabs: ui.panes.find((p) => p.tabs.includes(tb))?.tabs.length ?? 1,
   };
 }
 

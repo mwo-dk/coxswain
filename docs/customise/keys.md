@@ -94,12 +94,13 @@ not modifiers Coxswain reads; use **Ctrl** or **Alt**.
 | `move` | **F6** | `sort_time` | **Ctrl+F5** |
 | `new_folder` | **F7** | `sort_size` | **Ctrl+F6** |
 | `delete` | **F8**, **Delete** | `copy_path` | **Ctrl+Enter**, **Ctrl+J** |
-| `delete_forever` | **Shift+F8**, **Shift+Delete** | `new_tab` ¹ | **Ctrl+T** |
-| `menu` | **F9** | `close_tab` ¹ | **Ctrl+W** |
-| `quit` | **F10** | `next_tab` ¹ | **Ctrl+Tab** |
-| `up` | **Up** | `prev_tab` ¹ | **Ctrl+Shift+Tab** |
+| `delete_forever` | **Shift+F8**, **Shift+Delete** | `new_tab` | **Ctrl+T** |
+| `menu` | **F9** | `close_tab` | **Ctrl+W** |
+| `quit` | **F10** | `next_tab` | **Ctrl+Tab**, **Alt+PageDown** |
+| `up` | **Up** | `prev_tab` | **Ctrl+Shift+Tab**, **Alt+PageUp** |
 | `down` | **Down** | `toggle_preview` ¹ | **Space** |
-| `focus_preview` ¹ | **Shift+F3** | | |
+| `focus_preview` ¹ | **Shift+F3** | `move_tab_left` | **Alt+Shift+PageUp** |
+| `move_tab_right` | **Alt+Shift+PageDown** | `move_tab_other` | none |
 | `page_up` | **PageUp**, **Left** | `toggle_view` ¹ | **Alt+V** |
 | `page_down` | **PageDown**, **Right** | `toggle_sidebar` ¹ | **Ctrl+B** |
 | `home` | **Home** | `edit_path` ¹ | **Ctrl+L** |
@@ -107,8 +108,8 @@ not modifiers Coxswain reads; use **Ctrl** or **Alt**.
 | `open` | **Enter** | `batch_rename` ¹ | **Ctrl+M** |
 | `parent` | **Ctrl+PageUp**, **Backspace** | `tag` ¹ | **Alt+T** |
 | `switch_panel` | **Tab** | `notes` ¹ | **Alt+N** |
-| `mark` | **Insert**, **Shift+Down** | `back` ¹ | **Alt+Left** |
-| `mark_group` | **+** | `forward` ¹ | **Alt+Right** |
+| `mark` | **Insert**, **Shift+Down** | `back` | **Alt+Left** |
+| `mark_group` | **+** | `forward` | **Alt+Right** |
 | `unmark_group` | **-** | `clip_copy` ¹ | **Ctrl+C** |
 | `invert_marks` | **\*** | `clip_cut` ¹ | **Ctrl+X** |
 | `search` | **Alt+F7**, **Ctrl+F** | `paste` ¹ | **Ctrl+V** |

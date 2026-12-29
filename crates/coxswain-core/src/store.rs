@@ -9021,6 +9021,54 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// Mails the old reader read keep their text and vectors when the mail reader changes (its
+    /// HTML is read as a web page's is): nothing is redone, only a mail that changes is read.
+    #[test]
+    fn mails_read_by_the_old_reader_are_not_read_again() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-old-mails-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mail = |alt: &str| format!("Subject: s\nContent-Type: text/html\n\n<p>Hello <img alt=\"{alt}\"></p>\n");
+        for name in ["a.eml", "b.mbox", "c.msg"] {
+            std::fs::write(home.join(name), mail("harvest")).unwrap();
+        }
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        scan(&store, &cfg, &go).unwrap();
+        // As the release before left it: a text of the old reader, vectors made, and of the
+        // readers' tags those that take in mails, at the versions they had.
+        let ids: Vec<i64> = {
+            let db = store.db.lock().unwrap();
+            db.execute_batch(
+                "DELETE FROM meta WHERE key LIKE 'readers.%' AND key NOT IN ('readers.msg-dbf', 'readers.large');
+                 UPDATE meta SET value = '1' WHERE key = 'readers.msg-dbf';
+                 INSERT OR REPLACE INTO meta(key, value) VALUES ('readers', 'code-1'), ('passages', '4');
+                 UPDATE files SET has_text = NULL",
+            )
+            .unwrap();
+            let mut q = db.prepare("SELECT id FROM files WHERE path LIKE '%.eml' OR path LIKE '%.mbox' OR path LIKE '%.msg'").unwrap();
+            q.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+        };
+        assert_eq!(ids.len(), 3);
+        store.read(&ids.iter().map(|id| (*id, Some("oldreader".to_string()))).collect::<Vec<_>>()).unwrap();
+        store.db.lock().unwrap().execute("UPDATE files SET embedded = 1", []).unwrap();
+        // Opened anew: the way passages are cut is checked there.
+        drop(store);
+        let store = Store::open(&d.join("search.db")).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        let count = |q: &str| store.db.lock().unwrap().query_row(q, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(store.search("oldreader", None, 10).hits.len(), 3, "their text stays");
+        assert_eq!(count("SELECT count(*) FROM files WHERE has_text = 1 AND embedded = 1"), 3, "nothing to redo");
+        // One that changes goes through the new reader.
+        std::fs::write(home.join("a.eml"), mail("sowing and reaping")).unwrap();
+        scan(&store, &cfg, &go).unwrap();
+        assert_eq!(store.search("oldreader", None, 10).hits.len(), 2);
+        assert_eq!(store.search("reaping", None, 10).hits.len(), 1, "what a picture says is found");
+        drop(store);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// A store made with the first `.cbv` reader (only an archive's first database) reads its
     /// `.cbv` files once again with the reader that reads them all, and nothing else; a newer
     /// reader's work is left as it is.

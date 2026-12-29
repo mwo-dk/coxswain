@@ -517,8 +517,8 @@ thread_local! {
     static CUT: Cell<bool> = const { Cell::new(false) };
 }
 
-/// `f` as work of the backlog, which gives way when `gate` says wait: a program `tools::wait`
-/// waits for is ended (`cut_short`), a checksum holds on where it is (`give_way`).
+/// `f` as work of the backlog, which gives way when `gate` says wait: a program
+/// `tools::Run` runs is ended (`cut_short`), a checksum holds on where it is (`give_way`).
 pub(crate) fn backlog<T>(gate: &Arc<Gate>, f: impl FnOnce() -> T) -> T {
     yielding(gate, false, f)
 }

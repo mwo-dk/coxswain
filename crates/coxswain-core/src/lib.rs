@@ -91,6 +91,7 @@ pub mod manual;
 pub mod meaning;
 pub mod media;
 pub mod menu;
+pub mod menu_rule;
 pub mod migrate;
 pub mod mosaic;
 pub mod models;
@@ -104,6 +105,7 @@ pub mod neural;
 pub mod notices;
 pub(crate) mod secret_env;
 pub mod tips;
+pub mod panel_tabs;
 pub mod pick;
 pub mod pictures;
 pub mod pinned;
@@ -164,6 +166,25 @@ pub mod zfs;
 mod seven_list;
 mod zip_dir;
 
+/// Whether `c` shows nothing of its own, so text holding it may not read as it is: controls
+/// (Cc), format characters (Cf: zero-width ones, the byte-order mark, bidi marks, embeddings,
+/// overrides and isolates, the soft hyphen), the line and paragraph separators (Zl, Zp), private
+/// use (Co), Unicode tags (U+E0000–E007F), spaces other than the plain one (Zs), variation
+/// selectors and the Hangul fillers. One list for every place that must not let such a
+/// character hide something: Ask's sources and answers (`meaning`), the user menu's dialog
+/// (`menu_rule::visible`).
+pub fn invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{00AD}' | '\u{034F}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}' | '\u{070F}' | '\u{0890}'..='\u{0891}' | '\u{08E2}' | '\u{115F}'..='\u{1160}' | '\u{17B4}'..='\u{17B5}' | '\u{2800}' | '\u{1D159}'
+                | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{3164}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
+                | '\u{FFA0}' | '\u{FFF0}'..='\u{FFFB}' | '\u{110BD}' | '\u{110CD}' | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0000}'..='\u{E0FFF}' | '\u{E000}'..='\u{F8FF}' | '\u{F0000}'..='\u{FFFFD}' | '\u{100000}'..='\u{10FFFD}'
+        )
+        || (c.is_whitespace() && c != ' ' && !c.is_ascii())
+}
+
 /// The time limit for a test that guards against a hang or a blow-up (a crafted input that must
 /// not take minutes), and for a test's wait for what a thread does: `normal` in a release build,
 /// ten times it and at least two minutes in a debug build, and twice that again on a slow
@@ -173,6 +194,7 @@ mod zip_dir;
 /// path is hours. What must be quick by a smaller margin is proved without a clock: by counting
 /// the work, by the state the code is in, or against a good input timed on the same machine
 /// (`assert_costs_at_most`).
+#[cfg(any(test, feature = "test-helpers"))]
 #[doc(hidden)]
 pub fn test_limit(normal: std::time::Duration) -> std::time::Duration {
     let limit = if cfg!(debug_assertions) {
@@ -192,9 +214,11 @@ pub fn test_limit(normal: std::time::Duration) -> std::time::Duration {
 /// a deleted file); the copy stays. It lies in a folder made beside it for it alone (`create_dir` never
 /// takes one that is there, a planted link included), a hard link when the file system allows,
 /// else a copy; folder and file are removed on drop.
+#[cfg(any(test, feature = "test-helpers"))]
 #[doc(hidden)]
 pub struct TestProgram(std::path::PathBuf, std::path::PathBuf);
 
+#[cfg(any(test, feature = "test-helpers"))]
 impl TestProgram {
     pub fn new() -> Self {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -224,6 +248,7 @@ impl TestProgram {
     }
 }
 
+#[cfg(any(test, feature = "test-helpers"))]
 impl Drop for TestProgram {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -231,6 +256,7 @@ impl Drop for TestProgram {
 }
 
 /// Whether the tests run on a slow machine: `COXSWAIN_SLOW_CI=1`, or a BSD or illumos.
+#[cfg(any(test, feature = "test-helpers"))]
 pub(crate) fn slow_test_machine() -> bool {
     cfg!(any(
         target_os = "freebsd",
@@ -249,6 +275,7 @@ pub(crate) fn slow_test_machine() -> bool {
 /// least time of each is compared. Each should take some milliseconds at least, to be measured.
 /// `times` may be a fraction: the speed gate's tripwire allows a migrated preview 1.25 times the
 /// old one's (`tests/preview_speed.rs`).
+#[cfg(any(test, feature = "test-helpers"))]
 #[doc(hidden)]
 pub fn assert_costs_at_most(times: impl Into<f64>, mut good: impl FnMut(), mut bad: impl FnMut()) {
     let times = times.into();

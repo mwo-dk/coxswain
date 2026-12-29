@@ -48,7 +48,7 @@ On a Mac the shortcuts are the same, with **Ctrl**, not Cmd.
 | **PageUp**, **Left** | Page up | `page_up` | A page up (columns view: **Left** goes up; thumbnails: one tile left) | A page up |
 | **PageDown**, **Right** | Page down | `page_down` | A page down (columns view: **Right** opens the folder; thumbnails: one tile right) | A page down |
 | **Home** / **End** | First / Last | `home` / `end` | First / last entry | The same |
-| **Alt+Left** / **Alt+Right** | Back / Forward | `back` / `forward` | The tab's history | – |
+| **Alt+Left** / **Alt+Right** | Back / Forward | `back` / `forward` | The tab's history | The same |
 | **Alt+F1** / **Alt+F2** | Left: go to / Right: go to | `goto_left` / `goto_right` | Type a path in the left / right pane's path bar | A list *Left panel* / *Right panel*: *Type a path…* (the go-to dialog), then the drives, the clouds, the [bin](../files/bin.md), FreeBSD's boot environments and jails ([Moving around](moving.md#going-to-a-folder)) |
 | **Ctrl+L** | Edit path | `edit_path` | Type a path in the active pane | – |
 
@@ -62,10 +62,12 @@ On a Mac the shortcuts are the same, with **Ctrl**, not Cmd.
 | **Alt+O** | Other panel here | `same_dir` | The active pane's folder in the other pane | The same |
 | **Ctrl+U** | Swap panels | `swap_panels` | Swap the panes | Swap the panels |
 | **Ctrl+O** | Panels on/off | `toggle_panels` | One pane or two ([Tabs and panes](tabs-and-panes.md)) | Hides the panels and shows the last command's output, *Panels hidden · any key brings them back* under it ([more](../commands/command-line.md#the-output-flashed-by-in-the-terminal-app-where-is-it)) |
-| **Ctrl+T** | New tab | `new_tab` | A new tab in the same folder and view | – |
-| **Ctrl+W** | Close tab | `close_tab` | Close the tab (the last one stays) | – |
-| **Ctrl+Tab** | Next tab | `next_tab` | The next tab of the pane | – |
-| **Ctrl+Shift+Tab** | Previous tab | `prev_tab` | The previous tab | – |
+| **Ctrl+T** | New tab | `new_tab` | A new tab in the same folder and view ([Tabs and panes](tabs-and-panes.md)) | The same; the panel gets a tab line |
+| **Ctrl+W** | Close tab | `close_tab` | Close the tab (the last one stays) | The same |
+| **Ctrl+Tab**, **Alt+PageDown** | Next tab | `next_tab` | The next tab of the pane | The same (most terminals pass only **Alt+PageDown**) |
+| **Ctrl+Shift+Tab**, **Alt+PageUp** | Previous tab | `prev_tab` | The previous tab | The same (most terminals pass only **Alt+PageUp**) |
+| **Alt+Shift+PageUp** / **Alt+Shift+PageDown** | Move tab left / Move tab right | `move_tab_left` / `move_tab_right` | The current tab one place along the tab line | The same |
+| – | Move tab to the other panel | `move_tab_other` | The current tab to the other pane, shown there | The same |
 | **Alt+V** | Details/columns/thumbnails | `toggle_view` | The next view ([Views](views.md)) | – |
 | **Ctrl+B** | Sidebar | `toggle_sidebar` | The sidebar on or off ([The sidebar](../organise/sidebar.md)) | – |
 | **Ctrl+F3** | Sort by name | `sort_name` | By name; again reverses ([Sorting](sorting.md)) | The same |

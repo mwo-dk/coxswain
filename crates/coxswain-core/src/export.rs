@@ -20,7 +20,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, mpsc};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use base64::Engine;
@@ -462,6 +462,7 @@ fn drawio_command(how: &How, input: &Path, out: &Path, args: &[String]) -> Resul
         How::Container { rt, path, image } => {
             let src = input.parent().ok_or_else(|| t!("err.no_folder"))?;
             let name = container_name();
+            crate::images::exact(input)?;
             let mut c = crate::images::sealed(rt, path, &name, src, Some(out))?;
             // The arguments reach draw.io as the script's own ("$@"), never as part of its text.
             let script = "Xvfb :42 -nolisten unix >/dev/null 2>&1 & export DISPLAY=:42; exec /opt/drawio/drawio --no-sandbox \"$@\"";
@@ -497,10 +498,12 @@ fn go((c, name): (Command, Option<String>), how: &How, stdin: Option<Vec<u8>>, o
         }
         _ => None,
     };
-    let lines = follow(&mut child);
+    let lines = crate::tools::shown_lines(child.stderr.take().expect("piped"));
+    // Its lines without terminal escapes, none blank.
+    let next = || lines.try_iter().map(|l| plain(&l)).find(|l| !l.is_empty());
     let mut last = vec![];
     let status = loop {
-        while let Ok(l) = lines.try_recv() {
+        while let Some(l) = next() {
             said(Said::Line(&l));
             last.push(l);
             if last.len() > 12 {
@@ -516,7 +519,7 @@ fn go((c, name): (Command, Option<String>), how: &How, stdin: Option<Vec<u8>>, o
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    while let Ok(l) = lines.try_recv() {
+    while let Some(l) = next() {
         last.push(l);
     }
     let within = writer.map(|w| w.join().ok().and_then(Result::ok)).unwrap_or(Some(true));
@@ -536,33 +539,6 @@ fn kill(child: &mut Child, how: &How, name: Option<&str>) {
     if let (How::Container { path, .. }, Some(name)) = (how, name) {
         crate::images::stop(path, name);
     }
-}
-
-/// The lines `child` writes to its standard error, as they come.
-fn follow(child: &mut Child) -> mpsc::Receiver<String> {
-    let (tx, rx) = mpsc::channel();
-    if let Some(mut err) = child.stderr.take() {
-        std::thread::spawn(move || {
-            let (mut buf, mut acc) = ([0u8; 4096], String::new());
-            while let Ok(n) = err.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                acc.push_str(&String::from_utf8_lossy(&buf[..n]));
-                while let Some(i) = acc.find(['\n', '\r']) {
-                    let line = plain(&acc[..i]);
-                    acc.drain(..=i);
-                    if !line.is_empty() && tx.send(line).is_err() {
-                        return;
-                    }
-                }
-            }
-            if !plain(&acc).is_empty() {
-                let _ = tx.send(plain(&acc));
-            }
-        });
-    }
-    rx
 }
 
 /// A line a program wrote, without its terminal escapes (colours, cursor moves) and other
@@ -945,31 +921,16 @@ pub fn diagram_svg(cfg: &PreviewConfig, kind: &str, text: &str) -> Result<String
 /// `c` given `input` on its standard input; its output when it ends well within `timeout`,
 /// and a fault when that output is more than 8 MB.
 fn feed(c: Command, input: &[u8], timeout: Duration) -> Result<Vec<u8>, String> {
-    let mut c = crate::tools::hosted(c);
-    let mut child = crate::tools::own_group(&mut c).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let data = input.to_vec();
-    if let Some(mut pipe) = child.stdin.take() {
-        std::thread::spawn(move || {
-            let _ = pipe.write_all(&data);
-        });
-    }
     // Both pipes are read to the end, so a program that says or draws much is not stopped.
-    let out = child.stdout.take().map(|o| std::thread::spawn(move || crate::tools::capped(o, 8 << 20)));
-    let err = child.stderr.take().map(|e| std::thread::spawn(move || crate::tools::tail(e)));
-    let status = crate::tools::wait(&mut child, timeout).map_err(|e| {
-        // A wait timed out or cut short has ended and reaped it already: its pid may be someone else's now.
-        if !matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) {
-            crate::tools::kill_tree(&mut child);
-        }
-        e.to_string()
-    })?;
-    let out = out.and_then(|t| t.join().ok()).unwrap_or_default();
-    let err = err.and_then(|t| t.join().ok()).unwrap_or_default();
-    if status.success() {
-        out.ok_or_else(|| t!("render.too_large"))
-    } else {
-        Err(err.lines().rev().map(plain).find(|l| !l.is_empty()).unwrap_or_else(|| t!("convert.failed", "status" => status)))
+    let f = crate::tools::Run::hosted(c).input(input.to_vec()).keep(8 << 20).tail_err().within(timeout).run().map_err(|e| e.to_string())?;
+    let Some(status) = f.status() else {
+        crate::tools::note_too_long();
+        return Err("took too long".into());
+    };
+    if !status.success() {
+        return Err(String::from_utf8_lossy(&f.err).lines().rev().map(plain).find(|l| !l.is_empty()).unwrap_or_else(|| t!("convert.failed", "status" => status)));
     }
+    if f.more { Err(t!("render.too_large")) } else { Ok(f.out) }
 }
 
 /// An AsciiDoc document as readable text, for the terminal app's F3: headings underlined,

@@ -83,7 +83,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 
 - **Can I run vim, less or ssh from the command line?** In the terminal app yes; in the desktop app no, commands get no input and their output is collected. [Answer](commands/command-line.md#can-i-run-vim-less-ssh-or-sudo-from-the-command-line)
 - **The output flashed by in the terminal app. Where is it?** Ctrl+O shows the terminal with the last output; wait = true in the user menu holds it. [Answer](commands/command-line.md#the-output-flashed-by-in-the-terminal-app-where-is-it)
-- **Why does cd - not work?** cd takes a folder; use Alt+Left (Back) in the desktop app. [Answer](commands/command-line.md#why-does-cd---not-work)
+- **Why does cd - not work?** cd takes a folder; use Alt+Left (Back), in both apps. [Answer](commands/command-line.md#why-does-cd---not-work)
 - **Where did the git entries of F2 go?** Git is built in: Ctrl+G for a file's history and diffs, Alt+B for branches, the git line for status; git status stays in F2 inside a repository. [Answer](commands/user-menu.md#where-did-the-git-entries-go)
 - **My user-menu entries replaced the built-in ones. How do I keep both?** Your [[user_menu]] replaces the whole list; F2, + writes them into config.toml commented out. [Answer](commands/user-menu.md#my-entries-replaced-the-built-in-ones-how-do-i-keep-both)
 - **Why is Open a terminal here not in F2?** No terminal was found, or there is no desktop (console, ssh), or it is Termux; set $TERMINAL. [Answer](commands/user-menu.md#why-is-open-a-terminal-here-not-in-my-menu)
@@ -166,7 +166,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 - **Space types a space instead of opening the preview.** The command line has text, so Space belongs to it; press Esc to clear it, or use F3. [Answer](previews/text-and-code.md#space-types-a-space-in-the-command-line-instead-of-opening-the-preview)
 - **How do I follow a log as it is written?** F3 on it, then F in the terminal app's viewer or Follow in the desktop app's preview; Shift+F10 → *Follow log* opens it following, and E stops at the next error. [Answer](previews/logs.md#how-do-i-follow-a-log-as-it-is-written)
 - **How do I see only the errors, or one user's lines, in a log?** e (or the level list) keeps warnings and errors, then errors only; & (or the filter box) takes a text or `user=ada`. [Answer](previews/logs.md#how-do-i-see-only-the-lines-of-one-user-or-one-status)
-- **How do I run SQL over a Parquet or CSV file?** Preview it, press Q (the SQL… button) and type the query; the file is the table `data`, and the answer opens in the SQL tab. [Answer](previews/sql.md#how-do-i-run-a-query)
+- **How do I run SQL over a Parquet, CSV or Excel file, or a SQLite database?** Preview it, press Q (the SQL… button) and type the query; the file is the table `data` (a workbook's sheets and a database's tables by their names too), and the answer opens in the SQL tab. [Answer](previews/sql.md#how-do-i-run-a-query)
 - **Which languages are highlighted?** About 200 in both apps, old ones too (COBOL, Fortran, Pascal, BASIC, assembly, VHDL, Verilog); the terminal app shows PowerShell and Visual Basic plain. [Answer](previews/text-and-code.md#which-languages-are-highlighted)
 - **Why does an HTML page look broken or empty in the preview?** No script runs and nothing comes from the web, on purpose; Alt+Q runs the page's own scripts in a sealed window with no network, and Enter opens it in your browser. [Answer](previews/html.md#why-does-the-page-look-broken-or-empty) · [A page's own scripts](previews/html-scripts.md)
 - **Do I need LibreOffice to see a PowerPoint deck?** No, the slides are drawn in the app at once; LibreOffice only adds the exact view. [Answer](previews/office.md#do-i-need-libreoffice-to-see-a-powerpoint-deck)
@@ -275,7 +275,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 
 ## Reference
 
-- **What can the terminal app not do, and why?** No preview pane, tabs, sidebar, tags, clipboard, batch rename or duplicates: a terminal cannot draw them or has no room; their keys say "is available in the desktop app". [Answer](reference/terminal-app.md#what-only-the-desktop-app-has)
+- **What can the terminal app not do, and why?** No preview pane, sidebar, tags, clipboard, batch rename or duplicates: a terminal cannot draw them or has no room; their keys say "is available in the desktop app". [Answer](reference/terminal-app.md#what-only-the-desktop-app-has)
 - **How do I turn on search by meaning without the desktop app?** `coxswain --meaning on` or `coxswain --setup-search`, then Find: files found by meaning are under *About this*. [Answer](reference/terminal-app.md#how-do-i-turn-on-search-by-meaning-without-the-desktop-app)
 - **How do I find out which version I have?** `coxswain --version`, or the title of Help (F1) and the window title in the desktop app. [Answer](reference/command-line-flags.md#how-do-i-find-out-which-version-i-have)
 - **I edited config.toml and nothing changed.** Both apps read it at start (the desktop app also after Settings); restart, and `[search]` needs a new helper. [Answer](reference/configuration.md#i-edited-configtoml-and-nothing-changed)
