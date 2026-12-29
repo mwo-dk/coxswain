@@ -307,14 +307,23 @@ impl Panel {
     /// next key would act on. Not there: the cursor stays where it is.
     fn select(&mut self, path: &Path) {
         // Most entries hold no path (`list_lean`): theirs is the folder's with their name.
-        let here = path.file_name().filter(|_| path.parent() == Some(self.dir.as_path()));
-        let at = self.entries.iter().position(|e| !e.is_parent() && if e.path.as_os_str().is_empty() { here.is_some_and(|n| *n == *e.name) } else { e.path == path });
+        let here = path.strip_prefix(&self.dir).ok().map(Path::as_os_str);
+        let by_name = |e: &Entry| here.is_some_and(|n| *n == *e.name);
+        let branches = self.lists_branches();
+        let at = self.entries.iter().position(|e| !e.is_parent() && if e.path.as_os_str().is_empty() { by_name(e) } else { e.path == path || (branches && by_name(e)) });
         self.cursor = at.unwrap_or(self.cursor);
     }
 
     /// What `select` finds the entry under the cursor by; none on `..`, which comes first.
     fn current_path(&self) -> Option<PathBuf> {
-        self.entries.get(self.cursor).filter(|e| !e.is_parent()).map(|e| e.path_in(&self.dir).into_owned())
+        let e = self.entries.get(self.cursor).filter(|e| !e.is_parent())?;
+        Some(if self.lists_branches() { self.dir.join(&e.name) } else { e.path_in(&self.dir).into_owned() })
+    }
+
+    /// The panel lists branches. Those on one commit have paths that depend on their order
+    /// (`branches::entries`), which a new branch changes: the cursor stays by the name.
+    fn lists_branches(&self) -> bool {
+        self.dir.parent().is_some_and(|p| history::path_of(p, history::View::Branches) == self.dir)
     }
 
     /// The entry under the cursor, with its path (the listing holds most without, `list_lean`).
@@ -8409,6 +8418,23 @@ mod tests {
                 assert_eq!(p.cursor, i, "{keep:?}");
             }
         }
+    }
+
+    /// Two branches on one commit swap their paths when another comes between them: the cursor
+    /// stays on its branch by the name, and comes back on it out of its files.
+    #[test]
+    fn the_cursor_stays_on_its_branch() {
+        let list = history::path_of(Path::new("/w/repo"), history::View::Branches);
+        let row = |name: &str, id: &str| Entry { name: name.into(), path: list.join(id), ..Default::default() };
+        let mut p = Panel::blank(list.clone());
+        p.entries = vec![row("fix/z", "abcdef")];
+        let keep = p.current_path().unwrap();
+        p.entries = vec![row("fix/a", "abcdef"), row("fix/z", "abcdef0")];
+        p.select(&keep);
+        assert_eq!(p.current().unwrap().name, "fix/z");
+        p.cursor = 0;
+        p.select(&list.join("abcdef0"));
+        assert_eq!(p.current().unwrap().name, "fix/z");
     }
 
     /// A user-menu entry that asks runs only once its whole command has been on screen: on a
