@@ -2786,6 +2786,7 @@
  "find.off_ask_meaning": "Egin galdera bat zure fitxategiei · lehenik esanahiaren araberako bilaketa behar da",
  "find.off_ask_model": "Egin galdera bat zure fitxategiei · aukeratu txat-eredu bat",
  "find.off_meaning": "Aurkitu zure hitzei buruzko fitxategiak ere, edozein hizkuntzatan, hitz horiek gabe ere.",
+ "find.off_busy": "Fitxategietako hitzak ez dira garaiz iritsi: atzeko planoko irakurketa lanpetuta dago oraindik. Saiatu berriro geroxeago.",
  "find.off_no_helper": "Ezin dira orain fitxategietako hitzak bilatu: atzeko planoko irakurketa ez dabil.",
  "find.off_not_read": "{folder} ez dago irakurtzen diren karpeten artean; beraz, haren hitzak ez dira bilatzen.",
  "find.off_text": "Bilaketak zure fitxategien barruko hitzak ere bila ditzake.",

@@ -2756,6 +2756,7 @@
  "find.off_ask_meaning": "Ask your files a question · needs search by meaning first",
  "find.off_ask_model": "Ask your files a question · choose a chat model",
  "find.off_meaning": "Find files about your words too, in any language, even without the words.",
+ "find.off_busy": "Words in files did not come in time: background reading is still busy. Try again in a moment.",
  "find.off_no_helper": "Words in files cannot be searched now: background reading is not running.",
  "find.off_not_read": "{folder} is not among the folders read, so its words are not searched.",
  "find.off_text": "Find can also search the words inside your files.",

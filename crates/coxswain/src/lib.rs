@@ -5263,6 +5263,7 @@ impl App {
                 self.index.restart();
                 self.search_now();
             }
+            Off::Busy => self.search_now(),
             Off::NotRead(dir) => match find::save_read_too(&self.cfg.search, &dir) {
                 Ok(cfg) => {
                     self.cfg.search = cfg.search;
@@ -6829,7 +6830,7 @@ fn index_service(on: Option<&str>) {
         eprintln!("coxswain: {e}");
         std::process::exit(1)
     }
-    Client::start(&Config::load_search()).restart();
+    Client::start(&Config::load_search()).restart_now();
 }
 
 /// A command line option that could not be done: why, and the exit code.
@@ -7043,7 +7044,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         let old = Config::load_search();
         let mut new = old.clone();
         change(&mut new);
-        let st = Client::start(&old).status();
+        let st = Client::start(&old).status_now();
         if let Some(why) = meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
             eprint!("{why} {} ", t!("tui.meaning_change_ask"));
             let mut answer = String::new();
@@ -7115,7 +7116,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             if let (Some(url), Some(model)) = (rest.first(), rest.get(1)) {
                 (cfg.meaning_engine, cfg.meaning_url, cfg.meaning_model) = ("openai".into(), url.clone(), model.clone());
             }
-            let status = Client::start(&saved).status();
+            let status = Client::start(&saved).status_now();
             println!("{}", meaning::bench_report(&cfg, Some(&status)).unwrap_or_else(|e| fail(e)));
         }
         Some("delete") => {
@@ -7181,13 +7182,13 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let on = search.meaning && (search.meaning_engine != "builtin" || meaning::installed_for(&search));
             println!("{}", if on { "on" } else { "off" });
             // The built-in model: on the GPU (Metal) or on the CPU, and why.
-            if let Some(runs) = Client::start(&search).status().meaning_runs.filter(|_| on) {
+            if let Some(runs) = Client::start(&search).status_now().meaning_runs.filter(|_| on) {
                 println!("{}", t!("settings.meaning_runs", "where" => runs.text()));
             }
             return;
         }
     }
-    Client::start(&Config::load_search()).restart();
+    Client::start(&Config::load_search()).restart_now();
 }
 
 /// The GGUF files of the Hugging Face repository `repo` the built-in models can take, listed
@@ -7292,6 +7293,7 @@ fn models(rest: &[String]) {
     use coxswain_core::models::{self, For};
     let cfg = Config::load().unwrap_or_else(|e| fail(e, 2));
     let client = Client::start(&cfg.search);
+    client.status_now();
     let entries = models::list(&cfg.search, &client.loaded());
     let human = coxswain_core::settings::human;
     match (rest.first().map(String::as_str), rest.get(1)) {
@@ -7334,14 +7336,14 @@ fn models(rest: &[String]) {
             println!("{}", t!("models.deleted", "model" => e.name.as_str(), "size" => human(e.bytes)));
             if let Some((_, said)) = instead {
                 println!("{said}");
-                client.restart();
+                client.restart_now();
             }
         }
         (Some("update"), Some(name)) => {
             let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
             let said = download(&|p| models::update(e, p)).unwrap_or_else(|err| fail(err, 1));
             println!("{said}");
-            client.restart();
+            client.restart_now();
         }
         _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--models", "values" => "delete NAME, delete unused, update NAME"), 2),
     }
@@ -7354,6 +7356,7 @@ fn disk(rest: &[String]) {
     use coxswain_core::disk::{self, Kind};
     let cfg = Config::load().unwrap_or_else(|e| fail(e, 2));
     let client = Client::start(&cfg.search);
+    client.status_now();
     let items = disk::items(&cfg, &client.loaded(), true);
     let name = match (rest.first().map(String::as_str), rest.get(1)) {
         (None, _) => return print!("{}", disk::table(&items)),
@@ -7570,6 +7573,8 @@ pub fn main() {
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
     ratatui::restore();
+    // A restart a Settings change asked for just before quitting still reaches the helper.
+    app.index.flush();
     coxswain_core::archive::clean_up();
     coxswain_core::spill::at_exit();
     if let Err(e) = res {
@@ -7978,6 +7983,13 @@ mod tests {
         assert_eq!(line_key(k(KeyCode::F(5), false, false), None), None);
     }
 
+    /// Held by each test that opens a file inside an archive or a history: the app keeps one such
+    /// copy per run, and a run is this whole process, so another's next look would take it away.
+    pub(crate) fn peeking() -> std::sync::MutexGuard<'static, ()> {
+        static PEEKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        PEEKING.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// An app on two folders, with its own index (no helper) and no update check.
     thread_local! {
         /// How long a test's app waits for a folder to be listed (`App::list_wait`), from the
@@ -8296,6 +8308,7 @@ mod tests {
     /// at once, `?` as one letter, a wrong password said, an editor that is not there.
     #[test]
     fn find_views_a_hit_a_history_refuses_and_a_missing_editor_is_said() {
+        let _peeking = peeking();
         let d = std::env::temp_dir().join(format!("coxswain-test-usertest-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -8976,6 +8989,7 @@ mod tests {
     #[test]
     #[cfg(feature = "games")]
     fn games_in_an_archive_open_as_games() {
+        let _peeking = peeking();
         use coxswain_core::archive;
         let d = std::env::temp_dir().join(format!("coxswain-test-archive-games-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -9034,6 +9048,7 @@ mod tests {
     #[test]
     #[cfg(all(feature = "bom", feature = "provenance"))]
     fn a_bom_and_provenance_inside_an_archive_open_in_their_viewers() {
+        let _peeking = peeking();
         let d = std::env::temp_dir().join(format!("coxswain-test-bom-inside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
