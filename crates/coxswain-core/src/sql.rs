@@ -698,23 +698,57 @@ fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
         ("async_threads", &threads.to_string()),
     ])?;
     let file = literal(&path.to_string_lossy());
-    let read = match format {
-        Format::Parquet => Some(format!("read_parquet({file})")),
-        Format::Csv => Some(format!("read_csv({file})")),
-        Format::Workbook { .. } | Format::Sqlite => None,
-    };
     // A workbook's cells are read by Coxswain, not DuckDB: DuckDB may open no file at all.
-    let allowed = if read.is_some() { format!("SET allowed_paths = [{file}]") } else { "SET allowed_paths = []".to_string() };
+    let allowed = if matches!(format, Format::Parquet | Format::Csv) { format!("SET allowed_paths = [{file}]") } else { "SET allowed_paths = []".to_string() };
     for s in ["SET temp_directory = ''".to_string(), allowed, "SET enable_external_access = false".to_string()] {
         db.exec(&s)?;
     }
-    match (read, format) {
-        (Some(read), _) => db.exec(&format!("CREATE VIEW {VIEW} AS SELECT * FROM {read}"))?,
-        (None, Format::Workbook { header }) => book::load(&db, path, header)?,
-        (None, _) => return Err("DuckDB reads no database".into()),
+    let view = |read: String| db.exec(&format!("CREATE VIEW {VIEW} AS SELECT * FROM {read}"));
+    match format {
+        Format::Parquet => view(format!("read_parquet({file})"))?,
+        Format::Csv => view(format!("read_csv({file}, {})", csv_options(&db, path, &file)))?,
+        Format::Workbook { header } => book::load(&db, path, header)?,
+        Format::Sqlite => return Err("DuckDB reads no database".into()),
     }
     db.exec("SET lock_configuration = true")?;
     Ok(db)
+}
+
+/// The `read_csv` options that keep every row. DuckDB finds a CSV's dialect by itself, and two of
+/// its guesses drop rows without a word: that a line starting with `#` is a comment (off here),
+/// and that the lines above the first one as wide as the widest are no part of the table. Where
+/// it leaves such lines out, or finds one column where the first line has more, the file is read
+/// as the preview reads it: the first line names the columns, and a short row's rest is NULL.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn csv_options(db: &duck::Db, path: &Path, file: &str) -> String {
+    const NO_COMMENTS: &str = "comment = ''";
+    let sniff = format!("SELECT CAST(SkipRows AS VARCHAR), CAST(len(Columns) AS VARCHAR) FROM sniff_csv({file}, {NO_COMMENTS})");
+    let (mut skipped, mut width) = (0, 0);
+    let ran = db.prepare_one(&sniff).and_then(|q| {
+        q.run(&mut vec![], |row| {
+            (skipped, width) = (row[0].parse().unwrap_or(0), row[1].parse().unwrap_or(0));
+            false
+        })
+    });
+    let mut head = vec![];
+    let read = std::fs::File::open(path).and_then(|f| f.take(1 << 16).read_to_end(&mut head));
+    if ran.is_err() || read.is_err() {
+        return NO_COMMENTS.into(); // The view says what is wrong with the file.
+    }
+    let sep = crate::preview::tables::separator(path, &head);
+    let text = head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head);
+    let lines = || text.split(|b| *b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l));
+    let blank = lines().take_while(|l| l.is_empty()).count();
+    let first_has_sep = text.split(|b| matches!(b, b'\r' | b'\n')).next().is_some_and(|l| l.contains(&sep));
+    // Blank lines above the header are no rows.
+    if skipped <= blank && !(width == 1 && first_has_sep) {
+        return NO_COMMENTS.into();
+    }
+    // The first line of a title names no separator: DuckDB finds it then. In parallel DuckDB
+    // refuses padding where a quoted value holds a line end.
+    let delim = if first_has_sep { format!(", delim = {}", literal(&char::from(sep).to_string())) } else { String::new() };
+    let header = if blank == 0 { ", header = true" } else { "" };
+    format!("{NO_COMMENTS}{delim}, quote = '\"'{header}, null_padding = true, parallel = false")
 }
 
 /// A workbook's sheets as DuckDB tables, in the child.

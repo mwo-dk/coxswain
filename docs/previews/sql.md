@@ -259,6 +259,22 @@ file. A workbook is read by Coxswain and never opened by DuckDB at all. A SQLite
 opened read-only and as unchanging, and SQLite refuses any statement that writes, so no byte
 of it changes and no file is made beside it.
 
+#### Does a query over a CSV see every row of the file?
+
+Yes, the rows the preview shows. A line that starts with `#` is a row like any other, also when it
+is a comment above the header or between the rows: leave it out in the query, as in
+`SELECT * FROM data WHERE name NOT LIKE '#%'`.
+
+Where some lines have more fields than those above them (a title over the table, a row with a
+field too many), the first line of the file names the columns, as in the preview, and a short row's
+missing fields are NULL; a column past the header's is `column2`, `column3` and so on. Under a
+title every column is then text: cast it, as in `sum(TRY_CAST(column1 AS DOUBLE))`. DuckDB reads
+such a file on one thread, so a very large one takes longer.
+
+What DuckDB still finds out by itself is the separator, the quotes, whether the first line is a
+header (a file of numbers alone has none: its columns are `column0`, `column1` and so on, and its
+first line is a row), and each column's type.
+
 #### Which files can I query?
 
 Parquet (`.parquet`) and CSV or TSV text (`.csv`, `.tsv`), whose separator and header DuckDB

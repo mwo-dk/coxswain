@@ -278,7 +278,7 @@ fn csv_cell(bytes: &[u8], utf8: bool) -> String {
 /// One record of CSV text from `r`: its length in bytes (0 at the end), and its fields into
 /// `cells` when given, quotes taken off and `""` inside them made `"`. A line break inside
 /// quotes stays in its field.
-fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, mut raw: Option<&mut Vec<u8>>) -> std::io::Result<u64> {
+pub(crate) fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, mut raw: Option<&mut Vec<u8>>) -> std::io::Result<u64> {
     // `start`: at a field's start, the one place a quote opens one (a stray `5" disk` is text).
     // `closed`: a quote just closed, so a second one is a quote inside. `cut`: the field is
     // past what is kept; it ends with a zero byte, which no kept byte is.
@@ -389,7 +389,7 @@ fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, m
 
 /// The separator of CSV text, by its first line: the one of comma, semicolon and tab it holds
 /// most of (a semicolon where a comma is the decimal mark); a `.tsv` is tab.
-fn separator(path: &Path, head: &[u8]) -> u8 {
+pub(crate) fn separator(path: &Path, head: &[u8]) -> u8 {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv")) {
         return b'\t';
     }

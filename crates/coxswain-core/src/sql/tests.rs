@@ -384,6 +384,55 @@ mod with_duckdb {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// Every row of a CSV is there, as the preview's own reader gives it: a line that starts with
+    /// `#` wherever it is (DuckDB takes it for a comment), and the lines above one with more
+    /// fields (DuckDB leaves them out). A short row's rest is empty.
+    #[test]
+    fn a_csv_keeps_the_rows_the_preview_shows() {
+        let d = dir("rows");
+        let long = format!("a,b\n{}#x,2\n5,6\n", "1,2\n".repeat(30_000));
+        for (name, text) in [
+            ("t.csv", "a,b\n#x,2\n1,2\n3,4\n"),
+            ("t.csv", "a,b\n1,2\n#x,2\n3,4\n"),
+            ("t.csv", "a,b\n1,2\n3,4\n#x,2\n"),
+            ("t.csv", "a,b\r\n1,2\r\n#x,2\r\n"),
+            ("t.csv", "#a,b\n1,2\n#x,4\n"),
+            ("t.csv", "name\n#one\ntwo\n#three\n"),
+            ("t.csv", "a,b\n1,2\n# a note\n3,4\n"),
+            ("t.csv", &long),
+            ("t.tsv", "a\tb\n#1\t2\n3\t4\n"),
+            ("t.csv", "# made by x\n# on Monday\na,b\n1,2\n"),
+            ("t.csv", "Report 2026\na;b\n1;2\n3;4\n"),
+            ("t.csv", "a,b\n1,2\n3,4\n5,6,7\n"),
+            ("t.csv", "a,b\nx,y\n\"z\nz\",w\nq,\"r,r\",7\n8,9,10\n"),
+            ("t.csv", "\u{feff}a,b\n1,2\n3,4,5\n6\n"),
+        ] {
+            let p = d.join(name);
+            std::fs::write(&p, text).unwrap();
+            let sep = if text.contains(';') { b';' } else { crate::preview::tables::separator(&p, text.as_bytes()) };
+            let mut r = text.trim_start_matches('\u{feff}').as_bytes();
+            let (mut want, mut cells) = (vec![], vec![]);
+            while crate::preview::tables::record(&mut r, sep, Some(&mut cells), None).unwrap() > 0 {
+                want.push(cells.iter().map(|c| cell(&String::from_utf8_lossy(c))).collect::<Vec<_>>());
+            }
+            let width = want.iter().map(Vec::len).max().unwrap();
+            let header = want.remove(0);
+            want.iter_mut().for_each(|w| w.resize(width, String::new()));
+            let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            let shown = &text[..text.len().min(60)];
+            assert_eq!(got.columns[..header.len()], header, "{shown:?}");
+            assert_eq!(got.rows, want, "{shown:?}");
+            assert_eq!(ask(&p, Format::Csv, "SELECT count(*) FROM data").unwrap().rows, [[want.len().to_string()]], "{shown:?}");
+        }
+        // Its guesses that lose nothing stay: types, no header, blank lines above it.
+        let p = d.join("t.csv");
+        for (text, want) in [("a,b\n1,2\n3,4\n", "2 BIGINT"), ("1,2\n3,4\n", "2 BIGINT"), ("\n\r\na,b\n1,2\n", "1 BIGINT")] {
+            std::fs::write(&p, text).unwrap();
+            assert_eq!(ask(&p, Format::Csv, "SELECT count(*) || ' ' || typeof(any_value(#2)) FROM (SELECT * FROM data)".replace("any_value(#2)", "any_value(COLUMNS(c -> c IN ('b', 'column1')))").as_str()).unwrap().rows, [[want]], "{text:?}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// A child that ends without an answer (DuckDB failing on a crafted file) is a translated
     /// error in the preview, not the end of the app.
     #[test]
