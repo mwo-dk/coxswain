@@ -6,7 +6,9 @@ The repository is a Nix flake. It builds the terminal app, `coxswain`, on Linux 
 the desktop app, `coxswain-gui`, on Linux, from the source of the commit you ask for. Nothing
 is downloaded from the releases page: Nix compiles both apps itself, with the exact crates in
 `Cargo.lock` and the npm packages in `gui/package-lock.json`. Both are built on every change
-that touches them (the *Nix* workflow), on Linux and macOS.
+that touches them (the *Nix* workflow): the terminal app on Linux and on a Mac with Apple silicon
+(nixpkgs has dropped Intel Macs), the desktop app on Linux. Release runs and pushes to `master`
+build on Linux only; pull requests and the nightly run build on the Mac too.
 
 A package for nixpkgs itself is prepared ([below](#nixpkgs-and-the-flake)); until it is
 accepted, the flake is the way to get Coxswain with Nix.
@@ -44,7 +46,7 @@ nix profile install github:mwo-dk/coxswain#coxswain-gui   # coxswain-gui, its me
 
 | Flake output | What | Systems |
 |---|---|---|
-| `packages.<system>.default`, `.coxswain` | The terminal app | `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, `aarch64-darwin` |
+| `packages.<system>.default`, `.coxswain` | The terminal app | `x86_64-linux`, `aarch64-linux`, `aarch64-darwin` |
 | `packages.<system>.coxswain-gui` | The desktop app | `x86_64-linux`, `aarch64-linux` |
 | `apps.<system>.default`, `.coxswain`, `.coxswain-gui` | The same, for `nix run` | As above |
 
@@ -158,7 +160,8 @@ cache.nixos.org.
 
 The Mac app is a signed-ad-hoc `.app` bundle with its own Info.plist, folder-prompt texts and
 Metal for search by meaning; Nix would give a bare binary without those. Use the `.dmg` or
-`brew install --cask mwo-dk/coxswain/coxswain-gui`. The terminal app builds on both Macs.
+`brew install --cask mwo-dk/coxswain/coxswain-gui`. The terminal app builds with Nix on a Mac
+with Apple silicon; on an Intel Mac use `brew install mwo-dk/coxswain/coxswain`.
 
 #### The update notice says a new version is out, but `nix profile upgrade` changes nothing.
 

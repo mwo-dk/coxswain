@@ -588,17 +588,16 @@ fn hg_path(rel: &str) -> String {
     format!("path:{}", if rel.is_empty() { "." } else { rel })
 }
 
-/// `inner` (below `base`) from the repository's root, `/`-separated.
-fn from_root(root: &Path, base: &Path, inner: &str) -> String {
-    let rel = base
-        .strip_prefix(root)
-        .map(|r| r.to_string_lossy().replace('\\', "/"))
-        .unwrap_or_default();
-    [rel.as_str(), inner]
+/// `inner` (below `base`) from the repository's root, `/`-separated. A folder on the way whose
+/// name is no valid text is refused: as text it would be another.
+fn from_root(root: &Path, base: &Path, inner: &str) -> io::Result<String> {
+    let rel = base.strip_prefix(root).unwrap_or(Path::new(""));
+    let rel = rel.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, crate::images::odd(base)))?.replace('\\', "/");
+    Ok([rel.as_str(), inner]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
-        .join("/")
+        .join("/"))
 }
 
 const HG_LOG: &str = r"{node}\x1f{date|hgdate}\x1f{author|person}\x1f{desc|firstline}\0";
@@ -765,7 +764,7 @@ impl Vcs for Hg {
     fn log(&self, base: &Path, spec: &str, max: usize) -> io::Result<(Vec<Commit>, bool)> {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
-        let rel = from_root(&root, base, if spec == "." { "" } else { spec });
+        let rel = from_root(&root, base, if spec == "." { "" } else { spec })?;
         let mut c = hg(&root);
         c.args(["log", "-T", HG_LOG, "-l", &(max + 1).to_string()]);
         // A file's history goes on past its renames; a folder's is its path as it is.
@@ -862,14 +861,15 @@ impl Vcs for Hg {
     fn tree(&self, base: &Path, rev: &str, inner: &str) -> io::Result<Vec<(String, &'static str, u64)>> {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
-        let rel = from_root(&root, base, inner);
+        let rel = from_root(&root, base, inner)?;
         let mut c = hg(&root);
         c.args(["files", "-r", &hg_rev(rev), "-T", r"{size}\x1f{flags}\x1f{path}\0", "--", &hg_path(&rel)]);
         let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
         let mut out: Vec<(String, &'static str, u64)> = vec![];
         let mut dirs = std::collections::BTreeSet::new();
         for rec in crate::history::run(c).unwrap_or_default().split(|&b| b == 0) {
-            let s = String::from_utf8_lossy(rec);
+            // (As git's: a name that is no text is left out, as it could not be read again.)
+            let Ok(s) = std::str::from_utf8(rec) else { continue };
             let f: Vec<&str> = s.splitn(3, '\x1f').collect();
             let [size, flags, path] = f[..] else { continue };
             let Some(rest) = path.strip_prefix(&prefix) else { continue };
@@ -898,7 +898,7 @@ impl Vcs for Hg {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
         let mut c = hg(&root);
-        c.args(["cat", "-r", &hg_rev(rev), "--", &hg_path(&from_root(&root, base, inner))]);
+        c.args(["cat", "-r", &hg_rev(rev), "--", &hg_path(&from_root(&root, base, inner)?)]);
         crate::history::read_out(c, max)
     }
 
@@ -906,14 +906,14 @@ impl Vcs for Hg {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
         let mut c = hg(&root);
-        c.args(["diff", "--git", "-c", &hg_rev(rev), "--", &hg_path(&from_root(&root, base, inner))]);
+        c.args(["diff", "--git", "-c", &hg_rev(rev), "--", &hg_path(&from_root(&root, base, inner)?)]);
         crate::history::run(c)
     }
 
     fn export(&self, at: &At, rev: &str, to: &Path, _max: u64) -> io::Result<()> {
         need_hg()?;
         let root = hg_root(&at.base).ok_or_else(|| io::Error::other("no repository"))?;
-        let rel = from_root(&root, &at.base, &at.inner);
+        let rel = from_root(&root, &at.base, &at.inner)?;
         let rev = hg_rev(rev);
         let mut c = hg(&root);
         c.args(["files", "-r", &rev, "-T", r"{flags}\x1f{path}\0", "--", &hg_path(&rel)]);
@@ -1035,10 +1035,11 @@ impl Vcs for Hg {
     fn lasts(&self, base: &Path, rev: &str, inner: &str) -> io::Result<(Lasts, bool)> {
         need_hg()?;
         let root = hg_root(base).ok_or_else(|| io::Error::other("no repository"))?;
-        let rel = from_root(&root, base, inner);
+        let rel = from_root(&root, base, inner)?;
         let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
         let first = |rec: &[u8]| {
-            let path = String::from_utf8_lossy(rec);
+            // (A name that is no text has no last commit: read as text it would be another's.)
+            let path = std::str::from_utf8(rec).ok()?;
             let name = path.strip_prefix(prefix.as_str())?.split('/').next()?;
             (!name.is_empty()).then(|| name.to_string())
         };

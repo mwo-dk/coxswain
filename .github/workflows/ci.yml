@@ -136,7 +136,7 @@ jobs:
         with:
           # mercurial, subversion, cvs: the tests of their repositories (vcs, remote) run with them.
           # lld: the linker on ARM Linux (the job's env).
-          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev mercurial subversion cvs xvfb lld
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev mercurial subversion cvs xvfb lld expect
 
       # Jujutsu, for Fetch and Pull against a jj repository (tests/vcs_remote.rs): not in apt.
       - name: Jujutsu
@@ -183,6 +183,16 @@ jobs:
           npm run build
 
       - run: cargo test --workspace --locked
+      # The release check's Mac self-test drives the terminal app by keys and waits for what its
+      # screens say (tools/selftest/macos.sh): the same steps here, so a changed screen shows on
+      # the pull request and not after the release (#2017). No downloads.
+      - name: Mac self-test's terminal steps
+        if: matrix.os == 'ubuntu-24.04'
+        timeout-minutes: 10
+        run: |
+          cargo build --workspace --locked
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          bash tools/selftest/macos.sh --ci --dry-run --version "$v" --terminal-bin target/debug/coxswain --out "$RUNNER_TEMP/selftest"
       # SQL (DuckDB) is off by default and on in every release file: its tests and the table
       # preview's with it.
       - run: cargo test -p coxswain-core --features sql --locked --lib -- 'sql::' 'preview::tables'
@@ -629,6 +639,8 @@ jobs:
       - run: python3 tools/msrv-check.py
       # Which GHCR versions the image cleanup keeps (ghcr-cleanup.yml).
       - run: python3 -m unittest tools/test_ghcr_cleanup.py
+      # What the weekly move of the image pins may change (images-pin.yml).
+      - run: python3 -m unittest tools/test_images_pin.py
       # The release pull request's milestone gate (packaging/release-pr.py).
       - run: python3 packaging/test_release_pr.py
       # Every theme, action, config.toml key, flag and feature has its mention in docs/. `test`
