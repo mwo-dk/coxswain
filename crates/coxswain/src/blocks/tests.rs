@@ -1889,6 +1889,7 @@ fn a_games_line_and_its_review_are_saved_as_new_files() {
 #[cfg(feature = "games")]
 #[test]
 fn a_line_of_a_game_in_an_archive_asks_where_it_goes() {
+    let _peeking = crate::tests::peeking();
     use coxswain_core::preview::Session;
     let d = scratch("games-zip");
     let p = d.join("one.pgn");
