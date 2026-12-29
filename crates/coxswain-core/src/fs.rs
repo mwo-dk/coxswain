@@ -2835,7 +2835,7 @@ fn silent_on(path: &Path, table: &[(PathBuf, String, String)], far: &crate::bin:
 /// The one of the disks' tops `silent` that `path` is on. The links on the way are followed one at a
 /// time from `/`, each only once the part before it is known to be on no silent disk: resolving
 /// `path` whole would ask the disk a link leads to.
-#[cfg(unix)]
+#[cfg(all(unix, any(test, not(any(target_os = "macos", target_os = "ios")))))]
 pub(crate) fn on_one_of(path: &Path, silent: &[&PathBuf]) -> Option<PathBuf> {
     use std::path::Component;
     if silent.is_empty() {
