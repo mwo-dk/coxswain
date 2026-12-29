@@ -547,7 +547,7 @@ pub fn bin(
                 Ok(()) => {
                     let seen = was.as_ref().map_or(&[][..], |w| &w.seen);
                     let kept_same = || (look(kept)? == seen).then_some(()).ok_or_else(pinned::changed);
-                    rec.trash(p, None, &|| {
+                    rec.trash(p, &|| {
                         #[cfg(test)]
                         pinned::meanwhile("ready");
                         kept_same().map_err(|e| not_sure(kept, e))?;

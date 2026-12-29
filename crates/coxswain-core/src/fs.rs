@@ -2519,33 +2519,29 @@ pub fn delete_locked(path: &Path, password: Option<&str>) -> io::Result<()> {
     }
 }
 
-/// Move to the desktop's trash (Recycle Bin on Windows). Inside an archive there is no trash:
-/// it is taken out of the archive, as `delete` does.
+/// Move to the desktop's trash (Recycle Bin on Windows). Inside an archive there is no trash: it
+/// is refused, never taken out, which is for good (`delete`) and only done when the user was told.
 pub fn trash(path: &Path) -> io::Result<()> {
-    trash_locked(path, None)
+    trash_named(path).map(drop)
 }
 
-/// `trash`, with the password of the locked 7z `path` is inside.
-pub fn trash_locked(path: &Path, password: Option<&str>) -> io::Result<()> {
-    trash_named(path, password).map(drop)
-}
-
-/// `trash_locked`; in Coxswain's own put (Termux, illumos, the home bin on the BSDs and Linux),
+/// `trash`; in Coxswain's own put (Termux, illumos, the home bin on the BSDs and Linux),
 /// the name it has there, or its info file (for undo to put it back): a path, as the home folder
 /// may be no valid UTF-8 (#2026).
-pub(crate) fn trash_named(path: &Path, password: Option<&str>) -> io::Result<Option<PathBuf>> {
-    trash_when(path, password, &|| Ok(()))
+pub(crate) fn trash_named(path: &Path) -> io::Result<Option<PathBuf>> {
+    trash_when(path, &|| Ok(()))
 }
 
 /// `trash_named`; `ready` is asked right before the move (once the bin's lock is held), and its
 /// error leaves `path` where it is.
-pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<Option<PathBuf>> {
+pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io::Result<Option<PathBuf>> {
     // Before anything asks its disk, which would hang.
     answering(path)?;
     writable(path)?;
+    // Whatever was planned: an archive on a disk that was silent when the question was asked may
+    // answer by now, and the question said the bin.
     if !path.exists() && crate::archive::split(path).is_some() {
-        ready()?;
-        return delete_locked(path, password).map(|_| None);
+        return Err(io::Error::new(io::ErrorKind::Unsupported, crate::t!("undo.no_trash")));
     }
     // A Flatpak's XDG_DATA_HOME is its own folder, so a put of our own would fill a trash the
     // desktop never shows: the host's gio puts it in the desktop's.
@@ -2577,8 +2573,10 @@ pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     {
         let home = crate::xdg_trash::dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
-        // The home bin's own disk is asked below, whatever bin the file goes to.
-        answering(&home)?;
+        // The home bin's own disk is asked below, whatever bin the file goes to. By what goes into
+        // it, so a bin (or its folder) that is a link is followed to the disk it is on.
+        let home_answers = || ["files/x", "info/x"].iter().try_for_each(|x| answering(&home.join(x)));
+        home_answers()?;
         // Its folder resolved: one that is a link to another disk puts into that disk's bin, and
         // the info file names the place relative to that disk's top.
         let real = real_place(path);
@@ -2598,6 +2596,7 @@ pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -
         // Its disk silent since, `put_bin` gives no bin, which reads as the home bin: a copy from a
         // share that does not answer (#2026).
         answering(path)?;
+        home_answers()?;
         let put = |bin: &Path| crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))));
         return match put(&bin) {
             // A disk's bin that does not let this user write: the home bin, as the spec says.
@@ -2736,7 +2735,8 @@ pub(crate) fn answering(path: &Path) -> io::Result<()> {
 }
 
 /// The top of the far disk (NFS, SMB, FUSE) `path` is on, when a listing of the bins found it
-/// silent and it has not answered since (`bin::fd::Far::silent`). That disk is not asked.
+/// silent and it has not answered since (`bin::fd::Far::silent`). That disk is not asked. `path`
+/// itself is not followed when it is a link: for what is in a folder, give a name in it.
 pub fn silent_disk(path: &Path) -> Option<PathBuf> {
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
     return silent_on(path, &crate::bin::fd::bin_tops(crate::machine::mount_table()), crate::bin::fd::far_looks());
@@ -3575,13 +3575,14 @@ pub fn delete_plan(paths: &[PathBuf], forever: bool, inside_archive: bool) -> De
     // is refused by the put alone and the rest still go to the bin (#978). Coxswain's own trash
     // takes all or none.
     let own = cfg!(any(target_os = "android", target_os = "illumos", target_os = "solaris"));
-    // In an archive on a disk that does not answer: as any file there, a put that is refused and
-    // says why, never a change of the archive, which would hang.
-    let inside_archive = inside_archive && (forever || !paths.iter().any(|p| silent_disk(p).is_some()));
-    let takes = forever
-        || inside_archive
-        || crate::machine::mounts_once(|| if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) });
-    plan_delete(forever, inside_archive, takes, crate::termux::active())
+    crate::machine::mounts_once(|| {
+        // In an archive on a disk that does not answer: as any file there, a put that is refused
+        // and says why (`trash_when`, also when the disk answers by then), never a change of the
+        // archive, which would hang.
+        let inside_archive = inside_archive && (forever || !paths.iter().any(|p| silent_disk(p).is_some()));
+        let takes = forever || inside_archive || if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) };
+        plan_delete(forever, inside_archive, takes, crate::termux::active())
+    })
 }
 
 fn plan_delete(forever: bool, inside: bool, takes: bool, termux: bool) -> DeletePlan {
@@ -5367,7 +5368,16 @@ mod tests {
         // The home bin's own disk silent: a file of a healthy disk stays too.
         crate::machine::TABLE.set(Some(vec![home.clone()]));
         crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&home])));
-        let no_home = super::trash_named(&items[0], None);
+        let no_home = super::trash_named(&items[0]);
+        // The home bin a link to a silent disk.
+        let linked = d.join("linked");
+        std::fs::create_dir(&linked).unwrap();
+        std::os::unix::fs::symlink(&gone, linked.join("Trash")).unwrap();
+        crate::dirs::DATA.set(Some(linked));
+        crate::machine::TABLE.set(Some(vec![gone.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&gone])));
+        let link_home = super::trash_named(&items[0]);
+        crate::dirs::DATA.set(Some(home.clone()));
         crate::machine::TABLE.set(Some(vec![share.clone(), gone.clone()]));
         crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&share, &gone])));
         let stop = std::sync::Arc::new(AtomicBool::new(false));
@@ -5381,6 +5391,7 @@ mod tests {
         let said = |top: &Path| crate::t!("bin.disk_silent", "path" => top.display());
         let failed = |r: &crate::undo::Ran| r.failed.iter().map(|(p, e)| (p.clone(), e.to_string())).collect::<Vec<_>>();
         assert_eq!(no_home.unwrap_err().to_string(), said(&home));
+        assert_eq!(link_home.unwrap_err().to_string(), said(&gone));
         assert_eq!(failed(&stopped), [(items[1].clone(), said(&share))]);
         assert!(stopped.stopped.is_some());
         assert_eq!(failed(&ran), [(items[1].clone(), said(&share)), (items[2].clone(), said(&gone))]);
@@ -5390,6 +5401,45 @@ mod tests {
         let mut binned: Vec<_> = std::fs::read_dir(home.join("Trash/files")).unwrap().map(|e| e.unwrap().file_name()).collect();
         binned.sort();
         assert_eq!(binned, ["one.txt", "two.txt"]);
+    }
+
+    /// F8 in an archive on a silent disk is planned as a put. The disk answers before the put runs:
+    /// nothing is taken out of the archive, which the user was not told (one entry, or several at
+    /// once); told, it is.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn a_put_never_takes_out_of_an_archive_whose_disk_answers_again() {
+        use crate::undo::{Op, run};
+        let d = super::Scratch::named("put-silent-archive");
+        let d = std::fs::canonicalize(&*d).unwrap();
+        let files = ["x.txt", "y.txt", "z.txt"].map(|n| d.join(n));
+        files.iter().for_each(|f| std::fs::write(f, "in").unwrap());
+        let zip = d.join("a.zip");
+        crate::archive::create_locked(&zip, &files, None, false).unwrap();
+        let before = std::fs::read(&zip).unwrap();
+        let inside = ["x.txt", "y.txt"].map(|n| zip.join(n));
+        crate::machine::TABLE.set(Some(vec![d.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&d])));
+        crate::machine::READS.set(0);
+        let plan = super::delete_plan(&inside, false, true);
+        let reads = crate::machine::READS.get();
+        // It answers.
+        crate::bin::fd::FAR_LOOKS.set(None);
+        let told = super::delete_plan(&inside, false, true);
+        let trash = |items: &[PathBuf]| run(Op::Trash, items, Path::new(""), None, &Default::default(), |_| {});
+        let (one, both) = (trash(&inside[..1]), trash(&inside));
+        let after = std::fs::read(&zip).unwrap();
+        let forever = run(Op::Forever, &inside, Path::new(""), None, &Default::default(), |_| {});
+        crate::machine::TABLE.set(None);
+        assert!(!plan.forever && told.forever);
+        assert_eq!(reads, 1, "the mount table read once for them all");
+        for (r, n) in [(&one, 1), (&both, 2)] {
+            assert!(r.failed.iter().all(|(_, e)| e.to_string() == crate::t!("undo.no_trash")), "{:?}", r.failed);
+            assert_eq!((r.failed.len(), r.rec.is_empty()), (n, true));
+        }
+        assert!(before == after, "the archive is as it was");
+        assert!(forever.failed.is_empty(), "{:?}", forever.failed);
+        assert_eq!(crate::archive::list(&zip, usize::MAX).unwrap().0.len(), 1);
     }
 
     /// Its disk found silent while the put waits for the bin's lock: refused too, never copied
@@ -5416,7 +5466,7 @@ mod tests {
                 crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&top])));
             }
         })));
-        let r = super::trash_named(&item, None);
+        let r = super::trash_named(&item);
         crate::stop::LOOK.set(None);
         super::OFF_HOME.set(false);
         crate::dirs::DATA.set(None);

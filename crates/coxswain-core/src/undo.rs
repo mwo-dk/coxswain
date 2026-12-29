@@ -541,11 +541,11 @@ impl Record {
     }
 
     /// `src` to the bin (`Kind::Trash`); `ready` is asked right before the move (`fs::trash_when`).
-    pub(crate) fn trash(&mut self, src: &Path, password: Option<&str>, ready: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
+    pub(crate) fn trash(&mut self, src: &Path, ready: &dyn Fn() -> io::Result<()>) -> io::Result<()> {
         // Before its disk is asked for anything.
         cfs::answering(src)?;
         let real = fs::symlink_metadata(src).is_ok();
-        let name = cfs::trash_when(src, password, ready)?.unwrap_or_default();
+        let name = cfs::trash_when(src, ready)?.unwrap_or_default();
         if real && trash_restores() {
             self.done(src, &name);
         }
@@ -603,7 +603,7 @@ impl Record {
                 }
                 r?;
             }
-            Kind::Trash => self.trash(src, password, &|| Ok(()))?,
+            Kind::Trash => self.trash(src, &|| Ok(()))?,
             Kind::Mkdir => {
                 // Each folder made, the outermost first, so undo removes the innermost first.
                 let mut made: Vec<PathBuf> = src
@@ -1358,7 +1358,7 @@ fn spread(each: &mut Each, idx: &[usize], r: io::Result<()>) {
 /// 7z unpacked and packed 300 times (#1821). Each item's outcome; `None` for a job that goes an
 /// item at a time (one item, a move within one archive, items of several archives).
 fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>, at: &mut impl FnMut(usize)) -> Option<Each> {
-    if items.len() < 2 || !matches!(op, Op::Copy | Op::Move | Op::Trash | Op::Forever) {
+    if items.len() < 2 || !matches!(op, Op::Copy | Op::Move | Op::Forever) {
         return None;
     }
     let n = items.len();
@@ -1382,12 +1382,8 @@ fn in_one_archive(op: Op, items: &[PathBuf], dst: &Path, password: Option<&str>,
     // each goes as a copy one at a time takes it (the first takes the name, the next go into it).
     let into_folder = || into().filter(|(a, inner)| crate::archive::is_folder(a, inner).unwrap_or(false));
     match op {
-        Op::Trash | Op::Forever => {
-            // One on a disk that does not answer: each by itself, that one refused (`Record::trash`)
-            // before its disk is asked for anything.
-            if op == Op::Trash && items.iter().any(|p| cfs::silent_disk(p).is_some()) {
-                return None;
-            }
+        // Never `Op::Trash`: there is no bin in an archive, and each is refused (`fs::trash_when`).
+        Op::Forever => {
             let (a, names) = one()?;
             at(0);
             let mut idx = vec![];

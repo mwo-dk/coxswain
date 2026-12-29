@@ -985,13 +985,29 @@ pub(crate) mod fd {
 
     /// The tops of the disks in the mount `table` that may hold a bin, with their file system's
     /// type: never the kernel's own file systems, which hold no file of the user's (`/proc`,
-    /// `/sys`, cgroups) or would mount what an automounter serves when looked into. The put
+    /// `/sys`, cgroups) or would mount what an automounter serves when looked into, nor one that is
+    /// out of sight under a later mount. The put
     /// looks for its disk's top among the same (`fs::put_bin`), and leaves out a far disk the
     /// listing finds silent (`Far::silent`), so no put goes into a bin a listing leaves out.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
     #[cfg_attr(all(any(target_os = "illumos", target_os = "solaris"), any(test, feature = "test-home")), allow(dead_code))]
     pub(crate) fn bin_tops(table: Vec<(PathBuf, String, String)>) -> Vec<(PathBuf, String, String)> {
-        table.into_iter().filter(|(_, fstype, _)| !crate::machine::kernel_fs(fstype)).collect()
+        // One under a folder that another disk was mounted over later is out of sight: a path there
+        // is on that later disk. Told by the order of the mounts, as is the one in sight of several
+        // at one top (`split_far`): asking for its device would hang on a dead share. Not by a later
+        // `/`, which a system started from a boot image has.
+        // shortcut: a mount moved (`mount --move`) under a later one reads as out of sight, so no
+        // bin there is used; tell it by Linux's parent mount ids when one is met.
+        let mut later: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+        let mut tops: Vec<_> = (table.into_iter().rev())
+            .filter(|t| {
+                let hidden = t.0.ancestors().skip(1).any(|a| a.parent().is_some() && later.contains(a));
+                later.insert(t.0.clone());
+                !hidden && !crate::machine::kernel_fs(&t.1)
+            })
+            .collect();
+        tops.reverse();
+        tops
     }
 
     /// The bins' `info` folders: what changes when something goes in or comes out.
@@ -3046,6 +3062,13 @@ mod tests {
         let (near, far) = split_far(bin_tops(table));
         assert_eq!(near, ["/", "/media/stick"].map(PathBuf::from));
         assert_eq!(far, vec![(PathBuf::from("/srv"), "4".to_string())]);
+        // A disk mounted later over a share's parent hides it; one mounted over a folder beside it,
+        // and the root after them all, do not.
+        let table = [("/mnt/a/nas", "nfs", "1"), ("/srv/nas", "nfs", "2"), ("/mnt/a", "ext4", "3"), ("/srv/nas2", "ext4", "4"), ("/", "ext4", "5"), ("/mnt/a/new", "nfs", "6")]
+            .iter()
+            .map(|(p, t, i)| (PathBuf::from(p), t.to_string(), i.to_string()))
+            .collect();
+        assert_eq!(bin_tops(table).iter().map(|t| t.2.as_str()).collect::<Vec<_>>(), ["2", "3", "4", "5", "6"]);
         // A disk mounted under a share is reached through it: far.
         let table = [("/", "ext4", "1"), ("/mnt/nas", "nfs", "2"), ("/mnt/nas/usb", "ext4", "3"), ("/mnt/nasty", "ext4", "4")]
             .iter()

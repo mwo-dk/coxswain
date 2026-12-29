@@ -223,7 +223,10 @@ backups or recovery tools can help.
 
 The trash holds files that are on disk. A file inside a zip is only an entry in the zip, so
 taking it out means writing the zip anew without it. Coxswain asks first, and says so in the
-question.
+question. When the archive is on a network disk that did not answer as you pressed **F8**, the
+question is the one for the bin, and nothing is taken out, also when the disk answers before you
+confirm: the failure says *cannot go to the bin from here, so it is left as it is*. Press **F8**
+again to take it out.
 
 #### Does deleting a symbolic link delete what it points at?
 
