@@ -13,7 +13,6 @@
 //! What Tika says is someone else's file's text: kept to `MAX_TEXT`, tidied like every
 //! reader's, and passed to Ask only through the store's passages, as any other text is.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
