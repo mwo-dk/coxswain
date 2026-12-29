@@ -335,6 +335,8 @@ jobs:
     needs: version
     if: needs.version.outputs.nix == 'true'
     uses: ./.github/workflows/nix.yml
+    with:
+      linux_only: true # Apple silicon's Nix runs nightly (nixpkgs has no Intel Mac any more)
   test-preview-speed:
     name: Preview speed
     needs: version
@@ -1097,7 +1099,7 @@ jobs:
         include:
           - { sys: netbsd, target: x86_64-unknown-netbsd, service: packaging/netbsd/coxswain_index }
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180 # the NetBSD mirror outage of 28 Dec: prepare alone took 109 of 120 min; a job stopped here costs the whole release
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps: &unix-steps
@@ -1127,9 +1129,10 @@ jobs:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "10.1"
           usesh: true
+          sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
           mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
           prepare: |
-            /usr/sbin/pkg_add pkgin || true
+            sh packaging/netbsd/get-pkgin.sh || exit 1
             # The image has no X: the base system's X sets (libraries, headers and .pc files),
             # checked against the release's SHA512, before pkgsrc's GTK and WebKitGTK, which link to them.
             sh packaging/pkg-retry.sh sh -c 'u=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-$(uname -r)/amd64/binary/sets && cd /var/tmp && ftp -V -o SHA512 "$u/SHA512" && for s in xbase xcomp; do ftp -V -o $s.tar.xz "$u/$s.tar.xz" &&

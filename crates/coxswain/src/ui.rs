@@ -156,6 +156,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let status_h = status_text(app).map_or(1, |s| wrap(&s, f.area().width as usize).len().clamp(1, 4)) as u16;
     let [main, cmd, keys] = Layout::vertical([Constraint::Min(0), Constraint::Length(status_h), Constraint::Length(1)]).areas(f.area());
     let [l, r] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(main);
+    let (l, r) = (tab_line(f, app, 0, l), tab_line(f, app, 1, r));
     app.areas = [l, r];
     panel(f, app, 0, l);
     panel(f, app, 1, r);
@@ -201,6 +202,54 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             cell.set_symbol(if clean.is_empty() { " " } else { &clean });
         }
     }
+}
+
+/// The name a tab goes by: its folder's last part, the whole path at a top folder.
+pub fn tab_name(dir: &std::path::Path) -> String {
+    dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+/// A side with more than one tab: its tab line, ` 1 rocket │ 2 src `, the one shown in the
+/// theme's `tab_active` colours, the others in `tab`, each cut to share the width. The rest of
+/// `area` is the panel's. With one tab nothing is drawn: the panel is as it always was.
+fn tab_line(f: &mut Frame, app: &mut App, side: usize, area: Rect) -> Rect {
+    let (dirs, active) = app.tab_dirs(side);
+    if dirs.len() < 2 || area.height < 8 {
+        app.tab_hits[side] = None;
+        return area;
+    }
+    let t = &app.theme;
+    let (on, off) = (sty(&t.tab_active), sty(&t.tab));
+    let border = sty(&t.border).bg(sty(&t.panel).bg.unwrap_or(Color::Reset));
+    let n = dirs.len();
+    // Each tab its share, " 9 name ", and a bar between.
+    let share = (usize::from(area.width).saturating_sub(n - 1) / n).max(4);
+    let mut spans = vec![];
+    let mut hits = vec![];
+    let mut x = area.x;
+    // More than fit: the line starts late enough for the one shown to be on it.
+    let room = (usize::from(area.width) + 1) / (share + 1);
+    let first = (active + 1).saturating_sub(room.max(1));
+    for (i, d) in dirs.iter().enumerate().skip(first) {
+        let label = format!(" {} {} ", i + 1, tab_name(d));
+        let w = label.width().min(share);
+        if usize::from(x - area.x) + w > usize::from(area.width) {
+            break;
+        }
+        let text = if label.width() > w { format!("{} ", fit(label.trim_end(), w - 1).trim_end()) } else { label };
+        let text = fit(&text, w);
+        spans.push(Span::styled(text, if i == active { on } else { off }));
+        hits.push((x, x + w as u16, i));
+        x += w as u16;
+        if i + 1 < n && x < area.x + area.width {
+            spans.push(Span::styled("│", border));
+            x += 1;
+        }
+    }
+    let row = Rect { height: 1, ..area };
+    f.render_widget(Paragraph::new(Line::from(spans)).style(sty(&t.panel)), row);
+    app.tab_hits[side] = Some((row, hits));
+    Rect { y: area.y + 1, height: area.height - 1, ..area }
 }
 
 /// What a panel's folder is, as its title's badge says: what its path says at once (`of`), and
@@ -625,7 +674,7 @@ fn panel(f: &mut Frame, app: &mut App, side: usize, area: Rect) {
             right = format!(" {}", t!("zfs.used_referenced", "used" => size(e.size), "referenced" => size(e.referenced)));
         }
         // The last commit that changed it, when git has said.
-        match p.last.as_ref().and_then(|l| l.get(&e.name)) {
+        match p.last.as_ref().and_then(|l| coxswain_core::history::last_of(l, &e)) {
             Some(Some(c)) => right = format!(" {} {} {}{right}", c.hash, date(c.time), c.author),
             Some(None) => right = format!(" {}{right}", t!("history.older")),
             None => {}
@@ -848,6 +897,26 @@ fn dialog(f: &mut Frame, app: &mut App) {
             let [a, _, b] = Layout::vertical([Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
             f.render_widget(p, a);
             f.render_widget(Paragraph::new(keys(&verb)).centered(), b);
+        }
+        Dialog::RunUser { title, text, .. } => {
+            // Every character of the command, left-aligned and cut by width alone (no space
+            // dropped where a line breaks); Enter runs it only when all of it was on screen.
+            let w = full.width.saturating_sub(4).min(100);
+            let inner = usize::from(w.saturating_sub(2)).max(1);
+            let (ask, command) = text.split_once("\n\n").unwrap_or((text.as_str(), ""));
+            let mut lines = wrap(ask, inner);
+            lines.push(String::new());
+            lines.extend(cut(command, inner));
+            let h = lines.len() + 4;
+            let whole = inner >= 20 && h <= usize::from(full.height) && lines.iter().all(|l| l.width() <= inner);
+            let title = title.clone();
+            let inner = frame(f, app, centered(full, w, h.min(1000) as u16), &title);
+            let [a, _, b] = Layout::vertical([Constraint::Min(0), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+            f.render_widget(Paragraph::new(lines.join("\n")), a);
+            f.render_widget(Paragraph::new(keys(&t!("usermenu.run"))).centered(), b);
+            if let Some(Dialog::RunUser { fits, .. }) = &mut app.dialog {
+                *fits = whole;
+            }
         }
         Dialog::Link { link, .. } => {
             let w = full.width.saturating_sub(4).min(100);
@@ -1517,6 +1586,22 @@ pub(crate) fn dstyle(t: &config::Theme) -> Style {
     sty(&t.dialog)
 }
 
+/// `s` in lines of at most `width` columns, broken where a line is full, every character kept.
+pub(crate) fn cut(s: &str, width: usize) -> Vec<String> {
+    let (mut out, mut line, mut w) = (vec![], String::new(), 0);
+    for c in s.chars() {
+        let cw = c.width().unwrap_or(0);
+        if w + cw > width && w > 0 {
+            out.push(std::mem::take(&mut line));
+            w = 0;
+        }
+        line.push(c);
+        w += cw;
+    }
+    out.push(line);
+    out
+}
+
 /// `s` in lines of at most `width` columns, broken at spaces, or anywhere in a word that does
 /// not fit (Japanese has no spaces).
 pub(crate) fn wrap(s: &str, width: usize) -> Vec<String> {
@@ -1793,6 +1878,16 @@ mod tests {
             let all = lines("# 日本語のテキスト\n\nverylongwordwithoutspaces $\\foo{x}^2$ a b\n\n- `code and code` \n  - deeper text here\n\n```\n  let x = 1234567890;\n```", w);
             assert!(all.iter().all(|l| l.width() <= w), "{w}: {all:?}");
         }
+    }
+
+    /// The command of a user-menu entry that asks is cut by width alone: every character,
+    /// spaces too, stays on screen.
+    #[test]
+    fn a_command_is_cut_keeping_every_character() {
+        let lines = cut("vim  'a b'   日本", 5);
+        assert_eq!(lines.concat(), "vim  'a b'   日本");
+        assert!(lines.iter().all(|l| l.width() <= 5), "{lines:?}");
+        assert_eq!(cut("", 5), vec![String::new()]);
     }
 
     #[test]

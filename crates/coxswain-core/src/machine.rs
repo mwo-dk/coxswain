@@ -279,10 +279,15 @@ pub fn mounted() -> Vec<Mounted> {
         .collect()
 }
 
-/// A file system that may answer from another machine, slowly or not at all.
-#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
-fn is_network(fstype: &str) -> bool {
-    fstype.starts_with("nfs") || fstype == "smbfs" || fstype.starts_with("fuse")
+/// A file system that may answer from another machine, slowly or not at all: NFS, SMB, the
+/// cluster file systems, a virtual machine's host folders, and FUSE (sshfs, rclone, a daemon
+/// that may hang; not `fuseblk`, a disk of this machine read by ntfs-3g or exfat).
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+pub(crate) fn is_network(fstype: &str) -> bool {
+    const FAR: &[&str] = &[
+        "cifs", "smb3", "smbfs", "9p", "afs", "ceph", "glusterfs", "lustre", "davfs", "ncpfs", "coda", "sshfs", "virtiofs", "vboxsf", "ocfs2", "gfs2", "beegfs", "gpfs", "puffs", "perfuse",
+    ];
+    fstype.starts_with("nfs") || (fstype.starts_with("fuse") && fstype != "fuseblk") || FAR.contains(&fstype)
 }
 
 /// `m`'s size and free space as they are now, from statvfs(2), as `df` counts them.
@@ -666,9 +671,12 @@ pub(crate) fn mountinfo(text: &[u8]) -> impl Iterator<Item = Mount> + '_ {
     })
 }
 
+/// Mount points, each with its file system's type.
+type MountTable = Vec<(PathBuf, String, String)>;
+
 thread_local! {
-    /// The mount points of the operation under way (`mounts_once`): `Some(None)` until read.
-    static ONCE: std::cell::RefCell<Option<Option<Vec<PathBuf>>>> = const { std::cell::RefCell::new(None) };
+    /// The mount table of the operation under way (`mounts_once`): `Some(None)` until read.
+    static ONCE: std::cell::RefCell<Option<Option<MountTable>>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(all(test, unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
@@ -695,6 +703,8 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
             ONCE.set(None);
             #[cfg(windows)]
             crate::os_bin::forget();
+            #[cfg(any(all(unix, not(any(target_os = "macos", target_os = "ios"))), all(test, unix)))]
+            crate::xdg_trash::forget();
         }
     }
     if ONCE.with_borrow(Option::is_some) {
@@ -705,14 +715,15 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Every mount point, the kernel's own file systems too, as the freedesktop.org bins are
-/// looked for (`bin::fd::bins`), read once in `mounts_once`.
+/// Every mount point, the kernel's own file systems too, with its file system's type and what
+/// tells this mount from another made at the same point since (Linux's mount id with its
+/// source, as ids are given out again; the BSDs' source; "" where a test's table names none), read once in `mounts_once`.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-pub(crate) fn mount_points() -> Vec<PathBuf> {
+pub(crate) fn mount_table() -> Vec<(PathBuf, String, String)> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
         return m;
     }
-    let m = read_mount_points();
+    let m = read_mount_table();
     ONCE.with_borrow_mut(|o| {
         if let Some(slot @ None) = o {
             *slot = Some(m.clone());
@@ -721,21 +732,33 @@ pub(crate) fn mount_points() -> Vec<PathBuf> {
     m
 }
 
+/// Whether a file system of type `fstype` is the kernel's own, where no user's file can be put
+/// (proc, sysfs, cgroups, pseudo-terminals) or a look would mount what an automounter serves:
+/// no bin is looked for there. Only types that hold no file a user could delete: `/dev`'s
+/// devtmpfs, tmpfs, bpf and hugetlbfs take files, so they are not among them.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+pub(crate) fn kernel_fs(fstype: &str) -> bool {
+    const KERNEL: &[&str] = &[
+        "proc", "procfs", "sysfs", "cgroup", "cgroup2", "devpts", "securityfs", "debugfs", "tracefs", "pstore", "mqueue", "configfs", "fusectl", "binfmt_misc", "autofs", "nsfs", "rpc_pipefs", "nfsd", "selinuxfs", "linprocfs", "linsysfs", "fdescfs", "kernfs", "ptyfs",
+    ];
+    KERNEL.contains(&fstype)
+}
+
 /// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
 /// (getmntinfo's is shared with other callers), without asking any file system (a
 /// dead network share would hang). None elsewhere.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-fn read_mount_points() -> Vec<PathBuf> {
+fn read_mount_table() -> Vec<(PathBuf, String, String)> {
     #[cfg(test)]
     {
         READS.set(READS.get() + 1);
         if let Some(t) = TABLE.with_borrow(Clone::clone) {
-            return t;
+            return t.into_iter().map(|p| (p, String::new(), String::new())).collect();
         }
     }
     #[cfg(target_os = "linux")]
     return mountinfo(&read_mountinfo())
-        .map(|m| m.point)
+        .map(|m| (m.point, m.fstype, format!("{} {}", m.id, m.source)))
         .collect();
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
     return {
@@ -777,8 +800,14 @@ fn read_mount_points() -> Vec<PathBuf> {
                 .iter()
                 // One with no device named has no bin.
                 .filter(|f| f.f_mntfromname[0] != 0)
-                // SAFETY: the name ends with a NUL inside its array.
-                .map(|f| PathBuf::from(std::ffi::OsStr::from_bytes(unsafe { CStr::from_ptr(f.f_mntonname.as_ptr()) }.to_bytes())))
+                // SAFETY: the names end with a NUL inside their arrays.
+                .map(|f| unsafe {
+                    (
+                        PathBuf::from(std::ffi::OsStr::from_bytes(CStr::from_ptr(f.f_mntonname.as_ptr()).to_bytes())),
+                        CStr::from_ptr(f.f_fstypename.as_ptr()).to_string_lossy().into_owned(),
+                        CStr::from_ptr(f.f_mntfromname.as_ptr()).to_string_lossy().into_owned(),
+                    )
+                })
                 .collect();
         }
     };
@@ -1278,7 +1307,7 @@ mod tests {
         // The sidebar's list (getmntinfo) first: a mount made between the two is in both.
         #[cfg(not(target_os = "linux"))]
         let shown = mounted();
-        let points = mount_points();
+        let points: Vec<PathBuf> = mount_table().into_iter().map(|(p, ..)| p).collect();
         assert!(points.iter().any(|p| p == Path::new("/")), "{points:?}");
         #[cfg(not(target_os = "linux"))]
         assert!(shown.iter().all(|m| m.device.is_empty() || points.contains(&m.mount)), "{points:?}");
