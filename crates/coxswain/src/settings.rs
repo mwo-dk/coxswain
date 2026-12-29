@@ -593,8 +593,6 @@ pub fn rows(app: &App, s: &Settings) -> Vec<Row> {
                     Row::Tool(name, there, line)
                 }));
             }
-            v.push(Row::Head(t!("settings.group.background"), "background"));
-            v.push(Row::Service);
         }
         Area::Keys => {
             v.push(Row::EditKeys);
@@ -705,6 +703,9 @@ fn groups(v: &mut Vec<Row>, s: &Settings, area: Area, poor: &[coxswain_core::set
             if *n == "chess_engine" {
                 engine_rows(v, s);
             }
+            if *n == "search_background" {
+                v.push(Row::Service);
+            }
             // Right under the language: where to say a word reads wrong.
             if *n == "language" {
                 v.push(Row::Translate);
@@ -783,6 +784,7 @@ fn choices(name: &str, cfg: &Config) -> Option<Vec<(String, String)>> {
         "right_click" => pairs(&[("mark", "settings.right_click_mark"), ("menu", "settings.right_click_menu")]),
         "typing" => pairs(&[("find", "settings.typing_find"), ("command", "settings.typing_command")]),
         "repos_order" => pairs(&[("name", "settings.repos_order_name"), ("used", "settings.repos_order_used")]),
+        "search_background" => pairs(&[("idle", "settings.background.idle"), ("gentle", "settings.background.gentle"), ("full", "settings.background.full")]),
         "long_files" => pairs(&[("sample", "settings.long_files.sample"), ("everything", "settings.long_files.everything")]),
         "chess_notation" => pairs(&[("figurines", "settings.chess_figurines"), ("letters", "settings.chess_letters")]),
         "chess_pieces" => pairs(&[
@@ -1035,6 +1037,8 @@ impl App {
                     Some(Row::Disk(i)) if i.bytes > 0 && i.clear => s.mode = Mode::ConfirmClear(i.id.clone()),
                     #[cfg(feature = "plugins")]
                     Some(Row::Plugin(p)) => s.mode = Mode::PluginRemove(p.id.clone()),
+                    Some(Row::Status(l)) if l.also == Some(Step::PauseReading) => return self.pause_menu(Some(Box::new(Dialog::Settings(s)))),
+                    Some(Row::Status(l)) if l.also == Some(Step::ResumeReading) => self.pause_reading(None),
                     Some(Row::Status(l)) if l.also == Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),
                     Some(Row::Status(l)) if l.also == Some(Step::Details) => s.said = l.details.as_ref().map(|d| (d.split_whitespace().collect::<Vec<_>>().join(" "), true)),
                     Some(Row::Silenced(id, _)) => {
@@ -1513,6 +1517,8 @@ impl App {
                 Some(Step::TurnOn) => return self.settings_level(s, Level::Text),
                 Some(Step::Start) => self.index.restart(),
                 Some(Step::ReadNow) => self.index.index_now(),
+                Some(Step::PauseReading) => return self.pause_menu(Some(Box::new(Dialog::Settings(s)))),
+                Some(Step::ResumeReading) => self.pause_reading(None),
                 Some(Step::Pause) => self.index.transcribe_pause(true, false),
                 Some(Step::Resume) => self.index.transcribe_pause(false, false),
                 Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),

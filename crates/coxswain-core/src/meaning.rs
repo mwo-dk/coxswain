@@ -744,6 +744,8 @@ pub struct Embedder {
     pad: u32,
     tokenizer: tokenizers::Tokenizer,
     pool: rayon::ThreadPool,
+    /// For the passages of files: low, so a question, on `pool`, never waits for them.
+    low: rayon::ThreadPool,
     spec: Spec,
 }
 
@@ -787,6 +789,7 @@ impl Embedder {
             .thread_name(|i| format!("coxswain-meaning-{i}"))
             .build()
             .ok()?;
+        let low = crate::gentle::low_pool(2, "coxswain-passages")?;
         let pad = config.pad_token_id as u32;
         let cpu = Bert::load(&dir, &config, Device::Cpu, spec.pooling).ok()?;
         let (bert, runs) = if cfg!(target_os = "macos") {
@@ -811,6 +814,7 @@ impl Embedder {
             pad,
             tokenizer,
             pool,
+            low,
             spec,
         })
     }
@@ -827,7 +831,7 @@ impl Embedder {
 
     /// The vector of a question.
     pub fn query(&self, text: &str) -> Option<Vec<f32>> {
-        self.embed(&[&format!("{}{text}", self.spec.query)])
+        self.embed(&self.pool, &[&format!("{}{text}", self.spec.query)])
             .pop()
             .filter(|v| !v.is_empty())
     }
@@ -843,7 +847,7 @@ impl Embedder {
         order.sort_by_key(|&i| texts[i].len());
         let sorted: Vec<&str> = order.iter().map(|&i| texts[i].as_str()).collect();
         let mut out = vec![vec![]; texts.len()];
-        for (i, v) in order.into_iter().zip(self.embed(&sorted)) {
+        for (i, v) in order.into_iter().zip(self.embed(&self.low, &sorted)) {
             out[i] = if v.is_empty() { vec![0.0; self.spec.dims] } else { v };
         }
         out
@@ -851,8 +855,8 @@ impl Embedder {
 
     /// The vectors of `texts`, empty where there is none, in batches. A GPU that fails moves
     /// the model to the CPU for the rest of the run.
-    fn embed(&self, texts: &[&str]) -> Vec<Vec<f32>> {
-        self.pool.install(|| {
+    fn embed(&self, pool: &rayon::ThreadPool, texts: &[&str]) -> Vec<Vec<f32>> {
+        pool.install(|| {
             let bert = self.bert.read().unwrap().clone();
             let size = if bert.device.is_metal() {
                 BATCH
@@ -864,7 +868,7 @@ impl Embedder {
                 match bert.vectors(&self.tokenizer, self.pad, batch) {
                     Ok(v) => out.extend(v),
                     Err(e) if self.to_cpu(e.to_string()) => {
-                        out.extend(self.embed(&texts[out.len()..]));
+                        out.extend(self.embed(pool, &texts[out.len()..]));
                         break;
                     }
                     // On the CPU a batch that fails goes one by one: a passage the model cannot
@@ -1056,6 +1060,8 @@ impl Engine {
             Engine::Builtin(e) => Ok(e.passages(texts)),
             // A long file's passages go 32 at a time: a server on a CPU answers each in time.
             Engine::Server(s) => {
+                // On this machine its work is the helper's, though not in the helper's own time.
+                let _works = crate::settings::is_local(&s.url).then(crate::gentle::server_works);
                 let mut out = Vec::with_capacity(texts.len());
                 for part in texts.chunks(32) {
                     out.extend(

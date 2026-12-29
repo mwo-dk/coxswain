@@ -181,6 +181,7 @@ impl Program {
             Error::Load(if self.sandboxed { format!("the program cannot be started in its sandbox: {e}") } else { format!("the program cannot be started: {e}") })
         })?;
         let pid = child.id();
+        let runs = crate::gentle::program_runs(child.id());
         let err = Arc::new(Mutex::new((Vec::new(), 0u64)));
         // The pipes are read and written by threads of their own, never joined: a child the
         // program started may hold them open after it is gone, and no call waits past its
@@ -221,6 +222,7 @@ impl Program {
         };
         Ok(Process {
             child,
+            _runs: runs,
             stdin,
             stdout: BufReader::new(stdout),
             files,
@@ -486,6 +488,7 @@ impl Watch {
 /// A running program: one session.
 pub(super) struct Process {
     child: Arc<Mutex<Child>>,
+    _runs: crate::gentle::Run,
     stdin: In,
     stdout: BufReader<Out>,
     files: Files,

@@ -121,7 +121,7 @@ files are still to go, and *· 2 files changing* while files changed in the last
 - **When:** the [helper](helper.md) makes them a few files at a time (the passages of several
   short files go to the model together, 64 at least, so their batches are full; a few files' passages
   are made ahead while the model works), each file's vectors written whole, and not on
-  [battery](battery.md) unless you press *Read now*. With the built-in model it rests as long as
+  [battery](battery.md) or while other programs [use the machine](idle-reading.md), unless you press *Read now*. With the built-in model it rests as long as
   the work took; with a [server](servers.md) it rests a quarter of that, since the work is the
   server's. New and changed files get
   theirs once they have been unchanged for five minutes, at the helper's next pass after that,

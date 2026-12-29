@@ -176,11 +176,15 @@ pub(crate) fn hash_file(
     if crate::cloud::keep_out(path) {
         return Err(crate::cloud::not_here(path));
     }
-    let mut f = fs::File::open(path)?;
+    crate::gentle::low_backlog(|| hash_open(fs::File::open(path)?, limit, cancel, read))
+}
+
+fn hash_open(mut f: fs::File, limit: Option<usize>, cancel: &AtomicBool, read: Option<&AtomicU64>) -> io::Result<blake3::Hash> {
     let mut h = blake3::Hasher::new();
     let mut buf = vec![0u8; 1 << 20];
     let mut left = limit.unwrap_or(usize::MAX);
     while left > 0 {
+        crate::gentle::give_way(cancel);
         if cancel.load(Ordering::Relaxed) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
         }

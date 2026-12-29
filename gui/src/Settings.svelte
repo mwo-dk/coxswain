@@ -4,7 +4,7 @@
   // its label and one-line explanation are `setting.<name>` texts), written to config.toml at
   // once (comments and layout kept) and applied without a restart.
   import { tick, untrack } from "svelte";
-  import { ui, withChanges, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item } from "./app.svelte.js";
+  import { ui, withChanges, setPreviewTool, setTheme, themeIds, themeName, tab, showInTab, keysOf, item, pauseReading } from "./app.svelte.js";
   import { invoke, size, parent, without, setModulesOff, vectorsQuestion } from "./lib.js";
   import { t, tn, setLanguage } from "./i18n.svelte.js";
   import CopyLine from "./CopyLine.svelte";
@@ -289,7 +289,8 @@
     if (line.step === "try_it") return tryAsk();
     if (line.step === "bench") return runBench();
     if (line.step === "details") return (details[line.part] = !details[line.part]);
-    const what = { read_now: "now", pause: "pause", resume: "resume", stop_transcribing: "stop_transcribing", retry_now: "retry_pulls", read_again: "read_again" }[line.step] ?? "restart";
+    if (line.step === "pause_reading") return pauseReading();
+    const what = { read_now: "now", resume_reading: "resume_reading", pause: "pause", resume: "resume", stop_transcribing: "stop_transcribing", retry_now: "retry_pulls", read_again: "read_again" }[line.step] ?? "restart";
     await invoke("index_action", { what }).catch((e) => (error = String(e)));
     loadIndex();
   }
@@ -1281,13 +1282,15 @@
             {#if unusedBytes}<div class="buttons"><button class="danger" onclick={() => modelAction("unused", { id: "" })}>{t("models.delete_unused", { size: size(unusedBytes) })}</button></div>{/if}
           </details>
 
-          <details class="group">
+          <details class="group" id="opt-background">
             <summary>{t("settings.group.background")}</summary>
+            {@render choice("search_background", [["idle", t("settings.background.idle")], ["gentle", t("settings.background.gentle")], ["full", t("settings.background.full")]])}
             <div class="opt">
               <label class="check"><input type="checkbox" checked={index?.service} disabled={!index} onchange={(e) => serviceSet(e.currentTarget.checked)} /> <span class="lab">{t("setup.service_on")}</span><span class="badge">{t("settings.cost.cpu")}</span></label>
               <p class="hint">{t("setup.service_hint")}</p>
             </div>
-            <div class="buttons"><button disabled={!index?.shared || !index.pending} onclick={() => step({ step: "read_now" })}>{t("settings.step.read_now")}</button></div>
+            <div class="buttons"><button disabled={!index?.shared || !index.pending} onclick={() => step({ step: "read_now" })}>{t("settings.step.read_now")}</button>
+              <button disabled={!index?.shared} onclick={() => step({ step: index?.by_hand == null ? "pause_reading" : "resume_reading" })}>{t(index?.by_hand == null ? "settings.step.pause_reading" : "settings.step.resume_reading")}</button></div>
             {#if index?.path}<p class="hint"><span class="mono">{index.path}</span> <button class="link" onclick={() => showInPanel(index.path)}>{t("settings.show_in_panel")}</button></p>{/if}
             <div class="danger-row">
               <button disabled={!index?.shared} class="danger" onclick={forget} onblur={() => (forgetting = false)}>{forgetting ? t("settings.search_forget_confirm") : t("settings.forget", { size: size(index?.bytes ?? 0) })}</button>

@@ -507,7 +507,7 @@ pub fn run(
     if meaning.is_empty() && !found.off.contains(&Off::MeaningOff) {
         let read = || store.meaning_counts().1;
         let why = store.meaning_error.lock().unwrap().clone();
-        found.off.extend(match store.held() {
+        found.off.extend(match store.vectors_held() {
             Some(crate::store::Held::Changed(_)) => Some(Off::MeaningChanged(store.engine_id().unwrap_or_default(), read())),
             // Known from the store before a new helper has asked the server.
             Some(crate::store::Held::Unsaid) => Some(Off::MeaningError(why.unwrap_or_else(|| crate::meaning::unsaid_text(read())))),
@@ -818,8 +818,12 @@ pub fn footer(status: &crate::helper::Status) -> String {
     if status.pending > 0 {
         s += &t!("search.reading", "n" => status.pending);
     }
-    if status.paused {
+    if status.by_hand.is_some() {
+        s += &format!(" · {}", t!("find.by_hand"));
+    } else if status.paused {
         s += &format!(" · {}", t!("find.paused"));
+    } else if status.idle_wait && status.pending + status.meaning_pending > 0 {
+        s += &format!(" · {}", t!("find.idle_wait"));
     }
     if status.meaning
         && status.meaning_renewing > 0

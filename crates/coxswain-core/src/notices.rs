@@ -395,6 +395,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         };
         all.push(Notice::new("meaning", text, Some("search_meaning")));
     }
+    // Waiting for an idle machine for a day, with much to read: said once, as it may never come.
+    let behind = status.pending + status.meaning_pending;
+    if behind >= 1000 && status.idle_wait && status.waits_since.is_some_and(|t| t > 0 && crate::store::now().saturating_sub(t) >= 86_400) {
+        all.push(Notice::new("idle-backlog", t!("notice.idle_backlog", "n" => crate::settings::count(behind)), Some("search_background")));
+    }
     // The built-in model on a Mac's GPU, or on its CPU when the GPU could not be used: said once.
     let runs = status.meaning_runs.as_ref().filter(|_| status.meaning);
     if let Some(runs) = runs {
@@ -870,6 +875,9 @@ mod tests {
             pending: 0,
             bytes: 0,
             paused: false,
+            idle_wait: false,
+            by_hand: None,
+            waits_since: None,
             roots: vec![],
             gone: vec![],
             tools: vec![("tesseract".into(), false)],

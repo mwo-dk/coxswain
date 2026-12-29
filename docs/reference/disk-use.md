@@ -10,7 +10,7 @@ replace's undo copies, what a folder sync set aside) last, each removed only on 
 [Where things are kept](where-things-are-kept.md) has every path on each
 system; this page is about the room they take and getting it back.
 
-![Settings at Privacy and updates with Disk use open: search.db with "read again on its own, at half speed", index.bin, previews/, peek/, libreoffice-profile/, helper.log, clamav/ and scratch/, each with its size, what clearing costs, Show in panel and Clear](../screenshots/settings-disk-use.png)
+![Settings at Privacy and updates with Disk use open: search.db with "read again on its own", index.bin, previews/, peek/, libreoffice-profile/, helper.log, clamav/ and scratch/, each with its size, what clearing costs, Show in panel and Clear](../screenshots/settings-disk-use.png)
 *Settings → Privacy and updates → Disk use in the desktop app.*
 
 ## Contents
@@ -40,7 +40,7 @@ system; this page is about the room they take and getting it back.
 
 | Row | What it holds | Clearing it costs | In *Clear everything* |
 |---|---|---|---|
-| `search.db` (with `-wal`, `-shm`) | The search store: the text of your files, every file's size and date, folder totals, duplicate hashes, meaning vectors, and the transcripts of speech, which stay when it is cleared | It is read again on its own, at half speed; until then Find finds fewer words in files, and search by meaning has to make its vectors again | Yes |
+| `search.db` (with `-wal`, `-shm`) | The search store: the text of your files, every file's size and date, folder totals, duplicate hashes, meaning vectors, and the transcripts of speech, which stay when it is cleared | It is read again on its own; until then Find finds fewer words in files, and search by meaning has to make its vectors again | Yes |
 | *search.db: changes of commits* | The text of what each commit changed, inside `search.db`, when [Text of each commit's changes](../search/history.md#the-text-of-the-changes) is on; shown only then | The option is turned off: the text goes when the search helper next starts, `search.db` gives the room back, and Settings says how much was freed. Commit messages stay | No |
 | `index.bin` | The name index, saved so Find has every name at once when the helper starts | Built again on its own: Find by name waits a few minutes on a large disk | Yes |
 | `previews/` | PDFs, SVGs and pages made by LaTeX, LibreOffice, PlantUML and pandoc, and the EPUBs and covers calibre made of e-books, and the [guide pages you translated](../panels/full-guide.md#translate-this-page) (`previews/guide-sections/`); those not shown for 30 days go by themselves, and past 4 GB the ones shown longest ago | Made again the next time each file is shown | Yes |
@@ -184,7 +184,7 @@ In Coxswain's cache folder
   store               284 KB  search.db
                               /home/me/.cache/coxswain/search.db
                               The search store: the text of your files, …
-                              Clearing it: read again on its own, at half speed; …
+                              Clearing it: read again on its own; …
   index               16.4 KB  index.bin
 …
 Built again on their own: 12.9 MB, coxswain --disk clear rebuildable
@@ -215,8 +215,8 @@ system's ([Where things are kept](where-things-are-kept.md#on-each-system)).
 
 Everything in the list but your models, what is outside and your own files comes back by itself. **Clear
 everything that can be built again** takes the search store, the name index, previews, archive
-copies, LibreOffice profiles and ClamAV's virus database. The cost is time: the search store is read again at half speed
-(**Read now** in Settings → *Finding files* reads at full speed), and Find by name waits for the
+copies, LibreOffice profiles and ClamAV's virus database. The cost is time: the search store is read again once the
+machine is [idle](../search/idle-reading.md) (**Read now** in Settings → *Finding files* reads it at once), and Find by name waits for the
 index.
 
 #### Will it delete container images or a Tectonic cache that are mine?
