@@ -2585,7 +2585,9 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
         // A disk's bin is checked, and its `files` and `info` made, by `disk_bin`.
         let bin = put_bin(path).unwrap_or(home.clone());
         // Made before the lock, which is taken only in a bin that is there.
-        let _ = crate::xdg_trash::make(&home);
+        if home_in_sight(&home).is_ok() {
+            let _ = crate::xdg_trash::make(&home);
+        }
         // No other Coxswain empties the bins while this put may be moving file by file. Only
         // these two: a bin `disk_bin` did not pass may be another user's, who could hold its lock.
         let mut bins = vec![home.clone(), bin.clone()];
@@ -2598,7 +2600,12 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
         // share that does not answer (#2026).
         answering(path)?;
         home_answers()?;
-        let put = |bin: &Path| crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))));
+        let put = |bin: &Path| {
+            if bin == home {
+                home_in_sight(&home)?;
+            }
+            crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))))
+        };
         return match put(&bin) {
             // A disk's bin that does not let this user write: the home bin, as the spec says.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && bin != home => put(&home),
@@ -2617,7 +2624,10 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
     return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
-    crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
+    {
+        crate::xdg_trash::dir().map_or(Ok(()), |home| home_in_sight(&home))?;
+        crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
+    }
 }
 
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
@@ -2719,6 +2729,21 @@ fn in_home_bin(home: &Path) -> [PathBuf; 2] {
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 fn home_answers() -> io::Result<()> {
     crate::xdg_trash::dir().map_or(Ok(()), |home| in_home_bin(&home).iter().try_for_each(|p| answering(p)))
+}
+
+/// The top of the far disk found silent (`silent_disk`) that the home bin is on.
+pub(crate) fn silent_home() -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return in_home_bin(&crate::xdg_trash::dir()?).iter().find_map(|p| silent_disk(p));
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    None
+}
+
+/// Refused, naming the link, when the home bin leads where no list and no undo looks
+/// (`fd::leads_away`), before anything is made or moved there.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+fn home_in_sight(home: &Path) -> io::Result<()> {
+    crate::bin::fd::leads_away(home).map_or(Ok(()), |p| Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.home_link", "path" => p.display()))))
 }
 
 /// `put_bin`, a far disk silent as `far` finds it.
@@ -3129,6 +3154,39 @@ pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnO
     (owner == uid || owner == 0)
         && (mode & 0o1000 != 0 || (mode & 0o002 == 0 && (mode & 0o020 == 0 || personal_gid() == Some(gid))))
         && !(acl_counts(mode) && acl())
+}
+
+/// Where `path` leads, links followed, when no one but `uid` and root can change that: every
+/// folder on the way passes [`only_ours`] and every link is theirs. The links are followed one at
+/// a time, so one another user could lead elsewhere is met before what it leads to.
+#[cfg(unix)]
+pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Component;
+    let parts = |p: &Path| p.components().rev().map(|c| c.as_os_str().to_owned()).collect::<Vec<_>>();
+    let (mut left, mut at, mut links) = (parts(&std::path::absolute(path).ok()?), PathBuf::from("/"), 0);
+    while let Some(part) = left.pop() {
+        match Path::new(&part).components().next() {
+            Some(Component::RootDir) => at = PathBuf::from("/"),
+            Some(Component::ParentDir) => {
+                at.pop();
+            }
+            Some(Component::Normal(_)) => at.push(&part),
+            _ => continue,
+        }
+        let m = fs::symlink_metadata(&at).ok()?;
+        if m.is_symlink() {
+            links += 1;
+            if links > 40 || !(m.uid() == uid || m.uid() == 0) {
+                return None;
+            }
+            left.extend(parts(&fs::read_link(&at).ok()?));
+            at.pop();
+        } else if !m.is_dir() || !only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at)) {
+            return None;
+        }
+    }
+    Some(at)
 }
 
 /// Whether a restore from a disk's bin passes a folder on its way to the place (`fd::place`):

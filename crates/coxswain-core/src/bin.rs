@@ -625,6 +625,12 @@ pub(crate) mod fd {
     /// look sets them anew, so a bin put right since, or a disk that answers again, is no
     /// longer named.
     pub fn looked() -> Looked {
+        looked_for(&[])
+    }
+
+    /// `looked` for an undo out of the bins `wanted`: one on a far disk whose answer does not have
+    /// it is asked for again (`afresh`), as that answer may be from before the put that made it.
+    pub fn looked_for(wanted: &[Bin]) -> Looked {
         let mut dirs: Vec<PathBuf> = crate::dirs::data_dir()
             .map(|d| d.join("Trash"))
             .into_iter()
@@ -638,7 +644,8 @@ pub(crate) mod fd {
             dirs.extend(disk_candidates(near.into_iter()));
             far = f;
         }
-        let (looked, refused) = looked_with(dirs, &far, far_looks());
+        let (mut looked, refused) = looked_with(dirs, &far, far_looks());
+        afresh(&mut looked, &far, far_looks(), wanted);
         *UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()) = refused;
         *SILENT.lock().unwrap_or_else(|e| e.into_inner()) = looked.silent.clone();
         looked
@@ -654,14 +661,38 @@ pub(crate) mod fd {
         !cfg!(any(test, feature = "test-home"))
     }
 
+    /// The bins `wanted` that `looked` has not, on far disks that answered: each such disk looked at
+    /// by a look that began after this call. Its bins are then in `looked`, or it is silent there,
+    /// so an item is never said to be gone from a bin nobody looked at since (#2050).
+    fn afresh(looked: &mut Looked, far: &[FarTop], looks: &Far, wanted: &[Bin]) {
+        for f in far {
+            let lacks = |b: &Bin| b.top.as_ref() == Some(&f.0) && !looked.bins.contains(b);
+            if looked.is_silent(&f.0) || !wanted.iter().any(lacks) {
+                continue;
+            }
+            match looks.afresh(f) {
+                Ok((ok, _)) => looked.bins.extend(ok.into_iter().filter(|b| wanted.contains(b))),
+                Err(since) => looked.silent.push(Silent { top: f.0.clone(), since }),
+            }
+        }
+        looked.bins.sort_by(|a, b| a.dir.cmp(&b.dir));
+        looked.bins.dedup();
+    }
+
     /// The bins of `dirs` (on this machine's own disks) and of the far disks `far`, each of
     /// those looked at by `looks`; and one refused with items in it, for the notice.
     pub(crate) fn looked_with(mut dirs: Vec<PathBuf>, far: &[FarTop], looks: &Far) -> (Looked, Option<PathBuf>) {
         dirs.sort();
         dirs.dedup();
+        let answers = looks.answers(far);
+        // After the looks: a home bin on a far disk they found silent (it, or its `info`, may be a
+        // link there) is left out, not waited for, as a put refuses it.
+        if crate::fs::silent_home().is_some() {
+            dirs.retain(|d| Bin::at(d.clone()).top.is_some());
+        }
         let (mut bins, mut refused) = judged(dirs);
         let mut silent = vec![];
-        for ((top, _), answer) in far.iter().zip(looks.answers(far)) {
+        for ((top, _), answer) in far.iter().zip(answers) {
             match answer {
                 Ok((ok, r)) => {
                     bins.extend(ok);
@@ -807,7 +838,17 @@ pub(crate) mod fd {
         /// may wait a little longer).
         pub(crate) fn answers(&self, tops: &[FarTop]) -> Vec<Result<Answer, u64>> {
             let disks: Vec<_> = tops.iter().map(|t| self.start(t)).collect();
-            disks.iter().map(|d| Far::wait(d)).collect()
+            disks.iter().map(|d| Far::wait(d, true)).collect()
+        }
+
+        /// `top` as a look that began after this call found it: one under way is waited for first,
+        /// and an earlier answer is never given. It has a slow disk's time: an undo waits for its file.
+        fn afresh(&self, top: &FarTop) -> Result<Answer, u64> {
+            let before = Far::wait(&self.disk(top), false);
+            if self.silent(top) {
+                return before;
+            }
+            Far::wait(&self.start_with(top, true), false)
         }
 
         fn disk(&self, top: &FarTop) -> std::sync::Arc<FarDisk> {
@@ -817,11 +858,16 @@ pub(crate) mod fd {
         /// A look at `top` started, unless one is under way (on time or not), which the caller
         /// then waits for.
         pub(crate) fn start(&self, top: &FarTop) -> std::sync::Arc<FarDisk> {
+            self.start_with(top, false)
+        }
+
+        /// `start`; `slow`: given a slow disk's time, whether or not its last look was late.
+        fn start_with(&self, top: &FarTop, slow: bool) -> std::sync::Arc<FarDisk> {
             let d = self.disk(top);
             let mut s = d.state.lock().unwrap_or_else(|e| e.into_inner());
             if s.until.is_none() || s.unstarted {
                 let now = std::time::Instant::now();
-                s.until = Some(now + if s.late { self.slow_limit.max(self.limit) } else { self.limit });
+                s.until = Some(now + if slow || s.late { self.slow_limit.max(self.limit) } else { self.limit });
                 s.since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
                 s.unstarted = false;
                 s.started += 1;
@@ -841,8 +887,8 @@ pub(crate) mod fd {
         }
 
         /// The answer of the look `d` started or joined, or when it began if it is not in by its
-        /// deadline.
-        pub(crate) fn wait(d: &FarDisk) -> Result<Answer, u64> {
+        /// deadline. `last`: a slow disk's last answer will do while its look is on time.
+        pub(crate) fn wait(d: &FarDisk, last: bool) -> Result<Answer, u64> {
             let mut s = d.state.lock().unwrap_or_else(|e| e.into_inner());
             loop {
                 let Some(until) = s.until else { return s.answer.clone().ok_or(s.since) };
@@ -851,7 +897,8 @@ pub(crate) mod fd {
                     return Err(s.since);
                 }
                 // A slow disk's last answer, while its next look is on time.
-                if s.late
+                if last
+                    && s.late
                     && let Some(a) = &s.answer
                 {
                     return Ok(a.clone());
@@ -891,7 +938,7 @@ pub(crate) mod fd {
             .0
             .iter()
             .filter(|d| !now.bins.iter().any(|b| &b.dir == *d))
-            .map(|d| match Bin::at(d.clone()).top.filter(|t| now.is_silent(t)) {
+            .map(|d| match Bin::at(d.clone()).top.or_else(crate::fs::silent_home).filter(|t| now.is_silent(t)) {
                 Some(t) => crate::t!("notice.bin_silent", "path" => t.display()),
                 None => crate::t!("bin.asked_gone", "path" => d.display()),
             })
@@ -923,9 +970,10 @@ pub(crate) mod fd {
     /// link there (a stick with `.Trash-1000/files -> /home/you`) would have Empty delete
     /// whatever it points at. A disk's bin passes the spec's checks too, as a put's does
     /// (`crate::fs::trusted_disk_bin`): another user of the disk could have made it, to have
-    /// their items listed and put back where they choose (#1077).
+    /// their items listed and put back where they choose (#1077). The home bin, or its `info` or
+    /// `files`, may be the user's own link (`own_link`): a put goes through it.
     pub fn real(b: &Bin) -> bool {
-        let folder = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+        let folder = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) || (b.top.is_none() && own_link(p));
         let files = b.dir.join("files");
         let shared = match b.dir.parent() {
             Some(p) if p.file_name().is_some_and(|n| n == ".Trash") => folder(p),
@@ -936,6 +984,37 @@ pub(crate) mod fd {
             && folder(&b.dir.join("info"))
             && (folder(&files) || fs::symlink_metadata(&files).is_err())
             && trusted(b)
+    }
+
+    /// Whether `p` is a link to a folder of this user's that no one else can change or lead
+    /// elsewhere: every folder and link on the way is the user's or root's and closed to others.
+    /// Never into another disk's bin, whose items are named another way and whose lock is its own.
+    #[cfg(unix)]
+    fn own_link(p: &Path) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink())
+            && crate::fs::own_way(p, uid).is_some_and(|to| {
+                !to.components().any(|c| c.as_os_str().to_string_lossy().starts_with(".Trash"))
+                    && fs::symlink_metadata(&to).is_ok_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o1000 == 0)
+            })
+    }
+
+    #[cfg(not(unix))]
+    fn own_link(_: &Path) -> bool {
+        false
+    }
+
+    /// The first of the home bin `dir`, its `files` and its `info` that is a link the listing and
+    /// undo do not follow (`own_link`): a put there would go where no list shows it.
+    pub fn leads_away(dir: &Path) -> Option<PathBuf> {
+        [dir.to_path_buf(), dir.join("files"), dir.join("info")].into_iter().find(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink()) && !own_link(p))
+    }
+
+    /// The bin, or its `files`, is a link.
+    fn linked(b: &Bin) -> bool {
+        [&b.dir, &b.dir.join("files")].iter().any(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink()))
     }
 
     /// A disk's bin no other user can have made or lead elsewhere; the home bin is the user's.
@@ -1864,7 +1943,9 @@ pub(crate) mod fd {
             .collect();
         let strays: Vec<(PathBuf, Option<Id>)> = bins
             .iter()
-            .filter(|b| real(b))
+            // Through a link there may be files that never were in a bin (`files -> ~/Documents`):
+            // only what the bin lists goes.
+            .filter(|b| real(b) && !linked(b))
             .flat_map(|b| {
                 fs::read_dir(b.dir.join("files"))
                     .into_iter()
@@ -3459,7 +3540,7 @@ mod tests {
         assert_eq!(far.started(&top), 1);
         go.send(()).unwrap();
         let want = Ok((vec![bin], None));
-        assert_eq!(Far::wait(&second), want);
+        assert_eq!(Far::wait(&second, true), want);
         assert_eq!(first.join().unwrap(), vec![want]);
         assert_eq!(far.started(&top), 1);
         assert!(!far.silent(&top));
