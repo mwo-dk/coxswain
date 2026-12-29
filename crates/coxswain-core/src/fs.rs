@@ -2300,7 +2300,7 @@ fn has_acl(from: &fs::File) -> bool {
 
 /// `keep_on`'s extended attributes of the original (`meta`), read from its handle `from` and set
 /// through the copy's handle `onto` (`copy` its metadata); what the disks refuse noted in
-/// `refused`. ACLs (`system.posix_acl_*`, an NFSv4 client's `system.nfs4_acl`, `system.richacl`)
+/// `refused`. ACLs (`system.posix_acl_*`, an NFSv4 client's `system.nfs4_*`, `system.richacl`)
 /// only when `acl` (the group came over). Whether its POSIX ACL (`system.posix_acl_access`) was set.
 #[cfg(unix)]
 fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metadata, from: &fs::File, onto: &fs::File, acl: bool) -> bool {
@@ -2316,7 +2316,7 @@ fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metada
         Ok(names) => {
             // ACLs last: one set gives the copy its mode at once, and a read-only one would take
             // no `user.*` attribute after it.
-            let is_acl = |n: &std::ffi::OsStr| n.as_encoded_bytes().starts_with(b"system.posix_acl_") || n == "system.nfs4_acl" || n == "system.richacl";
+            let is_acl = |n: &std::ffi::OsStr| n.as_encoded_bytes().starts_with(b"system.posix_acl_") || n.as_encoded_bytes().starts_with(b"system.nfs4_") || n == "system.richacl";
             let (acls, rest): (Vec<_>, Vec<_>) = names.partition(|n| is_acl(n));
             for n in rest.into_iter().chain(acls.into_iter().filter(|_| acl)) {
                 let space = (copy.dev(), refusal(&n));
