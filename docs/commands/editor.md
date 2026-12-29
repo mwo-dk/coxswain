@@ -177,7 +177,7 @@ your text stays in the editor to save again.
 #### Why does a save on Windows say "Access is denied" or that another program uses the file?
 
 Another program (a virus scanner, a sync client, an app showing the file) holds it open and lets
-nobody replace it. Coxswain tries again for a tenth of a second or two, mostly long enough for
+nobody replace it. Coxswain tries again for one or two tenths of a second, mostly long enough for
 a scanner, then says *Not saved: …* with the system's own words. The file on the disk is as it
 was, and your text stays in the editor: save again once the other program is done.
 
