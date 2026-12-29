@@ -7997,6 +7997,13 @@ mod tests {
         assert_eq!(line_key(k(KeyCode::F(5), false, false), None), None);
     }
 
+    /// Held by each test that opens a file inside an archive or a history: the app keeps one such
+    /// copy per run, and a run is this whole process, so another's next look would take it away.
+    pub(crate) fn peeking() -> std::sync::MutexGuard<'static, ()> {
+        static PEEKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        PEEKING.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// An app on two folders, with its own index (no helper) and no update check.
     thread_local! {
         /// How long a test's app waits for a folder to be listed (`App::list_wait`), from the
@@ -8315,6 +8322,7 @@ mod tests {
     /// at once, `?` as one letter, a wrong password said, an editor that is not there.
     #[test]
     fn find_views_a_hit_a_history_refuses_and_a_missing_editor_is_said() {
+        let _peeking = peeking();
         let d = std::env::temp_dir().join(format!("coxswain-test-usertest-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -8995,6 +9003,7 @@ mod tests {
     #[test]
     #[cfg(feature = "games")]
     fn games_in_an_archive_open_as_games() {
+        let _peeking = peeking();
         use coxswain_core::archive;
         let d = std::env::temp_dir().join(format!("coxswain-test-archive-games-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -9053,6 +9062,7 @@ mod tests {
     #[test]
     #[cfg(all(feature = "bom", feature = "provenance"))]
     fn a_bom_and_provenance_inside_an_archive_open_in_their_viewers() {
+        let _peeking = peeking();
         let d = std::env::temp_dir().join(format!("coxswain-test-bom-inside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();

@@ -1671,15 +1671,15 @@ impl Client {
     /// The status asked on `line`, held; `dial`: connecting when it is not open.
     fn status_on(&self, line: &mut Option<Line>, dial: bool) -> Status {
         let known = self.status.lock().unwrap().clone();
-        let now = match self.ask_on(line, &Request::Status, dial) {
-            Asked::Reply(Reply::Status(s)) => s,
+        let now = match (self.ask_on(line, &Request::Status, dial), known) {
+            (Asked::Reply(Reply::Status(s)), _) => s,
             // A helper that is there but did not answer in time: the status from before.
-            _ if self.reachable.load(Ordering::Relaxed) && let Some((_, known)) = known => {
+            (_, Some((_, known))) if self.reachable.load(Ordering::Relaxed) => {
                 // Kept as asked now, so the next frames do not ask (and connect) again at once.
                 *self.status.lock().unwrap() = Some((Instant::now(), known.clone()));
                 return known;
             }
-            _ => Status {
+            (_, known) => Status {
                 state: self.fallback().map_or(State::Building, |own| own.state()),
                 len: self.fallback().map_or(0, |own| own.len()),
                 outdated: self.outdated.get().cloned(),
