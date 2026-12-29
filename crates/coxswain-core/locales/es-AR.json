@@ -1041,6 +1041,7 @@
  "dupes.choose_folder": "elegí una carpeta…",
  "dupes.clear_marks": "Quitar marcas",
  "dupes.close": "Cerrar (Esc)",
+ "dupes.confirm_check": "Primero se lee cada copia completa y se compara con una que queda. La que es distinta no se toca.",
  "dupes.confirm_ok": "Mover a la papelera",
  "dupes.confirm_text": {
   "many": "¿Mover {n} copias ({size}) a la papelera? Queda al menos una copia de cada archivo.",
@@ -1053,6 +1054,7 @@
   "one": "{n} copia",
   "other": "{n} copias"
  },
+ "dupes.differs": "No es (o ya no es) igual a la copia que queda.",
  "dupes.each": "{size} cada uno",
  "dupes.each_files": {
   "many": "{size} cada uno, {n} archivos",
@@ -1073,10 +1075,13 @@
   "one": "{n} carpeta idéntica",
   "other": "{n} carpetas idénticas"
  },
+ "dupes.in_bin": "Se movió a la papelera, pero después no se encontró sin cambios la copia que queda: hay que restaurar esta desde la papelera. {why}",
  "dupes.keep_newest": "Marcar todos menos el más nuevo",
  "dupes.keep_oldest": "Marcar todos menos el más antiguo",
  "dupes.keep_one": "Cada grupo conserva al menos una copia.",
  "dupes.keep_under": "Marcar todos menos el que está en",
+ "dupes.kept_unsure": "La copia que queda, {path}: {why}",
+ "dupes.left": "Sin tocar: {n}",
  "dupes.look_in": "Buscar en",
  "dupes.mark_tip": "Marcar para mover a la papelera",
  "dupes.marked": {
@@ -1100,6 +1105,7 @@
   "one": "{phase} · {done} de {total} · {n} archivo encontrado · {size} leídos",
   "other": "{phase} · {done} de {total} · {n} archivos encontrados · {size} leídos"
  },
+ "dupes.same_file": "El mismo archivo que la copia que queda, por otra ruta: no es una segunda copia.",
  "dupes.scan": "Analizar",
  "dupes.scan_again": "Volver a analizar",
  "dupes.scanned": {
@@ -2829,6 +2835,7 @@
  "find.off_ask_meaning": "Hacele una pregunta a tus archivos · primero necesita la búsqueda por significado",
  "find.off_ask_model": "Hacele una pregunta a tus archivos · elegí un modelo de chat",
  "find.off_meaning": "Encontrá también archivos sobre tus palabras, en cualquier idioma, aun sin esas palabras.",
+ "find.off_busy": "Las palabras en archivos no llegaron a tiempo: la lectura en segundo plano todavía está ocupada. Probá de nuevo en un momento.",
  "find.off_no_helper": "Ahora no se pueden buscar palabras en archivos: la lectura en segundo plano no está corriendo.",
  "find.off_not_read": "{folder} no está entre las carpetas que se leen, así que sus palabras no se buscan.",
  "find.off_text": "La búsqueda también puede buscar las palabras dentro de tus archivos.",
@@ -5313,6 +5320,7 @@
  "sidebar.bin_tip": "Abre la papelera en un panel; clic derecho para vaciarla",
  "bin.empty": "Vacía",
  "bin.ask_restore": "¿Devolver {what} ({size}) a donde estaba? Deshacer no lo revierte.",
+ "bin.asked_gone": "{path}: esta papelera ya no está o ya no se puede usar; no se tocó nada de lo que hay en ella.",
  "bin.ask_delete": "¿Eliminar {what} ({size}) definitivamente? No se puede deshacer.",
  "bin.ask_empty": "Vaciar la papelera: ¿eliminar {what} ({size}) definitivamente? No se puede deshacer.",
  "bin.taken": "Otro archivo ocupa ahora el lugar de {what}. ¿Restaurarlo al lado con un nombre libre como «nombre (2)»?",
@@ -5347,6 +5355,7 @@
  "notice.bin_mac": "macOS: Coxswain lista la papelera solo con acceso total al disco (Configuración del Sistema → Privacidad y seguridad → Acceso total al disco); sin él, la papelera se abre en el Finder. Desde Coxswain los archivos no se pueden devolver, solo eliminar definitivamente.",
  "notice.bin_flatpak": "En el Flatpak, Coxswain ve solo su propia papelera, no la del sistema: lo que otras apps y Eliminar de Coxswain ponen en la papelera no aparece ahí.",
  "notice.bin_shadowed": "Una carpeta real llamada @bin en tu carpeta personal ({path}) oculta la papelera: Papelera abre esa carpeta en su lugar. Cambiale el nombre o movela para ver la papelera de nuevo.",
+ "notice.bin_silent": "El disco {path} no respondió a tiempo (¿un recurso de red cuyo servidor ya no está?): su papelera no se muestra, no se restaura ni se vacía hasta que vuelva a responder.",
  "notice.bin_untrusted": "La papelera {path} no es solo tuya: otro usuario pudo haberla creado o puede cambiarla. Sus elementos no se muestran, no se restauran ni se vacían. Revisá de quién son la papelera y sus carpetas files e info.",
  "notice.plugin_cache": "Los complementos compilados no se pueden guardar en {path}: {why}. Hasta que se corrija, cada complemento se compila de nuevo cada vez que arranca Coxswain, y uno grande no se carga.",
  "hint.bin": "{key}: restaurar lo que está bajo el cursor, eliminarlo definitivamente o vaciar la papelera",

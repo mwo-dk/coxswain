@@ -1069,6 +1069,7 @@
  "dupes.choose_folder": "wybierz folder…",
  "dupes.clear_marks": "Wyczyść zaznaczenie",
  "dupes.close": "Zamknij (Esc)",
+ "dupes.confirm_check": "Każda kopia jest najpierw czytana w całości i porównywana z kopią, która zostaje. Różniąca się nie jest ruszana.",
  "dupes.confirm_ok": "Przenieś do Kosza",
  "dupes.confirm_text": {
   "few": "Przenieść {n} kopie ({size}) do Kosza? Zostaje co najmniej jedna kopia każdego pliku.",
@@ -1083,6 +1084,7 @@
   "one": "{n} kopia",
   "other": "{n} kopii"
  },
+ "dupes.differs": "Nie jest (lub już nie jest) taka sama jak kopia, która zostaje.",
  "dupes.each": "po {size}",
  "dupes.each_files": {
   "few": "po {size}, {n} pliki",
@@ -1106,10 +1108,13 @@
   "one": "{n} identyczny folder",
   "other": "{n} identycznego folderu"
  },
+ "dupes.in_bin": "Przeniesiono do Kosza, ale kopii, która zostaje, nie znaleziono potem bez zmian: przywróć tę z Kosza. {why}",
  "dupes.keep_newest": "Zaznacz wszystkie poza najnowszym",
  "dupes.keep_oldest": "Zaznacz wszystkie poza najstarszym",
  "dupes.keep_one": "W każdej grupie zostaje co najmniej jedna kopia.",
  "dupes.keep_under": "Zaznacz wszystkie poza tym w",
+ "dupes.kept_unsure": "Kopia, która zostaje, {path}: {why}",
+ "dupes.left": "Pozostawione bez zmian: {n}",
  "dupes.look_in": "Szukaj w",
  "dupes.mark_tip": "Zaznacz, aby przenieść do Kosza",
  "dupes.marked": {
@@ -1136,6 +1141,7 @@
   "one": "{phase} · {done} z {total} · znaleziono {n} plik · odczytano {size}",
   "other": "{phase} · {done} z {total} · znaleziono {n} pliku · odczytano {size}"
  },
+ "dupes.same_file": "Ten sam plik co kopia, która zostaje, tylko inną ścieżką: to nie druga kopia.",
  "dupes.scan": "Skanuj",
  "dupes.scan_again": "Skanuj ponownie",
  "dupes.scanned": {
@@ -2878,6 +2884,7 @@
  "find.off_ask_meaning": "Zadaj pytanie swoim plikom · najpierw potrzebne jest wyszukiwanie według znaczenia",
  "find.off_ask_model": "Zadaj pytanie swoim plikom · wybierz model czatu",
  "find.off_meaning": "Znajduj też pliki o twoich słowach, w każdym języku, nawet bez tych słów.",
+ "find.off_busy": "Słowa w plikach nie dotarły na czas: czytanie w tle jest wciąż zajęte. Spróbuj ponownie za chwilę.",
  "find.off_no_helper": "Nie można teraz szukać słów w plikach: czytanie w tle nie działa.",
  "find.off_not_read": "{folder} nie należy do czytanych folderów, więc jego słowa nie są przeszukiwane.",
  "find.off_text": "Wyszukiwanie może też szukać słów wewnątrz twoich plików.",
@@ -5404,6 +5411,7 @@
  "sidebar.bin_tip": "Otwiera Kosz w panelu; prawy przycisk, by go opróżnić",
  "bin.empty": "Pusty",
  "bin.ask_restore": "Odłożyć {what} ({size}) tam, gdzie było? Cofnij tego nie odwróci.",
+ "bin.asked_gone": "{path}: tego kosza już nie ma lub nie da się go już używać; niczego w nim nie ruszono.",
  "bin.ask_delete": "Usunąć {what} ({size}) na zawsze? Tego nie można cofnąć.",
  "bin.ask_empty": "Opróżnij Kosz: usunąć {what} ({size}) na zawsze? Tego nie można cofnąć.",
  "bin.taken": "Miejsce {what} zajmuje teraz inny plik. Przywrócić obok pod wolną nazwą, np. „nazwa (2)”?",
@@ -5438,6 +5446,7 @@
  "notice.bin_mac": "macOS: Coxswain pokazuje Kosz tylko z pełnym dostępem do dysku (Ustawienia systemowe → Prywatność i ochrona → Pełny dostęp do dysku); bez niego Kosz otwiera się w Finderze. Z Coxswaina plików nie da się odłożyć, tylko usunąć na zawsze.",
  "notice.bin_flatpak": "We Flatpaku Coxswain widzi tylko własny Kosz, nie systemowy: to, co wkładają tam inne aplikacje i Usuń w Coxswainie, nie jest tam widoczne.",
  "notice.bin_shadowed": "Prawdziwy folder o nazwie @bin w folderze domowym ({path}) zasłania Kosz: Kosz otwiera zamiast niego ten folder. Zmień jego nazwę lub przenieś go, aby znów widzieć Kosz.",
+ "notice.bin_silent": "Dysk {path} nie odpowiedział na czas (udział sieciowy, którego serwer zniknął?): jego kosz nie jest wyświetlany, nic nie jest z niego przywracane ani nie jest opróżniany, dopóki znów nie odpowie.",
  "notice.bin_untrusted": "Kosz {path} nie należy tylko do Ciebie: inny użytkownik mógł go utworzyć lub może go zmienić. Jego elementy nie są wyświetlane, przywracane ani usuwane przy opróżnianiu. Sprawdź, kto jest właścicielem kosza i jego folderów files i info.",
  "notice.plugin_cache": "Skompilowanych wtyczek nie można przechowywać w {path}: {why}. Dopóki to nie zostanie naprawione, każda wtyczka jest kompilowana ponownie przy każdym uruchomieniu Coxswain, a duża się nie ładuje.",
  "hint.bin": "{key}: przywróć to, co pod kursorem, usuń na zawsze albo opróżnij Kosz",
