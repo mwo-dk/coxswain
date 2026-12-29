@@ -15,15 +15,12 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
-
 use crate::config::Config;
-use crate::t;
 
 /// Formats only Tika reads here: OneNote, XPS and OpenXPS, compiled HTML help, Outlook data
 /// files, MHTML web archives, Hangul word processor files, Access databases.
