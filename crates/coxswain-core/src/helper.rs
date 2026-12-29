@@ -1451,13 +1451,13 @@ impl Client {
     /// *Retry now*: every image waiting to be pulled again is pulled at once.
     pub fn retry_pulls(&self) {
         self.tell(Request::RetryPulls);
-        *self.status.lock().unwrap() = None;
+        self.ask_anew();
     }
 
     /// Pause transcribing or go on; `stop` lets every file waiting go.
     pub fn transcribe_pause(&self, pause: bool, stop: bool) {
         self.tell(Request::TranscribePause { pause, stop });
-        *self.status.lock().unwrap() = None;
+        self.ask_anew();
     }
 
     /// The transcript of `path`, done or under way.
@@ -1495,8 +1495,23 @@ impl Client {
     /// request, or from a thread of its own (`reconnect`).
     pub fn restart(&self) {
         self.restart_wanted.store(true, Ordering::SeqCst);
-        *self.status.lock().unwrap() = None;
+        self.restarted();
         self.reconnect();
+    }
+
+    /// The next `status` asks the helper, and what is known answers while the line is held.
+    fn ask_anew(&self) {
+        if let Some((at, _)) = self.status.lock().unwrap().as_mut() {
+            *at = at.checked_sub(Duration::from_millis(500)).unwrap_or(*at);
+        }
+    }
+
+    /// The status known, for a helper on its way again: nothing is loaded in it yet, but what is
+    /// stored stays counted, or a change of model made now would not ask before all is read again.
+    fn restarted(&self) {
+        if let Some((_, s)) = self.status.lock().unwrap().as_mut() {
+            (s.state, s.chat_loaded, s.meaning_runs) = (State::Building, None, None);
+        }
     }
 
     /// A restart still wanted is sent now, waiting for the line: for an app that quits, so a
@@ -1514,7 +1529,7 @@ impl Client {
         self.restart_wanted.store(false, Ordering::SeqCst);
         let _ = self.ask_on(&mut line, &Request::Restart, true);
         *line = None;
-        *self.status.lock().unwrap() = None;
+        self.restarted();
     }
 
     /// A wanted restart sent on `line`: on the open line, else to a helper that answers one dial
@@ -1536,7 +1551,7 @@ impl Client {
             let _ = exchange(l, &Request::Restart);
         }
         *line = None;
-        *self.status.lock().unwrap() = None;
+        self.restarted();
     }
 
     /// A thread of its own connects (and sends a wanted restart first), as at the start: it may
@@ -3163,8 +3178,12 @@ mod tests {
         assert!(c.shared());
         // The line held, as by a Find: restart and status still return at once.
         let held = c.line.lock().unwrap();
+        *c.status.lock().unwrap() = Some((Instant::now(), Status { meaning_done: 7, ..c.status() }));
+        c.ask_anew();
+        assert_eq!(c.status().meaning_done, 7, "to be asked again: what is known still counts");
         c.restart();
         assert_eq!(c.status().state, State::Building, "restarted: on its way again");
+        assert_eq!(c.status().meaning_done, 7, "a change of model still asks first");
         drop(held);
         ready(&c);
         assert!(c.shared(), "served by the new helper");
