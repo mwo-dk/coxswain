@@ -3180,7 +3180,7 @@ impl Store {
     }
 
     /// The user has every file read again with the model in use, whatever its server says of its
-    /// weights. Nothing when the vectors are not `held`.
+    /// weights. Nothing when the vectors are not `vectors_held`.
     pub fn read_again(&self) -> rusqlite::Result<()> {
         let Some(id) = self.engine_id().filter(|_| self.vectors_held().is_some()) else { return Ok(()) };
         self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN ('meaning_model', 'meaning_digest', 'meaning_server')", [])?;

@@ -1550,7 +1550,9 @@ impl Client {
     /// (`Status::meaning_held`). Not from the screen's thread.
     pub fn read_again(&self) {
         self.ask(&Request::ReadAgain);
-        self.index_now();
+        let _ = self.pause_reading(None);
+        // Waited for: a command may end right after.
+        self.ask(&Request::IndexNow);
         self.ask_anew();
     }
 
@@ -3262,7 +3264,7 @@ mod tests {
             *c.status.lock().unwrap() = Some((Instant::now(), ready()));
             std::thread::scope(|s| {
                 let asking = s.spawn(|| c.status_now());
-                was_asked.recv().unwrap();
+                was_asked.recv_timeout(crate::test_limit(Duration::from_secs(20))).unwrap();
                 // What `restart` does at once; its new line comes after this answer.
                 c.restart_wanted.store(true, Ordering::SeqCst);
                 c.restarted();
@@ -3302,7 +3304,7 @@ mod tests {
         let new = SearchConfig { meaning_model: "new".into(), ..old.clone() };
         let asks = |kept| crate::meaning::change_notice(&old, &new, kept).unwrap();
         let q = asks(c.vectors_kept());
-        assert!(q.again && q.why.contains('2'), "{q:?}");
+        assert_eq!((q.again, q.why), (true, crate::t!("search.meaning_change_untimed", "n" => 2)));
         assert_eq!(vectors_in(Some(&d.join("cache"))), c.vectors_kept(), "the command line's and the guide's count");
         for f in ["search.db-wal", "search.db-shm"] {
             let _ = std::fs::remove_file(d.join("cache").join(f));
