@@ -233,7 +233,7 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
         same_mode(&out, &fs::metadata(first)?);
         out.sync_all()?;
         if replace {
-            fs::rename(&tmp, &target)
+            crate::fs::while_held(crate::fs::SHORT, || fs::rename(&tmp, &target))
         } else {
             // Looked for before the parts were read, which may take minutes.
             crate::fs::put(&tmp, &target).map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { taken(&target) } else { e })
