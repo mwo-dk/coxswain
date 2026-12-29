@@ -310,7 +310,8 @@ make_demo() {
       echo
       i=5
       while [ $i -le 200 ]; do
-        if [ $i = 150 ]; then echo "selftestzebra marks this line: OARLOCK"; else echo "line $i of the notes"; fi
+        # A list, so F3 draws a line each and line 150 is off screen until searched for.
+        if [ $i = 150 ]; then echo "- selftestzebra marks this line: OARLOCK"; else echo "- line $i of the notes"; fi
         i=$((i + 1))
       done
     } >notes.md
@@ -376,6 +377,12 @@ make_demo() {
 
 get_release() {
   section "Downloads and checksums"
+  # CI's Linux job: only a local build's terminal app is tested, so nothing is fetched.
+  if [ "$MAC" = 0 ] && [ "$CI_MODE" = 1 ] && [ -n "$TERM_BIN" ]; then
+    BIN=$TERM_BIN APP=""
+    result SKIP "downloads and checksums" "--ci on another system, with --terminal-bin"
+    return
+  fi
   local base="https://github.com/$REPO/releases/download/v$VERSION" f t0 want got
   for f in SHA256SUMS "$TERM_TGZ" "$TERM_TGZ.sha256" "$DMG"; do
     t0=$SECONDS
@@ -832,8 +839,8 @@ if {[catch {
 }
 
 t "F3 built-in viewer, / search in it" "$demo/notes.md" {
-  s "F3 opens notes.md" $key(F3) {Line 1\D} 10
-  send -- "/"; after 500
+  s "F3 opens notes.md, rendered" $key(F3) {line 5 of the notes} 10
+  s "/ asks what to search for" "/" {Filter:} 10
   s "/selftestzebra finds line 150" "selftestzebra\r" {OARLOCK} 10
   s "Esc closes the viewer" $key(Esc) {10\s*Quit} 10
 }

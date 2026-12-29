@@ -54,9 +54,9 @@ fn sealed_at(rt: &str, rt_path: &Path, name: &str, src: &Path, at: &str, out: Op
     let mut c = crate::tools::command(rt_path);
     c.args(["run", "--rm", "-i", "--network=none", "--security-opt", "label=disable", "--name", name]);
     c.args(tight(rt_path));
-    c.arg("--mount").arg(bind(src, at, true));
+    c.arg("--mount").arg(bind(src, at, true)?);
     if let Some(out) = out {
-        c.arg("--mount").arg(bind(out, "/out", false));
+        c.arg("--mount").arg(bind(out, "/out", false)?);
     }
     c.args(user);
     c.args(["-e", "HOME=/tmp"]);
@@ -65,10 +65,29 @@ fn sealed_at(rt: &str, rt_path: &Path, name: &str, src: &Path, at: &str, out: Op
 
 /// `--mount` of the folder `host` at `at`: not `-v`, which splits at every `:`, so a folder
 /// named `10:30` would not mount. The source is one quoted CSV field, as
-/// podman and docker read it, so a `,` or `"` in the path stays in it.
-pub(crate) fn bind(host: &Path, at: &str, ro: bool) -> String {
-    let src = host.display().to_string().replace('"', "\"\"");
-    format!("type=bind,\"source={src}\",target={at}{}", if ro { ",readonly" } else { "" })
+/// podman and docker read it, so a `,` or `"` in the path stays in it. A path that would mount
+/// another file is an error (`exact`).
+pub(crate) fn bind(host: &Path, at: &str, ro: bool) -> Result<String, String> {
+    let src = exact(host)?.replace('"', "\"\"");
+    Ok(format!("type=bind,\"source={src}\",target={at}{}", if ro { ",readonly" } else { "" }))
+}
+
+/// `path` as a container gets it, for a mount or an argument, or an error where that would be
+/// another path. The runtimes hand both on as JSON, which turns every byte that is no UTF-8 into
+/// `U+FFFD`, also when they are given the raw bytes, and read a mount as CSV, which makes `\r\n`
+/// a `\n`: the file of that name, if there is one, would be read instead.
+pub(crate) fn exact(path: &Path) -> Result<&str, String> {
+    text(path).and_then(|p| if p.contains("\r\n") { Err(odd(path)) } else { Ok(p) })
+}
+
+/// `path` as text, or an error where it is none and would read as another path.
+pub(crate) fn text(path: &Path) -> Result<&str, String> {
+    path.to_str().ok_or_else(|| odd(path))
+}
+
+/// Why `path` is refused.
+pub(crate) fn odd(path: &Path) -> String {
+    format!("{}: {}", path.display(), t!("err.odd_path"))
 }
 
 /// A result a run wrote into its scratch folder (`/out`, which the container could write
@@ -694,6 +713,12 @@ pub fn short(image: &str) -> &str {
     image.split('@').next().unwrap_or(image)
 }
 
+/// The line the apps show while `image` is pulled: *Pulling the image* and the runtime's last
+/// progress `line`.
+pub fn pulling_line(image: &str, line: &str) -> String {
+    format!("{} {line}", t!("convert.pulling", "image" => short(image)))
+}
+
 /// Megabytes as "2.8 GB" or "141 MB".
 fn shown(mb: u32) -> String {
     crate::i18n::digits(if mb >= 1000 {
@@ -987,7 +1012,9 @@ pub fn check(
 
 /// `check` on what the runtime `rt` has: the digest lookups are the only network use.
 pub fn check_now(cfg: &PreviewConfig, st: &AppState, rt: &Path) -> (BTreeMap<String, String>, bool) {
-    let pins: Vec<(String, String)> = superseded(cfg, st).into_iter().filter(|(old, new)| leaves(rt, old, new)).collect();
+    let pins = superseded(cfg, st);
+    let missing = missing(rt, &pins);
+    let pins: Vec<(String, String)> = pins.into_iter().filter(|(old, new)| !missing.contains(old) && leaves(rt, old, new)).collect();
     check(&pulled(cfg, rt), &pins, |i| local_digests(rt, i), remote_digest)
 }
 
@@ -1048,9 +1075,10 @@ pub fn apply(rt: &Path, image: &str, pins: &[(String, String)], pull: impl Fn(&s
         update(rt, image, || pull(image))?;
         return Ok(vec![]);
     }
+    let missing = missing(rt, pins);
     let mut gone = vec![];
     for (old, new) in mine {
-        if crate::tools::image_size(rt, old).is_some() {
+        if !missing.contains(old) && crate::tools::image_size(rt, old).is_some() {
             pull(new)?;
             // Not removed now (a container uses it): kept in mind for the next round.
             if drop_pin(rt, old, new).is_err() {
@@ -1105,7 +1133,7 @@ pub fn pulled(cfg: &PreviewConfig, rt: &Path) -> Vec<String> {
 /// the `[preview.images]` key it was for). `superseded` replaces them, and Disk use lists them.
 pub const FORMER: &[(&str, &str)] = &[("docker.io/dstmodders/imagemagick:latest", "imagemagick")];
 
-/// Pins Coxswain shipped as a default and has since moved, pulled in Settings perhaps and never
+/// Pins that were a default and have since moved (`tools/images-pin.py` adds them), pulled in Settings perhaps and never
 /// run, so `images_used` does not name them: (the old pin, the `[preview.images]` key). Only
 /// digest pins are listed: a copy pulled by a bare tag alone is not looked for, as it may be the
 /// user's own pull. A copy of a pin carries the pin's own `name:tag` (Coxswain's name for it);
@@ -1156,11 +1184,31 @@ pub fn superseded(cfg: &PreviewConfig, st: &AppState) -> Vec<(String, String)> {
 /// nothing is pulled for those. A pull that fails keeps the old copy for the next round, and so
 /// does a copy whose names cannot be read now (`unreadable`).
 pub fn move_pins(rt: &Path, pairs: &[(String, String)], pull: impl Fn(&str) -> Result<(), String>) -> Vec<String> {
+    let missing = missing(rt, pairs);
     pairs
         .iter()
-        .filter(|(old, new)| !unreadable(rt, old) && (!leaves(rt, old, new) || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok())))
+        .filter(|(old, new)| missing.contains(old) || !unreadable(rt, old) && (!leaves(rt, old, new) || (pull(new).is_ok() && drop_pin(rt, old, new).is_ok())))
         .map(|(old, _)| old.clone())
         .collect()
+}
+
+/// The old pins of `pairs` (`superseded`) the runtime says it does not have, asked for together:
+/// `EARLIER` grows every week, and a call for each would hold Disk use and a round of updates
+/// up. A pin it says nothing certain about (a stuck runtime, no digest) is not among them.
+pub fn missing(rt: &Path, pairs: &[(String, String)]) -> std::collections::HashSet<String> {
+    let pinned: Vec<&String> = pairs.iter().map(|(old, _)| old).filter(|old| old.contains('@')).collect();
+    let mut gone = std::collections::HashSet::new();
+    // A hundred names keep the command line within what Windows takes.
+    for some in pinned.chunks(100) {
+        let mut c = crate::tools::command(rt);
+        c.args(["image", "inspect", "--format", "{{.Id}}"]).args(some);
+        let Ok(out) = crate::tools::capture_aside(c, crate::tools::ASK_RUNTIME, 64 << 10) else { continue };
+        let said = String::from_utf8_lossy(&out.stderr).to_lowercase();
+        // podman: `<name>@<digest>: image not known`; docker: `No such image: <name>@<digest>`.
+        let no: Vec<&str> = said.lines().filter(|l| l.contains("image not known") || l.contains("no such image")).collect();
+        gone.extend(some.iter().filter(|old| old.split_once('@').is_some_and(|(_, d)| no.iter().any(|l| l.contains(d)))).map(|old| old.to_string()));
+    }
+    gone
 }
 
 /// The id of the copy of `image` the runtime has.
@@ -1793,8 +1841,9 @@ def456 coxswain-media-20-500-1 exited
         let mut got = superseded(&cfg, &st);
         got.sort();
         let magick = cfg.images["imagemagick"].clone();
-        // The earlier pins (`EARLIER`) are always looked for too, like a former default.
-        let mut want: Vec<(String, String)> = EARLIER.iter().map(|(old, key)| (old.to_string(), cfg.images[*key].clone())).collect();
+        // The earlier pins (`EARLIER`) are always looked for too, like a former default; not
+        // PlantUML's, replaced above by an image of the user's own.
+        let mut want: Vec<(String, String)> = EARLIER.iter().filter(|(_, key)| *key != "plantuml").map(|(old, key)| (old.to_string(), cfg.images[*key].clone())).collect();
         want.extend([("docker.io/dstmodders/imagemagick:latest".into(), magick.clone()), (tag.clone(), latex.clone()), (format!("{tag}@sha256:old"), latex)]);
         want.sort();
         assert_eq!(
@@ -1887,6 +1936,25 @@ exec sleep 60
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// The pins the runtime does not have are found in one call for all; one it has, one it
+    /// says nothing about and a name without a digest are not among them.
+    #[cfg(unix)]
+    #[test]
+    fn images_missing_pins_are_asked_for_together() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("coxswain-test-missing-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let rt = d.join("podman");
+        std::fs::write(&rt, format!("#!/bin/sh\necho call >> {}/calls\necho id\necho 'x/a@sha256:aa: image not known' >&2\necho 'Error: No such image: x/b:1@sha256:bb' >&2\necho 'x/d@sha256:dd: storage is locked' >&2\nexit 1\n", d.display())).unwrap();
+        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let pairs = ["x/a:1@sha256:aa", "x/b:1@sha256:bb", "x/c:1@sha256:cc", "x/d:1@sha256:dd", "x/a:1"].map(|o| (o.to_string(), "new".to_string()));
+        let mut got: Vec<String> = missing(&rt, &pairs).into_iter().collect();
+        got.sort();
+        assert_eq!(got, ["x/a:1@sha256:aa", "x/b:1@sha256:bb"]);
+        assert_eq!(std::fs::read_to_string(d.join("calls")).unwrap(), "call\n");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// The hand test of 2.38.0: the user tagged their `alpine:3.19` as `alpine:3`, the name a
     /// tool is set to. Updating `alpine:3` moves that name to the new copy; the old one, left
     /// with the user's `alpine:3.19` only, must stay. With no name left it goes by its id.
@@ -1971,8 +2039,20 @@ exec sleep 60
 
     #[test]
     fn images_mount_folders_with_colons_commas_and_quotes() {
-        assert_eq!(bind(Path::new("/m/10:30, \"x\""), "/src", true), "type=bind,\"source=/m/10:30, \"\"x\"\"\",target=/src,readonly");
-        assert_eq!(bind(Path::new("/c"), "/out", false), "type=bind,\"source=/c\",target=/out");
+        assert_eq!(bind(Path::new("/m/10:30, \"x\""), "/src", true).unwrap(), "type=bind,\"source=/m/10:30, \"\"x\"\"\",target=/src,readonly");
+        assert_eq!(bind(Path::new("/c"), "/out", false).unwrap(), "type=bind,\"source=/c\",target=/out");
+        // A name a container would get as another one is never given to it: podman mounts
+        // `caf\u{fffd}` for `caf\xe9`, and `a\nb` for `a\r\nb`.
+        assert!(bind(Path::new("/a\r\nb"), "/src", true).is_err() && bind(Path::new("/a\nb\rc \u{fffd}"), "/src", true).is_ok());
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let odd = Path::new(std::ffi::OsStr::from_bytes(b"/caf\xe9"));
+            assert!(bind(odd, "/src", true).is_err());
+            for (src, out) in [(odd, None), (Path::new("/a"), Some(odd))] {
+                assert!(sealed("docker", Path::new("/nonexistent/docker"), "n", src, out).is_err());
+            }
+        }
     }
 
     #[test]

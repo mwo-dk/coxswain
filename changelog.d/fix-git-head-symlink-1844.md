@@ -1,1 +1,0 @@
-| **A jj store is checked like a git repository.** A bare store whose `HEAD` is a link into `refs/` is now taken for a repository, so a pipe its config names no longer holds git up. | [Version control](panels/git.md) |

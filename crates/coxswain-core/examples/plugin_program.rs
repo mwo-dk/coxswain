@@ -15,7 +15,10 @@
 //!   switches to the web view, and its message `blocks` switches back. Its message
 //!   `blocks-with-web` answers `switched` with a blocks view that holds a web block. A press of
 //!   `bad` answers `switched` with no view. A press of `count` shows in the status how many
-//!   `switched` calls came.
+//!   `switched` calls came;
+//! - `shared`: maps 1.5 GiB of shared anonymous memory (Linux), which `RLIMIT_DATA` does not
+//!   count, touches every page and holds it, never answering `open`; when the map is refused it
+//!   ends with exit code 4.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -46,6 +49,10 @@ fn main() {
                         std::thread::sleep(std::time::Duration::from_secs(60));
                     },
                     "crash" => std::process::exit(3),
+                    "shared" => {
+                        shared();
+                        std::process::exit(4);
+                    }
                     "orphan" => {
                         let me = std::env::current_exe().unwrap();
                         std::process::Command::new(me).env("PLUGIN_PROGRAM_HOLD", "20").spawn().unwrap();
@@ -113,6 +120,28 @@ fn main() {
         };
         writeln!(out, "{answer}").unwrap();
         out.flush().unwrap();
+    }
+}
+
+/// `shared`: 1.5 GiB of shared anonymous memory, every page touched and held for good; returns
+/// only when the map is refused (or on a system without one to try).
+fn shared() {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        const SIZE: usize = 3 << 29;
+        // SAFETY: a new map of our own, written only within its length.
+        unsafe {
+            let p = libc::mmap(std::ptr::null_mut(), SIZE, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0);
+            if p == libc::MAP_FAILED {
+                return;
+            }
+            for at in (0..SIZE).step_by(4096) {
+                p.cast::<u8>().add(at).write_volatile(1);
+            }
+        }
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
     }
 }
 
@@ -365,6 +394,26 @@ fn changes(dir: &std::path::Path) -> String {
         let got = me.map(|f| unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&f), 0x8008_6601, &mut flags) });
         eprintln!("escape: fsflags done");
         out += &format!(";fsflags:{}", said(got.and_then(os)));
+        // Memory no limit counts (#1826): a shared anonymous map, a map that grows down, and
+        // /dev/zero, whose shared maps are such memory too.
+        // SAFETY: a page of our own, unmapped again.
+        let map = unsafe {
+            let p = libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0);
+            if p == libc::MAP_FAILED { -1 } else { libc::munmap(p, 4096) }
+        };
+        eprintln!("escape: shmanon done");
+        out += &format!(";shmanon:{}", said(os(map)));
+        // A map that grows down, which is stack, not data.
+        // SAFETY: as above.
+        let stack = unsafe {
+            let p = libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_GROWSDOWN, -1, 0);
+            if p == libc::MAP_FAILED { -1 } else { libc::munmap(p, 4096) }
+        };
+        eprintln!("escape: growsdown done");
+        out += &format!(";growsdown:{}", said(os(stack)));
+        let zero = std::fs::File::open("/dev/zero").map(|_| ());
+        eprintln!("escape: devzero done");
+        out += &format!(";devzero:{}", said(zero));
     }
     // The same file again through the data volume's firmlink, which a profile allowing
     // `/System` would let through.

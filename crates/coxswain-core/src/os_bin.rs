@@ -92,20 +92,7 @@ pub fn put(path: &Path) -> io::Result<()> {
 /// `stem (3).ext` … (a folder's whole name as the stem), at most `SHELL_RENAMES` of them.
 const SHELL_RENAMES: usize = 32;
 fn shell_renames(name: &std::ffi::OsStr, folder: bool) -> impl Iterator<Item = std::ffi::OsString> + '_ {
-    let p = Path::new(name);
-    let (stem, ext) = match (p.file_stem(), p.extension()) {
-        (Some(s), e) if !folder => (s, e),
-        _ => (name, None),
-    };
-    (2..SHELL_RENAMES + 2).map(move |n| {
-        let mut s = stem.to_os_string();
-        s.push(format!(" ({n})"));
-        if let Some(e) = ext {
-            s.push(".");
-            s.push(e);
-        }
-        s
-    })
+    crate::fs::numbered(name, folder).take(SHELL_RENAMES)
 }
 
 /// The name a restore went to instead of the one asked for: only on positive evidence, the
