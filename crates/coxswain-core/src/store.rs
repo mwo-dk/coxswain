@@ -10855,6 +10855,13 @@ mod tests {
             until("noticed on a busy machine", &|| store.vectors_held() == Some(Held::Changed("2".into())));
             until("nothing waits for the machine", &|| !store.idle_wait.load(Ordering::Relaxed));
             assert_eq!(store.meaning_counts(), (1, 1), "nothing was made meanwhile");
+            // Another name: its vectors go with the scan, which a pause by hand holds.
+            store.gate.pause(true);
+            let named = SearchConfig { meaning_model: "another".into(), ..cfg.clone() };
+            store.set_engine(crate::meaning::Engine::from_config(&named));
+            until("asked", &|| store.weights.lock().unwrap().is_some());
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(store.has_vectors(), "kept while paused");
         });
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
