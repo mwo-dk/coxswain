@@ -245,26 +245,43 @@ fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
     for page in 0..3u32 {
         l.fetch(1, 0, Want::Page(u64::from(page))).unwrap();
         let base = 1000 + 200 * page;
-        drawn += (base + 1..=base + 100).filter(|id| l.fetch(*id, 0, Want::Tile(0, 0, 0)).is_ok()).count();
+        for id in base + 1..=base + 100 {
+            l.fetch(id, 0, Want::Tile(0, 0, 0)).unwrap_or_else(|e| panic!("picture {id}, after {drawn}: {e:?}"));
+            drawn += 1;
+        }
     }
     assert_eq!(drawn, 300);
     assert!(300 > super::engine::TANK_CALLS as usize);
 }
 
-/// #1289: an SVG whose draw is stopped at its deadline stops the session as a capped call does,
-/// after that one stall: nothing else of it is drawn or called. The child is stopped by the
-/// session itself, whatever exit it then reports. It is a
-/// child that hangs: a `<use>` bomb is refused by usvg's limit of 1,000,000 elements, which a
-/// test build reaches in about 2 to 3 seconds, so it raced the deadline (`svg::tests`).
+/// A plain picture the machine is too busy to draw within the time an SVG may take of the
+/// processor is waited for: it is drawn, and the session goes on. (One of the three hundred above
+/// was stopped at 2 seconds of the clock on a busy FreeBSD, and the session with it.)
+#[test]
+fn a_picture_a_busy_machine_draws_late_is_drawn_and_the_session_goes_on() {
+    let f = file("svg", r#"SAMPLE1 svg
+<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#);
+    let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
+    super::svg::tests::CHILD.with(|c| c.set("starved"));
+    let got = l.fetch(1, 0, Want::Tile(0, 0, 0));
+    super::svg::tests::CHILD.with(|c| c.set("draw"));
+    got.unwrap();
+    l.event(Event::Press("count", None)).unwrap();
+}
+
+/// #1289: an SVG whose draw is ended at its processor time stops the session as a capped call does,
+/// after that one stall: nothing else of it is drawn or called. It is a child that works on and
+/// on: a `<use>` bomb is refused by usvg's limit of 1,000,000 elements, which a
+/// test build reaches in about 2 to 3 seconds, so it raced its time (`svg::tests`).
 #[test]
 fn an_svg_stopped_at_a_cap_stops_the_session() {
     let f = file("svg", r#"SAMPLE1 svg
 <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#);
     let mut l = Live::start(sample(), &claim(false), Files::path(&f.0), &terminal(), None, &Limits::default(), None).unwrap().0;
-    super::svg::tests::CHILD.with(|c| c.set("hang"));
+    super::svg::tests::CHILD.with(|c| c.set("spin"));
     let got = l.fetch(1, 0, Want::Tile(0, 0, 0)).err();
     super::svg::tests::CHILD.with(|c| c.set("draw"));
-    assert!(matches!(&got, Some(PE::Capped(m)) if m.contains("longer")), "stopped at its deadline: {got:?}");
+    assert!(matches!(&got, Some(PE::Capped(m)) if m.contains("longer")), "ended at its processor time: {got:?}");
     assert!(matches!(l.event(Event::Press("count", None)), Err(PE::Capped(_))), "the session takes no more calls");
 }
 

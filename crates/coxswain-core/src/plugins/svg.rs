@@ -1,7 +1,7 @@
 //! A plugin's SVG picture (#1289), drawn to a PNG in a child process that may use at most
-//! [`MEMORY`] and is stopped, by its own PID, past [`DEADLINE`]: no SVG can hang the app or
-//! exhaust its memory, whatever its `<use>` chains, markers, patterns, filters, masks or style
-//! sheet make resvg do. The child is the app itself, started with [`ARG`], as the plugin compiler
+//! [`MEMORY`] and [`TIME`] of the processor, and is stopped, by its own PID, past [`DEADLINE`]:
+//! no SVG can hang the app or exhaust its memory, whatever its `<use>` chains, markers, patterns,
+//! filters, masks or style sheet make resvg do. The child is the app itself, started with [`ARG`], as the plugin compiler
 //! is (`cache`).
 //!
 //! The child draws with resvg built without fonts (text is not drawn), raster images or gzip,
@@ -24,11 +24,12 @@ pub const ARG: &str = "--plugin-svg";
 pub const MAX_SVG: u64 = 8 * 1024 * 1024;
 /// The child's memory at most.
 pub const MEMORY: u64 = 1024 * 1024 * 1024;
-/// How long the child may take: the terminal app waits for a picture's tile as for any call
-/// (`session::CALL_TIME`).
-pub const DEADLINE: Duration = Duration::from_secs(2);
-/// The child's processor time at most, user time on Windows: against a child whose parent is gone.
-const CPU: Duration = Duration::from_secs(10);
+/// The child's processor time at most (user time on Windows), which it sets on itself: what the
+/// SVG costs, whatever else the machine is doing.
+pub const TIME: Duration = Duration::from_secs(2);
+/// How long the child is waited for at most, on a machine too busy to give it `TIME` sooner: a
+/// plain picture is not stopped for the machine's other work, which would stop its session.
+pub const DEADLINE: Duration = Duration::from_secs(10);
 /// The largest picture drawn: a side, and pixels in all (64 MiB a layer). A larger block is
 /// drawn smaller, its regions still in the block's pixels.
 pub const MAX_SIDE: u32 = 4096;
@@ -44,7 +45,7 @@ pub(super) fn start() {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|a| a == ARG) {
         let n = |a: Option<std::ffi::OsString>| a.and_then(|a| a.to_str()?.parse::<u32>().ok());
-        std::process::exit(child(n(args.next()), n(args.next())));
+        std::process::exit(child(n(args.next()), n(args.next()), TIME));
     }
     if let Ok(exe) = std::env::current_exe() {
         let _ = DRAWER.set(exe);
@@ -82,7 +83,12 @@ pub fn draw(svg: &[u8], width: u32, height: u32) -> Result<Vec<u8>, Fail> {
     let Some(c) = command() else {
         return Err(Fail::Refused("SVG pictures from plugins are drawn only in the apps".into()));
     };
-    run(c, svg, size(width, height), DEADLINE)
+    // A test's child is a debug build, on a machine that may be slow.
+    #[cfg(test)]
+    let deadline = crate::test_limit(DEADLINE);
+    #[cfg(not(test))]
+    let deadline = DEADLINE;
+    run(c, svg, size(width, height), deadline)
 }
 
 fn command() -> Option<Command> {
@@ -112,6 +118,7 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
         Ended::Late => Err(Fail::Capped(format!("drawing the SVG took longer than {} s", deadline.as_secs_f32()))),
         Ended::Itself(s) if s.success() && png.len() as u64 > MAX_PNG => Err(Fail::Refused(format!("the SVG's picture is larger than {} MiB", MAX_PNG >> 20))),
         Ended::Itself(s) if s.success() && png.starts_with(b"\x89PNG\r\n\x1a\n") => Ok(png),
+        Ended::Itself(s) if out_of_time(&s) => Err(Fail::Capped(format!("drawing the SVG took longer than {} s", TIME.as_secs()))),
         Ended::Itself(s) => {
             let said = String::from_utf8_lossy(&said);
             // What the child says, or that it ended without a word: out of memory or its stack.
@@ -123,17 +130,24 @@ pub(super) fn run(mut c: Command, svg: &[u8], (w, h): (u32, u32), deadline: Dura
     }
 }
 
-/// The child: sets its limit, reads the SVG from stdin, writes the PNG to stdout. Exit 0 when
-/// written; 1 with the reason on stderr.
-pub(super) fn child(w: Option<u32>, h: Option<u32>) -> i32 {
+/// Whether the child ended at its processor time.
+fn out_of_time(s: &std::process::ExitStatus) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::process::ExitStatusExt::signal(s) == Some(libc::SIGXCPU);
+    #[cfg(windows)]
+    return s.code() == Some(windows_sys::Win32::Foundation::ERROR_NOT_ENOUGH_QUOTA as i32);
+}
+
+/// The child: sets its limits (`cpu`: `TIME`), reads the SVG from stdin, writes the PNG to
+/// stdout. Exit 0 when written; 1 with the reason on stderr.
+pub(super) fn child(w: Option<u32>, h: Option<u32>, cpu: Duration) -> i32 {
     use std::io::IsTerminal;
     if std::io::stdin().is_terminal() {
         eprintln!("{ARG} is for Coxswain itself: it reads an SVG on its standard input");
         return 2;
     }
-    // Its processor time too, should the parent that stops it at `DEADLINE` be gone.
-    if !process::limit_process(MEMORY, Some(CPU)) {
-        eprintln!("the SVG is not drawn: its memory cannot be limited on this system");
+    if !process::limit_process(MEMORY, Some(cpu)) {
+        eprintln!("the SVG is not drawn: its memory and time cannot be limited on this system");
         return 1;
     }
     let (Some(w), Some(h)) = (w, h) else {

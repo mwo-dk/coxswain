@@ -11,11 +11,24 @@ fn child_entry() {
     let args: Vec<String> = std::env::args().collect();
     let n = |i: usize| args.len().checked_sub(i).and_then(|i| args[i].parse::<u32>().ok());
     match std::env::var("COXSWAIN_TEST_SVG_CHILD").as_deref() {
-        Ok("draw") => std::process::exit(child(n(2), n(1))),
-        // A draw that takes most of its deadline.
+        Ok("draw") => std::process::exit(child(n(2), n(1), crate::test_limit(TIME))),
+        // A draw that takes its time.
         Ok("slow") => {
             std::thread::sleep(SLOW);
-            std::process::exit(child(n(2), n(1)))
+            std::process::exit(child(n(2), n(1), crate::test_limit(TIME)))
+        }
+        // A plain picture on a machine too busy to draw it within `TIME`: it uses next to none
+        // of the processor itself.
+        Ok("starved") => {
+            std::thread::sleep(TIME + Duration::from_secs(1));
+            std::process::exit(child(n(2), n(1), crate::test_limit(TIME)))
+        }
+        // An SVG that never ends its work: its own limit ends it.
+        Ok("spin") => {
+            assert!(super::super::process::limit_process(MEMORY, Some(TIME)));
+            loop {
+                std::hint::black_box(0);
+            }
         }
         Ok("hang") => loop {
             std::thread::sleep(Duration::from_secs(1));
@@ -32,7 +45,7 @@ fn child_entry() {
     }
 }
 
-// What `draw` starts as its child in a test, on this thread: `draw`, or `slow`.
+// What `draw` starts as its child in a test, on this thread: a name `child_entry` knows.
 thread_local! {
     pub(crate) static CHILD: std::cell::Cell<&'static str> = const { std::cell::Cell::new("draw") };
 }
@@ -116,7 +129,7 @@ fn a_use_bomb_is_stopped() {
     }
     let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs><use href="#u9"/></svg>"##);
     // usvg's limit of 1,000,000 elements, `<use>` copies counted, refuses it; a test build takes
-    // about 2 to 3 seconds to get there, so on a slow machine the deadline stops it first.
+    // about 2 to 3 seconds to get there.
     let got = run(child_command("draw"), svg.as_bytes(), (100, 100), crate::test_limit(DEADLINE));
     assert!(matches!(&got, Err(Fail::Capped(_))) || matches!(&got, Err(Fail::Refused(m)) if m.contains("nodes limit")), "{got:?}");
 }
@@ -183,8 +196,14 @@ fn nothing_an_svg_names_is_read() {
 #[test]
 fn a_child_that_hangs_is_stopped_at_its_deadline() {
     // The deadline is what is tested here, not a guard: the child never ends by itself.
-    let got = run(child_command("hang"), b"<svg/>", (10, 10), DEADLINE);
+    let got = run(child_command("hang"), b"<svg/>", (10, 10), Duration::from_secs(1));
     assert!(matches!(&got, Err(Fail::Capped(m)) if m.contains("longer")), "{got:?}");
+}
+
+#[test]
+fn a_child_that_works_on_and_on_is_ended_at_its_processor_time() {
+    let got = run(child_command("spin"), b"<svg/>", (10, 10), crate::test_limit(DEADLINE));
+    assert!(matches!(&got, Err(Fail::Capped(m)) if m == "drawing the SVG took longer than 2 s"), "{got:?}");
 }
 
 #[test]
