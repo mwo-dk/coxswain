@@ -237,7 +237,7 @@ impl TestProgram {
         std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
         let to = dir.join(exe.file_name().unwrap());
         if std::fs::hard_link(&exe, &to).is_err() {
-            std::fs::copy(&exe, &to).unwrap();
+            test_copy(&exe, &to);
         }
         Self(dir, to)
     }
@@ -252,6 +252,34 @@ impl Drop for TestProgram {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// Writes `text` to `path`, runnable, for a test to run at once. Another process writes it: a
+/// child that another test forks while this process holds the file open for writing keeps it
+/// open until its exec, and running it meanwhile fails with "Text file busy" (ETXTBSY).
+#[cfg(all(unix, any(test, feature = "test-helpers")))]
+#[doc(hidden)]
+pub fn test_script(path: &std::path::Path, text: impl AsRef<[u8]>) {
+    use std::io::Write;
+    let mut sh = std::process::Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin.take().unwrap().write_all(text.as_ref()).unwrap();
+    assert!(sh.wait().unwrap().success(), "{path:?} not written");
+}
+
+/// `test_script` for a program already there: on Unix `cp` copies it, so this process never
+/// holds the copy open for writing.
+#[cfg(any(test, feature = "test-helpers"))]
+#[doc(hidden)]
+pub fn test_copy(from: &std::path::Path, to: &std::path::Path) {
+    #[cfg(unix)]
+    assert!(std::process::Command::new("cp").arg(from).arg(to).status().unwrap().success(), "{to:?} not copied");
+    #[cfg(not(unix))]
+    std::fs::copy(from, to).unwrap();
 }
 
 /// Whether the tests run on a slow machine: `COXSWAIN_SLOW_CI=1`, or a BSD or illumos.

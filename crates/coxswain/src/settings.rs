@@ -2649,11 +2649,9 @@ mod tests {
     #[test]
     #[cfg(feature = "games")]
     fn chess_engine_options_set_in_place() {
-        use std::os::unix::fs::PermissionsExt;
         let d = crate::test_dir("panels");
         let engine = d.join("fake-engine");
-        std::fs::write(&engine, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 2.0'; echo 'option name Threads type spin default 1 min 1 max 512'; echo 'option name Ponder type check default false'; echo 'option name UCI_LimitStrength type check default false'; echo uciok;; quit) exit 0;; esac; done\n").unwrap();
-        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        coxswain_core::test_script(&engine, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 2.0'; echo 'option name Threads type spin default 1 min 1 max 512'; echo 'option name Ponder type check default false'; echo 'option name UCI_LimitStrength type check default false'; echo uciok;; quit) exit 0;; esac; done\n");
         let mut app = app(&d);
         app.cfg.chess.engine = engine.display().to_string();
         let mut s = Settings::open(&app, "chess_engines");
