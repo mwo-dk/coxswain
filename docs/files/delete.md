@@ -126,7 +126,8 @@ server, also into the bin in your home folder, so on FreeBSD, the other BSDs, il
 **F8** does not start: the failure dialog names the file and the disk, *The disk … did not answer
 in time (a network share whose server is gone?): left as it was. Try again once the disk
 answers.*, and nothing is moved, copied or deleted. Files on other disks marked with it go to the
-bin. Press **F8** again once the server is back. A server that goes after that look, or while a
+bin. The same when your home folder is on such a disk, as its bin is there. (In the Flatpak and in
+Termux Coxswain does not look at other disks' bins, so **F8** there waits.) Press **F8** again once the server is back. A server that goes after that look, or while a
 file is being moved, is not known yet: that move waits for it, and **Esc** or *Stop* takes effect
 when the disk answers or gives an error.
 

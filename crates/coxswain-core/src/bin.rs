@@ -868,7 +868,7 @@ pub(crate) mod fd {
 
         /// Far disks of a test whose looks at `tops` never answer: silent, by the state of the
         /// look and no clock. Its threads wait for the end of the tests.
-        #[cfg(test)]
+        #[cfg(all(test, unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
         pub(crate) fn hung(tops: &[&Path]) -> &'static Far {
             let far = Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, std::sync::Arc::new(|_: &Path| loop { std::thread::park() }));
             let _ = far.answers(&tops.iter().map(|t| (t.to_path_buf(), String::new())).collect::<Vec<_>>());

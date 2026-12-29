@@ -2577,6 +2577,8 @@ pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     {
         let home = crate::xdg_trash::dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
+        // The home bin's own disk is asked below, whatever bin the file goes to.
+        answering(&home)?;
         // Its folder resolved: one that is a link to another disk puts into that disk's bin, and
         // the info file names the place relative to that disk's top.
         let real = real_place(path);
@@ -2606,6 +2608,8 @@ pub(crate) fn trash_when(path: &Path, password: Option<&str>, ready: &dyn Fn() -
     // No other Coxswain empties the bin while this put runs.
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
     let _held = crate::bin::fd::wait(&crate::bin::fd::bins_for(path))?;
+    #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
+    answering(path)?;
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
     return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
@@ -2688,7 +2692,8 @@ pub(crate) fn trash_renames(path: &Path) -> bool {
 
 /// The bin a freedesktop.org put of `path` reaches by a rename: the home bin (on its disk) or
 /// its own disk's bin; `None` when neither (it is not there, or its disk has no bin for this
-/// user), so it goes to the home bin from another disk.
+/// user), so it goes to the home bin from another disk. `None` too on a disk found silent, which
+/// `trash_when` refuses (`answering`).
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin(path: &Path) -> Option<PathBuf> {
     put_bin_by(path, crate::bin::fd::far_looks())
@@ -3570,6 +3575,9 @@ pub fn delete_plan(paths: &[PathBuf], forever: bool, inside_archive: bool) -> De
     // is refused by the put alone and the rest still go to the bin (#978). Coxswain's own trash
     // takes all or none.
     let own = cfg!(any(target_os = "android", target_os = "illumos", target_os = "solaris"));
+    // In an archive on a disk that does not answer: as any file there, a put that is refused and
+    // says why, never a change of the archive, which would hang.
+    let inside_archive = inside_archive && (forever || !paths.iter().any(|p| silent_disk(p).is_some()));
     let takes = forever
         || inside_archive
         || crate::machine::mounts_once(|| if own { trash_takes(paths) } else { paths.iter().any(|p| bin_takes(p, false)) });
@@ -5274,7 +5282,7 @@ mod tests {
     }
 
     /// A put never goes into the bin of a far disk a listing finds silent, which that listing
-    /// leaves out: the home bin instead. Answering, it goes into the disk's own bin (#1949).
+    /// leaves out. Answering, it goes into the disk's own bin (#1949).
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
     #[test]
     fn a_put_keeps_out_of_a_silent_disks_bin() {
@@ -5355,7 +5363,13 @@ mod tests {
         crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&share, &gone])));
         // The last is on a disk that is not there: asked for anything, it would be not found.
         let items = [d.join("one.txt"), share.join("far.txt"), gone.join("x.txt"), d.join("two.txt")];
-        let plan = super::delete_plan(&items[1..3], false, false);
+        let plans = [super::delete_plan(&items[1..3], false, false), super::delete_plan(&[share.join("a.zip/x")], false, true)];
+        // The home bin's own disk silent: a file of a healthy disk stays too.
+        crate::machine::TABLE.set(Some(vec![home.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&home])));
+        let no_home = super::trash_named(&items[0], None);
+        crate::machine::TABLE.set(Some(vec![share.clone(), gone.clone()]));
+        crate::bin::fd::FAR_LOOKS.set(Some(crate::bin::fd::Far::hung(&[&share, &gone])));
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let stopped = run(Op::Trash, &items[1..], Path::new(""), None, &stop, |i| stop.store(i == 0, Ordering::Relaxed));
         let ran = run(Op::Trash, &items, Path::new(""), None, &Default::default(), |_| {});
@@ -5363,9 +5377,10 @@ mod tests {
         crate::dirs::DATA.set(None);
         crate::machine::TABLE.set(None);
         crate::bin::fd::FAR_LOOKS.set(None);
-        assert!(!plan.forever && !plan.must_confirm);
+        assert!(plans.iter().all(|p| !p.forever && !p.must_confirm));
         let said = |top: &Path| crate::t!("bin.disk_silent", "path" => top.display());
         let failed = |r: &crate::undo::Ran| r.failed.iter().map(|(p, e)| (p.clone(), e.to_string())).collect::<Vec<_>>();
+        assert_eq!(no_home.unwrap_err().to_string(), said(&home));
         assert_eq!(failed(&stopped), [(items[1].clone(), said(&share))]);
         assert!(stopped.stopped.is_some());
         assert_eq!(failed(&ran), [(items[1].clone(), said(&share)), (items[2].clone(), said(&gone))]);
