@@ -6,15 +6,15 @@
 //! app has gone, then exits. Registered with the system (`service`), it starts with the
 //! session instead. What goes wrong when it starts is in `helper.log` in the cache folder.
 //!
-//! They talk over a loopback TCP socket, one JSON line per request and per reply. The port
-//! and two tokens are in a file only the user can read: a connection that does not start with
-//! the first is dropped, and the helper answers with the second, so an app knows it talks to
-//! its own helper and not to whatever else listens on that port. An app dials only while a
-//! helper holds `index.lock`. If no helper can be reached, the app indexes by itself as before,
-//! and looks for the helper again now and then.
+//! They talk over a Unix socket in the cache folder (a named pipe on Windows), one JSON line per
+//! request and per reply; the kernel lets in this user alone (`socket`). The endpoint and two
+//! tokens are in a file only the user can read: a connection that does not start with the first
+//! is dropped, and the helper answers with the second, so an app knows it talks to its own
+//! helper. An app dials only while a helper holds `index.lock`. If no helper can be reached, the
+//! app indexes by itself as before, and looks for the helper again now and then.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -27,6 +27,9 @@ use crate::find::{Found, Kind};
 use crate::index::{Results, Service, State};
 use crate::sizes::Size;
 use crate::store::{self, Store};
+
+mod socket;
+use socket::Stream;
 
 /// The argument that makes an app the helper.
 pub const ARG: &str = "--index-helper";
@@ -364,18 +367,18 @@ const UNGREETED_MOST: usize = 16;
 
 /// The connections that have not said hello, oldest first, each with a number of its own.
 #[derive(Clone, Default)]
-struct Waiting(Arc<Mutex<(u64, std::collections::VecDeque<(u64, TcpStream)>)>>);
+struct Waiting(Arc<Mutex<(u64, std::collections::VecDeque<(u64, Stream)>)>>);
 
 impl Waiting {
     /// `stream` in the queue, the oldest closed when the queue is full; `None` when the stream
     /// cannot be kept (no descriptor for its copy).
-    fn take(&self, stream: &TcpStream) -> Option<Ungreeted> {
+    fn take(&self, stream: &Stream) -> Option<Ungreeted> {
         let copy = stream.try_clone().ok()?;
         let mut w = self.0.lock().unwrap();
         while w.1.len() >= UNGREETED_MOST {
             if let Some((_, old)) = w.1.pop_front() {
                 // Its read ends now, or at its deadline at the latest.
-                let _ = old.shutdown(std::net::Shutdown::Both);
+                old.shutdown();
             }
         }
         w.0 += 1;
@@ -403,7 +406,7 @@ impl Drop for Ungreeted {
 /// A connection whose every read gets only what is left of the time until `until`, while that
 /// is set; then it times out without reading.
 struct Until {
-    stream: TcpStream,
+    stream: Stream,
     until: Option<Instant>,
 }
 
@@ -609,15 +612,12 @@ fn serve_in(
     let addr = dir.join("index.addr");
     // A helper that ended without tidying left its address: no app dials it from now on.
     let _ = std::fs::remove_file(&addr);
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let (listener, endpoint) = socket::bind(dir)?;
     let (token, proof) = (token(), token());
     // Readable by this user alone; on Windows the cache folder is in the user's profile, which
-    // is theirs alone already. A name of its own on the way (#962).
-    crate::fs::replace(
-        &addr,
-        format!("{}\n{token}\n{proof}\n", listener.local_addr()?.port()).as_bytes(),
-        true,
-    )?;
+    // is theirs alone already. A name of its own on the way (#962). The endpoint first: an app
+    // of before #1850 reads a port there, finds none and indexes by itself.
+    crate::fs::replace(&addr, format!("{endpoint}\n{token}\n{proof}\n").as_bytes(), true)?;
 
     let index = index();
     let stop = Arc::new(AtomicBool::new(false));
@@ -649,8 +649,8 @@ fn serve_in(
         #[cfg(test)]
         TAKEN_IN.lock().unwrap().push((dir.to_path_buf(), ungreeted.clone()));
         std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let stream = match stream {
+            loop {
+                let stream = match listener.accept() {
                     Ok(stream) => stream,
                     // Out of descriptors, mostly: some come back as connections end.
                     Err(_) => {
@@ -716,9 +716,16 @@ fn serve_in(
             REPLACED.store(true, Ordering::SeqCst);
             break;
         }
+        // Its socket removed (a cleaner of the temporary folder): it leaves, and the next app
+        // starts one that can be reached.
+        if turns % 25 == 0 && socket::gone(dir, &endpoint) {
+            note(format_args!("helper leaves: its socket was removed"));
+            break;
+        }
     }
     stop.store(true, Ordering::SeqCst);
     let _ = std::fs::remove_file(addr);
+    socket::unbind(dir, &endpoint);
     note(format_args!(
         "helper leaves: {}",
         if REPLACED.load(Ordering::SeqCst) {
@@ -836,7 +843,7 @@ fn costly(store: Option<&Store>, counted: &Counted) -> Costly {
 #[allow(clippy::too_many_arguments)]
 fn answer(
     ours: Ours,
-    stream: TcpStream,
+    stream: Stream,
     index: &Service,
     store: Option<&Store>,
     text_roots: &[PathBuf],
@@ -846,7 +853,6 @@ fn answer(
     counted: &Counted,
     greeted: &mut dyn FnMut(),
 ) -> io::Result<()> {
-    stream.set_nodelay(true)?;
     #[cfg(not(test))]
     let hello_wait = HELLO_WAIT;
     // Twice a test's waits, so a test of a connection that never says hello sees it still open
@@ -1097,7 +1103,7 @@ fn answer(
     }
 }
 
-fn send(out: &mut TcpStream, reply: &Reply) -> io::Result<()> {
+fn send(out: &mut Stream, reply: &Reply) -> io::Result<()> {
     let mut text = serde_json::to_string(reply).map_err(io::Error::other)?;
     text.push('\n');
     out.write_all(text.as_bytes())
@@ -1105,7 +1111,9 @@ fn send(out: &mut TcpStream, reply: &Reply) -> io::Result<()> {
 
 // ---------------------------------------------------------------- the apps' side
 
-type Line = (BufReader<TcpStream>, TcpStream);
+/// The helper's replies, read within the hello's deadline until it has said hello, and the
+/// stream to it.
+type Line = (BufReader<Until>, Stream);
 
 /// The index as an app sees it: the helper's, or its own when no helper can be had.
 pub struct Client {
@@ -1557,8 +1565,13 @@ impl Client {
 
     /// One dial of the helper and its hello.
     fn hello(&self, dir: &Path) -> Hi {
-        let Some((mut line, token, proof)) = dial(dir) else {
-            return Hi::Nobody;
+        let (mut line, token, proof) = match dial(dir) {
+            Some(Dialled::Line(line, token, proof)) => (line, token, proof),
+            Some(Dialled::OnTcp(port, token)) => {
+                self.ask_tcp_helper_to_leave(dir, port, &token);
+                return Hi::Again;
+            }
+            None => return Hi::Nobody,
         };
         // Whatever listens there is heard out only for a hello's length before its proof counts.
         let reply = exchange_within(
@@ -1581,6 +1594,8 @@ impl Client {
             Ok(Reply::Hello {
                 same: true, proof, ..
             }) if ours(&proof) && line.1.set_read_timeout(Some(ANSWER_WAIT)).is_ok() => {
+                // An app keeps its line open for as long as it runs.
+                line.0.get_mut().until = None;
                 Hi::Served(line)
             }
             // A newer helper that cannot serve us stays: neither asking it to go nor starting
@@ -1603,6 +1618,42 @@ impl Client {
             }
             // An older helper leaving for ours, or one still starting: ours comes next.
             _ => Hi::Again,
+        }
+    }
+
+    /// A helper of before #1850, which listens on loopback TCP, is asked to leave as a newer
+    /// app asks (it does so for any newer version), so ours comes in its place; the new
+    /// helper's socket is not one it can serve. Its answer is waited for, at most a hello's
+    /// length and the hello's time, so it has read the hello before the next dial.
+    /// A helper on TCP of the very same version (a build of master before the next bump) stays,
+    /// and the app indexes by itself.
+    /// shortcut: remove once no helper of before 3.3.0 can still run (#1905).
+    fn ask_tcp_helper_to_leave(&self, dir: &Path, port: u16, token: &str) {
+        static TOLD: AtomicBool = AtomicBool::new(false);
+        if !TOLD.swap(true, Ordering::Relaxed) {
+            app_note(dir, format_args!("an older search helper listens on TCP port {port}: asking it to leave for this version's"));
+        }
+        let Ok(stream) = TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(300)) else {
+            return;
+        };
+        let hello = Request::Hello { token: token.into(), version: self.ours.0.into(), protocol: self.ours.1 };
+        let Ok(mut text) = serde_json::to_string(&hello) else { return };
+        text.push('\n');
+        if (&stream).write_all(text.as_bytes()).is_err() {
+            return;
+        }
+        // A deadline for the whole answer, not a wait for each read.
+        let until = Instant::now() + Duration::from_secs(2);
+        let (mut buf, mut got) = ([0u8; HELLO_MAX as usize], 0);
+        while got < buf.len() && !buf[..got].contains(&b'\n') {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+                return;
+            }
+            match (&stream).read(&mut buf[got..]) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => got += n,
+            }
         }
     }
 
@@ -1685,34 +1736,46 @@ fn step(n: usize, registered: bool, supervised: bool) -> Step {
     }
 }
 
-/// The helper's address file, read and dialled: the line, the token to send and the one the
-/// helper answers with (none from a helper of before). Only while a helper holds `index.lock`
-/// (no other user can: the folder is the user's alone), so an address a helper that ended
-/// without tidying left behind is not dialled: another program may listen on its port now
-/// (#959). The exception is the moment between a new helper taking the lock and removing the old
-/// address (#1177): an app dialling then sends the old helper's token, worth nothing to the new
-/// one, hears no proof from the stranger, and dials again after at most `hello_wait`.
-fn dial(dir: &Path) -> Option<(Line, String, Option<String>)> {
+/// What `index.addr` names.
+enum Dialled {
+    /// The line to the helper, the token to send and the one the helper answers with.
+    Line(Line, String, Option<String>),
+    /// A helper of before #1850 on loopback TCP: its port and token.
+    OnTcp(u16, String),
+}
+
+/// The helper's address file, read and dialled. Only while a helper holds `index.lock` (no
+/// other user can: the folder is the user's alone), so an address a helper that ended without
+/// tidying left behind is not dialled (#959). The exception is the moment between a new helper
+/// taking the lock and writing its address (#1177): an app dialling then finds the old socket
+/// gone, or sends the old helper's token, worth nothing to the new one, and dials again.
+fn dial(dir: &Path) -> Option<Dialled> {
     if !runs_in(dir) {
         return None;
     }
     let text = std::fs::read_to_string(dir.join("index.addr")).ok()?;
     let mut lines = text.lines();
-    let (port, token) = (lines.next()?.parse().ok()?, lines.next()?.to_string());
+    let (endpoint, token) = (lines.next()?, lines.next()?.to_string());
+    if let Ok(port) = endpoint.parse() {
+        return Some(Dialled::OnTcp(port, token));
+    }
     let proof = lines.next().map(str::to_string);
-    let stream = TcpStream::connect_timeout(
-        &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
-        Duration::from_millis(300),
-    )
-    .ok()?;
-    stream.set_nodelay(true).ok()?;
+    let stream = socket::connect(dir, endpoint, Duration::from_millis(300))
+        .inspect_err(|e| {
+            static TOLD: AtomicBool = AtomicBool::new(false);
+            if e.kind() == io::ErrorKind::InvalidData && !TOLD.swap(true, Ordering::Relaxed) {
+                app_note(dir, format_args!("the helper's address names {endpoint}, which is not a place this app dials: it indexes by itself"));
+            }
+        })
+        .ok()?;
     // Hello is answered at once: an app looking again from its screen's thread never waits
-    // long for a helper that is stuck (`ANSWER_WAIT` once it serves).
+    // long for a helper that is stuck (`ANSWER_WAIT` once it serves). A deadline for the whole
+    // answer, not a wait for each read.
     let hello_wait = Duration::from_secs(2);
     #[cfg(test)]
     let hello_wait = crate::test_limit(hello_wait);
-    stream.set_read_timeout(Some(hello_wait)).ok()?;
-    Some(((BufReader::new(stream.try_clone().ok()?), stream), token, proof))
+    let reader = Until { stream: stream.try_clone().ok()?, until: Some(Instant::now() + hello_wait) };
+    Some(Dialled::Line((BufReader::new(reader), stream), token, proof))
 }
 
 fn exchange(line: &mut Line, request: &Request) -> io::Result<Reply> {
@@ -1876,7 +1939,7 @@ mod tests {
     }
 
     fn tree(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("coxswain-helper-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("cx-helper-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("files/src")).unwrap();
         std::fs::create_dir_all(d.join("cache")).unwrap();
@@ -1934,6 +1997,28 @@ mod tests {
                 .unwrap()
             });
         }
+    }
+
+    /// `dial` that found a line, not a helper of before on TCP.
+    fn dial_line(dir: &Path) -> Option<(Line, String, Option<String>)> {
+        match dial(dir)? {
+            Dialled::Line(line, token, proof) => Some((line, token, proof)),
+            Dialled::OnTcp(..) => None,
+        }
+    }
+
+    /// Two ends of one connection, through a listener in `dir`.
+    fn pair(dir: &Path) -> (Stream, Stream) {
+        let (listener, endpoint) = socket::bind(dir).unwrap();
+        let to = socket::connect(dir, &endpoint, Duration::from_secs(1)).unwrap();
+        (to, listener.accept().unwrap())
+    }
+
+    /// Whether nothing has closed `s`: a read finds nothing yet, neither bytes nor the end.
+    fn open(s: &Stream) -> bool {
+        let mut buf = [0u8; 1];
+        s.set_read_timeout(Some(crate::test_limit(Duration::from_millis(50)).min(Duration::from_secs(1)))).unwrap();
+        matches!((&*s).read(&mut buf), Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut))
     }
 
     fn ready(c: &Client) {
@@ -2208,7 +2293,7 @@ mod tests {
         assert_eq!(old.search("README", None, 10).total, 1);
         // An app from before the protocol was named says no protocol: it speaks the first, which
         // this one no longer does.
-        let (mut line, token, _) = dial(&d.join("cache")).unwrap();
+        let (mut line, token, _) = dial_line(&d.join("cache")).unwrap();
         line.1
             .write_all(
                 format!("{{\"op\":\"hello\",\"token\":\"{token}\",\"version\":\"1.0.0\"}}\n")
@@ -2373,12 +2458,12 @@ mod tests {
         {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let (mut line, token, _) = dial(&d.join("cache")).unwrap();
+        let (mut line, token, _) = dial_line(&d.join("cache")).unwrap();
         assert!(
             exchange(&mut line, &Request::Status).is_err(),
             "no hello, no answer"
         );
-        let (mut line, ..) = dial(&d.join("cache")).unwrap();
+        let (mut line, ..) = dial_line(&d.join("cache")).unwrap();
         assert!(
             exchange(
                 &mut line,
@@ -2390,7 +2475,7 @@ mod tests {
             )
             .is_err()
         );
-        let (mut line, ..) = dial(&d.join("cache")).unwrap();
+        let (mut line, ..) = dial_line(&d.join("cache")).unwrap();
         assert!(matches!(
             exchange(
                 &mut line,
@@ -2427,7 +2512,7 @@ mod tests {
                 && !is_token(&format!("{token}0"), &token)
         );
         // A line without end that goes on and on is dropped before it fills the memory.
-        let (mut long, ..) = dial(&d.join("cache")).unwrap();
+        let (mut long, ..) = dial_line(&d.join("cache")).unwrap();
         let _ = long.1.write_all(&vec![b'a'; 2 << 20]);
         let _ = long.1.write_all(b"\n");
         assert!(
@@ -2453,6 +2538,14 @@ mod tests {
                     & 0o777,
                 0o600
             );
+            assert_eq!(
+                std::fs::metadata(d.join("cache/index.sock"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
         }
 
         // No helper to be had: the app indexes by itself.
@@ -2468,9 +2561,8 @@ mod tests {
     /// bytes wait, so a stranger sending one now and then is cut off all the same (#1804).
     #[test]
     fn the_time_to_say_hello_is_a_deadline() {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let mut them = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (stream, _) = listener.accept().unwrap();
+        let d = tree("deadline");
+        let (mut them, stream) = pair(&d.join("cache"));
         them.write_all(b"{").unwrap();
         let mut until = Until {
             stream,
@@ -2480,18 +2572,20 @@ mod tests {
         assert_eq!(until.read(&mut buf).unwrap_err().kind(), io::ErrorKind::TimedOut);
         until.until = None;
         assert_eq!(until.read(&mut buf).unwrap(), 1);
+        drop((them, until));
+        let _ = std::fs::remove_dir_all(d);
     }
 
-    /// The helper's port, once it runs, found without connecting to it.
-    fn port_of(dir: &Path) -> u16 {
+    /// The helper's endpoint, once it runs, found without connecting to it.
+    fn endpoint_of(dir: &Path) -> String {
         let wait = Instant::now();
         loop {
-            if let Some(port) = runs_in(dir)
+            if let Some(endpoint) = runs_in(dir)
                 .then(|| std::fs::read_to_string(dir.join("index.addr")).ok())
                 .flatten()
-                .and_then(|t| t.lines().next()?.parse::<u16>().ok())
+                .and_then(|t| Some(t.lines().next()?.to_string()))
             {
-                return port;
+                return endpoint;
             }
             assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(5)), "no helper");
             std::thread::sleep(Duration::from_millis(5));
@@ -2516,7 +2610,7 @@ mod tests {
         let d = tree("strangers");
         let dir = d.join("cache");
         helper(&d, Duration::from_secs(30))();
-        let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port_of(&dir)));
+        let at = endpoint_of(&dir);
         let hello = |line: &mut Line, token: String| {
             exchange(
                 line,
@@ -2527,11 +2621,12 @@ mod tests {
                 },
             )
         };
+        // Programs of this user that say nothing: no other user's can connect at all.
         // Each taken in before the next connects, so the helper's queue holds them in this
         // order and is full when the app comes: a connect returning promises neither (#1944).
-        let strangers: Vec<TcpStream> = (0..UNGREETED_MOST)
+        let strangers: Vec<Stream> = (0..UNGREETED_MOST)
             .map(|i| {
-                let s = TcpStream::connect_timeout(&at, crate::test_limit(Duration::from_secs(5))).unwrap();
+                let s = socket::connect(&dir, &at, crate::test_limit(Duration::from_secs(5))).unwrap();
                 let wait = Instant::now();
                 while ungreeted_in(&dir) <= i {
                     assert!(
@@ -2544,16 +2639,8 @@ mod tests {
                 s
             })
             .collect();
-        // A stranger the helper has taken in is closed by nothing but the helper.
-        let open = |s: &TcpStream| {
-            let mut buf = [0u8; 1];
-            s.set_nonblocking(true).unwrap();
-            let open = matches!((&*s).read(&mut buf), Err(e) if e.kind() == io::ErrorKind::WouldBlock);
-            s.set_nonblocking(false).unwrap();
-            open
-        };
         // Taken in turn after them: let in, the first stranger closed for it.
-        let (mut app, token, _) = dial(&dir).unwrap();
+        let (mut app, token, _) = dial_line(&dir).unwrap();
         assert!(matches!(hello(&mut app, token), Ok(Reply::Hello { same: true, .. })));
         assert!(matches!(exchange(&mut app, &Request::Status), Ok(Reply::Status(_))));
         strangers[0].set_read_timeout(Some(crate::test_limit(Duration::from_secs(5)))).unwrap();
@@ -2567,7 +2654,7 @@ mod tests {
             "the stranger waiting longest is closed"
         );
         // An app that said hello holds no place: the next one closes no stranger.
-        let (mut next, token, _) = dial(&dir).unwrap();
+        let (mut next, token, _) = dial_line(&dir).unwrap();
         assert!(matches!(hello(&mut next, token), Ok(Reply::Hello { same: true, .. })));
         assert_eq!(strangers[1..].iter().filter(|s| open(s)).count(), UNGREETED_MOST - 1);
         assert!(matches!(exchange(&mut app, &Request::Status), Ok(Reply::Status(_))));
@@ -2582,38 +2669,105 @@ mod tests {
         let d = tree("stranger-stays");
         let dir = d.join("cache");
         lingering(OURS, &d, Duration::from_secs(1))();
-        let port = port_of(&dir);
-        let mut stranger = TcpStream::connect_timeout(
-            &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
-            crate::test_limit(Duration::from_secs(5)),
-        )
-        .unwrap();
+        let stranger =
+            socket::connect(&dir, &endpoint_of(&dir), crate::test_limit(Duration::from_secs(5))).unwrap();
         let wait = Instant::now();
         while runs_in(&dir) {
             assert!(wait.elapsed() < crate::test_limit(Duration::from_secs(10)), "the helper stays");
             std::thread::sleep(Duration::from_millis(20));
         }
         // Gone while the stranger's line is open: not closed by its time running out.
-        stranger.set_nonblocking(true).unwrap();
-        let mut buf = [0u8; 1];
-        assert_eq!(stranger.read(&mut buf).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert!(open(&stranger));
         let _ = std::fs::remove_dir_all(d);
     }
 
     /// An app hears out whatever answers its hello only for a hello's length (#1804).
     #[test]
     fn a_long_answer_to_hello_is_not_read_whole() {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let to = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let (mut them, _) = listener.accept().unwrap();
-        std::thread::spawn(move || {
+        let d = tree("long-hello");
+        let (to, mut them) = pair(&d.join("cache"));
+        let writer = std::thread::spawn(move || {
             let _ = them.write_all(&vec![b'a'; 2 << 20]);
         });
-        let mut line = (BufReader::new(to.try_clone().unwrap()), to);
+        let reader = Until { stream: to.try_clone().unwrap(), until: None };
+        let mut line = (BufReader::new(reader), to);
         assert!(matches!(
             exchange_within(&mut line, &Request::Status, HELLO_MAX),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
+        drop(line);
+        let _ = writer.join();
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// An app's hello has a deadline for the whole answer, not a wait for each read, so a
+    /// helper that sends a byte now and then is given up on all the same (`Until`, tested in
+    /// `the_time_to_say_hello_is_a_deadline`); a line that serves has none (#1850).
+    #[test]
+    fn an_answer_to_hello_has_a_deadline_and_a_line_that_serves_none() {
+        let d = tree("hello-until");
+        let dir = d.join("cache");
+        let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
+        lock.try_lock().unwrap();
+        let (listener, endpoint) = socket::bind(&dir).unwrap();
+        std::fs::write(dir.join("index.addr"), format!("{endpoint}\nfeed\nbeef\n")).unwrap();
+        let (first, ..) = dial_line(&dir).unwrap();
+        assert!(first.0.get_ref().until.is_some(), "a deadline while it says hello");
+        let helper = std::thread::spawn(move || {
+            let _ = listener.accept().unwrap();
+            let mut s = listener.accept().unwrap();
+            let mut hello = String::new();
+            BufReader::new(s.try_clone().unwrap()).read_line(&mut hello).unwrap();
+            s.write_all(b"{\"re\":\"hello\",\"same\":true,\"proof\":\"beef\"}\n").unwrap();
+            s
+        });
+        let c = Client::with(Some(dir.clone()), &config(&d), |_| {});
+        let Hi::Served(line) = c.hello(&dir) else { panic!("served") };
+        assert!(line.0.get_ref().until.is_none(), "none once it serves");
+        drop((line, helper.join(), first));
+        drop(lock);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A helper of before #1850 listens on loopback TCP: a new app says hello to it once as a
+    /// newer version, so it leaves for this version's helper, and dials again (#1905).
+    #[test]
+    fn a_helper_on_tcp_is_asked_to_leave() {
+        let d = tree("on-tcp");
+        let dir = d.join("cache");
+        let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
+        lock.try_lock().unwrap();
+        let older = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = older.local_addr().unwrap().port();
+        std::fs::write(dir.join("index.addr"), format!("{port}\nfeed\n")).unwrap();
+        let heard = std::thread::spawn(move || {
+            let (s, _) = older.accept().unwrap();
+            let mut hello = String::new();
+            BufReader::new(&s).read_line(&mut hello).unwrap();
+            (&s).write_all(b"{\"re\":\"hello\",\"same\":false}\n").unwrap();
+            hello
+        });
+        let c = Client::with(Some(dir.clone()), &config(&d), |_| {});
+        assert!(matches!(c.hello(&dir), Hi::Again));
+        let hello: serde_json::Value = serde_json::from_str(&heard.join().unwrap()).unwrap();
+        assert_eq!(hello["op"], "hello");
+        assert_eq!(hello["token"], "feed");
+        assert_eq!(hello["version"], VERSION, "as a newer app, which it leaves for");
+        drop(lock);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Only the name a helper writes is dialled: an `index.addr` naming another file is not.
+    #[test]
+    fn only_the_helpers_own_endpoint_is_dialled() {
+        let d = tree("dial-name");
+        for name in ["../index.sock", "/tmp/x.sock", r"\\.\pipe\other", ""] {
+            assert!(matches!(
+                socket::connect(&d.join("cache"), name, Duration::from_millis(100)),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData
+            ), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(d);
     }
 
     /// A helper that ended without tidying left `index.addr` behind, and something else listens
@@ -2624,22 +2778,26 @@ mod tests {
     #[test]
     fn a_stale_address_is_not_dialled_and_a_helper_is_started() {
         let d = tree("stale-addr");
-        let stranger = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        stranger.set_nonblocking(true).unwrap();
-        let port = stranger.local_addr().unwrap().port();
-        std::fs::write(d.join("cache/index.addr"), format!("{port}\nfeed\nbeef\n")).unwrap();
-        let (start, addr, stale) = (
-            helper(&d, Duration::from_secs(5)),
-            d.join("cache/index.addr"),
-            format!("{port}\n"),
-        );
+        // What a killed helper left: its address, and a listener there that is not a helper.
+        let (stranger, endpoint) = socket::bind(&d.join("cache")).unwrap();
+        std::fs::write(d.join("cache/index.addr"), format!("{endpoint}\nfeed\nbeef\n")).unwrap();
+        let dialled = Arc::new(AtomicBool::new(false));
+        {
+            let dialled = dialled.clone();
+            std::thread::spawn(move || {
+                if stranger.accept().is_ok() {
+                    dialled.store(true, Ordering::SeqCst);
+                }
+            });
+        }
+        let (start, addr) = (helper(&d, Duration::from_secs(5)), d.join("cache/index.addr"));
         // The helper takes the lock a moment before its address replaces the stale one: an app
         // dialling in that moment reaches the stranger, waits out its hello and finds the helper
         // gone (#1177). The app's next dial comes once the helper's address is in place.
         let (started, spawn) = counting(move || {
             start();
             let (wait, limit) = (Instant::now(), crate::test_limit(Duration::from_secs(10)));
-            while std::fs::read_to_string(&addr).map_or(true, |a| a.starts_with(&stale)) {
+            while std::fs::read_to_string(&addr).map_or(true, |a| a.contains("\nfeed\n")) {
                 assert!(wait.elapsed() < limit, "the helper never wrote its address");
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -2648,9 +2806,11 @@ mod tests {
         ready(&c);
         assert!(c.shared(), "served by the helper it started");
         assert_eq!(started.load(Ordering::SeqCst), 1);
-        assert!(stranger.accept().is_err(), "the stranger was never dialled");
+        assert!(!dialled.load(Ordering::SeqCst), "the stranger was never dialled");
         let addr = std::fs::read_to_string(d.join("cache/index.addr")).unwrap();
-        assert!(!addr.starts_with(&format!("{port}\n")), "the helper's own address");
+        assert!(!addr.contains("\nfeed\n"), "the helper's own address");
+        // An app of before #1850 reads a port there: it finds none, so it never dials.
+        assert!(addr.lines().next().unwrap().parse::<u16>().is_err());
         let _ = std::fs::remove_dir_all(d);
     }
 
@@ -2661,11 +2821,10 @@ mod tests {
         let d = tree("no-proof");
         let lock = std::fs::File::create(d.join("cache/index.lock")).unwrap();
         lock.try_lock().unwrap();
-        let stranger = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = stranger.local_addr().unwrap().port();
-        std::fs::write(d.join("cache/index.addr"), format!("{port}\nfeed\nbeef\n")).unwrap();
+        let (stranger, endpoint) = socket::bind(&d.join("cache")).unwrap();
+        std::fs::write(d.join("cache/index.addr"), format!("{endpoint}\nfeed\nbeef\n")).unwrap();
         let answers = |proof: &'static str| {
-            let (mut s, _) = stranger.accept().unwrap();
+            let mut s = stranger.accept().unwrap();
             let mut hello = String::new();
             BufReader::new(s.try_clone().unwrap()).read_line(&mut hello).unwrap();
             assert!(hello.contains("feed"));
