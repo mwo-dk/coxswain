@@ -2835,6 +2835,7 @@
  "find.off_ask_meaning": "Užduokite klausimą savo failams · pirmiausia reikia paieškos pagal prasmę",
  "find.off_ask_model": "Užduokite klausimą savo failams · pasirinkite pokalbių modelį",
  "find.off_meaning": "Raskite ir failus apie jūsų žodžius, bet kuria kalba, net be tų žodžių.",
+ "find.off_busy": "Žodžiai failuose neatėjo laiku: skaitymas fone dar užimtas. Bandykite vėl po akimirkos.",
  "find.off_no_helper": "Žodžių failuose dabar ieškoti negalima: skaitymas fone neveikia.",
  "find.off_not_read": "{folder} nėra tarp skaitomų aplankų, todėl jo žodžių neieškoma.",
  "find.off_text": "Paieška gali ieškoti ir žodžių jūsų failų viduje.",

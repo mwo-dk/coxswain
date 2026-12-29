@@ -2767,35 +2767,19 @@ pub fn open_on_way(paths: &[PathBuf]) -> (Vec<OpenFolder>, Vec<PathBuf>) {
                 let top = crate::bin::fd::Bin::at(bin.clone()).top.filter(|_| Some(&bin) != home.as_ref())?;
                 let rest = dir.0.strip_prefix(&top).ok()?;
                 let mut found = vec![];
-                let (mut parent, mut entered, mut folder) = (None, None, top.clone());
-                for part in std::iter::once(None).chain(rest.components().map(Some)) {
-                    if let Some(part) = part {
-                        folder.push(part);
-                    }
-                    let Ok(m) = fs::symlink_metadata(&folder) else { break };
-                    if !m.is_dir() {
-                        break;
-                    }
-                    // Off Linux the put's walk (and the fix's) reads each folder: one this user
-                    // may not read refuses it whatever is closed, so nothing is offered.
-                    #[cfg(not(target_os = "linux"))]
-                    if !std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str()))
-                        // SAFETY: a valid C string.
-                        .is_ok_and(|c| unsafe { libc::access(c.as_ptr(), libc::R_OK) } == 0)
-                    {
-                        return None;
-                    }
-                    let mut mode = m.mode();
-                    if let Some(closable) = closable(m.uid(), m.gid(), mode, uid, parent, entered, || acl(&folder)) {
+                // A folder that cannot be reached (off Linux one this user may not read) refuses
+                // the put whatever is closed, so nothing is offered.
+                let mut way = Way::top(&top).ok()?;
+                let mut parts = rest.components();
+                loop {
+                    if let Some(closable) = closable(way.meta.uid(), way.meta.gid(), way.mode, uid, way.parent, way.entered, || acl_fd(way.fd())) {
                         if closable {
-                            mode &= !0o022;
+                            way.mode &= !0o022;
                         }
-                        found.push(OpenFolder { folder: folder.clone(), owner: m.uid(), gid: m.gid(), closable, top: top.clone(), dev: m.dev(), ino: m.ino() });
+                        found.push(OpenFolder { folder: way.folder.clone(), owner: way.meta.uid(), gid: way.meta.gid(), closable, top: top.clone(), dev: way.meta.dev(), ino: way.meta.ino() });
                     }
-                    if m.uid() != 0 && m.uid() != uid {
-                        entered = Some(m.uid());
-                    }
-                    parent = Some(mode);
+                    let Some(part) = parts.next() else { break };
+                    way = way.into_folder(part.as_os_str()).ok()?;
                 }
                 Some(found)
             })()
@@ -2901,50 +2885,26 @@ fn close_all(open: &[OpenFolder]) -> io::Result<()> {
 /// held, and its mode before.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn close_held(o: &OpenFolder) -> io::Result<(fs::File, fs::Permissions)> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let refused = || io::Error::new(io::ErrorKind::PermissionDenied, crate::t!("bin.put_open_folder", "folder" => o.folder.display()));
     let rest = o.folder.strip_prefix(&o.top).map_err(|_| refused())?;
-    let c = |s: &std::ffi::OsStr| std::ffi::CString::new(s.as_bytes()).map_err(|_| refused());
-    // On Linux every folder is held with `O_PATH`, as the put's walk holds them, so one of the
-    // user's own that they may not read (`0333`) is closed too; elsewhere each is read.
-    #[cfg(target_os = "linux")]
-    let search = libc::O_PATH;
-    #[cfg(not(target_os = "linux"))]
-    let search = libc::O_RDONLY;
-    let flags = libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-    let parts: Vec<_> = rest.components().map(|p| p.as_os_str().to_owned()).collect();
-    let open_at = |at: libc::c_int, name: &std::ffi::CStr| -> io::Result<fs::File> {
-        // SAFETY: a held folder (or the working folder) and a valid C string.
-        let fd = unsafe { libc::openat(at, name.as_ptr(), flags | search) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: a descriptor just opened, owned here alone.
-        Ok(fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
-    };
     // The folder that failed, named.
     let named = |at: &Path, e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", at.display()));
-    let mut at = o.top.clone();
-    let mut held = open_at(libc::AT_FDCWD, &c(o.top.as_os_str())?).map_err(|e| named(&at, e))?;
-    let dev = held.metadata()?.dev();
-    for part in &parts {
-        at.push(part);
-        let next = open_at(held.as_raw_fd(), &c(part)?).map_err(|e| named(&at, e))?;
-        if next.metadata()?.dev() != dev {
-            return Err(refused());
-        }
-        held = next;
+    let not_there = |n: NoWay| match n.why {
+        Why::OtherDisk => refused(),
+        _ => named(&n.folder, n.error),
+    };
+    let mut way = Way::top(&o.top).map_err(not_there)?;
+    for part in rest.components() {
+        way = way.into_folder(part.as_os_str()).map_err(not_there)?;
     }
-    let m = held.metadata()?;
     // SAFETY: getuid cannot fail.
-    if !m.is_dir() || (m.dev(), m.ino()) != (o.dev, o.ino) || m.uid() != unsafe { libc::getuid() } {
+    if (way.meta.dev(), way.meta.ino()) != (o.dev, o.ino) || way.meta.uid() != unsafe { libc::getuid() } {
         return Err(refused());
     }
-    let mode = m.mode() & 0o7777;
-    set_held(&held, fs::Permissions::from_mode(mode & !0o022)).map_err(|e| named(&at, e))?;
-    Ok((held, fs::Permissions::from_mode(mode)))
+    let mode = way.meta.mode() & 0o7777;
+    set_held(&way.held, fs::Permissions::from_mode(mode & !0o022)).map_err(|e| named(&way.folder, e))?;
+    Ok((way.held, fs::Permissions::from_mode(mode)))
 }
 
 /// The mode of the folder `held` set, through its handle.
@@ -3077,6 +3037,129 @@ pub(crate) fn passable(owner: u32, gid: u32, mode: u32, uid: u32, parent: Option
         return only_ours(owner, gid, mode, uid, acl);
     }
     uid == 0 && mode & 0o022 == 0 && parent.is_some_and(|p| p & 0o022 == 0) && entered.is_none_or(|u| u == owner) && !(acl_counts(mode) && acl())
+}
+
+/// A folder on the way from a disk's top to an item, held open: the one walk over them, which
+/// the restore's and the put's check (`bin::fd::place`, `way_back`), what F8 says of open
+/// folders (`open_on_way`) and its fix (`close_held`) all take. Each folder is opened in the one
+/// held before it, never through a link and never onto another disk, so another user who swaps
+/// one meanwhile leads the walk nowhere. What a folder's owner and mode allow is the caller's to
+/// ask (`passes`).
+#[cfg(unix)]
+pub(crate) struct Way {
+    pub(crate) held: fs::File,
+    /// Its path, for the texts.
+    pub(crate) folder: PathBuf,
+    /// As it was when opened.
+    pub(crate) meta: fs::Metadata,
+    /// Its mode, for `passes` and the folder after it: `open_on_way` lowers it to what the fix
+    /// will leave.
+    pub(crate) mode: u32,
+    /// The mode of the folder before it; `None` at the disk's top.
+    pub(crate) parent: Option<u32>,
+    /// The user whose folder the walk went into before it, neither this user nor root: root's
+    /// walk then passes only theirs or root's (`passable`).
+    pub(crate) entered: Option<u32>,
+}
+
+/// Why the walk could not go into `folder`.
+#[cfg(unix)]
+pub(crate) struct NoWay {
+    pub(crate) why: Why,
+    pub(crate) folder: PathBuf,
+    pub(crate) error: io::Error,
+}
+
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Why {
+    /// A link at its name, or a name that is none of a folder in the one held (`..`, a NUL).
+    Link,
+    /// Something else there that is no folder.
+    File,
+    /// A folder of another disk than the top's.
+    OtherDisk,
+    /// Any other error (none there, no permission, too many files open).
+    Error,
+}
+
+#[cfg(unix)]
+impl Way {
+    /// The top of a disk.
+    pub(crate) fn top(top: &Path) -> Result<Way, NoWay> {
+        Way::open(libc::AT_FDCWD, top.as_os_str(), top.to_path_buf(), None)
+    }
+
+    /// The folder `part` in this one.
+    pub(crate) fn into_folder(&self, part: &std::ffi::OsStr) -> Result<Way, NoWay> {
+        Way::open(self.fd(), part, self.folder.join(part), Some(self))
+    }
+
+    pub(crate) fn fd(&self) -> libc::c_int {
+        std::os::fd::AsRawFd::as_raw_fd(&self.held)
+    }
+
+    /// Whether only `uid` and root can change it (`passable`).
+    pub(crate) fn passes(&self, uid: u32) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        passable(self.meta.uid(), self.meta.gid(), self.mode, uid, self.parent, self.entered, || acl_fd(self.fd()))
+    }
+
+    fn open(at: libc::c_int, name: &std::ffi::OsStr, folder: PathBuf, before: Option<&Way>) -> Result<Way, NoWay> {
+        use std::os::fd::FromRawFd;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::MetadataExt;
+        let no = |why, error| Err(NoWay { why, folder: folder.clone(), error });
+        let c = match std::ffi::CString::new(name.as_bytes()) {
+            Ok(c) => c,
+            Err(e) => return no(Why::Link, e.into()),
+        };
+        // One name in the folder held: `..` or `a/b` would lead out of it, or through a link.
+        if before.is_some() && (matches!(name.as_bytes(), b"" | b"." | b"..") || name.as_bytes().contains(&b'/')) {
+            return no(Why::Link, io::ErrorKind::InvalidInput.into());
+        }
+        // Searched, not read: a folder the user may pass but not list (`-wx`) is on the way as
+        // with a path. Elsewhere read, which such a folder refuses.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let search = libc::O_PATH;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let search = libc::O_RDONLY;
+        // SAFETY: a held folder (or the working folder) and a valid C string.
+        let fd = unsafe { libc::openat(at, c.as_ptr(), search | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+        if fd < 0 {
+            let e = io::Error::last_os_error();
+            // A link or no folder at the name: each system says so its own way.
+            #[cfg(target_os = "netbsd")]
+            let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK, libc::EFTYPE];
+            #[cfg(not(target_os = "netbsd"))]
+            let link = [libc::ELOOP, libc::ENOTDIR, libc::EMLINK];
+            if !e.raw_os_error().is_some_and(|c| link.contains(&c)) {
+                return no(Why::Error, e);
+            }
+            // SAFETY: zeroed is a valid `stat`, filled by fstatat.
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: a held folder (or the working folder) and a valid C string.
+            let file = unsafe { libc::fstatat(at, c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) } == 0
+                && st.st_mode & libc::S_IFMT != libc::S_IFLNK;
+            return no(if file { Why::File } else { Why::Link }, e);
+        }
+        // SAFETY: a descriptor just opened, owned here alone.
+        let held = fs::File::from(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) });
+        let meta = match held.metadata() {
+            Ok(m) => m,
+            Err(e) => return no(Why::Error, e),
+        };
+        if !meta.is_dir() {
+            return no(Why::File, io::ErrorKind::NotADirectory.into());
+        }
+        if before.is_some_and(|b| b.meta.dev() != meta.dev()) {
+            return no(Why::OtherDisk, io::ErrorKind::CrossesDevices.into());
+        }
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let entered = before.and_then(|b| Some(b.meta.uid()).filter(|&o| o != 0 && o != uid).or(b.entered));
+        Ok(Way { held, folder, mode: meta.mode(), parent: before.map(|b| b.mode), entered, meta })
+    }
 }
 
 #[cfg(all(unix, test))]
@@ -5215,6 +5298,39 @@ mod tests {
             crate::t!("bin.open_way_owner", "folder" => open.display(), "owner" => owner)
         };
         assert_eq!((why, fix), (said, None));
+    }
+
+    /// The one walk from a disk's top: each folder held with its owner and mode and the mode of
+    /// the one before it, and what is no folder on the way told apart: a link, a file, nothing.
+    #[cfg(unix)]
+    #[test]
+    fn the_walk_holds_each_folder_and_says_why_it_stops() {
+        use super::{Way, Why};
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = super::Scratch::named("way");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        for (name, mode) in [("a", 0o750), ("a/b", 0o777)] {
+            std::fs::create_dir(top.join(name)).unwrap();
+            std::fs::set_permissions(top.join(name), std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        std::os::unix::fs::symlink("b", top.join("a/link")).unwrap();
+        std::fs::write(top.join("a/file"), "x").unwrap();
+        let ok = |w: Result<Way, super::NoWay>| w.unwrap_or_else(|n| panic!("{:?} {}", n.why, n.error));
+        let at_top = ok(Way::top(&top));
+        assert_eq!((at_top.parent, at_top.entered), (None, None));
+        let a = ok(at_top.into_folder("a".as_ref()));
+        let mut b = ok(a.into_folder("b".as_ref()));
+        assert_eq!((b.folder.clone(), b.meta.ino()), (top.join("a/b"), std::fs::metadata(top.join("a/b")).unwrap().ino()));
+        assert_eq!(b.parent.map(|m| m & 0o777), Some(0o750));
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        assert!(a.passes(uid) && !b.passes(uid));
+        b.mode &= !0o022;
+        assert!(b.passes(uid));
+        for (name, why) in [("link", Why::Link), ("file", Why::File), ("none", Why::Error), ("..", Why::Link), ("../a", Why::Link), ("b\0", Why::Link)] {
+            let no = a.into_folder(name.as_ref()).err().unwrap();
+            assert_eq!((no.why, no.folder), (why, top.join("a").join(name)));
+        }
     }
 
     /// When a later folder cannot be closed (swapped since it was looked at), the ones closed

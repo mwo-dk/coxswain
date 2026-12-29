@@ -2786,6 +2786,7 @@
  "find.off_ask_meaning": "Still filene dine eit spørsmål · krev søk etter meining først",
  "find.off_ask_model": "Still filene dine eit spørsmål · vel ein chatmodell",
  "find.off_meaning": "Finn òg filer som handlar om orda dine, på alle språk, sjølv utan orda.",
+ "find.off_busy": "Ord i filer kom ikkje i tide: lesinga i bakgrunnen er framleis oppteken. Prøv igjen om litt.",
  "find.off_no_helper": "Ord i filer kan ikkje søkjast i no: lesing i bakgrunnen køyrer ikkje.",
  "find.off_not_read": "{folder} er ikkje blant mappene som blir lesne, så det blir ikkje søkt i orda der.",
  "find.off_text": "Søk kan òg leite i orda inne i filene dine.",

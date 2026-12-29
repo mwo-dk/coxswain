@@ -165,7 +165,7 @@ These rules hold for every contributor and every Claude session in this reposito
   fix what fails without being asked.**
   A failure that is GitHub's or a mirror's (a cancelled job, HTTP 5xx, a hung download) is rerun
   (`gh run rerun <id> --failed`); one of ours is fixed in a PR. A Release run that failed
-  between its draft and publishing (`boms`, a build job, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal `freebsd-port` too) has had
+  between its draft and publishing (`boms`, a build job, `freebsd-start`, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal `freebsd-port` too) has had
   its draft deleted, so it is
   rerun in full (`gh run rerun <id>`, tests and all); with `--failed` it stops at its first
   upload (`.github/draft-check.sh`), except the rehearsal's `freebsd-port`, which has none to stop at. A workflow-only PR whose checks

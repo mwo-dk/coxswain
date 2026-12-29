@@ -123,6 +123,8 @@ pub struct Group {
 pub enum Off {
     /// The helper, which holds the files' text, is not running.
     NoHelper,
+    /// The helper is busy (a model loading, a big search) and did not answer in time.
+    Busy,
     /// Search inside files is off.
     TextOff,
     /// The scope is outside every folder whose text is read.
@@ -144,6 +146,7 @@ impl Off {
     pub fn text(&self) -> String {
         match self {
             Off::NoHelper => t!("find.off_no_helper"),
+            Off::Busy => t!("find.off_busy"),
             Off::TextOff => t!("find.off_text"),
             Off::NotRead(dir) => t!("find.off_not_read", "folder" => dir.display().to_string()),
             Off::MeaningOff => t!("find.off_meaning"),
@@ -158,6 +161,7 @@ impl Off {
     pub fn step(&self) -> String {
         t!(match self {
             Off::NoHelper => "find.step_start",
+            Off::Busy => "common.try_again",
             Off::NotRead(_) => "find.step_read_too",
             Off::TextOff => "find.step_turn_on",
             Off::MeaningError(_) => "find.step_fix",
@@ -389,7 +393,8 @@ const DEEP_MOST: usize = 2_000;
 /// What Find looks for: names from `names`, words and meaning from `store` (or why there is
 /// none), below `scope` when given, `rows` hits per group at most. `text_roots`: the folders
 /// whose text is read; `cover`: the names index's roots and exclusions (`Service::cover`). `away`:
-/// with the hits on disks that are not plugged in.
+/// with the hits on disks that are not plugged in. `gone`: whoever asked no longer waits, so
+/// what is left is not looked for (asked between the steps that take long).
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     names: impl FnOnce(&str, usize) -> Results,
@@ -401,6 +406,7 @@ pub fn run(
     kind: Kind,
     rows: usize,
     away: bool,
+    gone: &dyn Fn() -> bool,
 ) -> Found {
     let (prefix, q) = parse(query);
     let kind = prefix.unwrap_or(kind);
@@ -465,6 +471,9 @@ pub fn run(
         found.off.push(Off::NotRead(dir.to_path_buf()));
         return found;
     }
+    if gone() {
+        return found;
+    }
     // Each list deeper than shown, so the fusion has room: four times as deep, by at most
     // `DEEP_MOST` more.
     let deep = rows.saturating_mul(4).min(rows.saturating_add(DEEP_MOST));
@@ -473,6 +482,9 @@ pub fn run(
     } else {
         store.search_words_with(q, scope, deep, away)
     };
+    if gone() {
+        return found;
+    }
     let meaning = if store.meaning.load(std::sync::atomic::Ordering::Relaxed) {
         store.similar_with(q, scope, deep, away)
     } else {
@@ -688,6 +700,8 @@ pub fn rows(
             // Why the group is empty: the reasons that belong to it.
             let mine = |o: &Off| match o {
                 Off::NoHelper | Off::TextOff | Off::NotRead(_) => g == GroupId::InFiles,
+                // Words and meaning both wait: said once, where the Find looks.
+                Off::Busy => g == if kind == Kind::About { GroupId::About } else { GroupId::InFiles },
                 Off::MeaningOff | Off::MeaningError(_) => g == GroupId::About,
                 _ => false,
             };
