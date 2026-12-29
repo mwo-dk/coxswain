@@ -75,6 +75,12 @@ Actions that work on one entry (Open, View, Edit, Rename, Properties) are offere
 entry is the subject: the one under the cursor with nothing marked, or the one marked entry
 when the cursor is on it. With several marked, the menu offers what works on all of them.
 
+A few entries need a look at the file itself: a disk image named `.img` or `.vhd`, a chess
+opening book, a Palm e-book (`.pdb`), an OCI layout's `index.json`, a blob in a model store. On a
+network share that has stopped answering the menu does not wait for that: it opens within a
+second or so with what the name tells, at once the next time, and has every entry again when the
+share is back. While the disk goes on answering, however slowly, nothing is left out of it.
+
 The keys shown are the ones in force: rebind *Rename* in `[keys]` and the menu shows your key.
 
 ## Hints on the status line

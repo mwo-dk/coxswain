@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::config::{Action, Config, Group};
 
@@ -112,17 +114,62 @@ impl Subject {
     /// counts as the one under the cursor does, in both apps.
     /// A file only in the cloud is not read for chess, nor a `.pdb` for a book's header: that
     /// would download it unasked.
+    /// What the disk must be asked is asked on a thread of its own (`clouds::answered`): one that
+    /// does not answer leaves what the names tell, and the menu opens.
     pub fn of(list: &[&crate::fs::Entry]) -> Subject {
-        let sniff = list.len() == 1 && !crate::cloud::unasked(&list[0].path);
-        let files: Vec<&std::path::Path> = list.iter().filter(|e| !e.is_dir).map(|e| e.path.as_path()).collect();
+        Subject::looked_at(list, crate::clouds::answered)
+    }
+
+    /// `of`, the disk asked through `ask`.
+    fn looked_at(list: &[&crate::fs::Entry], ask: impl FnOnce(Vec<PathBuf>, Box<dyn FnOnce(&AtomicUsize) -> Subject + Send>) -> Option<Subject>) -> Subject {
+        let files: Vec<PathBuf> = list.iter().filter(|e| !e.is_dir).map(|e| e.path.clone()).collect();
+        let named = Subject { folders: list.len() - files.len(), ..Subject::by_name(&files) };
+        if files.is_empty() {
+            return named;
+        }
+        let mut folders: Vec<PathBuf> = files.iter().filter_map(|p| p.parent()).map(PathBuf::from).collect();
+        folders.dedup();
+        let (single, open) = (list.len() == 1, crate::disk_image::open_on());
+        let Some(read) = ask(folders, Box::new(move |steps| Subject::by_content(&files, single, open, steps))) else { return named };
+        Subject {
+            archives: read.archives,
+            disk_images: read.disk_images,
+            chess: read.chess,
+            images: read.images,
+            local_models: read.local_models,
+            ebooks: read.ebooks,
+            ..named
+        }
+    }
+
+    /// The counts of `files` that ask the disk (contents, or what lies beside them), each file a
+    /// step. `single`: the one entry, read for chess too; `open`: disk images open like folders.
+    fn by_content(files: &[PathBuf], single: bool, open: bool, steps: &AtomicUsize) -> Subject {
+        let mut s = Subject::default();
+        for p in files {
+            let unasked = || crate::cloud::unasked(p);
+            s.archives += crate::archive::opens(p) as usize;
+            s.disk_images += (!open && crate::disk_image::is_disk_image(p)) as usize;
+            s.chess += (if single && !unasked() { crate::chess::sniff(p) } else { crate::chess::format(p) }).is_some() as usize;
+            s.images += crate::container_image::layout_index(p) as usize;
+            s.local_models += crate::local_models::is_model(p) as usize;
+            let pdb = crate::ebook::named(p) == Some("pdb");
+            s.ebooks += (!(pdb && unasked()) && crate::ebook::is_ebook(p)) as usize;
+            steps.fetch_add(1, Ordering::Relaxed);
+        }
+        s
+    }
+
+    /// The counts of `files` by their names alone, no disk asked: those `by_content` makes again
+    /// here leave out what only the disk can tell.
+    fn by_name(files: &[PathBuf]) -> Subject {
         let count = |f: &dyn Fn(&std::path::Path) -> bool| files.iter().filter(|p| f(p)).count();
         Subject {
             files: files.len(),
-            folders: list.len() - files.len(),
-            archives: count(&crate::archive::opens),
-            disk_images: if crate::disk_image::open_on() { 0 } else { count(&crate::disk_image::is_disk_image) },
+            archives: count(&crate::archive::opens_by_name),
+            disk_images: if crate::disk_image::open_on() { 0 } else { count(&|p| cfg!(feature = "disk_images") && crate::disk_image::sure(p)) },
             pdfs: count(&crate::searchable::is_pdf),
-            chess: count(&|p| if sniff { crate::chess::sniff(p).is_some() } else { crate::chess::format(p).is_some() }),
+            chess: count(&|p| crate::chess::format(p).is_some()),
             media: count(&crate::media::is_media),
             pictures: count(&crate::media::is_picture),
             // By name: a GeoTIFF is reached from F9 (and its preview).
@@ -130,12 +177,8 @@ impl Subject {
             models: count(&crate::scad::is_model),
             sums: count(&crate::checksum::is_list),
             parts: count(&|p| crate::split::joins_into(p).is_some()),
-            images: count(&crate::container_image::layout_index),
-            local_models: count(&crate::local_models::is_model),
-            ebooks: count(&|p| {
-                let read = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdb"));
-                !(read && crate::cloud::unasked(p)) && crate::ebook::is_ebook(p)
-            }),
+            local_models: count(&crate::local_models::is_named_model),
+            ebooks: count(&|p| crate::ebook::named(p).is_some_and(|e| e != "pdb")),
             kicad: count(&crate::kicad::is_kicad),
             speech: count(&crate::transcribe::is_speech),
             adocs: count(&crate::export::is_adoc),
@@ -766,6 +809,41 @@ mod tests {
             let pipe = d.join("pipe.pdb");
             crate::fs::fifo(&pipe);
             assert_eq!(ebooks(&pipe), 0);
+        }
+    }
+
+    /// Shift+F10 on a share that is gone: the menu has what the names tell, at once from the
+    /// second look on; other folders lose nothing, nor does this one once its disk answers.
+    #[test]
+    fn a_disk_that_does_not_answer_leaves_what_the_names_tell() {
+        let (d, other) = (crate::fs::Scratch::named("menu-silent"), crate::fs::Scratch::named("menu-silent-other"));
+        let mut head = vec![0u8; 80];
+        head[60..68].copy_from_slice(b"TEXtREAd");
+        for at in [&d, &other] {
+            std::fs::write(at.join("story.pdb"), &head).unwrap();
+        }
+        let entries = |at: &std::path::Path| ["story.pdb", "b.mobi", "c.zip"].map(|n| crate::fs::Entry { path: at.join(n), ..Default::default() });
+        let (here, there) = (entries(&d), entries(&other));
+        let (here, there) = (here.iter().collect::<Vec<_>>(), there.iter().collect::<Vec<_>>());
+        let whole = Subject::of(&here);
+        assert_eq!((whole.files, whole.ebooks, whole.archives), (3, 2, 1));
+        // The disk answers only once it is let go, and the first look waits for no time at all.
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        let named = Subject::looked_at(&here, |folders, look| {
+            crate::clouds::answered_in(folders, std::time::Duration::ZERO, move |steps| {
+                let _ = held.recv();
+                look(steps)
+            })
+        });
+        assert_eq!(named, Subject { ebooks: 1, ..whole.clone() }, "the Palm book is known by its header alone");
+        // This look would find the book, had it been made: it is not while the first one hangs.
+        assert_eq!(Subject::of(&here), named);
+        assert_eq!(Subject::of(&there), whole, "another folder is looked at as ever");
+        go.send(()).unwrap();
+        let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        while Subject::of(&here) != whole {
+            assert!(std::time::Instant::now() < until, "still silent after its disk answered");
+            std::thread::yield_now();
         }
     }
 

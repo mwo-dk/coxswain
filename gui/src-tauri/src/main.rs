@@ -4096,6 +4096,29 @@ mod tests {
         }
     }
 
+    /// Shift+F10 on a file whose disk does not answer: what its name tells is listed, its
+    /// contents are not waited for, under the cursor and marked alike.
+    #[test]
+    fn a_file_whose_disk_does_not_answer_is_counted_by_its_name() {
+        let d = std::env::temp_dir().join(format!("coxswain-gui-test-silent-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("story.pdb");
+        let mut book = vec![0u8; 80];
+        book[60..68].copy_from_slice(b"TEXtREAd");
+        std::fs::write(&path, book).unwrap();
+        let books = || {
+            let s = counted(Default::default(), Some(Cursor { path: path.clone(), is_dir: false }));
+            let marked = coxswain_core::menu::Subject::of(&[&Entry { path: path.clone(), ..Default::default() }]);
+            (s.files, s.ebooks, marked.files, marked.ebooks)
+        };
+        assert_eq!(books(), (1, 1, 1, 1));
+        let silent = coxswain_core::clouds::silence(&d);
+        assert_eq!(books(), (1, 0, 1, 0));
+        silent.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(books(), (1, 1, 1, 1), "it answers again");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn a_listing_sends_a_path_only_where_the_page_cannot_join_it() {
         let e = |name: &str, path: PathBuf| Entry { name: name.into(), path, is_dir: false, is_symlink: false, is_exec: false, hidden: false, size: 0, modified: 0, created: 0, online: false, referenced: 0, origin: PathBuf::new() };

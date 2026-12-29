@@ -368,27 +368,15 @@ impl Panel {
         let owned: Vec<Entry> = if self.marked.is_empty() { cur.iter().cloned().collect() } else { self.marked_entries() };
         let list: Vec<&Entry> = owned.iter().collect();
         let cur = cur.as_ref();
-        let at = history::split(&self.dir);
-        let inside = coxswain_core::archive::split(&self.dir);
-        let place = if inside.as_ref().is_some_and(|(a, i)| coxswain_core::archive::read_only(a) || coxswain_core::archive::nested(a, i, true)) {
-            Place::DiskImage
-        } else if inside.is_some() {
-            Place::Archive
-        } else if at.as_ref().is_some_and(|at| at.view == history::View::Branches && at.commit.is_none()) {
-            Place::Branches
-        } else if at.is_some() || history::is_history(&self.dir) {
-            Place::History
-        } else if coxswain_core::zfs::is_read_only(&self.dir) {
-            Place::Snapshot
-        } else if coxswain_core::bsd::split(&self.dir).is_some() {
-            Place::Package
-        } else if coxswain_core::bin::is_bin(&self.dir) {
-            Place::Bin
-        } else if coxswain_core::storage::inside(&self.dir) {
-            Place::Storage
-        } else {
-            Place::Disk
-        };
+        let one = cur.filter(|c| c.is_dir && list.len() == 1).map(|c| (c.path.clone(), self.sizes.get(&c.path).copied()));
+        let dir = self.dir.clone();
+        // On a disk that does not answer: the place as the title's badge has it.
+        let (place, big) = coxswain_core::clouds::answered(vec![dir.clone()], move |_| {
+            let place = menu_place(&dir);
+            let (at, size) = one.unwrap_or((dir, None));
+            (place, place == Place::Disk && coxswain_core::space::worth_it(&at, size))
+        })
+        .unwrap_or_else(|| (self.known_place(), false));
         Subject {
             one: list.len() == 1 && cur.is_some_and(|c| c.path == list[0].path),
             marked: self.marked.len(),
@@ -397,13 +385,28 @@ impl Panel {
             fetches: self.git.as_ref().is_some_and(|g| coxswain_core::remote::fetches(g.summary.system)),
             zfs: self.zfs.is_some(),
             packages: coxswain_core::bsd::packages_here(&self.dir),
-            big: place == Place::Disk && match cur.filter(|c| c.is_dir && list.len() == 1) {
-                Some(c) => coxswain_core::space::worth_it(&c.path, self.sizes.get(&c.path).copied()),
-                None => coxswain_core::space::worth_it(&self.dir, None),
-            },
+            big,
             whisper: false,
             // Only one file's bytes are read: the action menu offers Open games on a single file.
             ..Subject::of(&list)
+        }
+    }
+
+    /// The menu's place without asking the disk: what the title's badge knows of the folder
+    /// (`ui::Place`), read when it was first shown.
+    fn known_place(&self) -> coxswain_core::menu::Place {
+        use coxswain_core::menu::Place;
+        match self.place.as_ref().filter(|(d, _)| *d == self.dir).map(|(_, p)| p) {
+            Some(ui::Place::Archive(nested, facts)) if *nested || facts.as_ref().is_some_and(|f| f.0) => Place::DiskImage,
+            Some(ui::Place::Archive(..)) => Place::Archive,
+            Some(ui::Place::History(at, _)) if at.view == history::View::Branches && at.commit.is_none() => Place::Branches,
+            Some(ui::Place::History(..)) => Place::History,
+            Some(ui::Place::Snapshots) => Place::Snapshot,
+            Some(ui::Place::Bin(_)) => Place::Bin,
+            Some(ui::Place::Storage) => Place::Storage,
+            _ if coxswain_core::zfs::in_snapshot(&self.dir).is_some() => Place::Snapshot,
+            _ if self.package.is_some() => Place::Package,
+            _ => Place::Disk,
         }
     }
 
@@ -1284,6 +1287,32 @@ fn common_dir(files: &[PathBuf]) -> Option<PathBuf> {
         dir = dir.parent()?.to_path_buf();
     }
     Some(dir)
+}
+
+/// What kind of place `dir` is, for the action menu and the hints; asks the disk.
+fn menu_place(dir: &Path) -> coxswain_core::menu::Place {
+    use coxswain_core::menu::Place;
+    let at = history::split(dir);
+    let inside = coxswain_core::archive::split(dir);
+    if inside.as_ref().is_some_and(|(a, i)| coxswain_core::archive::read_only(a) || coxswain_core::archive::nested(a, i, true)) {
+        Place::DiskImage
+    } else if inside.is_some() {
+        Place::Archive
+    } else if at.as_ref().is_some_and(|at| at.view == history::View::Branches && at.commit.is_none()) {
+        Place::Branches
+    } else if at.is_some() || history::is_history(dir) {
+        Place::History
+    } else if coxswain_core::zfs::is_read_only(dir) {
+        Place::Snapshot
+    } else if coxswain_core::bsd::split(dir).is_some() {
+        Place::Package
+    } else if coxswain_core::bin::is_bin(dir) {
+        Place::Bin
+    } else if coxswain_core::storage::inside(dir) {
+        Place::Storage
+    } else {
+        Place::Disk
+    }
 }
 
 fn virtual_list(dir: &Path) -> bool {
@@ -6355,8 +6384,13 @@ impl App {
             return;
         }
         use coxswain_core::enter;
-        let place = if coxswain_core::archive::split(&self.panel().dir).is_some() { enter::Place::Archive } else { enter::Place::Disk };
-        let label = enter::key_line(&e.path, e.is_dir, place);
+        // A tar or a `.bin` is read for it: no line while its disk does not answer.
+        let (dir, path, is_dir) = (self.panel().dir.clone(), e.path.clone(), e.is_dir);
+        let label = coxswain_core::clouds::answered(vec![dir.clone()], move |_| {
+            let place = if coxswain_core::archive::split(&dir).is_some() { enter::Place::Archive } else { enter::Place::Disk };
+            enter::key_line(&path, is_dir, place)
+        })
+        .flatten();
         self.enter_on = Some((e.path.clone(), label));
     }
 
@@ -8864,6 +8898,38 @@ mod tests {
         app.on_key(KeyEvent::new(CK::Esc, KeyModifiers::NONE));
         assert!(app.dialog.is_none(), "the second Esc closes it");
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Shift+F10 on a file whose disk does not answer: the menu opens, without what the file's
+    /// contents would add; the hint and the key line do not wait either.
+    #[test]
+    fn the_action_menu_opens_on_a_disk_that_does_not_answer() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-menu-silent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("other")).unwrap();
+        let mut book = vec![0u8; 80];
+        book[60..68].copy_from_slice(b"TEXtREAd");
+        std::fs::write(d.join("story.pdb"), book).unwrap();
+        let mut app = app(d.clone(), d.join("other"));
+        app.panels[0].select(&d.join("story.pdb"));
+        let menu = |app: &mut App| {
+            app.on_key(KeyEvent::new(CK::F(10), KeyModifiers::SHIFT));
+            let Some(Dialog::Menu { items, feature: "action_menu", .. }) = app.dialog.take() else { panic!("no menu") };
+            items.iter().filter_map(|i| if let MenuRun::Action(a) = i.run { Some(a) } else { None }).collect::<Vec<_>>()
+        };
+        let whole = menu(&mut app);
+        assert!(whole.contains(&Action::ConvertEbook));
+        let silent = coxswain_core::clouds::silence(&app.panels[0].dir);
+        app.status = None;
+        app.hint_stale = true;
+        app.follow_hint();
+        app.follow_enter();
+        let mut named = whole.clone();
+        named.retain(|a| *a != Action::ConvertEbook);
+        assert_eq!(menu(&mut app), named);
+        silent.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(menu(&mut app), whole, "it answers again");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// Shift+F10 on a guide page: its menu offers Translate (t); choosing it or Esc is back on the page.

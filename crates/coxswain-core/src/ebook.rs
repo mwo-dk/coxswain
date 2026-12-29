@@ -46,9 +46,13 @@ const MAX_OUT: u64 = 768 << 20;
 /// The book's ending, lower case, when calibre reads it here. A `.pdb` is also a debugging
 /// database or a protein structure: only a Palm e-book's header makes it one.
 pub fn ending(path: &Path) -> Option<&'static str> {
+    named(path).filter(|e| *e != "pdb" || palm_book(path))
+}
+
+/// The ending of a book calibre may read here, by its name alone: a `.pdb` may be another file.
+pub(crate) fn named(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    let e = FORMATS.iter().find(|f| **f == ext)?;
-    (*e != "pdb" || palm_book(path)).then_some(*e)
+    FORMATS.iter().find(|f| **f == ext).copied()
 }
 
 /// Is it a book calibre reads here?

@@ -457,7 +457,7 @@ fn mount_id(path: &Path) -> Option<u64> {
 /// at its free space, and the terminal app's go-to list must not hang with it.
 pub fn drives_within(wait: Duration) -> Option<Vec<Drive>> {
     static LOOKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    crate::clouds::within(&LOOKING, wait, drives)
+    crate::clouds::within(&LOOKING, wait, |_| drives())
 }
 
 /// The mounted file systems as unlabelled drives: from sysinfo on Linux, macOS and Windows,
