@@ -7,7 +7,7 @@ this page to find a file, or to remove everything. To see what takes room and ge
 [Disk use](disk-use.md): Settings → *Privacy and updates* → *Disk use*, **F9** → *Disk use*, or
 `coxswain --disk`.
 
-![Settings at Finding files with Details → Background reading open: Start with my session, Read now, the path /home/demo/.cache/coxswain/search.db with Show in panel, and Delete what was read (520 KB)](../screenshots/search-helper-session.png)
+![Settings at Finding files with Details → Background reading open: Background reading set to Only when the machine is idle, Start with my session, Read now and Pause…, the path /home/demo/.cache/coxswain/search.db with Show in panel, and Delete what was read (212 KB)](../screenshots/search-helper-session.png)
 *Settings → Finding files → Details → Background reading shows where the search store is and how large it is; Meaning shows the model's folder the same way, and Privacy and updates → Where things are kept lists every path.*
 
 ## Contents
@@ -64,6 +64,7 @@ shows the search store and *Built-in models* each model with its folder ([Built-
 | `previews/` | `~/.cache/coxswain/previews/` | PDFs, SVGs and pages made by tools (LaTeX, LibreOffice, PlantUML, pandoc, calibre for e-books), one folder per file and engine; those not shown for 30 days go by themselves, and past 4 GB the ones shown longest ago | Yes: Settings → *Previews* → *Previews made so far* → *Clear* does it |
 | `staging/` | `~/.cache/coxswain/staging/<run>` | The folders a running app wrote passing names in (a copy's `.name.coxswain-tmp-…`, a save's `.name.coxswain-….tmp`) and which passing folders it made, so the next start removes what a run that crashed or was killed left there, and a `left-…` file for each [unfinished copy it left](../files/copy.md#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target); held by each running app and helper, so the others know it is alive and leave its work alone. `<run>` is the process id and a random part, so launches that share a process id (a Flatpak sandbox) are told apart; a folder name that is not UTF-8 is kept as its bytes | Removed when its run ends cleanly; one a crash left goes at the next start, or once the disks it names were there (after a year at the latest). Yes, when no Coxswain runs |
 | `index.addr`, `index.sock`, `index.lock` | `~/.cache/coxswain/` | The helper's address and tokens (readable by you alone), the socket the apps reach it through (not on Windows, where it is a named pipe), and its lock | Only while no helper runs |
+| `reading.paused` | `~/.cache/coxswain/` | Until when background reading is [paused by hand](../search/idle-reading.md#pause-it-by-hand); there only while or after it is | Yes: reading goes on |
 | `helper.log` | `~/.cache/coxswain/` | When the helper started and left, and what failed; the whole text of an error the status line said short (readable by you alone) | Yes; it is emptied past 1 MB, or by **Clear** in Disk use |
 | `sync-aside/` | `~/.cache/coxswain/sync-aside/` | A note of the folder each [folder sync](../files/compare-folders.md#where-did-my-replaced-files-go) set aside while it runs, and `left.json`: what the next start did with those of runs that ended (sent to the bin, or kept where the bin cannot take them), for its notice and [Disk use](disk-use.md#the-rows) | Yes; a folder still kept is then no longer listed |
 | `made-outside.txt` | `~/.cache/coxswain/` | The folders Coxswain made outside its own (Tectonic's cache, made by a LaTeX preview), so [Disk use](disk-use.md#outside-coxswains-folder) lists only those | Yes; Disk use then no longer lists them |
@@ -176,8 +177,8 @@ where the same paths exist.
 
 #### I deleted `search.db` and Find finds no words in files.
 
-It fills again from the start: the helper reads your files anew, at half speed. **Read now** in
-Settings → *Finding files* reads at full speed.
+It fills again from the start: the helper reads your files anew, once the machine is
+[idle](../search/idle-reading.md). **Read now** in Settings → *Finding files* reads at once.
 
 #### What is `state.json.bad`?
 

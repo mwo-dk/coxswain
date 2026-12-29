@@ -152,6 +152,7 @@ mindmap
 | [Ask without a server: the built-in chat model](search/ask-builtin.md) | Qwen3 1.7B, 4B Instruct or 14B built in: the download, Metal on a Mac and the processor elsewhere, loaded in the helper and let go when idle, speed, `builtin:` in `ask_model` |
 | [Built-in models](search/models.md) | The models on the disk, their folder, loaded or not and where, last used; unload, delete, delete all not in use, `coxswain --models` |
 | [The search helper](search/helper.md) | One process for all windows, privacy of its connection, starting with the session, taken over after an upgrade moves the program |
+| [Reading when the machine is idle](search/idle-reading.md) | The backlog waits until other programs leave the machine alone; three choices, a pause by hand, `coxswain --reading pause` for a benchmark |
 | [Battery](search/battery.md) | Reading pauses on battery, Read now reads anyway |
 | [Search settings](search/settings.md) | Every item of Settings → Finding files (the status, the levels, Details), its config.toml key, and the terminal flags |
 
