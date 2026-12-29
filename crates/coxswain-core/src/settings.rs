@@ -158,6 +158,19 @@ pub fn leaves_to(s: &SearchConfig, name: &str) -> Option<String> {
     ollama_remote(&url, model, name != "meaning_url")
 }
 
+/// `leaves_to` in a sentence, for a question asked before it is so: what of the user's is sent
+/// where. None when nothing leaves this machine, or the server has no name yet.
+pub fn leaves_said(s: &SearchConfig, name: &str) -> Option<String> {
+    let host = leaves_to(s, name).filter(|h| !h.is_empty())?;
+    let maybe = host == t!("settings.ollama_maybe");
+    Some(match (name == "meaning_url", maybe) {
+        (true, true) => t!("settings.meaning_remote_maybe"),
+        (true, false) => t!("settings.meaning_remote", "host" => host),
+        (false, true) => t!("settings.ask_remote_maybe"),
+        (false, false) => t!("settings.ask_remote", "host" => host),
+    })
+}
+
 /// `costs` as they show for the option `name` with these settings: `Leaves` only when `name`
 /// sends to a server that is not this machine.
 pub fn badges(costs: &[Cost], name: &str, s: &SearchConfig) -> Vec<Badge> {
@@ -183,10 +196,10 @@ impl Opt {
         crate::i18n::tr(&format!("setting.{}.hint", self.name), &[])
     }
 
-    /// The `[search]` options the helper reads when it starts: a change restarts it. Ask's are
-    /// read by the app itself.
+    /// The options the helper reads when it starts: a change restarts it, and reading goes on
+    /// where it was. The language, as it says what went wrong; not Ask's, read by the app itself.
     pub fn restarts_helper(&self) -> bool {
-        self.path[0] == "search" && !self.name.starts_with("ask_")
+        self.name == "language" || self.path[0] == "search" && !self.name.starts_with("ask_")
     }
 
     /// Optional in config.toml: empty means the key is taken out (the default applies).
@@ -706,6 +719,8 @@ pub enum Step {
     Start,
     /// Read what waits, at full speed.
     ReadNow,
+    /// Read every file's meaning again with the model in use.
+    ReadAgain,
     /// Pause all reading by hand, for a time that is asked for, or go on.
     PauseReading,
     ResumeReading,
@@ -730,6 +745,7 @@ impl Step {
             Step::TurnOn => "settings.step.turn_on",
             Step::Start => "settings.step.start",
             Step::ReadNow => "settings.step.read_now",
+            Step::ReadAgain => "settings.step.read_again",
             Step::PauseReading => "settings.step.pause_reading",
             Step::ResumeReading => "settings.step.resume_reading",
             Step::SetUp => "settings.step.set_up",
@@ -944,7 +960,7 @@ fn ollama_listed(url: &str) -> Tags {
 }
 
 /// What the server at `base` lists of its models: `Unknown` when it does not answer in `wait`.
-fn ask_ollama_tags(base: &str, wait: std::time::Duration) -> Tags {
+pub(crate) fn ask_ollama_tags(base: &str, wait: std::time::Duration) -> Tags {
     // Straight to the server here: no proxy, no redirect elsewhere.
     let agent = crate::meaning::agent(|b| b.timeout_global(Some(wait)).http_status_as_error(false).max_redirects(0).proxy(None));
     let Ok(mut res) = agent.get(&format!("{base}/api/tags")).call() else { return Tags::Unknown };
@@ -1108,7 +1124,8 @@ pub fn status(
         meaning.note = Some(t!("settings.status.meaning_off"));
         meaning.step = Some(Step::SetUp);
     } else {
-        let by = if s.meaning_engine == "builtin" {
+        let builtin = !matches!(s.meaning_engine.as_str(), "ollama" | "openai");
+        let by = if builtin {
             t!("settings.status.builtin", "where" => st.meaning_runs.as_ref().map(|r| r.text()).unwrap_or_else(|| t!("meaning.on_cpu")))
         } else {
             let model = if s.meaning_model.is_empty() {
@@ -1120,7 +1137,16 @@ pub fn status(
         };
         let total = st.meaning_done + st.meaning_pending;
         meaning.text = t!("settings.status.meaning_ready", "done" => count(st.meaning_done), "total" => count(total), "by" => by);
-        if let Some(why) = &st.meaning_error {
+        if let Some(held) = st.held_text() {
+            let why = st.meaning_error.as_ref().filter(|_| st.meaning_held == Some(crate::store::Held::Unsaid));
+            meaning.note = Some(why.map_or(held.clone(), |w| format!("{} {held}", cause(w, &url))));
+            meaning.bad = true;
+            meaning.step = Some(Step::ReadAgain);
+        } else if let Some(why) = &st.meaning_error {
+            // The built-in model did not load: what was read is of no use now.
+            if builtin && st.meaning_runs.is_none() {
+                meaning.text = t!("settings.status.not_running");
+            }
             meaning.note = Some(cause(why, &url));
             meaning.bad = true;
             meaning.step = Some(Step::SetUp);
@@ -1163,7 +1189,7 @@ pub fn status(
         }
     }
     // A tip is listed whatever the part's state: what was silenced can always be shown again.
-    let runs = [s.meaning && st.meaning_error.is_none(), crate::find::ask_ready(s).is_ok()];
+    let runs = [s.meaning && st.meaning_error.is_none() && st.meaning_held.is_none(), crate::find::ask_ready(s).is_ok()];
     meaning.poor = poor.iter().filter(|p| !p.ask && (runs[0] || p.id.is_some())).cloned().collect();
     ask.poor = poor.iter().filter(|p| p.ask && (runs[1] || p.id.is_some())).cloned().collect();
     let mut lines = vec![names, text, meaning, ask];
@@ -1742,6 +1768,7 @@ mod tests {
             meaning_ms_per_passage: 0,
             meaning_engine: String::new(),
             meaning_error: Some("down".into()),
+            meaning_held: None,
             meaning_runs: None,
             chat_loaded: None,
             error: Some("stalled".into()),
@@ -1851,6 +1878,7 @@ mod tests {
             meaning_ms_per_passage: 0,
             meaning_engine: String::new(),
             meaning_error: None,
+            meaning_held: None,
             meaning_runs: None,
             chat_loaded: None,
             error: None,
@@ -1914,6 +1942,14 @@ mod tests {
             lines[2]
         );
         assert_eq!(lines[3].step, Some(Step::TryIt));
+        // What was read is kept and not searched: why, how many files, and the way out.
+        for held in [crate::store::Held::Changed("2".into()), crate::store::Held::Unsaid] {
+            let st = Status { meaning: true, meaning_held: Some(held), meaning_done: 1234, meaning_engine: "ollama:bge-m3:latest".into(), ..st.clone() };
+            let line = &status(&s, &st, true, &[], &crate::preview_tools::default_images())[2];
+            let note = line.note.as_deref().unwrap();
+            assert!(line.bad && note.contains("1\u{202f}234") && note.contains(&t!("settings.step.read_again")), "{line:?}");
+            assert_eq!(line.step, Some(Step::ReadAgain));
+        }
         let st = Status {
             meaning_error: None,
             meaning_done: 23_611,

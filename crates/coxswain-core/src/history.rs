@@ -139,7 +139,7 @@ pub(crate) fn records(c: Command, sep: u8, f: impl FnMut(&[u8]) -> bool) -> io::
 
 /// `records`, git given `budget`.
 pub(crate) fn records_within(mut c: Command, sep: u8, budget: Duration, mut f: impl FnMut(&[u8]) -> bool) -> io::Result<bool> {
-    let mut child = c.stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let mut child = crate::tools::own_group(&mut c).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
     let runs = crate::gentle::program_runs(child.id());
     let out = child
         .stdout
@@ -147,9 +147,10 @@ pub(crate) fn records_within(mut c: Command, sep: u8, budget: Duration, mut f: i
         .ok_or_else(|| io::Error::other("no output"))?;
     let (done, wait) = std::sync::mpsc::channel::<()>();
     let watch = std::thread::spawn(move || {
-        let late = wait.recv_timeout(budget) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
-        let _ = child.kill();
-        let _ = child.wait();
+        let told = wait.recv_timeout(budget);
+        // Cut short, what it started too; at its output's end it is ending by itself.
+        crate::tools::end(&mut child, told != Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+        let late = told == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
         // While its handle is open, by which Windows tells what it used.
         drop(runs);
         late
@@ -167,6 +168,9 @@ pub(crate) fn records_within(mut c: Command, sep: u8, budget: Duration, mut f: i
             cut = true;
             break;
         }
+    }
+    if cut {
+        let _ = done.send(());
     }
     drop(done);
     Ok(watch.join().unwrap_or(false) || cut)
@@ -1264,7 +1268,7 @@ pub fn sort_by_last(entries: &mut [Entry], lasts: &Lasts, reverse: bool) {
     let when = |e: &Entry| {
         last_of(lasts, e).and_then(|l| l.as_ref()).map_or(0, |l| l.time)
     };
-    crate::fs::sort_keyed(entries, false, |a, ka, b, kb| {
+    crate::fs::sort_keyed(entries, false, &[], |a, ka, b, kb| {
         let group = |e: &Entry| (!e.is_parent(), !e.is_dir);
         group(a).cmp(&group(b)).then_with(|| {
             let ord = when(b).cmp(&when(a)).then_with(|| ka.name.cmp(kb.name)).then_with(|| a.name.cmp(&b.name));
@@ -1654,6 +1658,29 @@ pub(crate) mod tests {
             std::fs::remove_dir_all(&out).unwrap();
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A read cut short, by its budget or its reader, ends what the program started too.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_cut_short_ends_the_programs_own_children() {
+        for (budget, enough) in [(crate::test_limit(Duration::from_secs(2)), false), (crate::test_limit(Duration::from_secs(60)), true)] {
+            let mut c = Command::new("sh");
+            // The child holds no pipe of ours: only the group's end reaches it.
+            c.args(["-c", "sleep 600 > /dev/null 2>&1 & echo $!; wait"]);
+            let mut child = 0;
+            let cut = records_within(c, b'\n', budget, |r| {
+                child = String::from_utf8_lossy(r).trim().parse().unwrap();
+                !enough
+            })
+            .unwrap();
+            assert!(cut && child > 0);
+            let gone = std::time::Instant::now();
+            while unsafe { libc::kill(child, 0) } == 0 {
+                assert!(gone.elapsed() < crate::test_limit(Duration::from_secs(10)), "still there");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
     }
 
     /// A repository made with the git CLI, or `None` when there is no git.

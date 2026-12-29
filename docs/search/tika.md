@@ -133,6 +133,12 @@ stays on: nothing is mounted, so nothing needs relabelling.
   then less and less often, every 10 minutes at most (every minute after a network fault). It starts reading at once when it has,
   with no restart. An app older than 2.36.0 still talking to this helper shows the same words
   after *It stopped:*.
+- When podman or docker stops answering (stuck on a stale lock, say), search waits for it only
+  so long: asking whether the server runs and removing it take 15 seconds at most, starting it
+  5 minutes (a pull of another image can hold a healthy runtime that long), a few minutes in
+  all. A start that ran out of time shows *It stopped: would not start: took too long*, with no
+  new start for 10 minutes; the files of that time are left unread, as after any start that
+  failed.
 - When neither podman nor docker is installed, a [notice](../panels/notices.md) says so once:
   *Read other formats with Apache Tika is on, but neither podman nor docker is installed: install
   one to read OneNote, XPS, CHM and Outlook files.*

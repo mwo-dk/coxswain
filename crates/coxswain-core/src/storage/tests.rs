@@ -651,8 +651,77 @@ fn an_answer_that_stalls_fails_and_leaves_nothing() {
     let dest = scratch("stall");
     // Ends at the idle limit: a read that waits for ever would hang the test here.
     let res = Client::of(&store).unwrap().get("media", "a.bin", None).unwrap();
-    assert!(download(res, &dest.join("a.bin")).is_err());
+    assert!(download(res, &dest.join("a.bin"), None).is_err());
     std::fs::remove_dir_all(&dest).unwrap();
+}
+
+/// #1842: an answer without a length, from a store that never stops sending, is read only to the
+/// size its listing gave, plus one byte to tell, and refused.
+#[test]
+fn an_answer_without_a_length_is_held_to_the_listed_size() {
+    let dest = scratch("endless-body");
+    let to = dest.join("a.bin");
+    let res = Got { body: Box::new(io::repeat(b'x')), total: None, length: None };
+    let e = download(res, &to, Some(10)).unwrap_err();
+    assert_eq!(e.to_string(), t!("storage.cut_short"));
+    assert!(std::fs::metadata(&to).unwrap().len() <= 11, "no more written than the listed size and one byte");
+    // As listed: kept whole.
+    let ok = dest.join("b.bin");
+    download(Got { body: Box::new(&b"0123456789"[..]), total: None, length: None }, &ok, Some(10)).unwrap();
+    assert_eq!(std::fs::read(&ok).unwrap(), b"0123456789");
+    // An object that grew since it was listed: its answer's length is what counts.
+    let grown = dest.join("c.bin");
+    download(Got { body: Box::new(&b"0123456789ab"[..]), total: None, length: Some(12) }, &grown, Some(10)).unwrap();
+    assert_eq!(std::fs::metadata(&grown).unwrap().len(), 12);
+    std::fs::remove_dir_all(&dest).unwrap();
+}
+
+/// #1842: a folder copied from a store whose object sends more than its listed size, without a
+/// length: refused, and nothing is left at the destination.
+#[test]
+fn a_folder_with_an_object_past_its_listed_size_leaves_nothing() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(mut c) = conn else { continue };
+            let mut r = io::BufReader::new(c.try_clone().unwrap());
+            let mut first = String::new();
+            let _ = r.read_line(&mut first);
+            let mut line = String::new();
+            while r.read_line(&mut line).unwrap_or(0) > 2 {
+                line.clear();
+            }
+            if first.contains("list-type=2") {
+                let body = "<ListBucketResult><Contents><Key>dir/ok.txt</Key><Size>2</Size></Contents><Contents><Key>dir/z.bin</Key><Size>10</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>";
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            } else if first.contains("ok.txt") {
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            } else {
+                // No length: a body that runs on until the connection closes, far past 10 bytes.
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
+                let _ = c.write_all(&[b'x'; 1 << 16]);
+            }
+        }
+    });
+    let mut store = s3_store(&addr);
+    store.path_style = Some(true);
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![store] };
+    let root = root();
+    let dest = scratch("past-listed");
+    let e = copy_out_in(&cfg, &root, &root.join("minio/media/dir"), &dest).unwrap_err();
+    assert_eq!(e.to_string(), t!("storage.cut_short"));
+    assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0, "nothing left");
+    std::fs::remove_dir_all(&dest).unwrap();
+}
+
+/// #1842: a key from a listing with `encoding-type=url` is decoded only where two digits of
+/// sixteen follow a `%`: `%+A` is no line feed.
+#[test]
+fn listed_keys_are_decoded_strictly() {
+    assert_eq!(super::decode("a%+Ab"), "a% Ab", "a plus is a space, never part of a %XX");
+    assert_eq!(super::decode("a+b%2Bc%41%4"), "a b+cA%4");
+    assert_eq!(super::decode("caf%C3%A9"), "café");
 }
 
 #[test]

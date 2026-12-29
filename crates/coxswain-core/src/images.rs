@@ -661,8 +661,8 @@ pub fn pull_until(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool) 
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
                 }
-                let _ = child.kill();
-                let _ = child.wait();
+                // What the runtime started is ended by it, on the SIGTERM.
+                crate::tools::end(&mut child, false);
                 return Err(t!("convert.pull_stopped", "image" => short(image)));
             }
             if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
