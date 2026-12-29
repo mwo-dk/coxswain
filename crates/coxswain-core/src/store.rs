@@ -9988,6 +9988,14 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// An app older than the helper gets a reason it can read, else it drops the whole answer.
+    #[test]
+    fn an_older_app_is_told_of_changed_weights_in_words() {
+        let off = crate::find::Off::MeaningChanged("ollama:m".into(), 3);
+        assert_eq!(off.clone().for_app("1.0.0"), crate::find::Off::MeaningError(off.text()));
+        assert_eq!(off.clone().for_app(crate::update::VERSION), off);
+    }
+
     /// A store from before #963 was fixed: an Ollama model with its digest may hold another
     /// model's vectors, so they are made again once, as a renewal; a digest left beside a model
     /// without one goes and the vectors stay. A new store, and a store repaired once, keep theirs.

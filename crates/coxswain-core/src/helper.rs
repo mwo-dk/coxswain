@@ -1700,8 +1700,11 @@ impl Client {
 
     /// The status asked on `line`, held; `dial`: connecting when it is not open.
     fn status_on(&self, line: &mut Option<Line>, dial: bool) -> Status {
-        let known = self.status.lock().unwrap().clone();
-        let now = match self.ask_on(line, &Request::Status, dial) {
+        let before = self.status.lock().unwrap().clone();
+        let asked = self.ask_on(line, &Request::Status, dial);
+        // As a restart sent or asked for meanwhile left it (`restarted`).
+        let known = self.status.lock().unwrap().clone().or(before);
+        let now = match asked {
             Asked::Reply(Reply::Status(s)) => s,
             // A helper that is there but did not answer in time: the status from before.
             _ if self.reachable.load(Ordering::Relaxed) && let Some((_, known)) = known => {
@@ -1720,6 +1723,10 @@ impl Client {
             },
         };
         *self.status.lock().unwrap() = Some((Instant::now(), now.clone()));
+        // The answer of the helper that is to leave says nothing of the next one.
+        if self.restart_wanted.load(Ordering::SeqCst) {
+            self.restarted();
+        }
         now
     }
 
@@ -3129,6 +3136,12 @@ mod tests {
     /// A stand-in helper in `dir`: it says hello on every line, counts the Finds it is sent and
     /// never answers one (as a helper loading its model), and answers a search with nothing.
     fn silent_on_find(dir: &Path) -> (std::fs::File, Arc<AtomicUsize>) {
+        silent(dir, || None)
+    }
+
+    /// `silent_on_find`, with `status` for its status; None closes the line.
+    fn silent(dir: &Path, status: impl Fn() -> Option<Status> + Send + Sync + 'static) -> (std::fs::File, Arc<AtomicUsize>) {
+        let status = Arc::new(status);
         let lock = std::fs::File::create(dir.join("index.lock")).unwrap();
         lock.try_lock().unwrap();
         let (listener, endpoint) = socket::bind(dir).unwrap();
@@ -3137,7 +3150,7 @@ mod tests {
         let counted = finds.clone();
         std::thread::spawn(move || {
             while let Ok(s) = listener.accept() {
-                let counted = counted.clone();
+                let (counted, status) = (counted.clone(), status.clone());
                 std::thread::spawn(move || {
                     let mut from = BufReader::new(s.try_clone().unwrap());
                     let mut out = s;
@@ -3152,9 +3165,14 @@ mod tests {
                                 let _ = from.read_line(&mut String::new());
                                 return;
                             }
+                            Request::Status => match status() {
+                                Some(s) => Reply::Status(s),
+                                None => return,
+                            },
                             _ => return,
                         };
-                        send(&mut out, &reply).unwrap();
+                        // The app may have stopped waiting.
+                        let _ = send(&mut out, &reply);
                         line.clear();
                     }
                 });
@@ -3179,6 +3197,78 @@ mod tests {
         let found = c.find("orbit", None, Kind::All, 10, false);
         assert_eq!((finds.load(Ordering::SeqCst), found.off), (2, vec![crate::find::Off::Busy]), "one more for one more Find");
         drop((c, lock));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// A restart asked for while the helper is asked for its status: neither its answer nor the
+    /// lack of one brings the state from before back.
+    #[test]
+    fn an_answer_from_before_a_restart_does_not_undo_it() {
+        for answers in [true, false] {
+            let d = tree(if answers { "stale" } else { "stale-late" });
+            let dir = d.join("cache");
+            let ((asked, was_asked), (go, wait)) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+            let wait = Mutex::new(wait);
+            let ready = || Status { state: State::Ready, meaning_done: 7, ..Status::default() };
+            let (lock, _) = silent(&dir, move || {
+                let _ = asked.send(());
+                let _ = wait.lock().unwrap().recv();
+                Some(ready())
+            });
+            let patience = if answers { crate::test_limit(Duration::from_secs(20)) } else { Duration::from_millis(200) };
+            let c = Client::waiting(OURS, Some(dir.clone()), &config(&d), |_| panic!("a helper runs"), (REDIAL, patience));
+            *c.status.lock().unwrap() = Some((Instant::now(), ready()));
+            std::thread::scope(|s| {
+                let asking = s.spawn(|| c.status_now());
+                was_asked.recv().unwrap();
+                // What `restart` does at once; its new line comes after this answer.
+                c.restart_wanted.store(true, Ordering::SeqCst);
+                c.restarted();
+                if answers {
+                    go.send(()).unwrap();
+                }
+                asking.join().unwrap();
+            });
+            let known = c.status.lock().unwrap().clone().unwrap().1;
+            assert_eq!((known.state, known.meaning_done), (State::Building, 7), "answers: {answers}");
+            c.restart_wanted.store(false, Ordering::SeqCst);
+            drop((go, c, lock));
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// With no helper to reach after a restart, the app's own index knows of no file read for
+    /// its meaning; the question before another model counts them in the store, and asks without
+    /// a number when that cannot be read. Both apps count so, the guide and the flags the same.
+    #[test]
+    fn another_model_asks_with_no_helper_to_reach() {
+        let d = tree("unreached");
+        let db = d.join("cache/search.db");
+        drop(Store::open(&db).unwrap());
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO files(id, path, size, modified, embedded) VALUES (1, 'a', 1, 1, 1), (2, 'b', 1, 1, 1);
+                 INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (2, 0, x'00');
+                 INSERT INTO meta(key, value) VALUES ('meaning_model', 'ollama:old');",
+            )
+            .unwrap();
+        let c = Client::waiting(OURS, Some(d.join("cache")), &config(&d), |_| {}, (Duration::from_secs(3600), ANSWER_WAIT));
+        let _own = c.own();
+        assert_eq!(c.status_now().meaning_done, 0, "nobody to ask");
+        let old = SearchConfig { text: true, meaning: true, meaning_engine: "ollama".into(), meaning_url: "http://127.0.0.1:9".into(), meaning_model: "old".into(), ..config(&d) };
+        let new = SearchConfig { meaning_model: "new".into(), ..old.clone() };
+        let asks = |kept| crate::meaning::change_notice(&old, &new, kept).unwrap();
+        let q = asks(c.vectors_kept());
+        assert!(q.again && q.why.contains('2'), "{q:?}");
+        assert_eq!(vectors_in(Some(&d.join("cache"))), c.vectors_kept(), "the command line's and the guide's count");
+        for f in ["search.db-wal", "search.db-shm"] {
+            let _ = std::fs::remove_file(d.join("cache").join(f));
+        }
+        std::fs::write(&db, "something is there, but it cannot be read".repeat(40)).unwrap();
+        assert_eq!(c.vectors_kept(), None);
+        assert!(asks(None).again);
+        drop(c);
         let _ = std::fs::remove_dir_all(d);
     }
 

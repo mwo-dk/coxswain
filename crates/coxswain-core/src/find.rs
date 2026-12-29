@@ -143,15 +143,12 @@ pub enum Off {
     AskModel(String),
 }
 
-/// The first version whose apps know `Off::MeaningChanged`.
-const CHANGED_SINCE: &str = "3.3.0";
-
 impl Off {
-    /// As an app of `version` can read it: an older one drops the whole answer over a reason it
-    /// does not know.
+    /// As an app of `version` can read it: one older than this helper may drop the whole answer
+    /// over a reason it does not know.
     pub fn for_app(self, version: &str) -> Off {
         match self {
-            Off::MeaningChanged(..) if crate::helper::older(version, CHANGED_SINCE) => Off::MeaningError(self.text()),
+            Off::MeaningChanged(..) if crate::helper::older(version, crate::update::VERSION) => Off::MeaningError(self.text()),
             off => off,
         }
     }
