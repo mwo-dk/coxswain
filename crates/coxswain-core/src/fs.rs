@@ -1881,6 +1881,63 @@ fn short(to: &Path) -> String {
 /// Windows a rename refused because a scanner or an indexer holds what was just written is tried
 /// again for a second.
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(target_vendor = "apple")]
+    let held = Freed::of(tmp);
+    let named = name(tmp, to);
+    // Not when it has no name: whoever made it takes it away, which the entry would forbid too.
+    #[cfg(target_vendor = "apple")]
+    if let (Ok(()), Some(held)) = (&named, held) {
+        held.back();
+    }
+    named
+}
+
+/// What stands at a passing name, held while it gets its name (`put`): an entry of its ACL that
+/// denies something (`deny delete`, mostly handed down by the folder it is in) may keep it from being
+/// renamed or its passing name from being taken away. Until it has its name it is its owner's alone,
+/// without its ACL; all that is in a folder was made before, and has what it handed down.
+#[cfg(target_vendor = "apple")]
+struct Freed {
+    f: fs::File,
+    mode: u32,
+    acl: MacAcl,
+}
+
+#[cfg(target_vendor = "apple")]
+impl Freed {
+    /// `None` when nothing in its ACL denies anything, or it is no file or folder of this user's.
+    fn of(tmp: &Path) -> Option<Self> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(tmp).ok()?;
+        let meta = f.metadata().ok()?;
+        let acl = MacAcl::of(&f).ok().flatten()?;
+        // SAFETY: geteuid cannot fail.
+        if !acl.denies() || meta.uid() != unsafe { libc::geteuid() } {
+            return None;
+        }
+        // Closed before its entries go: they may keep out a user its mode lets in.
+        f.set_permissions(fs::Permissions::from_mode(meta.mode() & 0o7700)).ok()?;
+        let held = Freed { f, mode: meta.mode(), acl };
+        // Not taken aside: as it was, for the name to be tried all the same.
+        if MacAcl::clear(&held.f).is_err() {
+            held.back();
+            return None;
+        }
+        Some(held)
+    }
+
+    /// Its ACL, then its mode, as they were: through its handle, whatever stands at its name by
+    /// now. An ACL that does not come back leaves it its owner's alone.
+    fn back(&self) {
+        let _ = self.f.metadata().and_then(|now| {
+            use std::os::unix::fs::MetadataExt;
+            acl_last(&self.f, self.mode, now.gid(), |f| self.acl.set_on(f))
+        });
+    }
+}
+
+/// `put`, but for what macOS needs around it.
+fn name(tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     meanwhile(to);
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
@@ -2899,6 +2956,12 @@ impl MacAcl {
         }
         let _ = Self::clear(onto);
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Whether an entry denies something.
+    fn denies(&self) -> bool {
+        let text = String::from_utf8_lossy(&self.text().unwrap_or_default()).into_owned();
+        text.lines().skip(1).any(|l| l.split(':').nth(4).is_some_and(|f| f.split(',').next() == Some("deny")))
     }
 
     /// Its own entries in words, without those it inherited (`…:deny,inherited:read`).
@@ -5746,6 +5809,64 @@ mod tests {
         chmod(&["-R", "-N"], &giving);
         assert!(r.is_err() && still, "{r:?}");
         assert_eq!(left, 0, "something was left at the other place");
+    }
+
+    /// On macOS a folder copied (F5) into one that hands `deny delete` down to folders and files
+    /// gets its name, and it and all in it the entries it would have had, made there; so does what
+    /// is taken out of an archive. A passing file with such an entry of its own keeps it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_a_mac_folder_hands_down_does_not_keep_a_copy_from_its_name() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // SAFETY: geteuid cannot fail. No ACL holds root back.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let d = super::Scratch::named("mac-handed-down");
+        let chmod = |args: &[&str], p: &Path| assert!(std::process::Command::new("/bin/chmod").args(args).arg(p).status().unwrap().success());
+        let seen = |p: &Path| {
+            let out = std::process::Command::new("/bin/ls").arg("-lde").arg(p).output().unwrap();
+            let entries: Vec<_> = String::from_utf8_lossy(&out.stdout).lines().skip(1).map(|l| l.trim().to_string()).collect();
+            (std::fs::metadata(p).map_or(0, |m| m.mode() & 0o7777), entries)
+        };
+        let from = d.join("whole");
+        std::fs::create_dir_all(from.join("sub")).unwrap();
+        std::fs::write(from.join("sub/in"), "i").unwrap();
+        std::fs::set_permissions(from.join("sub/in"), std::fs::Permissions::from_mode(0o644)).unwrap();
+        for p in [&from, &from.join("sub")] {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let zip = d.join("z.zip");
+        crate::archive::create(&zip, &[from.clone()]).unwrap();
+        let giving = d.join("giving");
+        std::fs::create_dir(&giving).unwrap();
+        chmod(&["+a", "everyone deny delete,file_inherit,directory_inherit"], &giving);
+        // What the system itself gives a folder and a file made there.
+        std::fs::create_dir_all(giving.join("made/sub")).unwrap();
+        std::fs::write(giving.join("made/sub/in"), "i").unwrap();
+        let copied = super::copy(&from, &giving.join("whole"));
+        let unpacked = super::copy(&zip.join("whole"), &giving.join("unpacked"));
+        let passing = d.join("passing");
+        std::fs::write(&passing, "p").unwrap();
+        std::fs::set_permissions(&passing, std::fs::Permissions::from_mode(0o640)).unwrap();
+        chmod(&["+a", "everyone deny delete"], &passing);
+        let had = seen(&passing);
+        let named = super::put(&passing, &d.join("named"));
+        let now = seen(&d.join("named"));
+        let mut names: Vec<_> = std::fs::read_dir(&giving).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        let of = |n: &str| ["", "sub", "sub/in"].map(|i| seen(&giving.join(n).join(i)));
+        let (made, whole, out) = (of("made"), of("whole"), of("unpacked"));
+        // Before any check, so the scratch folder can go.
+        chmod(&["-R", "-N"], &d);
+        assert!(copied.is_ok() && unpacked.is_ok() && named.is_ok(), "{copied:?} {unpacked:?} {named:?}");
+        assert_eq!(names, ["made", "unpacked", "whole"]);
+        assert_eq!(whole.each_ref().map(|s| s.0), [0o755, 0o755, 0o644]);
+        for ((made, whole), out) in made.iter().zip(&whole).zip(&out) {
+            assert_eq!((made.1.len(), &whole.1, &out.1), (1, &made.1, &made.1));
+        }
+        assert!(had.1.len() == 1 && !passing.exists());
+        assert_eq!(now, had);
     }
 
     /// An unfinished copy is taken out of the folders made for it alone (macOS, tried on every
