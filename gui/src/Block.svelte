@@ -9,11 +9,9 @@
   import { t } from "./i18n.svelte.js";
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
-  import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, nextHit, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
-  import { hljs } from "./hl.js";
+  import { loadFont, highlightChunk } from "./renderers.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, nextHit, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows } from "./blocks.js";
   import { innerHeight } from "svelte/reactivity/window";
-  import { load } from "./grammars.js";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
   let { view, index, ctx, depth = 0 } = $props();
@@ -86,13 +84,33 @@
     return redraw;
   };
 
+  /** The rows drawn last (`first`, `last`), and whether this Block is gone: a chunk fetched or
+   *  coloured only while it is near them and the Block is there (#1823). */
+  let rowsDrawn = [0, 0];
+  let dead = false;
+  onDestroy(() => (dead = true));
+  const wanted = (s, a, z) => !dead && !s.dropped && s.asked.get(a) === z && nearRows(a, z, rowsDrawn[0], rowsDrawn[1]);
+  /** Rows `first..last` drawn: chunks far from them dropped, those near them fetched. */
+  function near(s, first, last) {
+    rowsDrawn = [first, last];
+    keepNearRows(s, first, last, cursor);
+  }
+  /** Whether a fetch of chunk `a..z` came back to be landed: not one dropped meanwhile, nor one
+   *  the queue let go (`false`), which is asked again when it is near. */
+  function landing(s, a, z, r) {
+    if (r === false && s.asked.get(a) === z) s.asked.delete(a);
+    return r !== false && s.asked.get(a) === z;
+  }
+
   function fetchRange(first, last) {
     const s = st;
     const redraw = fresh(first, last);
+    near(s, first, last);
     for (const [a, z] of chunksFor(first, last, b.count?.n ?? 0, s.asked)) {
       s.asked.set(a, z);
       const table = b.type === "table";
-      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw).then((r) => {
+      ctx.fetch(b.id, b.revision, table ? { rows: [a, z] } : { lines: [a, z] }, redraw, () => wanted(s, a, z)).then((r) => {
+        if (!landing(s, a, z, r)) return;
         // A line's own number (a file's line under a filter), when the session gives them.
         if (!table && r?.numbers?.length) {
           s.numbers ??= new Map();
@@ -101,7 +119,7 @@
         }
         if (table && r?.rows) s.widths = widen(s.widths, b.columns, r.rows);
         land(s, r, a, (r) => (table ? r.rows : r.lines) ?? []);
-        if (!table && b.language && b.language !== "prose" && r?.lines) colour(s, a, r.lines, b.language);
+        if (!table && b.language && b.language !== "prose" && r?.lines) colour(s, a, z, r.lines, b.language);
       });
     }
   }
@@ -175,25 +193,26 @@
     return () => box.removeEventListener("scroll", on);
   });
 
-  /** A text block's lines in its language, by highlight.js (its grammar loaded the first time):
-   *  each chunk on its own, so a comment opened above the chunk is not known in it. Lines a
-   *  session gave roles of its own (a log's levels) keep them. */
-  async function colour(s, from, lines, lang) {
+  /** A text block's chunk of lines `from..to` in its language, by highlight.js on its worker
+   *  (its grammar loaded the first time), never on the page's thread: each chunk on its own, so
+   *  a comment opened above the chunk is not known in it. Lines a session gave roles of its own
+   *  (a log's levels) keep them. A chunk scrolled away meanwhile is not coloured. */
+  async function colour(s, from, to, lines, lang) {
     // A search's hit (`hit`) is no role of the session's: the other lines keep their colours.
     if (lines.some((l) => l.some((x) => (x.r !== "plain" && x.r !== "hit") || x.l !== undefined))) return;
-    await load(lang).catch(() => {});
-    if (!hljs.getLanguage(lang) || s.dropped) return;
-    const html = htmlLines(hljs.highlight(lines.map((l) => l.map((x) => x.t).join("")).join("\n"), { language: lang, ignoreIllegals: true }).value);
-    html.forEach((h, i) => !lines[i]?.some((x) => x.r === "hit") && s.items.set(from + i, Object.assign([...(s.items.get(from + i) ?? [])], { html: h })));
+    const html = await highlightChunk(lines.map((l) => l.map((x) => x.t).join("")).join("\n"), lang, () => wanted(s, from, to));
+    if (html == null || !wanted(s, from, to)) return;
+    htmlLines(html).forEach((h, i) => !lines[i]?.some((x) => x.r === "hit") && s.items.set(from + i, Object.assign([...(s.items.get(from + i) ?? [])], { html: h })));
     version++;
   }
 
   function fetchBytes(first, last) {
     const s = st;
     const { start, end } = b;
+    near(s, first, last);
     for (const [a, z] of chunksFor(first, last, Math.ceil((end - start) / 16), s.asked)) {
       s.asked.set(a, z);
-      ctx.fetch(b.id, b.revision, { bytes: [start + a * 16, Math.min(end, start + z * 16)] }).then((r) => r && land(s, r, a, (r) => hexLines(unbase64(r.bytes), r.start)));
+      ctx.fetch(b.id, b.revision, { bytes: [start + a * 16, Math.min(end, start + z * 16)] }, false, () => wanted(s, a, z)).then((r) => landing(s, a, z, r) && r && land(s, r, a, (r) => hexLines(unbase64(r.bytes), r.start)));
     }
   }
 

@@ -166,6 +166,9 @@ struct Out<'a, 'b> {
     page: bool,
     ranges: &'a mut HashMap<u32, (u32, Range<u64>)>,
     files: &'a Files,
+    /// What this view or chunk may send, as in the terminal app: a line cut at
+    /// `p::LONGEST`, nothing more past `p::BUDGET` (#1823).
+    budget: p::Budget,
 }
 
 impl Out<'_, '_> {
@@ -182,11 +185,16 @@ impl Out<'_, '_> {
     }
 
     fn text(&self, t: &Text<'_>) -> String {
+        self.text_at_most(t, p::LONGEST)
+    }
+    /// A text cut to `most` bytes, within the budget.
+    fn text_at_most(&self, t: &Text<'_>, most: usize) -> String {
         // `Arena::str` slices `made`; a range out of it is a wrong view, drawn empty.
-        match t {
-            Text::Borrowed(s) => shown(s),
-            Text::Made(r) => self.a.made.get(r.start as usize..r.end as usize).map(shown).unwrap_or_default(),
-        }
+        let s = match t {
+            Text::Borrowed(s) => s,
+            Text::Made(r) => self.a.made.get(r.start as usize..r.end as usize).unwrap_or_default(),
+        };
+        shown(self.budget.text(s, most))
     }
     fn texted(&self, i: u32) -> String {
         self.a.texts.get(i as usize).map(|t| self.text(t)).unwrap_or_default()
@@ -201,9 +209,11 @@ impl Out<'_, '_> {
             .take(MAX_WHOLE)
             .map(|s| {
                 let mut o = json!({ "t": self.text(&s.text), "r": role(s.role) });
-                if let Some(l) = &s.link {
-                    let l = self.text(l);
-                    if l.len() <= 2048 {
+                // A link longer than a link may be is left out, not cut.
+                if let Some(l) = s.link.as_ref().filter(|l| self.a.str(l).len() <= p::LONGEST_LINK) {
+                    let l = self.text_at_most(l, p::LONGEST_LINK);
+                    // Past the budget a link comes empty: none, not a link to nowhere.
+                    if !l.is_empty() {
                         o["l"] = l.into();
                     }
                 }
@@ -569,7 +579,7 @@ impl<P: Preview> Open<P> {
             *was = generation;
         }
         let built_in = host.session().is_some_and(Preview::built_in);
-        let v = host.view(|a| Out { a, built_in, page: false, ranges, files }.view());
+        let v = host.view(|a| Out { a, built_in, page: false, ranges, files, budget: p::Budget::new() }.view());
         let mut v = v.unwrap_or_else(|| json!({ "blocks": [] }));
         v["generation"] = generation.into();
         // The archive the file is read out of, when it stopped for want of a password: the
@@ -715,7 +725,7 @@ impl<P: Preview> Open<P> {
         let Open { host, files, ranges, .. } = self;
         // A page's view may name file ranges too: they add to the view's.
         let built_in = host.session().is_some_and(Preview::built_in);
-        let draw = |a: &Arena<'_>| Out { a, built_in, page: false, ranges, files }.chunk();
+        let draw = |a: &Arena<'_>| Out { a, built_in, page: false, ranges, files, budget: p::Budget::new() }.chunk();
         let r = if redraw { host.refetch(block, revision, want, draw) } else { host.fetch(block, revision, want, now, draw) };
         r.map_err(|e| match e {
             Error::Stale => "stale".to_string(),
@@ -1293,13 +1303,13 @@ mod tests {
         let mut ranges = HashMap::new();
         let mut a: Arena<'static> = Arena::default();
         a.block(1, 0, Block::Pager { pages: Count::Exact(3), current: 0 });
-        let v = Out { a: &a, built_in: false, page: true, ranges: &mut ranges, files: &files }.view();
+        let v = Out { a: &a, built_in: false, page: true, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
         assert_eq!(v["blocks"][0], Value::Null, "pages never nest");
         let mut a: Arena<'static> = Arena::default();
         let r = a.texts((0..MAX_WHOLE * 3).map(|_| "x"));
         a.block(1, 0, Block::Choice { id: 0, label: 0, options: r, chosen: 0 });
         a.children.extend((1..10_000).collect::<Vec<u32>>());
-        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
+        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
         assert_eq!(v["blocks"][0]["options"].as_array().unwrap().len(), MAX_WHOLE);
         assert_eq!(v["blocks"][0]["choice"], "x", "the choice's own id, apart from the block's");
         // The keys a block leaves to the buttons: a grid all of them, a searching table none
@@ -1311,10 +1321,35 @@ mod tests {
         a.block(0, 0, Block::Split { across: true, children: 0..2, shares: 0..0 });
         a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: Some(q) });
         a.block(2, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
-        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
+        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
         assert_eq!(v["blocks"][1]["free"], json!(["g", "l", "w", "p"]));
         assert_eq!((&v["blocks"][1]["query"], &v["blocks"][1]["typed"]), (&json!(true), &json!("Ben")), "the query now, for the box");
         assert_eq!(v["blocks"][2]["free"], json!(preview_keys::SCOPED));
+    }
+
+    /// A chunk of 1 MB lines sends each cut at the terminal app's cap, and no more than the
+    /// budget in all, however long the lines (#1823). Counted in bytes sent.
+    #[test]
+    fn long_lines_are_cut_and_a_chunk_has_a_budget() {
+        let files = Files::default();
+        let mut ranges = HashMap::new();
+        let long = "x".repeat(1 << 20);
+        let mut a: Arena<'_> = Arena::default();
+        for _ in 0..200 {
+            a.line([p::Span { text: long.as_str().into(), ..Default::default() }]);
+        }
+        a.got = p::Got::Lines;
+        let sent = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.chunk().to_string().len();
+        assert!(sent <= 200 * (p::LONGEST + 64), "{sent} bytes sent for 200 MB of lines");
+        assert!(sent >= 200 * p::LONGEST, "each line its first 64 KiB");
+        // More lines than the budget holds: the rest come empty.
+        let mut a: Arena<'_> = Arena::default();
+        for _ in 0..1000 {
+            a.line([p::Span { text: long.as_str().into(), ..Default::default() }]);
+        }
+        a.got = p::Got::Lines;
+        let sent = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.chunk().to_string().len();
+        assert!(sent <= p::BUDGET + 1000 * 64, "{sent} bytes sent, the budget {}", p::BUDGET);
     }
 
     #[test]
@@ -1327,7 +1362,7 @@ mod tests {
         a.pairs.extend([("Expires".into(), "expired 3 days ago".into()), ("Serial".into(), "01".into())]);
         a.roles.push(p::Role::Error);
         a.block(1, 0, Block::Fields { pairs: 0..2, roles: 0..1 });
-        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files }.view();
+        let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
         assert_eq!(v["blocks"][0]["pairs"], json!([["Expires", "expired 3 days ago", "error"], ["Serial", "01", "plain"]]));
     }
 

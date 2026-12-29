@@ -62,8 +62,19 @@ a change the file watcher sees in a folder on screen does the same. The helper's
 sizes follow its own watcher, and its walk every ten minutes.
 
 **What is counted:** the bytes of every file below the folder, as the file system reports its
-length. Symbolic links are counted as links, never followed. Folders that cannot be read are
-skipped. `/proc`, `/sys`, `/dev` and `/run` are never measured.
+length. A file with several names (hard links, as Flatpak, pnpm and Timeshift make them)
+counts once. Symbolic links are counted as links, never followed. Folders that cannot be read
+are skipped. `/proc`, `/sys`, `/dev` and `/run` are never measured.
+
+**What is left out:** the walk stays on the disk the folder is on, as `du -x` does. A disk
+mounted below it (a USB disk under `/media`, a NAS under `/mnt`, a separate `/home` seen from
+`/`, the snapshots under `/.snapshots`, a Btrfs subvolume, on a Mac the Data volume's
+`/Users` and `/Applications` seen from `/`) counts nothing, and a folder that is itself another
+disk shows no size in the listing: go into it, or open [Space](space.md) on it, to measure that
+disk. A cloud mount on Linux (rclone, onedriver, gvfs) whose files the search settings do not
+read is left out too, and a folder inside one shows no size, as listing it is the network's
+work. On Windows a drive mounted in a
+folder is a link, and links are never followed.
 
 **The folder above (`..`)** is never walked for its row: it shows a size only when one is
 already at hand, either measured in the last five minutes (you were just in it, or picked
@@ -117,6 +128,9 @@ to *Total size*, or **Shift+F10** on the folder. Every file shows as a rectangle
 - Measuring is off: *Measure folder sizes* in Settings → *Behaviour* or `folder_sizes = false`
   (both apps), or the columns menu switch (desktop app).
 - It is `/proc`, `/sys`, `/dev` or `/run`, which are never measured.
+- It is another disk than the folder it is in (a mount point such as `/mnt/nas` or a USB
+  disk), or a cloud mount whose files are not read: the listing never walks a whole other
+  disk or a cloud drive. Go into it to see its folders' sizes, or open [Space](space.md) on it.
 - Desktop app: the Size column is hidden, or the pane is too narrow for it
   ([Views](views.md#what-you-see)).
 
@@ -147,13 +161,15 @@ list to measure again now.
 #### Why does Coxswain's size differ from `du`?
 
 `du` counts the disk blocks a file takes; Coxswain counts the bytes in it, as a file's own
-size column does. Sparse files, compression and many small files make the two differ. A file
-with two hard links is counted twice, and a symbolic link is not followed.
+size column does. Sparse files, compression and many small files make the two differ; `du
+--apparent-size -x` counts as Coxswain does. Both count a file with two hard links once, and
+neither follows a symbolic link. [Space](space.md) counts the blocks, as `du` does.
 
 #### Does measuring slow my machine?
 
-It uses two threads at most, and stops when you leave the folder. On a slow network share the
-walk takes long; switch measuring off while you work there.
+It uses two threads at most, and stops when you leave the folder. A disk mounted below the
+folder is never walked, so a network share under `/mnt` costs nothing from `/`; inside a slow
+network share the walk takes long, so switch measuring off while you work there.
 
 #### Can I sort by folder size?
 

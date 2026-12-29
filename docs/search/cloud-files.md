@@ -70,7 +70,7 @@ accounts' folders are one click away under [Clouds](../organise/clouds.md).
 |---|---|---|
 | Found by name, in both apps | yes | yes |
 | Listed in panels, with size and date | yes | yes |
-| Counted in [folder sizes](../panels/folder-sizes.md) | yes, from its size on record: nothing is opened | yes |
+| Counted in [folder sizes](../panels/folder-sizes.md) | yes, from its size on record: nothing is opened (on Linux, a cloud mount whose files the settings do not read is left out) | yes |
 | Its [text](text.md), [meaning](meaning.md) and [Ask](ask.md) | **no** | yes |
 | The files inside it, when it is an [archive](archives.md) | **no** | yes |
 | Hashed for [duplicates](../files/duplicates.md) | **no**: never a duplicate | yes |
