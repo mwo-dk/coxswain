@@ -1098,32 +1098,65 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
     } else {
         // This user's alone again, so all of it can go.
         settle(&dirs, false);
-        remove_made(&tmp);
+        if let Err(left) = remove_made(&dirs) {
+            // Why the copy failed, then what is left of it and why.
+            let e = filled.and(named.unwrap_or(Ok(()))).err().unwrap_or_else(|| exists(to));
+            return Err(io::Error::new(e.kind(), format!("{e}\n{}: {left}", tmp.display())));
+        }
     }
     filled.and(named.unwrap_or(Ok(())))
 }
 
-/// The unfinished copy `tmp` of a folder, taken away. On macOS an entry its files brought with them,
-/// or got from the folder they are in, may forbid it (`deny delete`): then their ACLs go first.
-fn remove_made(tmp: &Path) {
-    let gone = fs::remove_dir_all(tmp);
-    #[cfg(target_vendor = "apple")]
-    if gone.is_err() {
-        fn open_up(p: &Path) {
-            use std::os::unix::fs::OpenOptionsExt;
-            // Never through a link, nor waiting on a pipe: what is there is only what the copy made.
-            if let Ok(f) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p) {
-                let _ = MacAcl::clear(&f);
-                if f.metadata().is_ok_and(|m| m.is_dir()) {
-                    fs::read_dir(p).into_iter().flatten().flatten().for_each(|de| open_up(&de.path()));
-                }
+/// A folder's unfinished copy, taken away: the first of `dirs`, the folders made for it.
+#[cfg(not(target_vendor = "apple"))]
+fn remove_made(dirs: &[MadeDir]) -> io::Result<()> {
+    let _ = fs::remove_dir_all(&dirs[0].path);
+    Ok(())
+}
+
+/// A folder's unfinished copy, taken away: the first of `dirs`, the folders made for it. An entry
+/// its files got from the folder they are in, or from their originals, may forbid it (`deny delete`): then
+/// their ACLs go first. Through handles all the way (`take_out`), as others may write where the
+/// copy stands: what is no longer the folder made is left as it is, and said.
+#[cfg(target_vendor = "apple")]
+fn remove_made(dirs: &[MadeDir]) -> io::Result<()> {
+    let made: Vec<_> = dirs.iter().filter_map(|d| d.id).collect();
+    let (top, _) = dirs[0].open().map_err(|_| crate::pinned::changed())?;
+    take_out(&crate::pinned::dir::Dir::of(top), &made, &MacAcl::clear)?;
+    // Only ever an empty folder.
+    fs::remove_dir(&dirs[0].path)
+}
+
+/// All in the folder `dir`, one of `made` (device, inode, owner), removed. `clear` frees an entry
+/// that cannot go: `dir` itself, and a file of this user's with no other name. Anything else, a folder not in
+/// `made` among it, stops it there.
+#[cfg(any(target_vendor = "apple", all(unix, test)))]
+fn take_out(dir: &crate::pinned::dir::Dir, made: &[(u64, u64, u32)], clear: &dyn Fn(&fs::File) -> io::Result<()>) -> io::Result<()> {
+    use crate::pinned::{Kind, changed};
+    // One that cannot be cleared may still be emptied.
+    let _ = clear(&dir.file()?);
+    for name in dir.names()? {
+        let s = dir.stat_at(&name)?;
+        if s.kind == Kind::Dir {
+            if !made.iter().any(|&(dev, ino, uid)| (dev, u128::from(ino), uid) == (s.id.dev, s.id.ino, s.uid)) {
+                return Err(changed());
             }
+            take_out(&dir.sub(&name, s.id, true)?, made, clear)?;
         }
-        open_up(tmp);
-        let _ = fs::remove_dir_all(tmp);
+        if let Err(e) = dir.remove(&name, &s) {
+            if s.kind != Kind::File {
+                return Err(e);
+            }
+            let (f, now) = dir.open_file(&name, s.id)?;
+            // SAFETY: geteuid cannot fail.
+            if now.uid != unsafe { libc::geteuid() } || now.nlink != 1 {
+                return Err(changed());
+            }
+            clear(&f)?;
+            dir.remove(&name, &s)?;
+        }
     }
-    #[cfg(not(target_vendor = "apple"))]
-    let _ = gone;
+    Ok(())
 }
 
 /// A new, empty folder under a passing name beside `to`, for what is written before it gets its
@@ -2767,12 +2800,14 @@ fn clear_inherited(from: &fs::File, onto: &fs::File) {
     }
 }
 
-/// The copy `id` a move made at `to`, opened: only while that very file stands there.
+/// The copy `id` a copy or a move made at `to`, opened: only while that very file, of the same
+/// owner, stands there.
 #[cfg(any(target_vendor = "apple", all(unix, test)))]
 fn the_copy(to: &Path, id: &Id) -> io::Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
     let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(to)?;
-    if id_of(&f)?.file == id.file { Ok(f) } else { Err(exists(to)) }
+    let now = id_of(&f)?;
+    if (now.file, now.owner) == (id.file, id.owner) { Ok(f) } else { Err(exists(to)) }
 }
 
 /// An ACL of macOS, which is no extended attribute and leaves the permission bits as they are.
@@ -5682,6 +5717,93 @@ mod tests {
         chmod(&["-R", "-N"], &giving);
         assert!(r.is_err() && still, "{r:?}");
         assert_eq!(left, 0, "something was left at the other place");
+    }
+
+    /// An unfinished copy is taken out of the folders made for it alone (macOS, tried on every
+    /// unix): a link there goes, never what it leads to; a folder not made for it, and a file with
+    /// another name elsewhere, are left as they are, never freed (`clear`).
+    #[cfg(unix)]
+    #[test]
+    fn an_unfinished_copy_is_taken_out_of_its_own_folders_only() {
+        use crate::pinned::dir::Dir;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // SAFETY: geteuid cannot fail. A mode holds root back from nothing.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let d = super::Scratch::named("take-out");
+        let theirs = d.join("theirs");
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::write(theirs.join("kept"), "k").unwrap();
+        let tree = |n: &str| {
+            let top = d.join(n);
+            std::fs::create_dir_all(top.join("sub")).unwrap();
+            std::fs::write(top.join("sub/in"), "i").unwrap();
+            std::os::unix::fs::symlink(&theirs, top.join("sub/link")).unwrap();
+            let made: Vec<_> = [top.clone(), top.join("sub")].iter().map(|p| std::fs::metadata(p).unwrap()).map(|m| (m.dev(), m.ino(), m.uid())).collect();
+            (top, made)
+        };
+        let shut = |p: &Path, mode: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        let open = |p: &Path| Dir::of(std::fs::File::open(p).unwrap());
+        let freed = std::cell::RefCell::new(vec![]);
+        // What keeps an entry from going, here its folder's mode, goes with the file's `clear`.
+        let clear = |shut_in: &Path, f: &std::fs::File| {
+            let m = f.metadata()?;
+            if m.is_file() {
+                freed.borrow_mut().push(m.ino());
+                shut(shut_in, 0o700);
+            }
+            Ok(())
+        };
+        // Freed, then gone, with what `theirs` holds still there.
+        let (top, made) = tree("whole");
+        let ino = std::fs::metadata(top.join("sub/in")).unwrap().ino();
+        shut(&top.join("sub"), 0o500);
+        super::take_out(&open(&top), &made, &|f| clear(&top.join("sub"), f)).unwrap();
+        assert_eq!(std::fs::read_dir(&top).unwrap().count(), 0);
+        assert_eq!(freed.take(), [ino]);
+        assert!(theirs.join("kept").exists());
+        // A file with another name elsewhere.
+        let (top, made) = tree("named-twice");
+        std::fs::hard_link(top.join("sub/in"), d.join("other-name")).unwrap();
+        shut(&top.join("sub"), 0o500);
+        assert!(super::take_out(&open(&top), &made, &|f| clear(&top.join("sub"), f)).is_err());
+        assert!(top.join("sub/in").exists() && freed.take().is_empty());
+        shut(&top.join("sub"), 0o700);
+        // Another folder where one was made.
+        let (top, made) = tree("swapped");
+        std::fs::rename(top.join("sub"), d.join("away")).unwrap();
+        std::fs::rename(&theirs, top.join("sub")).unwrap();
+        assert!(super::take_out(&open(&top), &made, &|f| clear(&top.join("sub"), f)).is_err());
+        assert!(top.join("sub/kept").exists() && freed.take().is_empty());
+    }
+
+    /// On macOS, what is no longer the folder a copy made, a link another user put at its passing
+    /// name, is left as it is: what it leads to keeps its files and their ACLs, and it is said.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_unfinished_copy_swapped_for_a_link_leaves_what_it_leads_to() {
+        let d = super::Scratch::named("mac-swapped");
+        let chmod = |args: &[&str], p: &Path| assert!(std::process::Command::new("/bin/chmod").args(args).arg(p).status().unwrap().success());
+        let (tmp, theirs) = (d.join("tmp"), d.join("theirs"));
+        for p in [&tmp, &theirs] {
+            std::fs::create_dir(p).unwrap();
+            std::fs::write(p.join("in"), "i").unwrap();
+            chmod(&["+a", "everyone deny delete"], &p.join("in"));
+        }
+        let made = [super::MadeDir::new(&tmp, std::fs::metadata(&tmp).unwrap())];
+        std::fs::rename(&tmp, d.join("away")).unwrap();
+        std::os::unix::fs::symlink(&theirs, &tmp).unwrap();
+        let swapped = super::remove_made(&made);
+        let had = super::MacAcl::of(&std::fs::File::open(theirs.join("in")).unwrap()).unwrap().is_some();
+        // The folder itself, back at its name, goes with its `deny delete` file.
+        std::fs::remove_file(&tmp).unwrap();
+        std::fs::rename(d.join("away"), &tmp).unwrap();
+        let healthy = super::remove_made(&made);
+        let gone = !tmp.exists();
+        chmod(&["-R", "-N"], &d);
+        assert!(swapped.is_err() && had, "{swapped:?}");
+        assert!(healthy.is_ok() && gone, "{healthy:?}");
     }
 
     /// On macOS a plain copy (F5) of a small file, a large one (copied in steps) and a folder's

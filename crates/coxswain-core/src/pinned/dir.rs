@@ -61,6 +61,18 @@ impl Dir {
         Ok(Dir { fd: owned(unsafe { libc::open(p.as_ptr(), DIR_FLAGS) })? })
     }
 
+    /// The folder held open as `f`, which the caller has checked.
+    #[cfg(any(target_vendor = "apple", test))]
+    pub(crate) fn of(f: std::fs::File) -> Dir {
+        Dir { fd: f.into() }
+    }
+
+    /// The same folder as a file handle, for its ACL.
+    #[cfg(any(target_vendor = "apple", test))]
+    pub(crate) fn file(&self) -> std::io::Result<std::fs::File> {
+        Ok(self.fd.try_clone()?.into())
+    }
+
     /// The same folder, a handle of its own.
     pub fn try_clone(&self) -> std::io::Result<Dir> {
         Ok(Dir { fd: self.fd.try_clone()? })
