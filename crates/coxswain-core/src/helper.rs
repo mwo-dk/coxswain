@@ -634,6 +634,8 @@ fn serve_in(
     // A helper that was asked to go may take a moment to let go.
     let wait = Instant::now();
     while lock.try_lock().is_err() {
+        // The one that has it says whether it is starting.
+        let _ = starting.unlock();
         if wait.elapsed() > Duration::from_secs(3) {
             note(format_args!("another helper runs: this one leaves"));
             return Ok(());
@@ -643,6 +645,14 @@ fn serve_in(
     let addr = dir.join("index.addr");
     // A helper that ended without tidying left its address: no app dials it from now on.
     let _ = std::fs::remove_file(&addr);
+    // Taken again, as another one starting may have it until it sees `index.lock` taken: waited
+    // for a moment only, for it may be stuck. Let go first: a lock this handle has already is
+    // refused on Windows.
+    let _ = starting.unlock();
+    let wait = Instant::now();
+    while starting.try_lock().is_err() && wait.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let (listener, endpoint) = socket::bind(dir)?;
     let (token, proof) = (token(), token());
     // Readable by this user alone; on Windows the cache folder is in the user's profile, which
@@ -1186,8 +1196,6 @@ pub struct Client {
     /// A restart asked for and not sent yet: the next request, or the thread that connects,
     /// sends it first.
     restart_wanted: AtomicBool,
-    /// The tokens of the helpers on TCP asked to leave (`ask_tcp_helper_to_leave`).
-    tcp_asked: Mutex<Vec<String>>,
     /// Whether a thread of `reconnect` runs.
     reconnecting: AtomicBool,
     /// This client, for the thread that connects in the background.
@@ -1286,7 +1294,6 @@ impl Client {
             reachable: AtomicBool::new(false),
             answer_wait,
             restart_wanted: AtomicBool::new(false),
-            tcp_asked: Mutex::default(),
             reconnecting: AtomicBool::new(false),
             me: me.clone(),
         })
@@ -1875,11 +1882,13 @@ impl Client {
     /// and this app indexes by itself.
     /// shortcut: remove once no helper of before 3.3.0 can still run (#1905).
     fn ask_tcp_helper_to_leave(&self, dir: &Path, port: u16, token: String) -> bool {
-        let mut asked = self.tcp_asked.lock().unwrap();
-        if asked.contains(&token) {
+        // By folder and token, for the whole process: a command connects more than once.
+        static ASKED: Mutex<Vec<(PathBuf, String)>> = Mutex::new(Vec::new());
+        let mut asked = ASKED.lock().unwrap();
+        if asked.iter().any(|(d, t)| d == dir && *t == token) {
             return true;
         }
-        if asked.len() >= TCP_ASKS {
+        if asked.iter().filter(|(d, _)| d == dir).count() >= TCP_ASKS {
             app_note(dir, format_args!("an older search helper keeps coming back on TCP port {port}, for an older app that is still open: it stays, and this app indexes by itself"));
             return false;
         }
@@ -1896,7 +1905,7 @@ impl Client {
         if (&stream).write_all(text.as_bytes()).is_err() {
             return true;
         }
-        asked.push(token);
+        asked.push((dir.to_path_buf(), token));
         // A deadline for the whole answer, not a wait for each read.
         let until = Instant::now() + Duration::from_secs(2);
         let (mut buf, mut got) = ([0u8; HELLO_MAX as usize], 0);
@@ -3066,7 +3075,9 @@ mod tests {
         for _ in 0..50 {
             assert!(!c.back(&mut None), "looks, and does not ask");
         }
-        assert!(c.connect().is_none());
+        // Another client of this process counts with it.
+        let next = Client::with(Some(dir.clone()), &config(&d), |_| {});
+        assert!(next.connect().is_none());
         assert_eq!(hellos.lock().unwrap().len(), TCP_ASKS, "none more");
         drop((c, lock));
         let _ = std::fs::remove_dir_all(d);
