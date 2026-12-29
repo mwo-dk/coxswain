@@ -1016,6 +1016,7 @@ mod tests {
         let n = next(&cfg, &status, &state, true).unwrap();
         assert!(n.text.contains("Connection refused"), "{}", n.text);
         dismiss(&mut state, &n.id);
+        status.meaning = true;
         status.meaning_error = None;
         status.error = Some("constraint failed".into());
         assert!(

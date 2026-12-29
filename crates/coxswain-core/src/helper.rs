@@ -510,6 +510,8 @@ pub fn serve() -> io::Result<()> {
     // The rest of the settings for transcripts (their model, how whisper.cpp runs), its
     // `[search]` the one kept even when the rest is refused.
     let loaded = Config::load();
+    // Its answers and faults are shown in the apps (a built-in chat model that cannot be read).
+    crate::i18n::set_language(crate::i18n::resolve(loaded.as_ref().map_or("", |c| c.language.as_str())));
     SERVING.store(true, Ordering::Relaxed);
     PROGRAM.get_or_init(|| std::env::current_exe().ok().and_then(|p| Some((program(&p)?, p))));
     // Not one that grows without end, when a helper fails again and again.
