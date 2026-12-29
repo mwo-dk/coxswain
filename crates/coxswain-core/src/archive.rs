@@ -50,6 +50,33 @@ pub(crate) enum Pack {
     Zst,
 }
 
+impl Pack {
+    /// How a stream is packed, told by its first bytes (six tell them all); `None` for none of
+    /// these.
+    pub(crate) fn sniff(head: &[u8]) -> Option<Pack> {
+        match head {
+            [0x1f, 0x8b, ..] => Some(Pack::Gz),
+            [b'B', b'Z', b'h', ..] => Some(Pack::Bz2),
+            [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => Some(Pack::Xz),
+            [0x28, 0xb5, 0x2f, 0xfd, ..] => Some(Pack::Zst),
+            _ => None,
+        }
+    }
+
+    /// `r` unpacked as it is read, the places a gzip, bzip2 or zstd can later be unpacked from
+    /// noted in `note`: the one pick of a decoder for a tar, an image's layer and an RPM's payload.
+    pub(crate) fn unpack<'a, R: io::BufRead + 'a>(self, r: R, note: Option<crate::tar_index::Points>) -> Box<dyn Read + 'a> {
+        match self {
+            Pack::None => Box::new(r),
+            Pack::Gz => Box::new(crate::tar_index::Gz::new(r, note)),
+            Pack::Bz2 if note.is_some() => Box::new(crate::tar_index::Bz::new(r, note)),
+            Pack::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(r)),
+            Pack::Xz => xz(r, true),
+            Pack::Zst => Box::new(crate::tar_index::Zst::new(r, note)),
+        }
+    }
+}
+
 /// The endings each kind is known by, longest first where one ends another.
 const ENDINGS: &[(&str, Kind)] = &[
     (".tar.gz", Kind::Tar(Pack::Gz)),
@@ -631,14 +658,7 @@ fn tar_reader_noting(
 pub(crate) fn unpacked(path: &Path, pack: Pack, note: Option<crate::tar_index::Points>, work: &Work) -> io::Result<Box<dyn Read>> {
     // Stop is looked at on every read, so unpacking a large file stops inside it.
     let f = BufReader::new(crate::stop::Reader(work.counted(File::open(path)?)));
-    Ok(match pack {
-        Pack::None => Box::new(f),
-        Pack::Gz => Box::new(crate::tar_index::Gz::new(f, note)),
-        Pack::Bz2 if note.is_some() => Box::new(crate::tar_index::Bz::new(f, note)),
-        Pack::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(f)),
-        Pack::Xz => xz(f, true),
-        Pack::Zst => Box::new(crate::tar_index::Zst::new(f, note)),
-    })
+    Ok(pack.unpack(f, note))
 }
 
 /// The most memory (KiB) an xz or plain lzma stream may ask for to be unpacked: `xz -9` needs
@@ -1352,6 +1372,14 @@ impl<'a> Stored<'a> {
         }
         self.cur = Some((w.0, at + len));
         Ok(out)
+    }
+
+    /// The sparse file `s` written into `f` (new, empty, named `name` in `dir`), its holes kept
+    /// as holes if the disk has room for it (`sparse_room`), its data read from `at` in the
+    /// tar as stored: Extract and a copy out write one the same way.
+    fn sparse_into(&mut self, f: &mut File, dir: &Path, name: &str, s: &Sparse, at: u64) -> io::Result<()> {
+        let holes = sparse_room(f, dir, name, s)?;
+        self.read(at, s.stored(), |r| write_sparse(f, r, s, holes))
     }
 
     /// The tar from `at` or a place before it: a plain one sought, a packed one unpacked from a
@@ -2419,6 +2447,53 @@ pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Opti
 /// does for a user who is not root.
 const NOT_SHARED: u32 = 0o022;
 
+/// The files one pass writes out of an archive, by the path asked for and the one taken, and
+/// for a copy out those paths folded as a file system that ignores case (and Unicode form) sees
+/// them. Extract (`unpack_tar`, into a folder made empty) and a copy out (`copy_entries`, beside
+/// what is there, which it never takes the name of) both keep the later of two names the disk
+/// takes for one as `name (2).ext`.
+#[derive(Default)]
+struct Written {
+    taken: std::collections::HashMap<PathBuf, PathBuf>,
+    /// Filled by `note` only: Extract does not look here.
+    folded: std::collections::HashSet<String>,
+    /// The next `name (n)` to try, by the name folded (`free_name_from`).
+    next: std::collections::HashMap<String, usize>,
+}
+
+impl Written {
+    /// Where the file asked for at `asked` was written this pass.
+    fn took(&self, asked: &Path) -> Option<&PathBuf> {
+        self.taken.get(asked)
+    }
+
+    /// Whether `p` is one a file system that ignores case takes for a file written this pass.
+    fn like_one_written(&self, p: &Path) -> bool {
+        self.folded.contains(&fold(p))
+    }
+
+    /// A free name beside `asked`, which the disk already has: `name (2).ext`, then `(3)` …
+    fn free(&mut self, asked: &Path) -> PathBuf {
+        // By the name the disk has for it (macOS and Windows give their own spelling), so names
+        // it takes for one that `fold` does not are counted together.
+        let at = self.next.entry(fold(&std::fs::canonicalize(asked).unwrap_or_else(|_| asked.to_path_buf()))).or_insert(2);
+        crate::fs::free_name_from(asked.parent().unwrap_or(Path::new("")), &asked.file_name().unwrap_or_default().to_string_lossy(), at)
+    }
+
+    /// The file asked for at `asked` is written whole, at `took`.
+    fn note(&mut self, asked: &Path, took: &Path) {
+        self.folded.insert(fold(asked));
+        self.folded.insert(fold(took));
+        self.taken.insert(asked.to_path_buf(), took.to_path_buf());
+    }
+}
+
+/// A program out of an archive stays one: of its permission bits, all but `NOT_SHARED`.
+#[cfg(unix)]
+fn keep_mode(path: &Path, mode: u32) -> io::Result<()> {
+    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode & 0o777 & !NOT_SHARED))
+}
+
 /// A tar's files, hard links and folders into `to`, as `tar::Archive::unpack` does, its
 /// folders last so a read-only one does not keep out what is in it. Symbolic links (which may
 /// point anywhere, and need a right of their own on Windows) and devices are left out. A name
@@ -2429,10 +2504,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
     // Long paths on Windows: `\\?\` in front, as the crate does.
     let to = &to.canonicalize().unwrap_or_else(|_| to.to_path_buf());
     let mut dirs = vec![];
-    // The files written, by the path asked for and the one taken.
-    let mut written = std::collections::HashMap::<PathBuf, PathBuf>::new();
-    // The next `name (n)` to try, by the name folded (`free_name_from`).
-    let mut next = std::collections::HashMap::<String, usize>::new();
+    let mut written = Written::default();
     let mut stored = Stored::new(archive, pack);
     for e in tar.entries_with_seek()? {
         let mut e = e?;
@@ -2453,17 +2525,12 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                 .ok()
                 .filter(|p| !p.components().any(|c| c == ParentDir) && p.components().any(|c| matches!(c, Normal(_))))
                 .map(|p| p.components().filter(|c| matches!(c, Normal(_))).fold(to.clone(), |at, c| at.join(c)));
-            let took = asked.as_ref().map(|asked| match written.get(asked) {
+            let took = asked.as_ref().map(|asked| match written.took(asked) {
                 Some(took) => took.clone(),
                 // `to` was made empty, so what is there and not written here under this name is
                 // one the disk takes for it, by its own rule of case and Unicode form (NTFS's is
                 // not `fold`), or a folder made for a file inside it.
-                None if !t.is_hard_link() && std::fs::symlink_metadata(asked).is_ok() => {
-                    // By the name the disk has for it (macOS and Windows give their own spelling),
-                    // so names it takes for one that `fold` does not are counted together.
-                    let at = next.entry(fold(&std::fs::canonicalize(asked).unwrap_or_else(|_| asked.clone()))).or_insert(2);
-                    crate::fs::free_name_from(asked.parent().unwrap_or(to), &asked.file_name().unwrap_or_default().to_string_lossy(), at)
-                }
+                None if !t.is_hard_link() && std::fs::symlink_metadata(asked).is_ok() => written.free(asked),
                 None => asked.clone(),
             });
             // A sparse file: written here, its holes kept as holes, if the disk has room for it.
@@ -2478,10 +2545,9 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                     // Never written through a link made by an entry before it.
                     let _ = std::fs::remove_file(took);
                     let mut f = File::create_new(took)?;
-                    let holes = sparse_room(&f, dir, &name, &s)?;
-                    stored.read(s.data, s.stored(), |r| write_sparse(&mut f, r, &s, holes))?;
+                    stored.sparse_into(&mut f, dir, &name, &s, s.data)?;
                     #[cfg(unix)]
-                    std::fs::set_permissions(took, std::os::unix::fs::PermissionsExt::from_mode(mode & 0o777 & !NOT_SHARED))?;
+                    keep_mode(took, mode)?;
                     #[cfg(not(unix))]
                     let _ = mode;
                     f.set_modified(crate::fs::epoch(secs))
@@ -2491,7 +2557,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                     return Err(err);
                 }
                 if let Some(asked) = asked {
-                    written.insert(asked, took.clone());
+                    written.taken.insert(asked, took.clone());
                 }
                 continue;
             }
@@ -2511,7 +2577,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
                 return Err(err);
             }
             if let (Some(asked), Some(took)) = (asked, took) {
-                written.insert(asked, took);
+                written.taken.insert(asked, took);
             }
         }
     }
@@ -2821,16 +2887,8 @@ fn spill(archive: &Path, name: &str, id: Stamp) -> io::Result<Held> {
             File::create_new(&m)?;
             WINDOWS.lock().unwrap_or_else(|e| e.into_inner()).push(Window { marker: m, file, start, len, which });
         }
-        let mut kept = NESTED.lock().unwrap_or_else(|e| e.into_inner());
-        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
-        // The oldest not in use go; while all are, there are more for a while.
-        while kept.len() >= NESTED_KEPT {
-            let Some(i) = kept.iter().position(|k| !held.contains(&k.copy)) else { break };
-            evict(&mut kept, i);
-        }
-        kept.push(Spilled { outer: archive.to_path_buf(), id, name: name.to_string(), copy: marker.clone(), size: 0 });
-        held.push(marker.clone());
-        return Ok(Held(vec![marker]));
+        // No bytes on the disk: read where they are.
+        return Ok(keep_spilled(archive, id, name, marker, 0));
     }
     // An OCI layout's `index.json`: its whole folder is copied, and the copy's `index.json`
     // opens as the image.
@@ -4751,12 +4809,7 @@ fn copy_entries(
     // Files written whole, and whether all those `only` names are: nothing after them is read.
     let out = std::cell::Cell::new(0usize);
     let all_out = || how.only.is_some_and(|only| out.get() >= only.len());
-    // What this pass wrote, by the path asked for and the one it took, and the same paths folded
-    // as a file system that ignores case (and Unicode form) sees them.
-    let written = std::cell::RefCell::new(std::collections::HashMap::<PathBuf, PathBuf>::new());
-    let folded = std::cell::RefCell::new(std::collections::HashSet::<String>::new());
-    // The next `name (n)` to try, by the name folded (`free_name_from`).
-    let next = std::cell::RefCell::new(std::collections::HashMap::<String, usize>::new());
+    let written = std::cell::RefCell::new(Written::default());
     // `secs`: the entry's modified time, which the file out of the archive keeps (0: none).
     // Written under a passing name (noted, so a kill leaves nothing that looks whole) and given
     // its own only when whole.
@@ -4766,7 +4819,7 @@ fn copy_entries(
             std::fs::create_dir_all(parent)?;
         }
         // A name given twice: the later entry takes the earlier one's place, as tar does.
-        let again = written.borrow().get(path).cloned();
+        let again = written.borrow().took(path).cloned();
         let asked = path;
         let free;
         let path = match &again {
@@ -4777,9 +4830,8 @@ fn copy_entries(
             None if std::fs::symlink_metadata(path).is_err() => path,
             // Only its case (or Unicode form) differs from one written here, on a file system
             // that ignores those: both kept, the later as `name (2).ext`, as a copy keeps both.
-            None if folded.borrow().contains(&fold(path)) => {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                free = crate::fs::free_name_from(path.parent().unwrap_or(Path::new("")), &name, next.borrow_mut().entry(fold(path)).or_insert(2));
+            None if written.borrow().like_one_written(path) => {
+                free = written.borrow_mut().free(path);
                 &free
             }
             None => return Err(crate::fs::exists(path)),
@@ -4811,9 +4863,7 @@ fn copy_entries(
         }
         .inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
         if again.is_none() {
-            written.borrow_mut().insert(asked.to_path_buf(), path.to_path_buf());
-            folded.borrow_mut().insert(fold(asked));
-            folded.borrow_mut().insert(fold(path));
+            written.borrow_mut().note(asked, path);
             out.set(out.get() + 1);
             if let Some(wrote) = how.wrote {
                 wrote(asked, path);
@@ -4830,7 +4880,7 @@ fn copy_entries(
     };
     // The path a file asked for at `path` was written to: `name (2)` where only its case differs.
     #[cfg(unix)]
-    let took = |path: &Path| written.borrow().get(path).cloned().unwrap_or_else(|| path.to_path_buf());
+    let took = |path: &Path| written.borrow().took(path).cloned().unwrap_or_else(|| path.to_path_buf());
     let k = kind(archive).ok_or_else(|| not_archive(archive))?;
     if k == Kind::Image {
         // Folders made here, files read out of their layers, each layer once at most.
@@ -4852,7 +4902,7 @@ fn copy_entries(
         // A script stays one; nothing but the permission bits is taken.
         #[cfg(unix)]
         for (_, path, mode, _) in files.iter().filter(|(_, _, m, _)| how.head.is_none() && m & 0o111 != 0) {
-            std::fs::set_permissions(took(path), std::os::unix::fs::PermissionsExt::from_mode(mode & 0o755))?;
+            keep_mode(&took(path), *mode)?;
         }
         return Ok(());
     }
@@ -4940,7 +4990,7 @@ fn copy_entries(
                 // A program stays one; nothing but the permission bits is taken.
                 #[cfg(unix)]
                 if how.head.is_none() && e.mode & 0o111 != 0 {
-                    std::fs::set_permissions(took(&path), std::os::unix::fs::PermissionsExt::from_mode(e.mode & 0o755))?;
+                    keep_mode(&took(&path), e.mode)?;
                 }
                 // The one file asked for is out (or all those `only` names): nothing after it is read.
                 done = e.name == inner || all_out();
@@ -4978,10 +5028,7 @@ fn copy_entries(
             }
             #[cfg(unix)]
             if let Some(m) = c.unix_mode().filter(|m| how.head.is_none() && m & 0o111 != 0) {
-                std::fs::set_permissions(
-                    took(&path),
-                    std::os::unix::fs::PermissionsExt::from_mode(m & 0o777 & !NOT_SHARED),
-                )?;
+                keep_mode(&took(&path), m)?;
             }
             return Ok(());
         }
@@ -5057,10 +5104,7 @@ fn copy_entries(
             // A script stays one; nothing but the permission bits is taken.
             #[cfg(unix)]
             if let Some(m) = mode.filter(|m| how.head.is_none() && m & 0o111 != 0) {
-                std::fs::set_permissions(
-                    took(&path),
-                    std::os::unix::fs::PermissionsExt::from_mode(m & 0o777 & !NOT_SHARED),
-                )?;
+                keep_mode(&took(&path), m)?;
             }
             #[cfg(not(unix))]
             let _ = mode;
@@ -5288,8 +5332,7 @@ fn copy_entries(
                     Some(s) => write_as(&path, secs, &mut |f| {
                         if s.real <= how.limit {
                             let name = path.file_name().unwrap_or_default().to_string_lossy();
-                            let holes = sparse_room(f, path.parent().unwrap_or(Path::new(".")), &name, &s)?;
-                            stored.borrow_mut().read(base + s.data, s.stored(), |r| write_sparse(f, r, &s, holes))?;
+                            stored.borrow_mut().sparse_into(f, path.parent().unwrap_or(Path::new(".")), &name, &s, base + s.data)?;
                         }
                         Ok(s.real)
                     })?,
@@ -5299,7 +5342,7 @@ fn copy_entries(
                 // taken.
                 #[cfg(unix)]
                 if let Some(m) = mode.filter(|m| how.head.is_none() && m & 0o111 != 0) {
-                    std::fs::set_permissions(took(&path), std::os::unix::fs::PermissionsExt::from_mode(m & 0o777 & !NOT_SHARED))?;
+                    keep_mode(&took(&path), m)?;
                 }
                 #[cfg(not(unix))]
                 let _ = mode;
@@ -10214,6 +10257,61 @@ pub(crate) mod tests {
             assert_eq!(all.len(), 1 + ROUNDS, "{ending}: {:?}", all.iter().map(|e| e.name).collect::<Vec<_>>());
             assert!(all.twice().is_empty(), "{ending}: no name twice: {:?}", all.twice());
         }
+    }
+
+    /// Copies held past `NESTED_ALL` go, once let go, with the next archive opened inside
+    /// another, one read in place (no bytes of its own) too.
+    #[test]
+    fn an_archive_read_in_place_clears_copies_past_the_most_kept() {
+        let _alone = nested_alone();
+        clean_up();
+        let d = crate::fs::Scratch::named("archive-in-place-evicts");
+        let mut x = 9u64;
+        let mut parts = vec![];
+        for i in 0..4 {
+            let noise: Vec<u8> = (0..NESTED_MAX as usize * 9 / 10).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x as u8 }).collect();
+            let f = d.join(format!("part{i}.bin"));
+            std::fs::write(&f, noise).unwrap();
+            let z = d.join(format!("part{i}.zip"));
+            create(&z, &[f]).unwrap();
+            parts.push(z);
+        }
+        let many = d.join("many.zip");
+        create(&many, &parts).unwrap();
+        let outer = d.join("outer.zip");
+        let mut z = zip::ZipWriter::new(File::create(&outer).unwrap());
+        z.start_file("inner.zip", zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+        z.write_all(&std::fs::read(&parts[0]).unwrap()).unwrap();
+        z.finish().unwrap();
+        let bytes = || NESTED.lock().unwrap().iter().map(|k| k.size).sum::<u64>();
+        let held: Vec<Held> = (0..4).map(|i| spilled(&many, &format!("part{i}.zip")).unwrap()).collect();
+        assert!(bytes() > NESTED_ALL, "all in use, so all kept");
+        drop(held);
+        let inner = spilled(&outer, "inner.zip").unwrap();
+        assert!(window_of(&inner.0[0]).is_some(), "read in place");
+        assert!(bytes() <= NESTED_ALL, "{} bytes kept", bytes());
+        drop(inner);
+        clean_up();
+    }
+
+    /// Two paths the disk has for one file count its `name (n)` together, so the names tried
+    /// stay few: a link here, a name in another case or Unicode form on macOS and Windows.
+    #[test]
+    #[cfg(unix)]
+    fn names_the_disk_takes_for_one_are_counted_together() {
+        let d = crate::fs::Scratch::named("archive-written-names");
+        std::fs::create_dir(d.join("real")).unwrap();
+        std::os::unix::fs::symlink(d.join("real"), d.join("link")).unwrap();
+        std::fs::write(d.join("real/a.txt"), "1").unwrap();
+        let mut written = Written::default();
+        for n in 2..20 {
+            let free = written.free(&d.join("real/a.txt"));
+            assert_eq!(free, d.join(format!("real/a ({n}).txt")));
+            std::fs::write(&free, "x").unwrap();
+        }
+        crate::fs::PROBED.with(|n| n.set(0));
+        assert_eq!(written.free(&d.join("link/a.txt")), d.join("link/a (20).txt"));
+        assert_eq!(crate::fs::PROBED.with(|n| n.get()), 1, "names tried");
     }
 
     /// An archive read in place inside another, and another outer archive renamed over that
