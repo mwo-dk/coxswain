@@ -1488,12 +1488,12 @@ fn owners_mapped(f: &fs::File) -> bool {
             return false;
         }
         // NFS, SMB, CIFS, SMB2, FUSE, 9p, AFS, Coda, Ceph; FAT, exFAT, NTFS (ntfs3 and the old
-        // driver), VirtualBox's shared folders.
+        // driver), the shared folders of VirtualBox, Parallels and VMware, old Android's sdcardfs.
         #[allow(clippy::unnecessary_cast)]
         let kind = st.f_type as u32;
         matches!(
             kind,
-            0x6969 | 0x517B | 0xFF53_4D42 | 0xFE53_4D42 | 0x6573_5546 | 0x0102_1997 | 0x5346_414F | 0x7375_7245 | 0x00C3_6400 | 0x4D44 | 0x2011_BAB0 | 0x7366_746E | 0x5346_544E | 0x786F_4256
+            0x6969 | 0x517B | 0xFF53_4D42 | 0xFE53_4D42 | 0x6573_5546 | 0x0102_1997 | 0x5346_414F | 0x7375_7245 | 0x00C3_6400 | 0x4D44 | 0x2011_BAB0 | 0x7366_746E | 0x5346_544E | 0x786F_4256 | 0x7C7C_6673 | 0xBACB_ACBC | 0x5DCA_2DF5
         )
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -6391,9 +6391,8 @@ mod tests {
         // Before any check, so the scratch folder can go.
         chmod(&["-R", "-N"], &d);
         assert!(done.iter().all(Result::is_ok), "{done:?}");
-        let failed = failed.unwrap_err().to_string();
-        let left = seen.3.first().expect("the unfinished copy");
-        assert!(left.starts_with(".whole.coxswain-tmp-") && failed.contains(left), "{failed}");
+        // The unfinished copy went, its files' `deny delete` with it.
+        assert!(failed.is_err() && seen.3.is_empty(), "{failed:?} {:?}", seen.3);
         let two = vec!["large".to_string(), "small".to_string()];
         assert_eq!((seen.0, seen.1, seen.2), (two.clone(), vec!["bare".into(), "large".into(), "moved".into(), "small".into()], two));
         assert_eq!(had.len(), 2, "{had:?}");

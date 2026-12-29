@@ -453,7 +453,8 @@ fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
 static HANG: std::sync::Mutex<Option<(PathBuf, Duration)>> = std::sync::Mutex::new(None);
 
 /// The run's passing names in `folder` removed: files, empty folders, and the folders `lines` say
-/// it made; any other is noted in `lists` as left. Whether the folder was there, the one it was
+/// it made; any other is noted in `lists` as left. A name holds the run's random part, so what has
+/// one is this run's also where the folder has another number than it had (FAT gives new ones). Whether the folder was there, the one it was
 /// then: else nothing may be known of it yet.
 fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool {
     #[cfg(test)]
@@ -512,16 +513,17 @@ const LEFT: &str = "left-";
 
 /// The passing folder at `path` could not be taken away, and nothing else says so.
 pub(crate) fn left_here(path: &Path) {
+    if std::fs::symlink_metadata(path).is_err() {
+        return;
+    }
     if let Some(lists) = staging_dir().filter(|d| crate::fs::private_dir(d).is_ok()) {
         note_left(&lists, path);
     }
 }
 
 fn note_left(lists: &Path, path: &Path) {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    path.hash(&mut h);
-    let note = lists.join(format!("{LEFT}{:016x}", h.finish()));
+    // The same name for the same path, whichever version notes it.
+    let note = lists.join(format!("{LEFT}{}", &blake3::hash(path.as_os_str().as_encoded_bytes()).to_hex()[..16]));
     if read_left(&note).is_some_and(|l| l.path == path) {
         return;
     }

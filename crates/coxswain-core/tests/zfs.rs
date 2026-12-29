@@ -152,9 +152,10 @@ fn zfs_snapshots_end_to_end() {
 /// into hands down an entry that lets someone else add to it: then it stays, and the error names it.
 fn a_failed_copy_others_could_get_into_stays(home: &Path) {
     let from = home.join("odd");
-    std::fs::create_dir(&from).unwrap();
-    // A pipe is not copied, so the copy fails once its folder is made.
-    run("mkfifo", &[from.join("pipe").to_str().unwrap()]);
+    std::fs::create_dir_all(from.join("sub")).unwrap();
+    // A pipe is not copied, so the copy fails once there is something in its folder: an empty one
+    // always goes.
+    run("mkfifo", &[from.join("sub/pipe").to_str().unwrap()]);
     for lets_in in [false, true] {
         let to = home.join(format!("into-{lets_in}"));
         std::fs::create_dir(&to).unwrap();
