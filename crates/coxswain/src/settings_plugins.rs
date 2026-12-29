@@ -19,6 +19,8 @@ pub struct Listing {
     pub plugins: Vec<registry::Listed>,
     pub errors: Vec<String>,
     pub types: Vec<FileType>,
+    /// The same with the trusted programs' files hashed, on its way from a thread.
+    checked: Option<mpsc::Receiver<Listing>>,
 }
 
 /// A package read and loaded on a thread for *Install from file*, with what installing it
@@ -39,8 +41,20 @@ fn choices(path: Option<&std::path::Path>) -> coxswain_core::config::PluginsConf
 /// What Plugins lists, with the choices of `path` (`choices`).
 pub fn load(path: Option<&std::path::Path>) -> Listing {
     let cfg = choices(path);
-    let (plugins, errors) = registry::list(&cfg);
-    Listing { plugins, errors, types: registry::file_types(&cfg) }
+    let (plugins, errors) = registry::list_quick(&cfg);
+    let types = registry::file_types(&cfg);
+    // Whether a program is still the one trusted takes reading all of it: on a thread.
+    let checked = plugins.iter().any(|p| p.checking).then(|| {
+        let (tx, rx) = mpsc::channel();
+        let types = types.clone();
+        // No thread to be had: the channel ends at once, which `poll` takes as no answer.
+        let _ = std::thread::Builder::new().name("plugin-list".into()).spawn(move || {
+            let (plugins, errors) = registry::list(&cfg);
+            let _ = tx.send(Listing { plugins, errors, types, checked: None });
+        });
+        rx
+    });
+    Listing { plugins, errors, types, checked }
 }
 
 pub fn rows(v: &mut Vec<Row>, s: &Settings) {
@@ -53,8 +67,11 @@ pub fn rows(v: &mut Vec<Row>, s: &Settings) {
     }
     for p in &l.plugins {
         v.push(Row::Plugin(Box::new(p.clone())));
-        if p.program {
-            v.push(Row::PluginTrust(p.id.clone(), p.trusted));
+        if p.checking && l.checked.is_some() {
+            // As many rows as when it is known, so the cursor stays where it was.
+            v.push(Row::Info(format!("   {}", t!("common.loading")), String::new(), t!("plugins.tui_trust")));
+        } else if p.program {
+            v.push(Row::PluginTrust(p.id.clone(), (!p.checking).then_some(p.trusted)));
         }
         for (part, label, on, text) in &p.parts {
             v.push(Row::PluginPart(part.clone(), label.clone(), *on));
@@ -136,6 +153,7 @@ pub fn explain(row: &Row) -> Option<String> {
         Row::Plugin(p) => about(p).join(" "),
         Row::PluginPart(..) => t!("plugins.tui_part"),
         Row::PluginText(..) => t!("plugins.tui_text"),
+        Row::PluginTrust(_, None) => t!("common.try_again"),
         Row::PluginTrust(..) => format!("{} [plugins] trusted", t!("plugins.tui_trust")),
         Row::PluginInstall => format!("{} {}", t!("plugins.install_hint"), t!("plugins.tui_install")),
         Row::FileType(ft) if ft.by_bytes => format!("{} {}", t!("plugins.by_bytes_only"), t!("plugins.types_hint")),
@@ -161,7 +179,7 @@ pub fn explain_mode(s: &Settings) -> Option<String> {
             let p = s.plugins.plugins.iter().find(|p| p.id == *id)?;
             Some(format!("{} {}", t!("plugins.trust_confirm", "name" => p.name), t!("plugins.tui_trust_confirm")))
         }
-        Mode::PluginReading(_) => Some(t!("common.loading")),
+        Mode::PluginReading(_) | Mode::PluginInstalling(_) => Some(t!("common.loading")),
         Mode::PluginPath(_) => Some(t!("plugins.install_hint")),
         _ => None,
     }
@@ -177,8 +195,15 @@ pub fn whole(s: &Settings, row: Option<&Row>) -> Option<Vec<String>> {
     }
 }
 
-/// A package read for *Install from file* has come from its thread.
+/// What a thread read has come: the list with its programs hashed, or a package for *Install from
+/// file*.
 pub fn poll(s: &mut Settings) {
+    match s.plugins.checked.as_ref().map(|rx| rx.try_recv()) {
+        Some(Ok(l)) => s.plugins = l,
+        // No answer will come: whether it is trusted stays unknown, and its row offers another try.
+        Some(Err(mpsc::TryRecvError::Disconnected)) => s.plugins.checked = None,
+        Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+    }
     let Mode::PluginReading(rx) = &s.mode else { return };
     let got = match rx.try_recv() {
         Ok(got) => got,
@@ -195,6 +220,27 @@ pub fn poll(s: &mut Settings) {
 }
 
 impl App {
+    /// The install of the package shown has ended on its thread.
+    pub(crate) fn plugin_poll(&mut self) {
+        let Some(Dialog::Settings(s)) = &mut self.dialog else { return };
+        let Mode::PluginInstalling(rx) = &s.mode else { return };
+        let got = match rx.try_recv() {
+            Ok(got) => got,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err(t!("plugin.cancelled")),
+        };
+        s.mode = Mode::Browse;
+        s.said = Some(match got {
+            Ok(at) => {
+                // Find and Ask read its types of file, once Settings closes.
+                self.plugins_changed = true;
+                (t!("plugin.installed", "path" => at.display()), false)
+            }
+            Err(e) => (e, true),
+        });
+        s.plugins = load(s.path.as_deref());
+    }
+
     /// Settings left with a plugin changed, by whatever way (Esc, F1, the guide, setup): the
     /// search helper starts again, once. Its manifest in the viewer, Settings behind it, is
     /// still Settings.
@@ -226,7 +272,11 @@ impl App {
                 return true;
             }
             // Trusting asks first; taking the trust back does not.
-            Row::PluginTrust(id, false) => {
+            Row::PluginTrust(_, None) => {
+                s.plugins = load(s.path.as_deref());
+                return true;
+            }
+            Row::PluginTrust(id, Some(false)) => {
                 s.mode = Mode::PluginTrust(id.clone());
                 return true;
             }
@@ -240,7 +290,7 @@ impl App {
         let saved = match saved {
             Row::PluginPart(part, _, on) => registry::set_part(&path, part, !on),
             Row::PluginText(part, on) => registry::set_text(&path, part, !on),
-            Row::PluginTrust(id, on) => registry::set_trust(&path, id, !on),
+            Row::PluginTrust(id, _) => registry::set_trust(&path, id, false),
             Row::FileType(ft) => {
                 // The next choice: none (as it would be), Coxswain, then each plugin.
                 let order: Vec<String> = ["".to_string(), COXSWAIN.to_string()].into_iter().chain(ft.parts.iter().map(|(p, _)| p.clone())).collect();
@@ -322,15 +372,11 @@ impl App {
                 // Not Enter, which started it: one Enter too many would install it unread. A
                 // function key, so it is the same on every keyboard.
                 KeyCode::F(2) => {
-                    s.said = Some(match p.0.install(p.1.old.is_some(), s.path.as_deref()) {
-                        Ok(at) => {
-                            // Find and Ask read its types of file, once Settings closes.
-                            self.plugins_changed = true;
-                            (t!("plugin.installed", "path" => at.display()), false)
-                        }
-                        Err(e) => (e, true),
-                    });
-                    s.plugins = load(s.path.as_deref());
+                    // On a thread: it waits for another install, and on Windows for a scanner.
+                    let (tx, rx) = mpsc::channel();
+                    let config = s.path.clone();
+                    std::thread::spawn(move || tx.send(p.0.install(p.1.old.is_some(), config.as_deref())));
+                    s.mode = Mode::PluginInstalling(rx);
                 }
                 _ => s.mode = Mode::PluginShown(p),
             },
@@ -417,5 +463,49 @@ mod tests {
         assert!(p.line_count(60) <= 6);
         let short = boxed(&lines[..2], 60, 6, Style::default(), Style::default());
         assert_eq!(short.line_count(60), 2);
+    }
+
+    /// A trusted program is hashed on a thread: until then its row says so and takes no key, and
+    /// what comes takes its place, row for row.
+    #[test]
+    fn a_trusted_program_is_checking_until_its_hash_has_come() {
+        let d = crate::test_dir("plugins-checking");
+        let cfg = coxswain_core::config::Config { check_updates: false, ..Default::default() };
+        let index = crate::test_index(&cfg);
+        let app = App::with_index(cfg, d.clone(), d.clone(), index).unwrap();
+        let mut s = Settings::open(&app, "plugins");
+        let one = |checking: bool| registry::Listed {
+            id: "p".into(),
+            name: "P".into(),
+            version: "1".into(),
+            fields: vec![],
+            program: true,
+            trusted: !checking,
+            sandboxed: false,
+            checking,
+            parts: vec![],
+            dir: d.clone(),
+            folder: d.clone(),
+            not_here: None,
+        };
+        let (tx, rx) = mpsc::channel();
+        s.plugins = Listing { plugins: vec![one(true)], checked: Some(rx), ..Listing::default() };
+        let shown = |s: &Settings| {
+            let mut v = vec![];
+            rows(&mut v, s);
+            v
+        };
+        poll(&mut s);
+        let before = shown(&s);
+        assert!(!before.iter().any(|r| matches!(r, Row::PluginTrust(..))));
+        tx.send(Listing { plugins: vec![one(false)], ..Listing::default() }).unwrap();
+        poll(&mut s);
+        let after = shown(&s);
+        assert!(after.iter().any(|r| matches!(r, Row::PluginTrust(id, Some(true)) if id == "p")));
+        assert_eq!(before.len(), after.len());
+        // The thread gone without an answer: neither trusted nor not, never loading for good.
+        s.plugins = Listing { plugins: vec![one(true)], checked: Some(mpsc::channel().1), ..Listing::default() };
+        poll(&mut s);
+        assert!(shown(&s).iter().any(|r| matches!(r, Row::PluginTrust(id, None) if id == "p")));
     }
 }
