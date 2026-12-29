@@ -547,7 +547,7 @@ pub fn bin(
                 Ok(()) => {
                     let seen = was.as_ref().map_or(&[][..], |w| &w.seen);
                     let kept_same = || (look(kept)? == seen).then_some(()).ok_or_else(pinned::changed);
-                    rec.trash(p, None, &|| {
+                    rec.trash(p, &|| {
                         #[cfg(test)]
                         pinned::meanwhile("ready");
                         kept_same().map_err(|e| not_sure(kept, e))?;
@@ -1048,6 +1048,27 @@ mod tests {
             let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
             assert!(ran.failed.len() == 1 && gone.is_empty() && ran.rec.is_empty(), "{step}: {:?}", ran.failed);
             assert_eq!(fs::read(&g[1]).unwrap(), b"the same", "{step}: there, or back");
+        }
+    }
+
+    /// A home folder whose name is not UTF-8: a copy whose kept one vanished during the move is
+    /// still found in the bin and comes back (#2026).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn bin_takes_back_out_of_a_home_that_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let r = Run::new("dupes-bin-latin1");
+        let home = r.d.join(std::ffi::OsStr::from_bytes(b"h\xf8me"));
+        let g: Vec<PathBuf> = ["keep", "b"].iter().map(|n| r.write(n, b"the same")).collect();
+        crate::dirs::DATA.set(Some(home.clone()));
+        let keep = g[0].clone();
+        pinned::MEANWHILE.set(Some(("moved", Box::new(move || fs::remove_file(&keep).unwrap()))));
+        let (ran, gone, _) = r.bin(&[g.clone()], &g[1..], |_| {});
+        crate::dirs::DATA.set(None);
+        assert!(ran.failed.len() == 1 && gone.is_empty() && ran.rec.is_empty(), "{:?}", ran.failed);
+        assert_eq!(fs::read(&g[1]).unwrap(), b"the same", "back");
+        for sub in ["files", "info"] {
+            assert_eq!(fs::read_dir(home.join("Trash").join(sub)).unwrap().count(), 0, "{sub}");
         }
     }
 
