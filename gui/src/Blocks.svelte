@@ -6,10 +6,10 @@
   // the action menu (Shift+F10), F9 and F1 while it has the focus. Everything a view holds may
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
-  import { invoke, keyString, keysToBoard, keyShown } from "./lib.js";
+  import { invoke, webLink, keyString, keysToBoard, keyShown } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport, pageScripts } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -48,6 +48,7 @@
     if (root?.contains(document.activeElement)) tick().then(() => root?.querySelector(".link-ask[role=dialog] .primary")?.focus());
   }
   onDestroy(() => clearTimeout(armWait));
+  let linksAsked = 0;
   function linkDone(open) {
     if (open && link) invoke("open_path", { path: link.href });
     link = null;
@@ -159,10 +160,13 @@
       pickedIn = el?.closest?.("[data-index]") ?? null;
       return send({ pick: [block, target] });
     },
-    follow(l) {
+    async follow(l) {
+      const asked = ++linksAsked;
       // A link that cannot be shown safely (a user name before the host, too long) is refused, and says so.
       if (isWeb(l)) {
-        const w = webLink(l);
+        const w = await webLink(l).catch(() => null);
+        // A later link, or the preview gone, while core was asked: drop this one.
+        if (gone || asked !== linksAsked) return;
         if (w) askLink(w);
         else said = t("preview.link_refused");
       }

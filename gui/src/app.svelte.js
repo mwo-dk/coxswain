@@ -1479,8 +1479,10 @@ export async function binAct(op, tb = tab()) {
   if (op !== "empty" && !tb.bin) return void (ui.status = t("bin.not_here"));
   const paths = op === "empty" ? [] : await targets(tb);
   if (op !== "empty" && !paths.length) return;
-  const text = await invoke("bin_question", { op, paths }).catch((e) => void (ui.status = String(e)));
-  if (!text) return;
+  // The bins it counted (`asked`): the answer acts on those only.
+  const q = await invoke("bin_question", { op, paths }).catch((e) => void (ui.status = String(e)));
+  if (!q) return;
+  const { text, asked } = q;
   const done = async (r, label) => {
     ui.status = r.done ? label : "";
     if (r.failed.length) ui.modal = failure(t("bin.failed"), r.failed.join("\n"));
@@ -1488,15 +1490,15 @@ export async function binAct(op, tb = tab()) {
     await reloadAll();
   };
   const restore = async (list, free) => {
-    const r = await invoke("bin_restore", { paths: list, freeName: free });
+    const r = await invoke("bin_restore", { paths: list, freeName: free, asked });
     await done(r, t("bin.restored", { what: tn("items", r.done) }));
     if (!r.taken.length || ui.modal) return;
     ui.modal = { kind: "confirm", feature: "bin", title: t("action.bin_restore"), text: t("bin.taken", { what: r.taken.length === 1 ? basename(r.taken[0]) : tn("items", r.taken.length) }), ok: t("bin.free_name"), safe: true, run: () => restore(r.taken, true) };
   };
   const run = {
     restore: () => restore(paths, false),
-    delete: async () => { const r = await invoke("bin_delete", { paths }); await done(r, t("bin.deleted", { what: tn("items", r.done) })); },
-    empty: async () => done(await invoke("bin_empty"), t("bin.emptied")),
+    delete: async () => { const r = await invoke("bin_delete", { paths, asked }); await done(r, t("bin.deleted", { what: tn("items", r.done) })); },
+    empty: async () => done(await invoke("bin_empty", { asked }), t("bin.emptied")),
   }[op];
   const ok = t({ restore: "action.bin_restore", delete: "action.bin_delete", empty: "action.bin_empty" }[op]);
   ui.modal = { kind: "confirm", feature: "bin", title: ok, text, ok, safe: op === "restore", run };

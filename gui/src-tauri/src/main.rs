@@ -1107,25 +1107,32 @@ async fn bin_summary() -> Res<BinRow> {
     .await
 }
 
-/// The question before restoring, deleting for good or emptying: count, size, no undo.
-#[tauri::command]
-async fn bin_question(op: coxswain_core::bin::Op, paths: Vec<PathBuf>) -> Res<Option<String>> {
-    blocking(move || Ok(coxswain_core::bin::question(op, &paths))).await
+/// The question before restoring, deleting for good or emptying: count, size, no undo; and
+/// the bins it counted (`asked`), which the answer's command is given back.
+#[derive(Serialize)]
+struct BinQuestion {
+    text: String,
+    asked: coxswain_core::bin::Asked,
 }
 
 #[tauri::command]
-async fn bin_restore(paths: Vec<PathBuf>, free_name: bool) -> Res<coxswain_core::bin::Done> {
-    blocking(move || Ok(coxswain_core::bin::restore(&paths, free_name))).await
+async fn bin_question(op: coxswain_core::bin::Op, paths: Vec<PathBuf>) -> Res<Option<BinQuestion>> {
+    blocking(move || Ok(coxswain_core::bin::question(op, &paths).map(|(text, asked)| BinQuestion { text, asked }))).await
 }
 
 #[tauri::command]
-async fn bin_delete(paths: Vec<PathBuf>) -> Res<coxswain_core::bin::Done> {
-    blocking(move || Ok(coxswain_core::bin::delete(&paths))).await
+async fn bin_restore(paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::restore(&paths, free_name, &asked))).await
 }
 
 #[tauri::command]
-async fn bin_empty() -> Res<coxswain_core::bin::Done> {
-    blocking(|| Ok(coxswain_core::bin::empty())).await
+async fn bin_delete(paths: Vec<PathBuf>, asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::delete(&paths, &asked))).await
+}
+
+#[tauri::command]
+async fn bin_empty(asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::empty(&asked))).await
 }
 
 /// The bin in a Finder window: a Mac without Full Disk Access.
@@ -2202,21 +2209,37 @@ static WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 /// what can be undone goes into the history, and failures come back as one message. Stopped
 /// (`job_stop`), the line that says how far it got; one that waited is not started.
 async fn job(ctx: &Ctx, op: Op, paths: Vec<PathBuf>, dst: PathBuf, password: Option<String>) -> Res<Option<String>> {
+    let touched = op.touches(&paths, &dst);
+    let (failed, stopped, ()) = job_of(ctx, op, paths, touched, move |paths, stop, counted, at| (coxswain_core::undo::run_counted(op, paths, &dst, password.as_deref(), stop, counted, at), ())).await?;
+    // One line for each item that failed: the page counts them for the title. Stopped as well,
+    // the failures are said; stopped alone, how far it got.
+    let errors: Vec<String> = failed.iter().map(|(p, e)| format!("{}: {e}", p.display())).collect();
+    if errors.is_empty() { Ok(stopped) } else { Err(errors.join("\n")) }
+}
+
+/// `job` for the work `run` on `paths`, which changes the folders `touched`: what failed, each
+/// with why in one line; the line of a stop; and what else `run` gives.
+async fn job_of<T: Default + Send + 'static>(
+    ctx: &Ctx,
+    op: Op,
+    paths: Vec<PathBuf>,
+    touched: Vec<PathBuf>,
+    run: impl FnOnce(&[PathBuf], &Arc<std::sync::atomic::AtomicBool>, &Arc<coxswain_core::undo::Bytes>, &mut dyn FnMut(usize)) -> (coxswain_core::undo::Ran, T) + Send + 'static,
+) -> Res<(Vec<(PathBuf, String)>, Option<String>, T)> {
     use std::sync::atomic::Ordering;
     let stop = ctx.job_stop.lock().map_err(|e| e.to_string())?.clone();
     WAITING.fetch_add(1, Ordering::SeqCst);
     let turn = ctx.job_turn.lock().await;
     WAITING.fetch_sub(1, Ordering::SeqCst);
     if stop.load(Ordering::SeqCst) {
-        return Ok(Some(coxswain_core::undo::stopped_line(op, 0, paths.len())));
+        return Ok((vec![], Some(coxswain_core::undo::stopped_line(op, 0, paths.len())), T::default()));
     }
-    let touched = op.touches(&paths, &dst);
     touched.iter().for_each(|p| ctx.sizer.forget(p));
     let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
     let counted = Arc::new(coxswain_core::undo::Bytes::default());
     *JOB.lock().map_err(|e| e.to_string())? = Some(JobProgress { all: paths.len(), name: names.first().cloned().unwrap_or_default(), stop: stop.clone(), counted: counted.clone(), ..Default::default() });
     let ran = tauri::async_runtime::spawn_blocking(move || {
-        coxswain_core::undo::run_counted(op, &paths, &dst, password.as_deref(), &stop, &counted, |i| {
+        run(&paths, &stop, &counted, &mut |i| {
             if let Some(p) = JOB.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                 (p.at, p.name) = (i, names.get(i).cloned().unwrap_or_default());
             }
@@ -2225,13 +2248,10 @@ async fn job(ctx: &Ctx, op: Op, paths: Vec<PathBuf>, dst: PathBuf, password: Opt
     .await;
     *JOB.lock().unwrap_or_else(|e| e.into_inner()) = None;
     drop(turn);
-    let ran = ran.map_err(|e| e.to_string())?;
+    let (ran, more) = ran.map_err(|e| e.to_string())?;
     ctx.changed(&touched);
     ctx.remember(ran.rec);
-    // One line for each item that failed: the page counts them for the title. Stopped as well,
-    // the failures are said; stopped alone, how far it got.
-    let errors: Vec<String> = ran.failed.iter().map(|(p, e)| format!("{}: {}", p.display(), e.to_string().replace('\n', " "))).collect();
-    if errors.is_empty() { Ok(ran.stopped) } else { Err(errors.join("\n")) }
+    Ok((ran.failed.into_iter().map(|(p, e)| (p, e.to_string().replace('\n', " "))).collect(), ran.stopped, more))
 }
 
 /// The file operation under way, for its progress bar; `None` when none runs.
@@ -2639,7 +2659,7 @@ fn picked(ctx: &Ctx, paths: &[PathBuf]) -> Res<()> {
 /// command line): every command that writes, moves or deletes files, runs a program on them,
 /// or writes settings or the session. A picker only chooses.
 const PICK_REFUSES: &[&str] = &[
-    "copy", "rename", "delete", "mkdir", "archive_unpack_beside", "cloud_fetch", "rename_apply", "replace_apply", "attrs_apply", "sync_apply", "undo", "edit_open", "edit_save", "edit_path", "compare_take", "compare_save", "compare_undo",
+    "copy", "rename", "delete", "dupes_bin", "mkdir", "archive_unpack_beside", "cloud_fetch", "rename_apply", "replace_apply", "attrs_apply", "sync_apply", "undo", "edit_open", "edit_save", "edit_path", "compare_take", "compare_save", "compare_undo",
     "open_keys", "open_config_at", "scripts_folder", "run_command", "run_script", "add_user_command", "extract", "pack", "set_flags", "set_permissions", "paste", "start_drag", "set_tags", "set_note",
     "save_session", "save_favorites", "repo_edit", "git_switch", "git_new_branch", "git_tool", "remote_run", "bin_restore", "bin_delete", "bin_empty",
     "chess_engine_set", "chess_engine_test", "chess_engine_config", "ebook_run", "searchable_run", "viruses_run", "viruses_act", "media_run", "export_run", "sums_make", "split_file", "join_parts", "transcribe",
@@ -3047,6 +3067,24 @@ fn dupes_progress(ctx: tauri::State<Ctx>) -> Option<DupesProgress> {
     use std::sync::atomic::Ordering::Relaxed;
     let p = ctx.dupes.lock().ok()?.clone()?;
     Some(DupesProgress { phase: p.phase.load(Relaxed), files: p.files.load(Relaxed), done: p.done.load(Relaxed), total: p.total.load(Relaxed), bytes: p.bytes.load(Relaxed) })
+}
+
+/// What `dupes_bin` did: what is gone from its place, what was left alone with why, and how far
+/// it got when stopped.
+#[derive(Serialize)]
+struct DupesBinned {
+    gone: Vec<PathBuf>,
+    left: Vec<(PathBuf, String)>,
+    stopped: Option<String>,
+}
+
+/// The `marked` copies of `groups` to the bin, each compared in full with a copy that stays
+/// right before (`dupes::bin`): a file operation, with its progress, Stop and Undo.
+#[tauri::command]
+async fn dupes_bin(groups: Vec<Vec<PathBuf>>, marked: Vec<PathBuf>, ctx: tauri::State<'_, Ctx>) -> Res<DupesBinned> {
+    let touched = Op::Trash.touches(&marked, Path::new(""));
+    let (left, stopped, gone) = job_of(&ctx, Op::Trash, marked, touched, move |marked, stop, counted, at| coxswain_core::dupes::bin(&groups, marked, stop, counted, at)).await?;
+    Ok(DupesBinned { gone, left, stopped })
 }
 
 #[tauri::command]
@@ -3699,10 +3737,10 @@ fn main() {
             tip_next, tip_latest, tips_silenced,
             plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, run_stop, scripts, run_script, user_ask, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, media_from_memory, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
+            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::web_link, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,
-            dupes_progress, dupes_cancel, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, whisper_name, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
+            dupes_progress, dupes_cancel, dupes_bin, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, whisper_name, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
         ]))
         .build(context)
         .expect("error while running Coxswain")
@@ -3990,7 +4028,7 @@ mod tests {
         "page_scripts_running", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop", "sealed_check_plugin_pages",
         "sealed_check_keys", "sealed_check", "sealed_check_done", "sealed_check_titles", "sealed_check_page_windows", "sealed_check_ipc", "storage_place", "properties", "clip_set",
         "drop_keys", "watch_dirs", "chess_looks", "chess_hit", "chess_is_book", "chess_streams", "chess_sniffed", "chess_memory", "chess_engines", "plugins_list", "plugin_show",
-        "plugin_cancel", "plugin_claims", "plugins_done", "preview_open", "preview_event", "preview_fetch", "preview_close", "preview_output", "git_diff", "file_facts",
+        "plugin_cancel", "plugin_claims", "plugins_done", "preview_open", "preview_event", "preview_fetch", "preview_close", "preview_output", "git_diff", "file_facts", "web_link",
         "old_picture", "module_names", "preview_cache", "job_progress", "job_stop", "pack_room", "preview_tools", "long_files_change", "long_files_choices", "preview_sample",
         "ebook_plan", "ebook_progress", "ebook_stop", "pull_stop", "searchable_plan", "searchable_progress", "searchable_stop", "pdf_scanned", "viruses_plan", "viruses_progress",
         "viruses_stop", "viruses_facts", "media_thumbnail", "media_plan", "media_progress", "media_stop", "export_plan", "export_progress", "export_stop", "drawio_xml",
@@ -4000,6 +4038,28 @@ mod tests {
         "models_list", "hub_files", "disk_list", "own_store", "sums_algos", "sums_verify", "work_progress", "work_stop", "transcribe_plan", "transcript", "whisper_models", "whisper_name", "split_sizes",
         "split_size", "join_plan", "remote_progress", "remote_stop", "pick_choose", "pick_save",
     ];
+
+    /// Every command that runs a file operation or gives the history something to undo changes
+    /// files: found in the sources, so a new one put among `PICK_ALLOWS` fails here.
+    #[test]
+    fn a_picker_refuses_every_command_that_changes_files() {
+        let mut found = vec![];
+        for f in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "rs")) {
+            let src = std::fs::read_to_string(&f).unwrap().replace('\r', "");
+            for after in src.split("\n#[tauri::command").skip(1) {
+                let name = after.split_once("fn ").and_then(|(_, r)| r.split(['(', '<']).next()).unwrap();
+                let body = after.split("\n}\n").next().unwrap();
+                if ["job(", "job_of(", "each_undo(", ".remember("].iter().any(|c| body.contains(c)) {
+                    found.push(name.to_string());
+                }
+            }
+        }
+        for known in ["delete", "dupes_bin", "copy", "attrs_apply", "replace_apply"] {
+            assert!(found.iter().any(|c| c == known), "{known} not found: {found:?}");
+        }
+        let through: Vec<_> = found.iter().filter(|c| !PICK_REFUSES.contains(&c.as_str())).collect();
+        assert!(through.is_empty(), "they change files, and a picker lets them through: {through:?}");
+    }
 
     #[test]
     fn a_picker_opens_only_web_and_mail_links() {
@@ -4026,7 +4086,7 @@ mod tests {
         // Words, settings and texts built in or already loaded.
         "inside_forget", "chess_looks", "chess_memory", "action_menu", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
         "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",
-        "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull",
+        "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull", "web_link",
         // The window and its views: they need the main thread.
         "quit_asking", "quit_cancelled", "set_title", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop",
         // The sealed-view check (`COXSWAIN_SEALED_CHECK`), never in a user's run.

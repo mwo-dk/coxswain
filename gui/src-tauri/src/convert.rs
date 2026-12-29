@@ -247,7 +247,7 @@ pub type FileRuns = Runs<Mutex<FilesProgress>>;
 
 /// The line of a pull of `tool`'s image, which said `l`.
 pub(crate) fn pulling(cfg: &coxswain_core::config::PreviewConfig, tool: &str, l: &str) -> String {
-    format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&cfg.images.get(tool).cloned().unwrap_or_default())))
+    coxswain_core::images::pulling_line(cfg.images.get(tool).map_or("", String::as_str), l)
 }
 
 /// Work on `paths` one after the other, as the one run of `runs` (`busy` when one is under way).

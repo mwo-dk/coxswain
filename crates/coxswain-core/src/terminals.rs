@@ -384,13 +384,13 @@ mod tests {
     #[test]
     fn every_terminal_line_runs_at_once() {
         let mut lines = 0;
-        for (os, list) in [("freebsd", UNIX), ("linux", UNIX), ("macos", MAC)] {
+        for (os, list) in [("freebsd", UNIX), ("linux", UNIX), ("macos", MAC), ("windows", WINDOWS)] {
             for t in list {
                 let programs: Vec<&str> = t.bin.into_iter().collect();
                 let apps: Vec<&str> = t.app.into_iter().collect();
                 let (_, l) = on(os, &programs, X, &apps, None, t.name, &[]);
                 if let Some(l) = l {
-                    assert!(crate::menu_rule::at_once(&l), "{os} {}: {l}", t.name);
+                    assert!(crate::menu_rule::at_once_on(&l, os == "windows"), "{os} {}: {l}", t.name);
                     lines += 1;
                 }
             }

@@ -48,7 +48,7 @@ pub async fn viruses_run(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::Ctx>)
         .run(move |r| {
             viruses::scan(&cfg, &paths, &r.stop, |s| {
                 let line = match s {
-                    Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&image))),
+                    Said::Pulling(l) => coxswain_core::images::pulling_line(&image, l),
                     Said::Updating(l) => format!("{} · {l}", t!("viruses.updating")),
                     Said::Scanned(n, all) => t!("viruses.busy", "n" => n, "all" => all),
                 };
