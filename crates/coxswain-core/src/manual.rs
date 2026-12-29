@@ -611,9 +611,7 @@ pub fn translate(
 /// The translation `done` written to `at`, in the folder `dir` of them all, which is in use.
 fn keep_in(dir: &std::path::Path, at: &std::path::Path, done: &[String]) {
     // Written beside and renamed: a crash or the other app never reads half of it.
-    let tmp = at.with_extension(format!("tmp-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(at.parent().unwrap_or(at)).and_then(|_| std::fs::write(&tmp, done.join("\0"))).and_then(|_| std::fs::rename(&tmp, at));
-    let _ = std::fs::remove_file(&tmp);
+    let _ = crate::fs::replace(at, done.join("\0").as_bytes(), false);
     // The folder's own date does not move by a file in the language's.
     crate::spill::used(dir);
 }

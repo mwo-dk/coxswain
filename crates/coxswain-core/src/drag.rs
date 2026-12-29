@@ -232,7 +232,7 @@ pub fn dropped(text: &str) -> Option<Vec<PathBuf>> {
     let paths: Vec<PathBuf> = words
         .into_iter()
         .map(|w| match w.strip_prefix("file://") {
-            Some(rest) => PathBuf::from(percent_decode(rest)),
+            Some(rest) => decoded_path(rest),
             None => PathBuf::from(w),
         })
         .collect();
@@ -243,29 +243,17 @@ pub fn dropped(text: &str) -> Option<Vec<PathBuf>> {
     .then_some(paths)
 }
 
-/// `%20` and the like as the bytes they stand for.
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let hex = |c: u8| (c as char).to_digit(16);
-        match (
-            b[i],
-            b.get(i + 1).copied().and_then(hex),
-            b.get(i + 2).copied().and_then(hex),
-        ) {
-            (b'%', Some(h), Some(l)) => {
-                out.push((h * 16 + l) as u8);
-                i += 3;
-            }
-            (c, ..) => {
-                out.push(c);
-                i += 1;
-            }
-        }
+/// `%20` and the like as the bytes they stand for: a name that is not UTF-8 (a Latin-1
+/// `caf%E9.txt`) stays the bytes it is, where the system's paths can hold them.
+fn decoded_path(s: &str) -> PathBuf {
+    let bytes = crate::fs::percent_decode(s.as_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        PathBuf::from(std::ffi::OsString::from_vec(bytes))
     }
-    String::from_utf8_lossy(&out).into_owned()
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]
@@ -301,6 +289,14 @@ mod tests {
         }
         assert!(sure(&[d.join("in").join(like).join("f")]).is_err());
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A Latin-1 file name in a dropped link is kept as its bytes, not refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_latin1_name_in_a_dropped_link_stays_its_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        assert_eq!(decoded_path("/a/caf%E9.txt").as_os_str().as_bytes(), b"/a/caf\xE9.txt");
     }
 
     /// Past what a run's drags may keep, the earliest go first and the latest stay.

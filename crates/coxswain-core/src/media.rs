@@ -632,20 +632,7 @@ fn container_name() -> String {
 /// The image of a container `how`, pulled when it is not there yet; `stop` ends the pull.
 fn pulled(how: &How, stop: &AtomicBool, said: &mut dyn FnMut(Said)) -> Result<(), String> {
     let How::Container { path: rt_path, image, .. } = how else { return Ok(()) };
-    if crate::tools::image_size(rt_path, image).is_some() {
-        return Ok(());
-    }
-    // Stop ends the pull too: it runs on a scoped thread that watches `stop`.
-    std::thread::scope(|scope| {
-        let puller = scope.spawn(|| crate::images::pulls::in_job(rt_path, image, stop));
-        while !puller.is_finished() {
-            if let Some(line) = crate::images::pulling().get(image.as_str()) {
-                said(Said::Pulling(line));
-            }
-            std::thread::sleep(Duration::from_millis(300));
-        }
-        puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
-    })
+    crate::images::pull_with_progress(rt_path, image, stop, |line| said(Said::Pulling(line)))
 }
 
 /// Run `c`, a container named `kill` when it is one: what it writes on its standard error goes
