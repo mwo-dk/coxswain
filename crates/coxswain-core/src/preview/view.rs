@@ -333,10 +333,11 @@ fn part<'v, T>(v: &'v [T], r: &Range<u32>) -> &'v [T] {
     v.get(r.start as usize..r.end as usize).unwrap_or(&[])
 }
 
-/// A text as both apps show it: control characters (but tab) and direction marks replaced, so
-/// a plugin or a file cannot make one text read as another.
+/// A text as both apps show it: control characters (but tab) and direction overrides replaced, so
+/// a plugin or a file cannot make one text read as another. The marks Persian and Hebrew need
+/// (U+200E, U+200F, U+061C) turn nothing round and stay.
 pub fn clean(s: &str) -> String {
-    let bad = |c: char| c != '\t' && c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}');
+    let bad = |c: char| c != '\t' && c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
     if s.contains(bad) { s.replace(bad, "\u{FFFD}") } else { s.into() }
 }
 
