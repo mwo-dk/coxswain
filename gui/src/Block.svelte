@@ -544,13 +544,13 @@
     else if (act.side && !wrapped) scrollLines(act.side);
     else if (act.step) step(act.step);
     else if (act.steps) step({ by: act.steps * screen });
-    else if (act.tab) chooseTab(around(shownTab, act.tab, b.labels.length));
+    else if (act.tab && b.labels.length) chooseTab(around(shownTab, act.tab, b.labels.length));
     // A picture's parts, one after the other; what the cursor is on is said below.
     else if (b.type === "picture" && act.move) ctx.say(b.regions[(region = around(Math.min(region, b.regions.length - 1), act.move[0], b.regions.length))][4]);
     else if (b.type === "picture" && act === "pick") ctx.pick(b.id, { region: Math.min(region, b.regions.length - 1) }, el);
     else if (b.type === "grid" && (act.move || act.edge)) {
       const [right, low] = [b.columns - 1, b.rows - 1];
-      const edge = (to, at, last) => (to < 0 ? 0 : to > 0 ? last : at);
+      const edge = (to, at, last) => (to < 0 ? 0 : to > 0 ? Math.max(0, last) : at);
       cell = act.edge
         ? [edge(act.edge[0], cell[0], right), edge(act.edge[1], cell[1], low)]
         : [Math.max(0, Math.min(right, cell[0] + act.move[0])), Math.max(0, Math.min(low, cell[1] + act.move[1]))];
@@ -1050,7 +1050,7 @@
   .tree .label { flex-grow: 3; }
   .tree .cell, .tree .col { min-width: 7em; }
   .region { all: unset; position: absolute; cursor: pointer; }
-  .region:hover, .blk:focus-visible .region.cur, .region.selected { outline: 2px solid var(--accent-bg); }
+  .region:hover, .blk.picture:focus-visible .region.cur, .region.selected { outline: 2px solid var(--accent-bg); }
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
   /* The block itself (class "buttons" too) is a column: its row of buttons starts at the left. */
   .blk.buttons { align-items: stretch; }

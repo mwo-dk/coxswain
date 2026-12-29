@@ -130,8 +130,9 @@ export function wheelColumns(carry, { deltaX, deltaY, deltaMode, shiftKey, timeS
 
 /** What `key` (as `keyString` writes it) does in the focused block `b`: from its `keys`, which
  *  come with it (`preview_keys::act`: one table for both apps). Null when it has no use for the
- *  key, or leaves it (`free`) to a button of `view` that has it. */
-export const keyAct = (b, key, view) => (b?.free?.includes(key) && buttonFor(view, key) ? null : (b?.keys?.[key] ?? null));
+ *  key, or leaves it (`free`) to a button of `view` that has it, greyed out or not: PgDn held at
+ *  the last game does not become a cursor's jump. */
+export const keyAct = (b, key, view) => (b?.free?.includes(key) && buttonFor(view, key, true) ? null : (b?.keys?.[key] ?? null));
 
 /** The place `by` steps from `at` among `n`, past the last the first. */
 export const around = (at, by, n) => (at + by + n) % n;
@@ -144,11 +145,12 @@ export function nextSort(sorted, columns) {
   return [(sorted[0] + 1) % Math.max(1, columns), false];
 }
 
-/** The button whose usable key is `key`: buttons of every buttons block of the view. */
-export function buttonFor(view, key) {
+/** The button whose usable key is `key`: buttons of every buttons block of the view; one greyed
+ *  out only when `any`. */
+export function buttonFor(view, key, any = false) {
   for (const b of view?.blocks ?? []) {
     if (b?.type !== "buttons") continue;
-    const hit = b.buttons.find((x) => x.enabled && x.key && x.key === key);
+    const hit = b.buttons.find((x) => (any || x.enabled) && x.key && x.key === key);
     if (hit) return hit;
   }
   return null;
