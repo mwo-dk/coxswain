@@ -82,7 +82,7 @@ concurrency:
 # Our own runner: when the repository variable BIG_RUNNER is set (["self-hosted","coxswain-big"]),
 # the Linux jobs that only pass or fail run there, for this repository's master only (pushes,
 # Release runs, the nightly run, the rehearsal): CI's Linux test jobs, Preview speed, the nightly's
-# real files. The runner itself refuses any other ref or event. Pull requests stay on GitHub's
+# fuzz targets check and real files. The runner itself refuses any other ref or event. Pull requests stay on GitHub's
 # runners, and so does every job whose outputs feed the draft, a release file or publishing
 # (`version`, `stage`, `draft` and after), every job with a channel's token, and the jobs of
 # seconds. Termux, Flatpak and Nix need Docker or systemd and stay too. The FreeBSD, NetBSD, OpenBSD
@@ -1037,7 +1037,7 @@ jobs:
         include:
           - { sys: netbsd, target: x86_64-unknown-netbsd, service: packaging/netbsd/coxswain_index }
     runs-on: ubuntu-24.04
-    timeout-minutes: 180 # the NetBSD mirror outage of 28 Dec: prepare alone took 109 of 120 min; a job stopped here costs the whole release
+    timeout-minutes: 180 # the NetBSD mirror outage of 28 Dec: prepare alone took 109 of 120 min; a job stopped here costs its hours again
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps: &unix-steps

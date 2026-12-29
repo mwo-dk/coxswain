@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced (`. packaging/bsd-data-limit.sh`) before a big link in a NetBSD or OpenBSD virtual
 # machine: a process may use only part of the memory by default (its login class), and LLVM ran
 # out in the 22 Nov rehearsal, then at the 4 GB hard limit on 24 Nov, and ld linking the SQL
