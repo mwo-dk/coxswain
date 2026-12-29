@@ -146,9 +146,18 @@ jobs:
               2) return 1 ;;
             esac
             has=0; packaging/winget-listed.sh "$id" "$v" "$me" || has=$?
+            # shellcheck disable=SC2016 # expanded by the inner shell
             case $has in
               0) echo "$id $v has its pull request already" ;;
-              1) packaging/retry.sh ./komac update "$id" --version "$v" --urls "$@" --release-notes-url "$notes" --submit --token "$WINGET_TOKEN" | tee komac.log || return 1 ;;
+              # --skip-pr-check: anyone's open pull request for the version stops Komac otherwise,
+              # which then files nothing and still ends well (3.3.0, 28 Dec: a bot's). Ours is
+              # looked for above and before each try, so a try that failed after filing is not
+              # followed by a second pull request.
+              1) packaging/retry.sh bash -c 'id=$1 v=$2 me=$3 notes=$4; shift 4
+                  has=0; packaging/winget-listed.sh "$id" "$v" "$me" || has=$?
+                  [ $has = 1 ] || exit $has
+                  exec ./komac update "$id" --version "$v" --urls "$@" --release-notes-url "$notes" --submit --skip-pr-check --token "$WINGET_TOKEN"' \
+                  komac "$id" "$v" "$me" "$notes" "$@" | tee komac.log || return 1 ;;
               *) return 1 ;;
             esac
             # The new pull request's number: from Komac's output, or from the search once it has it.
@@ -158,6 +167,9 @@ jobs:
               n=$(pr_of "$id" "$v"); [ -n "$n" ] || sleep 30
             done
             [ -n "$n" ] || { echo "::error::no pull request found for $id $v"; return 1; }
+            # Komac's output names any pull request it met, so the author is asked for.
+            by=$(packaging/retry.sh gh api "repos/microsoft/winget-pkgs/pulls/$n" -q .user.login) || return 1
+            [ "$by" = "$me" ] || { echo "::error::microsoft/winget-pkgs#$n for $id $v is $by's, not $me's: nothing of ours was filed"; return 1; }
             echo "$id $v: microsoft/winget-pkgs#$n"
             # Ours, still open, for an older version of this package: superseded.
             gh pr list -R microsoft/winget-pkgs --state open --author "$me" --search "$id version in:title" --limit 100 \
