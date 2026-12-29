@@ -840,7 +840,7 @@ mod tests {
             crate::clouds::answered_in(crate::clouds::LookFor::Menu, folders, std::time::Duration::ZERO, move |steps| {
                 let _ = held.recv();
                 look(steps)
-            })
+            }, |_| ())
         });
         assert_eq!(named, Subject { ebooks: 1, by_name: true, ..whole.clone() }, "the Palm book is known by its header alone");
         // This look would find the book, had it been made: it is not while the first one hangs.

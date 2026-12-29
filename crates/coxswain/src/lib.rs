@@ -6396,13 +6396,11 @@ impl App {
         use coxswain_core::enter;
         // A tar or a `.bin` is read for it: no line until its disk answers, however late (`tick`).
         let tx = self.enter_tx.clone();
-        let (dir, path, is_dir) = (self.panel().dir.clone(), e.path.clone(), e.is_dir);
-        let label = coxswain_core::clouds::answered(coxswain_core::clouds::LookFor::KeyLine, vec![dir.clone()], move |_| {
+        let (dir, path, on, is_dir) = (self.panel().dir.clone(), e.path.clone(), e.path.clone(), e.is_dir);
+        let label = coxswain_core::clouds::answered_then(coxswain_core::clouds::LookFor::KeyLine, vec![dir.clone()], move |_| {
             let place = if coxswain_core::archive::split(&dir).is_some() { enter::Place::Archive } else { enter::Place::Disk };
-            let line = enter::key_line(&path, is_dir, place);
-            let _ = tx.send((path, line.clone()));
-            line
-        })
+            enter::key_line(&path, is_dir, place)
+        }, move |line| _ = tx.send((on, line.clone())))
         .flatten();
         self.enter_on = Some((e.path.clone(), label));
     }

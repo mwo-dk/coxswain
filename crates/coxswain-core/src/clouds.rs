@@ -16,16 +16,18 @@ use std::time::Duration;
 /// the app with it. A look still hanging is not started again: none until it is back.
 pub fn places_within(wait: Duration) -> Option<Vec<Place>> {
     static LOOKING: AtomicBool = AtomicBool::new(false);
-    within(&LOOKING, wait, |_| places())
+    within(&LOOKING, wait, |_| places(), |_| ())
 }
 
 /// `look`, on a thread of its own, or none when it does not answer for `wait`; none at once
 /// while an earlier look with the same `busy` is still under way. A long look counts its steps:
-/// while they go on it is answering, and is waited for.
+/// while they go on it is answering, and is waited for. `then` hears what it found, however
+/// late, once nothing is busy any more.
 pub(crate) fn within<T: Send + 'static>(
     busy: impl Borrow<AtomicBool> + Send + 'static,
     wait: Duration,
     look: impl FnOnce(&AtomicUsize) -> T + Send + 'static,
+    then: impl FnOnce(&T) + Send + 'static,
 ) -> Option<T> {
     if busy.borrow().swap(true, Ordering::AcqRel) {
         return None;
@@ -44,6 +46,7 @@ pub(crate) fn within<T: Send + 'static>(
     let looking = std::thread::Builder::new().spawn(move || {
         let found = look(&counted);
         drop(ending);
+        then(&found);
         let _ = tx.send(found);
     });
     looking.ok()?;
@@ -92,15 +95,20 @@ static SILENT: Mutex<Vec<(LookFor, Vec<PathBuf>, Arc<AtomicBool>)>> = Mutex::new
 /// next one there is none at once, so a share that is gone costs one wait and one thread, not
 /// one at each move of the cursor; other folders are looked at as ever.
 pub fn answered<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static) -> Option<T> {
+    answered_then(what, folders, look, |_| ())
+}
+
+/// `answered`; `then` hears the answer, a late one too, when the next look there may start.
+pub fn answered_then<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static, then: impl FnOnce(&T) + Send + 'static) -> Option<T> {
     // A test's disk answers, however slow its machine; `silence` is one that does not.
     #[cfg(any(test, feature = "test-helpers"))]
     let wait = crate::test_limit(what.wait());
     #[cfg(not(any(test, feature = "test-helpers")))]
     let wait = what.wait();
-    answered_in(what, folders, wait, look)
+    answered_in(what, folders, wait, look, then)
 }
 
-pub(crate) fn answered_in<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, wait: Duration, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static) -> Option<T> {
+pub(crate) fn answered_in<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, wait: Duration, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static, then: impl FnOnce(&T) + Send + 'static) -> Option<T> {
     let silent = || SILENT.lock().unwrap_or_else(|e| e.into_inner());
     {
         let mut all = silent();
@@ -110,7 +118,7 @@ pub(crate) fn answered_in<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf
         }
     }
     let looks = Arc::new(AtomicBool::new(false));
-    let found = within(looks.clone(), wait, look);
+    let found = within(looks.clone(), wait, look, then);
     if found.is_none() {
         silent().push((what, folders, looks));
     }
@@ -461,14 +469,14 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
         };
-        assert_eq!(within(&BUSY, Duration::from_millis(50), slow), None, "gave up");
-        assert_eq!(within(&BUSY, Duration::from_secs(5), |_| ()), None, "the first still looks");
+        assert_eq!(within(&BUSY, Duration::from_millis(50), slow, |_| ()), None, "gave up");
+        assert_eq!(within(&BUSY, Duration::from_secs(5), |_| (), |_| ()), None, "the first still looks");
         GO.store(true, std::sync::atomic::Ordering::SeqCst);
         let until = std::time::Instant::now() + crate::test_limit(Duration::from_secs(30));
         while BUSY.load(std::sync::atomic::Ordering::SeqCst) && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(within(&BUSY, crate::test_limit(Duration::from_secs(5)), |_| 7), Some(7), "back once it is done");
+        assert_eq!(within(&BUSY, crate::test_limit(Duration::from_secs(5)), |_| 7, |_| ()), Some(7), "back once it is done");
         assert!(places_within(crate::test_limit(Duration::from_secs(30))).is_some());
     }
 
@@ -491,8 +499,10 @@ mod tests {
     fn a_look_that_panics_leaves_nothing_busy() {
         static BUSY: AtomicBool = AtomicBool::new(false);
         let limit = crate::test_limit(Duration::from_secs(5));
-        assert_eq!(within(&BUSY, limit, |_| -> u32 { panic!("on purpose") }), None);
-        assert_eq!(within(&BUSY, limit, |_| 7), Some(7));
+        assert_eq!(within(&BUSY, limit, |_| -> u32 { panic!("on purpose") }, |_| ()), None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert_eq!(within(&BUSY, limit, |_| 7, move |n| tx.send((*n, BUSY.load(Ordering::SeqCst))).unwrap()), Some(7));
+        assert_eq!(rx.recv_timeout(limit).unwrap(), (7, false), "told once the next may look");
     }
 
     #[test]
