@@ -135,6 +135,8 @@ pub struct Gate {
     by_hand: AtomicBool,
     /// *Read now*: neither waits nor rests until the backlog is done.
     pub hurry: AtomicBool,
+    /// How often *Read now* was asked for: one asked while a scan ran is not done with by it.
+    demands: AtomicU64,
     /// The same for the recordings that wait, which take longer than all else.
     hurry_speech: AtomicBool,
 }
@@ -146,8 +148,23 @@ impl Gate {
     }
 
     pub(crate) fn read_now(&self) {
-        self.hurry.store(true, Ordering::Relaxed);
+        self.demands.fetch_add(1, Ordering::SeqCst);
+        self.hurry.store(true, Ordering::SeqCst);
         self.hurry_speech.store(true, Ordering::Relaxed);
+    }
+
+    /// The last *Read now* asked for, for `served`.
+    pub(crate) fn demand(&self) -> u64 {
+        self.demands.load(Ordering::SeqCst)
+    }
+
+    /// All that waited at the time of `demand` is read: *Read now* is over, unless it was asked
+    /// for again since.
+    pub(crate) fn served(&self, demand: u64) {
+        self.hurry.store(false, Ordering::SeqCst);
+        if self.demand() != demand {
+            self.hurry.store(true, Ordering::SeqCst);
+        }
     }
 
     /// Whether recordings wait to be transcribed.
@@ -685,6 +702,18 @@ mod illumos {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_now_asked_for_meanwhile_is_not_done_with() {
+        let g = Gate::default();
+        g.read_now();
+        let first = g.demand();
+        g.read_now();
+        g.served(first);
+        assert!(g.hurry.load(Ordering::Relaxed), "the second still stands");
+        g.served(g.demand());
+        assert!(!g.hurry.load(Ordering::Relaxed));
+    }
 
     fn look(processors: f64) -> Others {
         Others { secs: 5.0, processors, of: 32.0, ..Others::default() }

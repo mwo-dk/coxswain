@@ -2021,7 +2021,7 @@ async fn index_action(what: String, ctx: tauri::State<'_, Ctx>) -> Res<()> {
         "resume" => index.transcribe_pause(false, false),
         "stop_transcribing" => index.transcribe_pause(false, true),
         "retry_pulls" => index.retry_pulls(),
-        "read_again" => index.read_again(),
+        "read_again" => return index.read_again(),
         _ => index.restart(),
         }
         Ok(())

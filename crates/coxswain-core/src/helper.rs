@@ -1074,6 +1074,8 @@ fn answer(
             }
             Request::ReadAgain => {
                 store.map(Store::read_again).transpose().map_err(io::Error::other)?;
+                // At once and at full speed; a pause by hand ends when the app hears it is taken.
+                store.inspect(|s| s.gate.read_now());
                 *counted.lock().unwrap() = None;
                 Reply::Done
             }
@@ -1547,13 +1549,15 @@ impl Client {
     }
 
     /// *Read every file again*, when what was read is kept and not searched
-    /// (`Status::meaning_held`). Not from the screen's thread.
-    pub fn read_again(&self) {
-        self.ask(&Request::ReadAgain);
-        let _ = self.pause_reading(None);
-        // Waited for: a command may end right after.
-        self.ask(&Request::IndexNow);
+    /// (`Status::meaning_held`), which ends a pause by hand; or why not, the pause then as it
+    /// was: no helper took it. Not from the screen's thread.
+    pub fn read_again(&self) -> Result<(), String> {
+        // Late: a large store takes a while to let its vectors go, and the helper is at it.
+        if !matches!(self.asked(&Request::ReadAgain), Asked::Reply(Reply::Done) | Asked::Busy) {
+            return Err(crate::t!("settings.status.text_no_helper"));
+        }
         self.ask_anew();
+        self.pause_reading(None).map_err(|e| e.to_string())
     }
 
     /// Empty the search store; the helper fills it again.
@@ -3223,6 +3227,28 @@ mod tests {
             }
         });
         (lock, finds)
+    }
+
+    /// *Read every file again* ends a pause by hand only once a helper has taken it.
+    #[test]
+    fn a_pause_stays_when_no_helper_takes_read_again() {
+        let d = tree("again-pause");
+        let dir = d.join("cache");
+        // A stand-in that hangs up on all but a few requests: nobody takes this one.
+        let other = d.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let _held = silent_on_find(&other);
+        let gone = Client::with(Some(other), &config(&d), |_| {});
+        gone.pause_reading(Some(0)).unwrap();
+        assert_eq!(gone.read_again(), Err(crate::t!("settings.status.text_no_helper")));
+        assert_eq!(gone.by_hand(), Some(0), "still paused");
+        let start = helper(&d, Duration::from_secs(2));
+        let c = Client::with(Some(dir), &config(&d), move |n| if n == 0 { start() });
+        c.pause_reading(Some(0)).unwrap();
+        assert_eq!(c.read_again(), Ok(()));
+        assert_eq!(c.by_hand(), None);
+        drop(c);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// A Find the helper takes longer to answer than the app waits is sent once, never again on

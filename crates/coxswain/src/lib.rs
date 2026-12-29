@@ -7185,7 +7185,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let client = Client::start(&Config::load_search());
             let held = client.status_now().meaning_held.is_some();
             if held {
-                client.read_again();
+                client.read_again().unwrap_or_else(|e| fail(e));
             }
             return println!("{}", if held { t!("tui.meaning_again") } else { t!("tui.meaning_again_none") });
         }
