@@ -7,7 +7,7 @@ checksums, the vectors of search by meaning, [transcripts of speech](transcripts
 only while other programs leave the machine alone, at a low priority, and you can pause it by hand.
 Searching is as quick as always, and a file you just saved is read within a minute or so.
 
-![Settings at Finding files in Nord: Words, Files read: 0 · waiting: 329 · 212 KB on disk, under it Waiting until the machine is idle., with the buttons Read now and Pause… beside it](../screenshots/search-idle-waiting.png)
+![Settings at Finding files in Nord: Words, Files read: 0 · waiting: 326 · 204 KB on disk, under it Waiting until the machine is idle., with the buttons Read now and Pause… beside it](../screenshots/search-idle-waiting.png)
 
 ## Contents
 
