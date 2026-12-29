@@ -130,6 +130,22 @@ reading its runtime from elsewhere, or one that writes temporary files, runs onl
   file stays open, with no other program allowed to write, rename or delete it, until the
   program has started. On OpenBSD, NetBSD and macOS the file is hashed and then started by its
   path: a program that can write to the plugin's folder can swap the file in that moment.
+- **A change in the moment between the check and the start is not seen** where another program may
+  write to the file then. FreeBSD, the other BSDs and Linux do not start a file someone still
+  holds open for writing, but do start one written and closed in that moment; illumos starts both,
+  and macOS promises neither. A `#!` script can also change after its start, until its
+  interpreter has read it. A page in `web/` is read from the disk each time the preview asks for
+  it, so a change to it after the check is shown, for as long as the preview is open. Any program
+  that can write to the plugins folder as you can also write its own trust into `config.toml`, so
+  keep both yours alone.
+- **A trusted program is read in full at every start,** and no answer is remembered, so a change
+  made before that check is seen, whatever the file's times say. One you have not trusted is not
+  hashed, as it stays in the sandbox. In Settings → Plugins the terminal app shows *Loading…* on
+  the trust row until the program has been read; if that check fails, the row starts with `[?]`,
+  and **Space** or **Enter** tries again.
+- **Keep a trusted program small if it reads many files:** Find and Ask start it once for each
+  file, and on a fast laptop the check takes about 4 ms at 5 MB and about 75 ms at 100 MB, so 40
+  seconds or 12 minutes for 10,000 files.
 - **A config.toml with a mistake trusts nothing.** When `config.toml` cannot be read, or has a
   mistake anywhere, no program runs unsandboxed until it is mended.
 - **Two Coxswains writing trust at once** (the terminal app and the desktop app) take turns:
@@ -259,7 +275,7 @@ Unknown fields are ignored. A missing field, a wrong type or an unknown case bre
 | What one answer holds | 64 MiB and 1,000,000 strings once decoded, as for a WebAssembly plugin: each string counts its bytes and 24 more, each array or object 24, each number eight bytes (what a `u64` takes), but one byte in a list of bytes (`Tile`, `state`, `shares`), so a 32 MiB tile still fits; `proposed`'s bytes count eight each, within its 1 MiB | The same |
 | A request for a file | 4 KiB, its line | The same |
 | A read | 1 MiB | The session ends |
-| Memory | 1 GiB: the address space on FreeBSD; private memory on OpenBSD; the address space on NetBSD and illumos; private memory on Linux, with its main stack held to 8 MiB, and Coxswain also watches its anonymous memory, in memory or swapped out, its shared memory in memory, and its page tables (in the sandbox a shared anonymous map, and one that grows down as a stack, is refused outright); on macOS Coxswain watches its footprint, and on Windows it is a job's limit | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. On Linux and macOS, past what Coxswain watches, Coxswain stops it, between calls too: *the plugin ran out of memory* |
+| Memory | 1 GiB: the address space on FreeBSD; private memory on OpenBSD; the address space on NetBSD and illumos; private memory on Linux, with its main stack held to 8 MiB, and Coxswain also watches its anonymous memory, in memory or swapped out, its shared memory in memory, and its page tables (in the sandbox a shared anonymous map, and one that grows down as a stack, is refused outright); on macOS Coxswain watches its footprint, and a footprint that cannot be read counts as past the cap; on Windows it is a job's limit. A program whose memory cannot be limited is not started | Its next allocation fails, and most programs end then: *the plugin stopped: the program ended (…)*. On Linux and macOS, past what Coxswain watches, Coxswain stops it, between calls too: *the plugin ran out of memory* |
 | Open handles | 64 in the sandbox, on FreeBSD, Linux and macOS: each pipe or socket holds memory of the system's that no memory limit counts. A trusted program keeps your limit | Opening one more fails |
 | Core files | None | |
 | stderr | The first 64 KiB of each call are kept for `--plugin test`; the rest is read and dropped | The program goes on |

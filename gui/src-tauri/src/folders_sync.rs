@@ -4,30 +4,16 @@
 
 use coxswain_core::compare::sync::{self, Plan, Progress};
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
 
 use crate::Res;
+use crate::runs::{Planned, Runs, Turn};
 
-static RUN: Mutex<Option<(Arc<Progress>, Arc<AtomicBool>)>> = Mutex::new(None);
+static RUN: Runs<Progress> = Runs::new();
+static PLAN: Planned<Plan> = Planned::new();
 
-/// The last plan, as made here: the run takes what it saw, whatever the page sends.
-static PLAN: Mutex<Option<Plan>> = Mutex::new(None);
-
-fn begin() -> Res<(Arc<Progress>, Arc<AtomicBool>)> {
-    let mut run = RUN.lock().map_err(|e| e.to_string())?;
-    if run.is_some() {
-        return Err(coxswain_core::t!("sync.busy"));
-    }
-    let pair = (Arc::new(Progress::default()), Arc::new(AtomicBool::new(false)));
-    *run = Some(pair.clone());
-    Ok(pair)
-}
-
-fn end() {
-    if let Ok(mut run) = RUN.lock() {
-        *run = None;
-    }
+fn begin() -> Res<Turn<Progress>> {
+    RUN.begin(Progress::default(), coxswain_core::t!("sync.busy"))
 }
 
 /// A plan as the page shows it: its line, and each step's word, path, and whether it is a
@@ -53,11 +39,8 @@ pub async fn sync_plan(to: usize, delete: bool) -> Res<Shown> {
     let f = crate::compare::folders()?;
     let to = to.min(1);
     let (from, dest, mode) = (f.roots[1 - to].clone(), f.roots[to].clone(), f.mode);
-    let (progress, stop) = begin()?;
-    let r = tauri::async_runtime::spawn_blocking(move || sync::plan(&from, &dest, mode, delete, &stop, &progress)).await;
-    end();
-    let plan = r.map_err(|e| e.to_string())??;
-    *PLAN.lock().map_err(|e| e.to_string())? = Some(plan.clone());
+    let plan = begin()?.run(move |r| sync::plan(&from, &dest, mode, delete, &r.stop, &r.at)).await??;
+    PLAN.keep(&plan);
     let rows = plan.rows.iter().map(|r| (r.act.label(), r.shown(), r.older, r.act == sync::Act::Delete)).collect();
     Ok(Shown { summary: plan.summary(), plan, rows })
 }
@@ -70,14 +53,9 @@ pub struct Done {
 
 #[tauri::command]
 pub async fn sync_apply(token: u64, ctx: tauri::State<'_, crate::Ctx>) -> Res<Done> {
-    let (progress, stop) = begin()?;
-    let Some(plan) = PLAN.lock().ok().and_then(|mut p| p.take_if(|p| p.token == token)) else {
-        end();
-        return Err(coxswain_core::t!("pinned.changed"));
-    };
-    let r = tauri::async_runtime::spawn_blocking(move || sync::apply(&plan, &stop, &progress)).await;
-    end();
-    let done = r.map_err(|e| e.to_string())??;
+    let turn = begin()?;
+    let plan = PLAN.take(|p| p.token == token)?;
+    let done = turn.run(move |r| sync::apply(&plan, &r.stop, &r.at)).await??;
     let mut summary = done.summary();
     if let Some(k) = done.kept_text() {
         summary += &format!(" · {k}");
@@ -91,15 +69,10 @@ pub async fn sync_apply(token: u64, ctx: tauri::State<'_, crate::Ctx>) -> Res<Do
 
 #[tauri::command]
 pub fn sync_progress() -> Option<usize> {
-    let run = RUN.lock().ok()?;
-    Some(run.as_ref()?.0.files.load(Ordering::Relaxed))
+    RUN.now().map(|r| r.at.files.load(Ordering::Relaxed))
 }
 
 #[tauri::command]
 pub fn sync_stop() {
-    if let Ok(run) = RUN.lock()
-        && let Some((_, stop)) = run.as_ref()
-    {
-        stop.store(true, Ordering::Relaxed);
-    }
+    RUN.stop();
 }
