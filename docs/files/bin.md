@@ -90,7 +90,7 @@ moved, renamed or made in the bin: restore it, or copy it out*. **F5** copies fi
 | macOS | `~/.Trash` | Listing it needs Full Disk Access (System Settings → Privacy & Security → Full Disk Access → Coxswain). Without it the row says *in Finder* and opens the bin in Finder. There is no restore: macOS gives apps no way to put a file back (use *Put Back* in Finder). Delete for good works; *Empty the bin* asks Finder, so macOS asks once whether Coxswain may control Finder; Finder empties the bin of every disk, not only `~/.Trash`, and the question says so. A notice says this once |
 | Windows | The Recycle Bin of every drive | Everything. On a drive or share with no Recycle Bin (a network share, a USB stick, a read-only drive) **F8** asks *No bin on this disk: delete … for good?* first, as on the other systems, and undo of a copy there says it cannot go to the bin. What the Recycle Bin still cannot take (one larger than the bin holds) stays where it is: **F8** says it could not go to the bin, and nothing is deleted for good |
 
-Only real folders count as a bin: a disk's `.Trash-1000` whose `files` or `info` is a link (to your home, say) is left out, so emptying can never reach through it.
+On a disk only real folders count as a bin: a `.Trash-1000` that is a link, or whose `files` or `info` is one (to your home, say), is left out, so emptying can never reach through it. The bin in your home may be [a link of your own](#can-i-keep-the-bin-on-another-disk).
 
 On FreeBSD, the other BSDs, illumos and Linux a disk's bin is listed, restored from and emptied
 only when no other user of the machine can have made it or can change it: the same checks
@@ -209,7 +209,9 @@ by itself and no other is started on that share until it ends, so later listings
 again; once the server answers, the next listing shows the share's bin again. **F8** on a file
 of that share meanwhile leaves it where it is and says so
 ([Delete](delete.md#why-does-f8-say-that-the-disk-did-not-answer)). A share that answers, only slowly, is listed with
-what its last look found while the next one runs. A disk mounted inside a share is looked at
+what its last look found while the next one runs; **Ctrl+Z** after a delete there asks it again when
+that look did not see the bin the file went to. The bin in your home is left out the same way when
+it is on such a share. A disk mounted inside a share is looked at
 the same way, as it is reached through it. A disk that lies under a folder another disk was
 mounted over later is out of sight, and so is its bin.
 
@@ -217,12 +219,32 @@ Restore, delete for good and Empty act on the bins their question counted, so Em
 deletes from a share that came back after you were asked, and an undo puts back only out of
 the bins it could lock when it began; an item in a share's bin that did not answer then
 stays in the bin, the undo says the disk did not answer, and **Ctrl+Z** tries it again later
-(for a sync whose folder set aside is in that bin, the whole undo waits).
+(for a sync whose folder set aside is in that bin, the whole undo waits). An undo may wait up to 20
+seconds for a slow share; **Esc** (desktop app: *Stop*) ends the wait, nothing is put back, and
+**Ctrl+Z** tries again.
 
 An NFS share answers some looks from its cache for a while after its server goes. The look
 reads one note in each of its bins, which NFS asks the server for, so a share that is gone is
 mostly caught there; one that goes between that look and the listing (or a restore or Empty on
 it) makes that one wait for the server, as any other program would.
+
+#### Can I keep the bin on another disk?
+
+Yes, on FreeBSD, the other BSDs, illumos and Linux: make `~/.local/share/Trash` a link to a folder
+of your own (on illumos one on the disk your home is on, as only a rename goes into the bin there).
+Its `info` alone may be such a link too. **F8**, the bin's list, restore, **Ctrl+Z** and *Empty the
+bin* all follow it. The folder must be yours, no other user may be able to change it, any folder on
+the way to it or a link between them, and it may not lie in another disk's own bin (`.Trash-1000`).
+Through a link that does not pass, nothing is listed or emptied, and **F8** moves nothing there: it
+names the link and says so ([Delete](delete.md#why-does-f8-say-that-the-bin-does-not-follow-a-link)).
+A notice says the same once when the bin is looked at (terminal app: the status line; desktop app:
+*Settings → What's new*), so files deleted before through a link that is not followed are not lost
+without a word: they are where the link leads, and listed again when the link is put right.
+**Ctrl+Z** of such a delete says the same and stays in the history until then.
+
+`files` alone is never followed: *Empty the bin* could reach through it to a file you saved in the
+folder it leads to. For the same reason *Empty the bin*, when the whole bin is a link, deletes only
+what the bin lists, and leaves a file in its `files` that has no note in `info`.
 
 #### Why does a restore say the place lies outside its disk?
 
