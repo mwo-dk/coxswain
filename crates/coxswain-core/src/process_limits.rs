@@ -9,7 +9,8 @@ use std::time::Duration;
 /// This process's memory held to `bytes`, and no core file: its address space on Unix (enforced
 /// on Linux, the BSDs and illumos; macOS does not enforce it, so a parent watches the child's
 /// footprint with `resident`), a job of its own on Windows. With `cpu`, its processor time too
-/// (user time on Windows), against a child its parent can no longer stop. False when a limit
+/// (user time on Windows): what its work may cost, on a busy machine too, and also when its parent
+/// can no longer stop it. False when a limit
 /// could not be set.
 pub(crate) fn limit_process(bytes: u64, cpu: Option<Duration>) -> bool {
     limit(bytes, bytes, false, cpu)
