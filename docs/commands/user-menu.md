@@ -159,8 +159,8 @@ Names of only letters, digits and `-_./+,:@` stay as they are. On Windows a name
 quotes, has a `,` in it or is a number goes in as `"%COXSWAIN_0%"`, a variable that holds it: cmd.exe expands a `%PATH%` even
 inside quotes, so a file named `%USERPROFILE%.txt` would otherwise become another name. The
 terminal app shows the line with the names in. On the BSDs, illumos, Linux and macOS a name is
-handed to the shell as a value it only expands (`COXSWAIN_0='…'` set at the start of the line,
-`"${COXSWAIN_0}"` in its place), so names with spaces, quotes or `$(…)` in them stay one word.
+handed to the shell as an argument, a value it only expands (the line starts with
+`COXSWAIN_0=${1}` and has `"${COXSWAIN_0}"` in the name's place), so names with spaces, quotes or `$(…)` in them stay one word.
 Inside your own `"…"` Coxswain closes them before the name and opens them again after it, so the name stays part of that word (`git commit -m "Update %f"`).
 
 **An entry hands the name to the program as one word, and a program that runs its arguments
@@ -205,8 +205,9 @@ so everything else asks.
 around a name, it could not show you what runs: a placeholder after a here-document (`<<`), inside
 `'…'` or after `\`, or in quotes left open. Such an entry says *%f stands where Coxswain cannot
 tell how the shell reads it…* on the status line and runs nothing; give the name to a program as
-an argument instead. So does an entry on a file whose name is not valid text (UTF-8): *Not run: a
-name here is not valid text (UTF-8)…*.
+an argument instead. On Windows an entry on a file whose name is not valid text does not run
+either: *Not run: a name here is not valid text…*. Elsewhere it does
+([below](#what-happens-with-a-name-that-is-not-valid-text)).
 
 Coxswain's lists only decide between running at once and asking, and what is not on them asks:
 a program Coxswain does not know may run what it is given, so an entry that gives it a name shows
@@ -422,6 +423,17 @@ It uses `%f` or `%s`, and `..` is no file to put there; an empty panel is the sa
 also needs a marked file or a file under the cursor. Before, the placeholder became nothing,
 so `rm -rf %d/%f` removed the folder itself. Move the cursor onto a file, mark some, or use
 `%d` for the folder.
+
+#### What happens with a name that is not valid text?
+
+On Linux, the BSDs and illumos a file name may hold bytes that are not UTF-8 (a file from an old
+system or a broken archive). The panel shows such a byte as `�`, and another file may really be
+called that. The program gets the name byte for byte, for `%f`, `%s`, `%d`, your scripts, the
+editor and the viewer, so it works on the file under the cursor and never on the other one. In
+the dialog that asks first, and in the line printed before a command runs, the byte is shown by its
+number, `a\xffb`. The command line holds text only: **Ctrl+Enter** does not add such a name and
+says so on the status line. The desktop app shows an error instead of a folder that holds such a
+name: use the terminal app there.
 
 #### Should I put quotes around %f?
 

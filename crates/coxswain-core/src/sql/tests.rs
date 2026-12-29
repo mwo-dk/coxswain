@@ -326,7 +326,7 @@ mod with_duckdb {
             assert!(!d.join(name).exists(), "{name} is not written");
         }
         // The settings read back as `open` set them.
-        let names = ["enable_external_access", "lock_configuration", "temp_directory", "autoload_known_extensions", "autoinstall_known_extensions", "allow_community_extensions", "memory_limit", "threads"];
+        let names = ["enable_external_access", "lock_configuration", "temp_directory", "autoload_known_extensions", "autoinstall_known_extensions", "allow_community_extensions", "memory_limit", "threads", "async_threads"];
         let read = names.iter().map(|n| format!("current_setting('{n}')::VARCHAR AS \"{n}\"")).collect::<Vec<_>>().join(", ");
         let mut got = Vec::new();
         db.prepare_one(&format!("SELECT {read}")).unwrap().run(&mut Vec::new(), |r| {
@@ -335,7 +335,9 @@ mod with_duckdb {
         }).unwrap();
         assert_eq!(got[..6], ["false", "true", "", "false", "false", "false"], "{names:?}");
         assert!(got[6].contains("MiB") || got[6].contains("MB"), "a memory limit: {}", got[6]);
-        assert!(got[7].parse::<u32>().is_ok_and(|n| (1..=4).contains(&n)), "threads: {}", got[7]);
+        for (n, name) in got[7..].iter().zip(&names[7..]) {
+            assert!(n.parse::<u32>().is_ok_and(|n| (1..=4).contains(&n)), "{name}: {n}, however many cores the machine has");
+        }
         drop(db);
         std::fs::remove_dir_all(&d).unwrap();
     }

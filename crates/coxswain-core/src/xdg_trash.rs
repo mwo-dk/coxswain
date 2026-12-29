@@ -102,10 +102,10 @@ fn put_in(trash: &Path, path: &Path, same: fn(&Path, &Path) -> bool) -> io::Resu
 /// before the move.
 fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) -> bool, ready: &dyn Fn() -> io::Result<()>) -> io::Result<String> {
     let path = std::path::absolute(path)?;
-    fs::symlink_metadata(&path)?;
-    // A folder that holds the bin: moved across, it would walk into its own copy.
-    let real = fs::canonicalize(trash).unwrap_or(std::path::absolute(trash)?);
-    if std::path::absolute(trash)?.starts_with(&path) || real.starts_with(&path) {
+    // A folder that holds the bin: moved across, it would walk into its own copy. Or that holds
+    // the folder its `info` is a link to: gone into the bin, it would take every info file along.
+    // By where both really are, whatever links either was named through; a file holds neither.
+    if !fs::symlink_metadata(&path)?.is_file() && holds_bin(&path, &std::path::absolute(trash)?) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, crate::t!("bin.holds_bin", "folder" => path.display())));
     }
     if !same(trash, &path) {
@@ -159,6 +159,13 @@ fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) 
         };
     }
     unreachable!("some name is free")
+}
+
+/// Whether `path` is the bin `trash`, its `info`, or a folder or link that either lies in or is
+/// reached through.
+fn holds_bin(path: &Path, trash: &Path) -> bool {
+    let real = crate::fs::resolved_in(path, &mut std::collections::HashMap::new());
+    crate::fs::on_one_of(&trash.join("info/x"), &[&real]).is_some()
 }
 
 thread_local! {
@@ -326,6 +333,37 @@ mod tests {
         // The folder that holds the bin (F8 on `~/.local/share`) stays, and is told why.
         let e = put_in(&trash, &d, same_fs).unwrap_err();
         assert_eq!(e.to_string(), crate::t!("bin.holds_bin", "folder" => d.display()));
+    }
+
+    /// A folder that holds the bin, or the folder its `info` is a link to, is refused whatever links
+    /// it or the bin is named through, the bin there yet or not; one beside them, and a link to one
+    /// that holds them, go.
+    #[test]
+    fn a_folder_that_holds_the_bin_is_refused_by_any_name() {
+        use std::os::unix::fs::symlink;
+        let d = tmp("holds-alias");
+        let real = d.join("real");
+        fs::create_dir_all(real.join("home/Trash/files")).unwrap();
+        fs::create_dir_all(real.join("big/info")).unwrap();
+        // Through a second link.
+        symlink(real.join("big/info"), real.join("hop")).unwrap();
+        symlink(real.join("hop"), real.join("home/Trash/info")).unwrap();
+        symlink(&real, d.join("alias")).unwrap();
+        for (bin, item) in [("alias", "alias"), ("alias", "real"), ("real", "alias"), ("real", "real")] {
+            for holder in ["home", "big", "big/info", "hop"] {
+                let e = put_in(&d.join(bin).join("home/Trash"), &d.join(item).join(holder), same_fs).unwrap_err();
+                assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{bin} {item} {holder}");
+                assert!(real.join(holder).is_dir());
+            }
+            let e = put_in(&d.join(bin).join("home/none/Trash"), &d.join(item).join("home"), same_fs).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{bin} {item}: no bin yet");
+        }
+        fs::create_dir(real.join("home/beside")).unwrap();
+        symlink(real.join("big"), real.join("home/link")).unwrap();
+        for goes in ["alias/home/beside", "alias/home/link"] {
+            put_in(&real.join("home/Trash"), &d.join(goes), same_fs).unwrap();
+        }
+        assert!(real.join("big/info/link.trashinfo").exists());
     }
 
     #[test]

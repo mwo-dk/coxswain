@@ -341,17 +341,31 @@ thread_local! {
     /// look: the only bins it lists and restores from, so no item comes out of a bin unlocked
     /// (one on a disk that did not answer when the undo began is refused).
     static HELD: std::cell::RefCell<Option<crate::bin::fd::Looked>> = const { std::cell::RefCell::new(None) };
-    /// Set when the last restore was refused as its bin's disk did not answer the undo's look:
+    /// Set when the last restore was refused as the undo's look left its bin out (`left_out`):
     /// the item is still in the bin, so the record keeps it for a later undo.
     static SILENT_BIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The top of the far disk that did not answer the undo's look whose bin holds the item of info
-/// file `info`, if it is one.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-fn silent_top(info: &Path) -> Option<PathBuf> {
-    let top = crate::bin::fd::Bin::at(info.parent()?.parent()?.to_path_buf()).top?;
-    HELD.with_borrow(|h| h.as_ref().is_some_and(|h| h.silent.iter().any(|s| s.top == top))).then_some(top)
+/// Why the undo's look left out the bin that holds the item `name` (its info file, or in Coxswain's
+/// own trash its name there), when the item is still in it and a later undo may reach it: the bin's
+/// disk did not answer, or the home bin is a link that is not followed. As that look found it,
+/// whatever has changed since.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+fn left_out(name: &Path) -> Option<String> {
+    let home = crate::xdg_trash::dir();
+    let bin = if name.is_absolute() { name.parent()?.parent()? } else { home.as_deref()? };
+    HELD.with_borrow(|h| {
+        let h = h.as_ref()?;
+        let away = || h.away.clone().filter(|_| home.as_deref() == Some(bin));
+        h.left_out(bin).map(|top| t!("notice.bin_silent", "path" => top.display())).or_else(away)
+    })
+}
+
+/// `restore`'s refusal for `left_out`: the record keeps the item.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+fn wait_for(why: String) -> io::Error {
+    SILENT_BIN.set(true);
+    io::Error::new(io::ErrorKind::TimedOut, why)
 }
 
 /// `HELD` for as long as the undo holds those bins' locks.
@@ -360,9 +374,14 @@ struct Holding(#[allow(dead_code)] Vec<crate::bin::fd::Held>);
 
 #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
 impl Holding {
-    /// The bins of one look, waited for (until Stop).
-    fn wait() -> io::Result<Holding> {
-        let looked = crate::bin::fd::looked();
+    /// The bins of one look, waited for (until Stop), those of the info files `infos` asked for
+    /// again when it did not see them.
+    fn wait<'a>(infos: impl Iterator<Item = &'a Path>) -> io::Result<Holding> {
+        let mut wanted: Vec<_> = infos.filter_map(|i| Some(crate::bin::fd::Bin::at(i.parent()?.parent()?.to_path_buf()))).collect();
+        wanted.dedup();
+        let looked = crate::bin::fd::looked_for(&wanted);
+        // Stopped at a disk that is slow to answer: that look is not a whole one.
+        crate::stop::check()?;
         let held = crate::bin::fd::wait(&looked.bins)?;
         HELD.set(Some(looked));
         Ok(Holding(held))
@@ -388,14 +407,11 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
     let bin = crate::bin::fd::Bin::at(bin.to_path_buf());
     // Only out of a bin this undo holds (before its info file is read, which on a silent disk
     // would hang); outside an undo, its lock taken for this item alone.
-    // One on a far disk that did not answer the undo's look stays for a later undo.
-    let held = HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.contains(&bin))).map(|ok| (ok, silent_top(info)));
+    // One the undo's look left out for now stays for a later undo.
+    let held = HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.contains(&bin))).map(|ok| (ok, left_out(info)));
     let _own = match held {
         Some((true, _)) => None,
-        Some((false, Some(top))) => {
-            SILENT_BIN.set(true);
-            return Err(io::Error::new(io::ErrorKind::TimedOut, t!("notice.bin_silent", "path" => top.display())));
-        }
+        Some((false, Some(why))) => return Err(wait_for(why)),
         Some((false, None)) => return Err(gone()),
         None => Some(crate::bin::fd::wait(std::slice::from_ref(&bin))?),
     };
@@ -418,6 +434,10 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
 
 #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
 fn restore(path: &Path, name: &Path, _since: i64) -> io::Result<()> {
+    // The undo's look left the home bin out: not asked, and kept for later.
+    if let Some(why) = left_out(name) {
+        return Err(wait_for(why));
+    }
     crate::xdg_trash::restore(&name.to_string_lossy(), path)
 }
 
@@ -743,18 +763,20 @@ impl Record {
         }
         // Out of the bin: no other Coxswain deletes or empties between a listing and its move,
         // after which the name may hold another file. Taken once, waiting, so a busy bin
-        // refuses nothing (the record is used up either way).
-        // Stopped while waiting: nothing is done unlocked.
+        // refuses nothing.
+        // Stopped while waiting: nothing is done unlocked, and the record is kept for a later undo.
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
-        let _held = match matches!(self.kind, Kind::Trash | Kind::Sync).then(Holding::wait) {
+        let _held = match matches!(self.kind, Kind::Trash | Kind::Sync).then(|| {
+            Holding::wait(self.items.iter().map(|i| i.to.as_path()).chain(self.sync.iter().filter_map(|u| u.trashed())))
+        }) {
             Some(Err(e)) => {
                 return Undone {
                     label: self.label(),
                     done: 0,
                     refused: vec![e.to_string()],
                     back: vec![],
-                    touched: self.touched(),
-                    again: None,
+                    touched: vec![],
+                    again: Some(self.clone()),
                     next: None,
                     waits: None,
                     renewed: HashMap::new(),
@@ -766,17 +788,17 @@ impl Record {
             held => held,
         };
         if let Some(u) = self.sync.as_ref().filter(|_| self.kind == Kind::Sync) {
-            // Its folder aside in the bin of a far disk that did not answer the undo's look: the
-            // whole undo waits for a later one, the record kept.
-            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
-            if let Some(top) = u.trashed().and_then(silent_top) {
+            // Its folder aside in a bin the undo's look left out: the whole undo waits for a later
+            // one, the record kept.
+            #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+            if let Some(why) = u.trashed().and_then(left_out) {
                 return Undone {
                     label: self.label(),
                     done: 0,
-                    refused: vec![t!("notice.bin_silent", "path" => top.display())],
+                    refused: vec![why],
                     back: vec![],
                     touched: vec![],
-                    again: Some(self.clone()),
+                    again: Some(Record { tried: self.tried + 1, ..self.clone() }),
                     next: None,
                     waits: None,
                     renewed: HashMap::new(),
@@ -2323,6 +2345,281 @@ mod tests {
         }
     }
 
+    /// The first file ever deleted on a slow share, whose last look came in late, from before the
+    /// put made its bin: undo asks the share again and brings the file back (#2050). And when the
+    /// share does not answer that look, the record is kept for a later undo.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_of_a_slow_shares_first_delete_finds_the_bin_just_made() {
+        use crate::bin::fd::{Far, FAR_LOOKS};
+        use std::sync::atomic::Ordering::SeqCst;
+        for gone in [false, true] {
+            let d = crate::fs::Scratch::named("undo-slow-share");
+            let d = fs::canonicalize(&*d).unwrap();
+            let share = d.join("share");
+            fs::create_dir(&share).unwrap();
+            fs::set_permissions(&share, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            let f = share.join("first.txt");
+            fs::write(&f, "first").unwrap();
+            // SAFETY: getuid cannot fail.
+            let bin = share.join(format!(".Trash-{}", unsafe { libc::getuid() }));
+            // The first look is late, its deadline past from the start. The next have time, but the
+            // second still finds what was there before the put, as one that began before it does;
+            // with `gone` the disk is dead by then.
+            let hang = Arc::new(AtomicBool::new(false));
+            let (at, dead, looks) = (bin.clone(), hang.clone(), std::sync::atomic::AtomicUsize::new(0));
+            let look = move |_: &Path| {
+                let began = std::time::Instant::now();
+                while std::time::Instant::now() <= began {
+                    std::hint::spin_loop();
+                }
+                while dead.load(SeqCst) {
+                    std::thread::park();
+                }
+                ((looks.fetch_add(1, SeqCst) > 1 && at.join("info").is_dir()).then(|| crate::bin::fd::Bin::at(at.clone())).into_iter().collect(), None)
+            };
+            let slow = if gone { std::time::Duration::from_millis(1) } else { crate::test_limit(std::time::Duration::from_secs(60)) };
+            let far: &'static Far = Box::leak(Box::new(Far::new(std::time::Duration::ZERO, slow, Arc::new(look))));
+            crate::machine::TABLE.set(Some(vec![share.clone()]));
+            crate::machine::TABLE_FAR.set(true);
+            cfs::OFF_HOME.set(true);
+            FAR_LOOKS.set(Some(far));
+            let top = (share.clone(), String::new());
+            drop(far.start(&top));
+            while far.silent(&top) {
+                std::thread::yield_now();
+            }
+            let ran = super::run(Op::Trash, std::slice::from_ref(&f), Path::new(""), None, &Default::default(), |_| {});
+            let binned = bin.join("files/first.txt").exists();
+            hang.store(gone, SeqCst);
+            let u = ran.rec.undo_until(&Default::default(), |_| {});
+            assert!(gone || far.started(&top) == 3, "found by the look asked for again");
+            crate::machine::TABLE.set(None);
+            crate::machine::TABLE_FAR.set(false);
+            cfs::OFF_HOME.set(false);
+            FAR_LOOKS.set(None);
+            assert!(ran.failed.is_empty() && binned, "{:?}", ran.failed);
+            if gone {
+                assert_eq!((u.done, u.refused.len()), (0, 1));
+                assert!(u.again.is_some_and(|r| r.items.len() == 1), "kept: {:?}", u.refused);
+                assert!(bin.join("files/first.txt").exists());
+            } else {
+                assert_eq!((u.done, fs::read_to_string(&f).ok().as_deref()), (1, Some("first")), "{:?}", u.refused);
+            }
+        }
+    }
+
+    /// The home bin on a share that did not answer the undo's look, which ends right after it: the
+    /// item is refused as on a disk that did not answer, not as gone, and the next undo brings it back.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn an_undo_keeps_its_record_when_the_home_bins_disk_answers_right_after_its_look() {
+        use crate::bin::fd::{Far, FAR_LOOKS};
+        let d = crate::fs::Scratch::named("undo-home-late");
+        let d = fs::canonicalize(&*d).unwrap();
+        let home = d.join("data");
+        let f = d.join("a.txt");
+        fs::write(&f, "a").unwrap();
+        crate::dirs::DATA.set(Some(home.clone()));
+        let ran = super::run(Op::Trash, std::slice::from_ref(&f), Path::new(""), None, &Default::default(), |_| {});
+        crate::machine::TABLE.set(Some(vec![home.clone()]));
+        crate::machine::TABLE_FAR.set(true);
+        FAR_LOOKS.set(Some(Far::hung(&[&home])));
+        // A sync's whole undo waits by the same look.
+        let sync = {
+            let _held = Holding::wait(std::iter::empty()).unwrap();
+            FAR_LOOKS.set(None);
+            left_out(&home.join("Trash/info/a.txt.trashinfo"))
+        };
+        FAR_LOOKS.set(Some(Far::hung(&[&home])));
+        // It answers before the first item's turn.
+        let u = ran.rec.undo_until(&Default::default(), |_| FAR_LOOKS.set(None));
+        crate::machine::TABLE.set(None);
+        crate::machine::TABLE_FAR.set(false);
+        let stayed = !f.exists();
+        let next = u.again.as_ref().map(|r| r.undo(|_| {}).done);
+        crate::dirs::DATA.set(None);
+        assert!(ran.failed.is_empty() && stayed, "{:?}", ran.failed);
+        assert_eq!(sync, Some(t!("notice.bin_silent", "path" => home.display())));
+        assert_eq!(u.done, 0);
+        assert!(u.refused.len() == 1 && u.refused[0].contains(&t!("notice.bin_silent", "path" => home.display())), "{:?}", u.refused);
+        assert_eq!((next, fs::read_to_string(&f).ok().as_deref()), (Some(1), Some("a")));
+    }
+
+    /// A home bin made a link that is not followed after the delete: undo says why and keeps the
+    /// record, and brings the file back once the bin is put right.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+    #[test]
+    fn an_undo_out_of_a_home_bin_no_longer_followed_keeps_its_record() {
+        let d = crate::fs::Scratch::named("undo-home-lost");
+        let d = fs::canonicalize(&*d).unwrap();
+        let (home, moved, f) = (d.join("data/Trash"), d.join("moved"), d.join("a.txt"));
+        fs::write(&f, "a").unwrap();
+        crate::dirs::DATA.set(Some(d.join("data")));
+        let ran = super::run(Op::Trash, std::slice::from_ref(&f), Path::new(""), None, &Default::default(), |_| {});
+        fs::rename(home.join("files"), &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, home.join("files")).unwrap();
+        let u = ran.rec.undo(|_| {});
+        fs::remove_file(home.join("files")).unwrap();
+        fs::rename(&moved, home.join("files")).unwrap();
+        let next = u.again.as_ref().map(|r| r.undo(|_| {}).done);
+        crate::dirs::DATA.set(None);
+        assert_eq!(u.done, 0);
+        let why = t!("bin.files_link", "path" => home.join("files").display(), "bin" => home.display());
+        assert!(u.refused.len() == 1 && u.refused[0].contains(&why), "{:?}", u.refused);
+        assert_eq!((next, fs::read_to_string(&f).ok().as_deref()), (Some(1), Some("a")));
+    }
+
+    /// The same on a system whose put is Coxswain's own: the bin is not asked, the item kept.
+    #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn an_undo_out_of_a_home_bin_that_did_not_answer_waits() {
+        HELD.set(Some(crate::bin::fd::Looked { home_on: Some("/net/x".into()), ..Default::default() }));
+        SILENT_BIN.set(false);
+        let r = restore(Path::new("/a.txt"), Path::new("a.txt"), 0);
+        // A sync's whole undo waits by the same look.
+        let sync = left_out(Path::new("a.txt"));
+        HELD.set(None);
+        assert_eq!(sync, Some(t!("notice.bin_silent", "path" => "/net/x")));
+        assert_eq!(r.unwrap_err().to_string(), t!("notice.bin_silent", "path" => "/net/x"));
+        assert!(SILENT_BIN.replace(false));
+    }
+
+    /// Stop ends an undo's wait for a share that is slow to answer: nothing is done, and the record
+    /// is kept, so the next undo brings the file back.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn stop_ends_the_wait_for_a_slow_share_and_keeps_the_record() {
+        use crate::bin::fd::{Far, FAR_LOOKS};
+        let d = crate::fs::Scratch::named("undo-far-stop");
+        let d = fs::canonicalize(&*d).unwrap();
+        let (home, share, f) = (d.join("data"), d.join("share"), d.join("a.txt"));
+        fs::create_dir(&share).unwrap();
+        fs::write(&f, "a").unwrap();
+        crate::dirs::DATA.set(Some(home));
+        let ran = super::run(Op::Trash, std::slice::from_ref(&f), Path::new(""), None, &Default::default(), |_| {});
+        // Stop is pressed once the look is under way, which never ends by itself.
+        let stop = Arc::new(AtomicBool::new(false));
+        let pressed = stop.clone();
+        let look = move |_: &Path| {
+            pressed.store(true, std::sync::atomic::Ordering::SeqCst);
+            loop {
+                std::thread::park()
+            }
+        };
+        let long = crate::test_limit(std::time::Duration::from_secs(60));
+        let far: &'static Far = Box::leak(Box::new(Far::new(long, long, Arc::new(look))));
+        crate::machine::TABLE.set(Some(vec![share.clone()]));
+        crate::machine::TABLE_FAR.set(true);
+        FAR_LOOKS.set(Some(far));
+        let u = ran.rec.undo_until(&stop, |_| {});
+        let silent = far.silent(&(share, String::new()));
+        crate::machine::TABLE.set(None);
+        crate::machine::TABLE_FAR.set(false);
+        FAR_LOOKS.set(None);
+        let stayed = !f.exists();
+        let next = u.again.as_ref().map(|r| r.undo(|_| {}).done);
+        crate::dirs::DATA.set(None);
+        assert!(ran.failed.is_empty() && stayed && !silent, "{:?} {silent}", ran.failed);
+        assert_eq!((u.done, u.refused), (0, vec![t!("stop.stopped")]));
+        assert_eq!((next, f.exists()), (Some(1), true));
+    }
+
+    /// A home bin the user linked to a folder of their own, whole or its `info` alone: a put, the
+    /// list, the lock and undo all go through it (#2050). Empty takes what is listed, never a file
+    /// that was in that folder before, and the folder it leads to is not itself put in the bin.
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+    #[test]
+    fn a_home_bin_the_user_linked_is_used_by_put_list_lock_and_undo() {
+        use crate::bin::fd;
+        for part in ["", "info"] {
+            let d = crate::fs::Scratch::named("undo-home-link");
+            let d = fs::canonicalize(&*d).unwrap();
+            let (home, other) = (d.join("data/Trash"), d.join("big/bin"));
+            fs::create_dir_all(other.join("files")).unwrap();
+            fs::create_dir_all(if part.is_empty() { d.join("data") } else { home.clone() }).unwrap();
+            for p in [d.clone(), d.join("data"), d.join("big"), other.clone(), other.join("files")] {
+                fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            }
+            std::os::unix::fs::symlink(&other, if part.is_empty() { home.clone() } else { home.join(part) }).unwrap();
+            if !part.is_empty() {
+                fs::set_permissions(&home, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+            }
+            let mine = [other.join("mine.txt"), other.join("files/mine.txt")];
+            for m in &mine {
+                fs::write(m, "never in a bin").unwrap();
+            }
+            crate::dirs::DATA.set(Some(d.join("data")));
+            let files = ["a.txt", "b.txt"].map(|n| d.join(n));
+            for f in &files {
+                fs::write(f, "x").unwrap();
+            }
+            let ran = super::run(Op::Trash, &files, Path::new(""), None, &Default::default(), |_| {});
+            let went = files.iter().all(|f| !f.exists());
+            let bins = fd::bins();
+            let listed = fd::list_in(&bins).len();
+            let held = fd::hold(&bins).map(|h| (h.len(), fd::hold(&bins).is_err()));
+            let itself = cfs::trash(&d.join("big"));
+            let u = ran.rec.undo(|_| {});
+            fs::write(&files[0], "x").unwrap();
+            let again = cfs::trash(&files[0]);
+            let emptied = fd::empty_in(&fd::bins());
+            crate::dirs::DATA.set(None);
+            assert!(ran.failed.is_empty() && went, "{part}: {:?}", ran.failed);
+            assert_eq!(listed, 2, "{part}: listed");
+            assert_eq!(held.unwrap(), (1, true), "{part}: locked");
+            assert_eq!(itself.unwrap_err().to_string(), t!("bin.holds_bin", "folder" => d.join("big").display()), "{part}");
+            assert_eq!((u.done, files[1].exists()), (2, true), "{part}: {:?}", u.refused);
+            again.unwrap();
+            assert_eq!((emptied.done, emptied.failed.len()), (1, 0), "{part}: {emptied:?}");
+            assert!(mine.iter().all(|m| m.exists()), "{part}: a file that was never in the bin stays");
+        }
+    }
+
+    /// A home bin that is a link others could lead elsewhere, to nothing, or into another disk's
+    /// bin: refused by name before anything moves or is made, as no list would show it (#2050).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+    #[test]
+    fn a_home_bin_linked_where_no_list_looks_refuses_the_put() {
+        let mode = |p: &Path, m| fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(m)).unwrap();
+        for (to, part, open) in [("open/bin", "", true), ("bin", "", true), ("nowhere", "", false), ("nowhere", "info", false), (".Trash-7", "", false), ("hop/bin", "info", true), ("own", "files", false)] {
+            let d = crate::fs::Scratch::named("undo-home-away");
+            let d = fs::canonicalize(&*d).unwrap();
+            let (home, other) = (d.join("data/Trash"), d.join(to));
+            if to != "nowhere" {
+                fs::create_dir_all(&other).unwrap();
+                mode(&other, 0o700);
+                mode(other.parent().unwrap(), 0o755);
+                // The folder itself, or the one it is in, open to all.
+                if open {
+                    mode(if to == "bin" { &other } else { other.parent().unwrap() }, 0o777);
+                }
+            }
+            let mut target = other.clone();
+            if to.starts_with("hop") {
+                // Through a link of the user's in a folder others may write.
+                target = d.join("hop/link");
+                fs::create_dir(d.join("safe")).unwrap();
+                mode(&d.join("safe"), 0o700);
+                std::os::unix::fs::symlink(d.join("safe"), &target).unwrap();
+            }
+            fs::create_dir_all(if part.is_empty() { d.join("data") } else { home.clone() }).unwrap();
+            mode(&d, 0o755);
+            let link = if part.is_empty() { home.clone() } else { home.join(part) };
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            let f = d.join("a.txt");
+            fs::write(&f, "x").unwrap();
+            crate::dirs::DATA.set(Some(d.join("data")));
+            let r = cfs::trash(&f);
+            crate::dirs::DATA.set(None);
+            // `files` never, though the folder is the user's own: Empty would reach through it.
+            let why = if part == "files" { t!("bin.files_link", "path" => link.display(), "bin" => home.display()) } else { t!("bin.home_link", "path" => link.display()) };
+            assert_eq!(r.unwrap_err().to_string(), why, "{to} {part}");
+            assert_eq!(fs::read_to_string(&f).unwrap(), "x");
+            assert!(!other.exists() || fs::read_dir(&other).unwrap().next().is_none(), "{to} {part}: nothing made there");
+        }
+    }
+
     /// Undo of a delete whose put named no info file (a Flatpak's `gio trash`): found in the
     /// bins by its place and time, and put back; one deleted before the undo's time is not.
     #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
@@ -2365,16 +2662,16 @@ mod tests {
         let (top, b) = (d.join("top"), d.join("top/.Trash-1"));
         fs::create_dir_all(b.join("info")).unwrap();
         let far_info = b.join("info/x.trashinfo");
-        HELD.set(Some(crate::bin::fd::Looked { bins: vec![], silent: vec![crate::bin::fd::Silent { top: top.clone(), since: 0 }] }));
+        HELD.set(Some(crate::bin::fd::Looked { bins: vec![], silent: vec![crate::bin::fd::Silent { top: top.clone(), since: 0 }], ..Default::default() }));
         SILENT_BIN.set(false);
-        // A sync's folder aside there makes the whole sync undo wait (`silent_top`).
-        assert_eq!(silent_top(&far_info), Some(top.clone()));
+        // A sync's folder aside there makes the whole sync undo wait (`left_out`).
+        assert_eq!(left_out(&far_info), Some(t!("notice.bin_silent", "path" => top.display())));
         let r = restore_item(&far_info, &top.join("x"));
         HELD.set(None);
         assert_eq!(r.unwrap_err().to_string(), t!("notice.bin_silent", "path" => top.display()));
         assert!(SILENT_BIN.replace(false));
         {
-            let _held = Holding::wait().unwrap();
+            let _held = Holding::wait(std::iter::empty()).unwrap();
             restore(&f, &info, 0).unwrap();
         }
         assert_eq!(fs::read_to_string(&f).unwrap(), "held");
@@ -3941,8 +4238,8 @@ mod tests {
         // The one it was on is done; the next is not started.
         assert!(!items[0].exists() && !items[1].exists() && items[2].exists());
         assert_eq!(r.stopped, Some(stopped_line(Op::Forever, 2, 3)));
-        // To the bin, where the trash gives back (in CI: the developer's own trash is left alone).
-        if !in_ci() || !trash_restores() || !cfs::trash_takes(&items) {
+        // To the bin, where the trash gives back (on Windows in CI only: the developer's own bin is left alone).
+        if (cfg!(windows) && !in_ci()) || !trash_restores() || !cfs::trash_takes(&items[2..]) {
             return;
         }
         let d = on_bin_disk().join(format!("target-stop-trash-{}", std::process::id()));

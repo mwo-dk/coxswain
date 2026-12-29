@@ -181,6 +181,7 @@ impl Program {
             Error::Load(if self.sandboxed { format!("the program cannot be started in its sandbox: {e}") } else { format!("the program cannot be started: {e}") })
         })?;
         let pid = child.id();
+        let runs = crate::gentle::program_runs(child.id());
         let err = Arc::new(Mutex::new((Vec::new(), 0u64)));
         // The pipes are read and written by threads of their own, never joined: a child the
         // program started may hold them open after it is gone, and no call waits past its
@@ -221,6 +222,7 @@ impl Program {
         };
         Ok(Process {
             child,
+            _runs: runs,
             stdin,
             stdout: BufReader::new(stdout),
             handed: super::handed::Handed::new(files),
@@ -524,6 +526,7 @@ impl Watch {
 /// A running program: one session.
 pub(super) struct Process {
     child: Arc<Mutex<Child>>,
+    _runs: crate::gentle::Run,
     stdin: In,
     stdout: BufReader<Out>,
     /// The files it asked for, as the engines hand them (`handed`).
@@ -1060,7 +1063,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let entry = dir.join(s.entry.file_name().unwrap());
-            std::fs::copy(&s.entry, &entry).unwrap();
+            crate::test_copy(&s.entry, &entry);
             Own { p: Program::open(entry, dir, sandboxed).unwrap() }
         }
     }
@@ -1652,7 +1655,7 @@ mod tests {
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
         let c = claim("lines");
-        std::fs::copy(&sample().entry, dir.join(&c.manifest.entry)).unwrap();
+        crate::test_copy(&sample().entry, &dir.join(&c.manifest.entry));
         let toml = format!("[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"{}\"\narch = [\"{}\"]\n[[reads]]\nid = \"lines\"\nname = \"Sample\"\nextensions = [\"txt\"]\n", c.manifest.entry, std::env::consts::ARCH);
         std::fs::write(dir.join("plugin.toml"), &toml).unwrap();
         let c = registry::Claim { manifest: manifest::parse(toml.as_bytes()).unwrap(), dir: dir.clone(), read: "lines".into() };
