@@ -170,8 +170,9 @@ These rules hold for every contributor and every Claude session in this reposito
   is rerun with `--failed` too: its draft stays, and the files of the jobs that passed are kept
   for 3 days (later, rerun it in full: `gh run rerun <id>`). The next Release
   run for that version replaces the draft; that of a version given up is deleted by hand. Once a
-  newer run for the version is started (a fix of ours), never rerun the older one: it would
-  publish the commit without the fix. A
+  newer run for the version is started (a fix of ours), go on from that one: the older one, rerun,
+  stops before it publishes the commit without the fix (`.github/newer-run.sh`), and a newer run
+  started while an older one still works waits until that has stopped or published. A
   rehearsal that failed after its draft (`rehearse` and `freebsd-port` too) is always rerun in
   full: its draft and branch are deleted. A workflow-only PR whose checks
   are not required (the virtual machines, Termux, Flatpak) merges only after those checks have
@@ -223,7 +224,7 @@ needs it, and into this list.
   `python3 tools/workflow-shell-check.py` (`bash -n` and shellcheck on every `run:` script and
   every `bash -c '…'` or `bash -c "…"` inside one) and `python3 -m unittest tools/test_release_scripts.py`
   (`release.yml`'s own draft, verify, publish and discard scripts against a stand-in `gh`: second
-  attempts, two runs for one version, the signed macOS files); the docs job runs both. For preview changes, build the
+  attempts, an older and a newer run for one version, the signed macOS files); the docs job runs both. For preview changes, build the
   release and run `uv run tools/preview-check.py` (Linux, needs `broadwayd`): it opens a file of
   each kind in the real app, on a display of its own, and fails when one shows nothing.
 - **No clock in a test's proof.** The BSD and illumos VMs are 5-10 times slower than Linux. A

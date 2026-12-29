@@ -39,9 +39,36 @@ def out(o):
 def tagged(t): return next((r for r in db["rel"] if r["tag_name"] == t), None) or die("release not found")
 tag = next((x for x in a[2:] if re.match(r"v\d", x)), None)
 cmd = " ".join(a[:2])
+for f in db["faults"]:  # [words of the call, how often it still fails, what gh says]
+    if f[1] and f[0] in " ".join(a): f[1] -= 1; save(); die(f[2])
 if a[0] == "api":
-    path = next(x for x in a if x.startswith("repos/"))
-    if "/git/refs/" in path: sys.exit()
+    path = next(x for x in a if re.match(r"repos/|https://uploads\.github\.com/", x))
+    if path.startswith("https:"):
+        m = re.fullmatch(r"https://uploads\.github\.com/repos/o/r/releases/(\d+)/assets\?name=([\w.-]+)", path) or die("stand-in gh: " + path)
+        r = next((r for r in db["rel"] if r["id"] == int(m[1])), None) or die("gh: Not Found (HTTP 404)")
+        f, name = a[a.index("--input") + 1], m[2]
+        if name == os.environ.get("REFUSE"): die("upload refused")
+        if any(x["name"] == name for x in r["assets"]): die("gh: Validation Failed (HTTP 422) already_exists")
+        db["n"] += 1
+        half = db["half"] == name  # a fault that leaves the file half uploaded, once
+        if half: db["half"] = ""
+        r["assets"].append({"id": db["n"], "name": name, "state": "starter" if half else "uploaded", "size": os.path.getsize(f)})
+        copy(f, f"{D}/{db['n']}")
+        save()
+        sys.exit("gh: HTTP 502" if half else 0)
+    path = path.split("?")[0]
+    if path.endswith("/workflows/release.yml/runs"):
+        q = dict(x.split("=") for x in next(x for x in a if "?" in x).split("?")[1].split("&"))
+        n, page = int(q["per_page"]), int(q["page"])
+        me = {"run_number": int(os.environ["GITHUB_RUN_NUMBER"]), "id": int(os.environ["GITHUB_RUN_ID"]), "event": "push",
+              "conclusion": None, "display_title": "Release 9.9.9 (#1)", "head_sha": os.environ["GITHUB_SHA"]}
+        listed = [] if db["hidden"] else db["list"]
+        if db["hidden"]: db["hidden"] -= 1; save()
+        every = sorted(listed + [me], key=lambda r: -r["run_number"])
+        out({"workflow_runs": every[n * (page - 1):n * page]}); sys.exit()
+    if "/git/matching-refs/" in path:
+        out([{"ref": r} for r in db["refs"] if r.startswith("refs/" + path.split("/git/matching-refs/")[1])]); sys.exit()
+    if "/git/refs/" in path: db["refs"].remove(path.split("/git/")[1]); save(); sys.exit()
     if m := re.search(r"/releases/assets/(\d+)$", path):
         for r in db["rel"]:
             for x in r["assets"]:
@@ -60,16 +87,6 @@ elif cmd == "release create":
     db["rel"].append({"id": db["n"], "draft": True, "tag_name": tag, "assets": [], "body": open(a[a.index("--notes-file") + 1]).read()})
     save()
 elif cmd == "release edit": tagged(tag)["draft"] = False; save()
-elif cmd == "release upload":
-    r = tagged(tag)
-    for f in filter(os.path.isfile, a[2:]):
-        name = os.path.basename(f)
-        if name == os.environ.get("REFUSE"): die("upload refused")
-        db["n"] += 1
-        r["assets"] = [x for x in r["assets"] if x["name"] != name]
-        r["assets"].append({"id": db["n"], "name": name, "state": "uploaded", "size": os.path.getsize(f)})
-        copy(f, f"{D}/{db['n']}")
-    save()
 elif cmd == "release download":
     to = a[a.index("-D") + 1]
     os.makedirs(to, exist_ok=True)
@@ -146,7 +163,23 @@ class ReleaseScripts(unittest.TestCase):
         gh = self.tmp / "bin/gh"
         gh.write_text(GH)
         gh.chmod(0o755)
-        self.db(rel=[], runs={}, n=100)
+        # No waiting; each `sleep` notes itself, and a run told to end does so then.
+        nap = self.tmp / "bin/sleep"
+        nap.write_text("""#!/usr/bin/env -S python3 -I -S
+import json, os, sys
+p = os.environ["DB"] + "/db.json"
+db = json.load(open(p))
+db["naps"].append(sys.argv[1])
+if db["naps"].count("60") == db["ends"][0]:
+    db["runs"][db["ends"][1]] = "completed"
+    for r in db["rel"]: r["draft"] = r["draft"] and not db["ends"][2]
+json.dump(db, open(p, "w"))
+""")
+        nap.chmod(0o755)
+        few = self.tmp / "bin/seq"  # the waiting loops' hours, cut to five looks
+        few.write_text("#!/bin/sh\necho 1 2 3 4 5\n")
+        few.chmod(0o755)
+        self.db(rel=[], runs={}, n=100, list=[], refs=[], faults=[], half="", naps=[], ends=[0, "", False], hidden=0)
         self.checked = ""  # verify's `files` output
 
     def db(self, **new):
@@ -184,7 +217,8 @@ class ReleaseScripts(unittest.TestCase):
         out = Path(tempfile.mkstemp(dir=self.tmp)[1])
         env = {k: value(v) for k, v in (JOBS[name]["env"] | step["env"]).items()}
         env |= {"PATH": f"{self.tmp}/bin:{os.environ['PATH']}", "DB": str(self.tmp), "HOME": str(self.tmp),
-                "GITHUB_OUTPUT": str(out), "GITHUB_RUN_ID": run, "GITHUB_RUN_ATTEMPT": "1"} | more
+                "GITHUB_OUTPUT": str(out), "GITHUB_RUN_ID": run, "GITHUB_RUN_NUMBER": run,
+                "GITHUB_SHA": "abc", "GITHUB_RUN_ATTEMPT": "1"} | more
         p = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return p.returncode == 0, p.stdout, dict(x.split("=", 1) for x in out.read_text().splitlines())
 
@@ -239,11 +273,14 @@ class ReleaseScripts(unittest.TestCase):
         (step,) = JOBS["publish"]["steps"]
         return self.step("publish", step, run, self.needs(i, verify={"files": self.checked}))[:2]
 
-    def discard(self, run, rehearsal=False, **results):
+    def newer(self, number, title="A fix (#2)", event="push", conclusion=None, sha="def"):
+        return {"run_number": number, "id": number, "event": event, "conclusion": conclusion, "display_title": title, "head_sha": sha}
+
+    def discard(self, run, rehearsal=False, passes=True, **results):
         (step,) = JOBS["discard"]["steps"]
         needs = self.needs("1", rehearsal) | {j.replace("_", "-"): {"result": r, "outputs": {}} for j, r in results.items()}
         ok, log, _ = self.step("discard", step, run, needs)
-        self.assertTrue(ok, log)
+        self.assertEqual(ok, passes, log)
         return log
 
     def passes(self, result):
@@ -346,17 +383,97 @@ class ReleaseScripts(unittest.TestCase):
         self.discard(A, rehearsal=True)
         self.assertEqual((str(self.rel()["id"]), self.rel()["assets"], self.rel()["draft"]), (new, [], True))
 
-    def test_a_second_run_leaves_the_release_to_one_at_work(self):
+    def test_a_newer_releasing_run_stops_an_older_one_started_again(self):
         i = self.made(A)
-        for status in ("queued", "in_progress"):
-            self.db(runs={A: status})
-            ok, log, new = self.draft(B)
-            self.assertTrue(ok, log)
-            self.assertIsNone(new)
+        self.passes(self.verify(A, i))
+        before = self.rel()
+        for run in (self.newer(22, "Release", "workflow_dispatch"), self.newer(22, "Release", "workflow_dispatch", "failure"),
+                    self.newer(22, "Release 9.9.9 (#3)")):
+            # Behind a page and more of runs that only test.
+            self.db(list=[run, *(self.newer(n) for n in range(23, 150))])
+            self.stops(self.publish(A, i), "run 22 is newer")
+            self.stops(self.verify(A, i), "run 22 is newer")
+            self.stops(self.draft(A)[:2], "run 22 is newer")
+        self.db(list=[self.newer(22, "Release", "workflow_dispatch")], hidden=1)  # one answer without it
+        self.stops(self.publish(A, i), "run 22 is newer")
+        self.assertEqual(self.rel(), before)
+
+    def test_newer_runs_that_do_not_release_stop_nothing(self):
+        i = self.made(A)
+        self.db(list=[self.newer(5, "Release", "workflow_dispatch"),  # older
+                      self.newer(22, "Release", "workflow_dispatch", "cancelled"), self.newer(23, "Release 9.9.9 (#3)", conclusion="cancelled"),
+                      self.newer(24, "Release", "schedule"), self.newer(25, "Release 9.9.90 (#4)"), self.newer(26, "Release notes shorter"),
+                      self.newer(27, "Release", "workflow_dispatch", sha="abc"),  # the same commit
+                      *(self.newer(n) for n in range(28, 250))])
+        self.passes(self.verify(A, i))
+        self.passes(self.publish(A, i))
+        self.assertFalse(self.rel()["draft"])
+
+    def test_newer_runs_unread_stop_after_retries(self):
+        i = self.made(A)
+        self.passes(self.verify(A, i))
+        runs = "workflows/release.yml/runs"
+        self.db(faults=[[runs, 99, "gh: HTTP 502"]], naps=[])
+        self.stops(self.publish(A, i), "Runs not read")
+        self.assertEqual(self.db()["naps"], ["15", "30", "60", "120"])
+        self.db(faults=[[runs, 99, "gh: Forbidden (HTTP 403)"]])
+        self.stops(self.publish(A, i), "Runs not read")
+        self.db(faults=[], list=[self.newer(n) for n in range(12, 200)])
+        # An answer without this run in it: only the runs of the first page, then nothing.
+        (step,) = JOBS["publish"]["steps"]
+        self.stops(self.step("publish", step, A, self.needs(i, verify={"files": self.checked}), GITHUB_RUN_NUMBER="0")[:2], "Runs not read")
+        self.assertTrue(self.rel()["draft"])
+        self.db(faults=[[runs, 2, "gh: HTTP 502"]], list=[])
+        self.passes(self.publish(A, i))
+
+    def test_a_rehearsal_asks_but_goes_on(self):
+        i = self.made(A, rehearsal=True)
+        self.db(list=[self.newer(22, "Release", "workflow_dispatch")])
+        self.passes(self.verify(A, i))
+        self.db(faults=[["workflows/release.yml/runs", 99, "gh: Forbidden (HTTP 403)"]])
+        self.stops(self.verify(A, i), "Runs not read")
+
+    def test_a_newer_run_waits_for_the_one_at_work(self):
+        # The older one stops: its draft is replaced.
+        old = self.made(A)
+        self.db(runs={A: "in_progress"}, naps=[], ends=[3, A, False])
+        new = self.made(B)
+        self.assertNotEqual(new, old)
+        self.assertEqual(self.db()["naps"].count("60"), 3)
+        # It publishes: the newer one leaves it at that.
+        self.db(runs={B: "in_progress"}, naps=[], ends=[2, B, True])
+        ok, log, i = self.draft("33")
+        self.assertTrue(ok, log)
+        self.assertIsNone(i)
+        self.assertEqual((str(self.rel()["id"]), self.rel()["draft"]), (new, False))
+
+    def test_a_newer_run_never_takes_the_draft_of_one_at_work(self):
+        i = self.made(A)
+        self.db(runs={A: "in_progress"})
+        self.stops(self.draft(B)[:2], "still works on the draft")
         self.db(runs={})  # its status cannot be read
-        ok, log, new = self.draft(B)
-        self.stops((ok, log), "could not read the status")
+        self.stops(self.draft(B)[:2], "could not read the status")
+        self.db(runs={A: "in_progress"})
+        ok, log, new = self.draft(B, rehearsal=True)  # a rehearsal leaves it to a release
+        self.assertTrue(ok, log)
+        self.assertIsNone(new)
         self.assertEqual(str(self.rel()["id"]), i)
+
+    def test_uploads_go_to_the_drafts_id(self):
+        i = self.made(A)
+        name = files("--job", "freebsd")[0]
+        self.db(half=name)
+        self.passes(self.verify(A, i))
+        self.complete()
+        (step,) = [s for s in JOBS["verify"]["steps"] if s["name"] == "Every file, uploaded completely"]
+        self.passes(self.step("verify", step, A, self.needs(i))[:2])
+        # Another draft under the tag: nothing reaches it.
+        self.db(rel=[self.rel() | {"id": 999, "assets": []}])
+        cwd = Path(tempfile.mkdtemp(dir=self.tmp))
+        (cwd / name).write_text("x")
+        up = {"run": f"bash .github/draft-upload.sh {name}", "env": {}}
+        self.stops(self.step("verify", up, A, self.needs(i), cwd)[:2], "HTTP 404")
+        self.assertEqual(self.rel()["assets"], [])
 
     def test_a_rerun_in_full_starts_a_new_draft(self):
         self.assertNotEqual(self.made(A), self.made(A))
@@ -368,6 +485,21 @@ class ReleaseScripts(unittest.TestCase):
         self.assertIn("Rehearsal passed", self.discard(A, rehearsal=True, publish="skipped"))
         self.assertEqual(self.db()["rel"], [])
         self.stops(self.verify(A, i), "No draft")
+
+    def test_a_rehearsal_deletes_the_branches_of_all_its_attempts(self):
+        ours = [f"refs/heads/rehearsal/{TAG}-{A}-{n}" for n in (1, 2)]
+        others = [f"refs/heads/rehearsal/{TAG}-{A}0-1", f"refs/heads/rehearsal/{TAG}-{B}-1"]
+        self.db(refs=ours + others)
+        self.discard(A, rehearsal=True, publish="skipped")
+        self.assertEqual(self.db()["refs"], others)
+
+    def test_a_rehearsals_clean_up_survives_a_fault_and_says_when_it_cannot(self):
+        self.made(A, rehearsal=True)
+        self.db(refs=[f"refs/heads/rehearsal/{TAG}-{A}-1"], faults=[["release view", 99, "gh: HTTP 502"]])
+        self.assertIn("not cleaned up", self.discard(A, rehearsal=True, passes=False, publish="skipped"))
+        self.db(faults=[["release view", 1, "gh: HTTP 502"], ["release delete", 1, "gh: HTTP 502"], ["matching-refs", 1, "gh: HTTP 502"]])
+        self.discard(A, rehearsal=True, publish="skipped")
+        self.assertEqual((self.db()["rel"], self.db()["refs"]), ([], []))
 
 
 if __name__ == "__main__":

@@ -8,10 +8,11 @@
 # not see drafts.
 # With FILES (publish, rehearse) the draft must also hold exactly the files `verify` checked
 # (draft-files.sh), so one emptied or changed since is never published.
-# Needs GH_TOKEN, REPO, TAG and ID; run from the root.
+# A release also stops when a newer Release run may release this version (newer-run.sh).
+# Needs GH_TOKEN (actions: read), REPO, TAG and ID; run from the root.
 set -euo pipefail
 again="go on from the newest Release run for $TAG; if this is it, start it again in full (gh run rerun $GITHUB_RUN_ID, without --failed)"
-q="[.draft, .tag_name, (.body | tostring | contains(\"<!-- release run $GITHUB_RUN_ID -->\"))] | @tsv"
+q="[.draft, .tag_name, (.body | tostring | contains(\"<!-- release run $GITHUB_RUN_ID -->\")), (.body | tostring | contains(\"<!-- rehearsal -->\"))] | @tsv"
 if ! out=$(bash packaging/retry.sh gh api "repos/$REPO/releases/$ID" -q "$q"); then
   printf '%s\n' "$out"
   case "$out" in
@@ -21,7 +22,7 @@ if ! out=$(bash packaging/retry.sh gh api "repos/$REPO/releases/$ID" -q "$q"); t
   exit 1
 fi
 line=$(tail -1 <<<"$out")
-IFS=$'\t' read -r draft tag ours <<<"$line"
+IFS=$'\t' read -r draft tag ours rehearsal <<<"$line"
 # PUBLISHED=ok (the publish job): published already by this run, as when the edit went through
 # but its answer was lost; publishing again is harmless, and the channels follow.
 if [ "$draft" = false ] && [ "${PUBLISHED:-}" = ok ] && [ "$tag" = "$TAG" ] && [ "$ours" = true ]; then
@@ -34,6 +35,7 @@ if [ "$draft" != true ] || [ "$tag" != "$TAG" ] || [ "$ours" != true ]; then
   echo "::error title=Not this run's draft::release $ID is draft=$draft, tag $tag, this run's: $ours. Expected this run's draft of $TAG: $again."
   exit 1
 fi
+REHEARSAL=$rehearsal bash .github/newer-run.sh
 if [ -n "${FILES+set}" ]; then
   now=$(.github/draft-files.sh | sha256sum | cut -d' ' -f1)
   if [ -z "$FILES" ] || [ "$now" != "$FILES" ]; then
