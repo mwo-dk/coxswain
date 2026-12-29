@@ -893,14 +893,19 @@ fn picture(inner: &Path, bytes: Vec<u8>) -> Result<Shown, String> {
         small.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
         return Ok((png, small.width(), small.height()));
     }
-    let p = crate::pictures::decode(inner, 0)?;
+    // Decoded from the bytes read out above: not unpacked a second time (which asked for no
+    // password), and made no larger than a page is shown before it is encoded.
+    let p = crate::pictures::decode_mem(inner, &bytes, 0)?;
+    drop(bytes);
     let (w, h) = p.image.dimensions();
     if !fits(w, h) {
         return Err(crate::t!("pictures.too_large", "width" => w, "height" => h));
     }
+    let img = image::DynamicImage::ImageRgba8(p.image);
+    let img = if w > PAGE_SIDE || h > PAGE_SIDE { img.thumbnail(PAGE_SIDE, PAGE_SIDE) } else { img };
     let mut png = vec![];
-    p.image.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok((png, w, h))
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok((png, img.width(), img.height()))
 }
 
 impl Preview for Comic {
@@ -1029,6 +1034,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// An old-format page is decoded from the bytes read out of the comic, never unpacked again
+    /// (the comic named here is not there to be unpacked), and made no larger than a page is
+    /// shown before it is encoded (#1821).
+    #[cfg(feature = "old_formats")]
+    #[test]
+    fn an_old_format_page_is_decoded_from_its_bytes_and_made_page_sized() {
+        let (w, h) = (PAGE_SIDE + 904, 3);
+        let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
+        ppm.extend(std::iter::repeat_n(200u8, (w * h * 3) as usize));
+        let inner = Path::new("/nowhere/coxswain-no-comic.cbz/p1.ppm");
+        let (png, pw, ph) = picture(inner, ppm).unwrap();
+        assert_eq!((pw, ph), (PAGE_SIDE, 2));
+        assert_eq!(image::load_from_memory(&png).unwrap().width(), PAGE_SIDE);
     }
 
     /// Picks `node` and waits, ticking as the app does, until its first bytes are there.

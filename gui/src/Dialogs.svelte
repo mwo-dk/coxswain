@@ -2,17 +2,17 @@
   // Every modal: prompts, confirmations, find file, menus, batch rename, tags, help.
   // App forwards keys through `handleKey`; returning true means "handled".
   import { tick, untrack } from "svelte";
-  import { ui, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
+  import { ui, withChanges, tab, cd, showInTab, openManual, load, openPackage, refreshUndo, actionLabel, keysOf, gitTool, applyViruses, openReplace, reloadAll, syncRun } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { Channel } from "@tauri-apps/api/core";
-  import { invoke, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
+  import { invoke, webLink, takesPassword, withEnding, packFormat, basename, parent, size, date, TAGS, TAG_COLORS, tagName, isHistory, historyOf, chessFormat, moduleOff, keyShown } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
   import { KINDS, prefix, nextKind, step } from "./find.js";
   import DiskNext from "./DiskNext.svelte";
   import Answer from "./Answer.svelte";
   import CopyLine from "./CopyLine.svelte";
-  import { linksOf, webLink } from "./blocks.js";
+  import { linksOf } from "./blocks.js";
 
   let input = $state();
   let listEl = $state();
@@ -77,9 +77,32 @@
   /** "Read more": the feature's page in the full guide built in; Esc there comes back here. */
   const readMore = (m, f) => openManual(f.id, m);
 
+  /** A command shown before it runs (#1871): `m.seen` once all of it has been in view, the box
+   *  scrolled to its end and inside the window; until then Run runs nothing. */
+  function whole(node, m) {
+    const check = () => {
+      const r = node.getBoundingClientRect();
+      const end = node.scrollTop + node.clientHeight >= node.scrollHeight - 1 && node.scrollLeft + node.clientWidth >= node.scrollWidth - 1;
+      if (end && r.top >= 0 && r.bottom <= window.innerHeight) m.seen = true;
+    };
+    check();
+    node.addEventListener("scroll", check);
+    window.addEventListener("resize", check);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
+    ro?.observe(node);
+    return {
+      destroy() {
+        node.removeEventListener("scroll", check);
+        window.removeEventListener("resize", check);
+        ro?.disconnect();
+      },
+    };
+  }
+
   /** Close `m` and run its action, once, even if Enter and a button click both fire. */
   function confirm(m, ...args) {
     if (ui.modal !== m) return;
+    if (m.command && !m.seen) return void (ui.status = t("usermenu.enlarge"));
     close();
     m.run(...args);
   }
@@ -200,9 +223,10 @@
     }
   }
   /** A link in an answer: its address shown whole first, as in the previews. */
-  function askLink(m, href) {
-    const w = webLink(href);
-    if (w) ui.modal = { kind: "confirm", title: t("preview.open_in_browser"), text: "", link: w, ok: t("action.open"), safe: true, back: m, run: () => invoke("open_path", { path: w.href }).catch((e) => (ui.status = String(e))) };
+  async function askLink(m, href) {
+    const w = await webLink(href).catch(() => null);
+    // Not over a box closed or replaced while core was asked.
+    if (w && ui.modal === m) ui.modal = { kind: "confirm", title: t("preview.open_in_browser"), text: "", link: w, ok: t("action.open"), safe: true, back: m, run: () => invoke("open_path", { path: w.href }).catch((e) => (ui.status = String(e))) };
   }
   /** An answer as the model wrote it, formulas as LaTeX. */
   const copyAnswer = (c) => invoke("copy_text", { text: c.a }).then(() => (ui.status = t("common.copied")), (e) => (ui.status = String(e)));
@@ -217,7 +241,7 @@
       return runSearch();
     }
     if (off.off === "not_read") {
-      ui.cfg = await invoke("find_read_too", { dir: off.detail }).catch((e) => (ui.status = String(e), ui.cfg));
+      ui.cfg = withChanges(await invoke("find_read_too", { dir: off.detail }).catch((e) => ((ui.status = String(e)), {})));
       return runSearch();
     }
     ui.modal = { kind: "setup" };
@@ -226,7 +250,7 @@
    *  its line, which says what to do. */
   async function takeBetter(poor) {
     if (!poor.button) return void (ui.modal = { kind: "settings", section: poor.ask ? "ask_model" : "meaning_engine" });
-    ui.cfg = await invoke("save_settings", { changes: poor.changes }).catch((e) => ((ui.status = String(e)), ui.cfg));
+    ui.cfg = withChanges(await invoke("save_settings", { changes: poor.changes }).catch((e) => ((ui.status = String(e)), {})));
     askChecked = null;
     runSearch();
   }
@@ -794,8 +818,9 @@
           <p class="host"><bdi>{m.link.host}</bdi></p>
           <p class="address"><bdi>{m.link.href}</bdi></p>
         {:else}<p>{m.text}</p>{/if}
+        {#if m.command}<p class="address command" dir="ltr" use:whole={m}><bdi>{m.command}</bdi></p>{/if}
         <div class="buttons">
-          <button class="primary" class:danger={!m.safe} bind:this={input} onclick={() => confirm(m)}>{m.ok}</button>
+          <button class="primary" class:danger={!m.safe} disabled={m.command && !m.seen} bind:this={input} onclick={() => confirm(m)}>{m.ok}</button>
           <button onclick={close}>{t("common.cancel")}</button>
         </div>
         {@render keys(m.ok)}
@@ -1660,6 +1685,10 @@
   .host {
     font-weight: bold;
     word-break: break-all;
+  }
+  .address.command {
+    white-space: pre-wrap;
+    max-height: 12em;
   }
   .address {
     font-family: var(--mono-font);
