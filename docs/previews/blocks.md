@@ -134,7 +134,10 @@ A preview that asks for a second file (an older bill of materials to compare wit
 path on the line above the key line; **Enter** hands it over, **Esc** cancels. Both apps read the
 path the same way: `~` is your home folder, a path that does not start at the root is taken
 beside the file shown, and a path that is no file (a folder, a typo) is not handed over: the
-status line says *No such file: …* and the line stays for you to put right.
+status line says *No such file: …* and the line stays for you to put right, as it does for a
+file the preview cannot use. The line starts as the file under the other panel's cursor. One of
+Coxswain's own previews takes that file at once; a plugin's always asks first. A file that is
+only in the cloud is never downloaded for this: the status line says it is online only.
 
 A link in a text: **Enter** on its line follows it. A web address is shown whole, with who
 gave it, and opens in your browser only after **Enter** or **Y**.
