@@ -102,7 +102,7 @@ fn heif(r: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
     for _ in 0..STEPS {
         let h = bytes(r, at, 8)?;
         let (body, size) = match be32(&h, 0)? {
-            0 => (at + 8, end - at),
+            0 => (at + 8, end.checked_sub(at)?),
             1 => (at + 16, u64::from_be_bytes(bytes(r, at + 8, 8)?.try_into().ok()?)),
             n => (at + 8, u64::from(n)),
         };
@@ -112,8 +112,10 @@ fn heif(r: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
             let meta = bytes(r, body, usize::try_from(n).ok().filter(|_| n <= META_MOST)?)?;
             let mut out = vec![];
             for (from, len) in heif_parts(&meta, body)? {
-                // No length: to the end of the file.
-                let len = if len == 0 { end.checked_sub(from)? } else { len };
+                let len = match len {
+                    Some(n) => n,
+                    None => end.checked_sub(from)?,
+                };
                 if len > HEIF_EXIF_MOST - out.len() as u64 || from.checked_add(len).is_none_or(|to| to > end) {
                     return None;
                 }
@@ -144,9 +146,9 @@ fn boxes(b: &[u8]) -> impl Iterator<Item = (&[u8], usize, &[u8])> {
     })
 }
 
-/// Where in the file the parts of a HEIF's EXIF are, and how long, from its `meta` box, whose body
-/// starts at `meta_at`.
-fn heif_parts(meta: &[u8], meta_at: u64) -> Option<Vec<(u64, u64)>> {
+/// Where in the file the parts of a HEIF's EXIF are, and how long (none: to the end of the file),
+/// from its `meta` box, whose body starts at `meta_at`.
+fn heif_parts(meta: &[u8], meta_at: u64) -> Option<Vec<(u64, Option<u64>)>> {
     let inner = meta.get(4..)?;
     let find = |kind: &[u8]| boxes(inner).find(|b| b.0 == kind);
     let (_, _, items) = find(b"iinf")?;
@@ -178,7 +180,7 @@ fn heif_parts(meta: &[u8], meta_at: u64) -> Option<Vec<(u64, u64)>> {
     for _ in 0..number(wide, 1)? {
         let this = number(wide, 1)?;
         let how = if version == 0 { 0 } else { number(2, 1)? & 0xf };
-        let _file = number(2, 1)?;
+        let file = number(2, 1)?;
         let from = number(base, 1)?;
         let count = number(2, 1)?;
         if this != id {
@@ -193,14 +195,15 @@ fn heif_parts(meta: &[u8], meta_at: u64) -> Option<Vec<(u64, u64)>> {
             parts.push((from.checked_add(number(offset, 1)?)?, number(length, 1)?));
         }
         return match how {
-            0 => Some(parts),
+            // In this file: another's is not looked for.
+            0 if file == 0 => Some(parts.into_iter().map(|(o, n)| (o, Some(n).filter(|n| *n > 0))).collect()),
             // In the table of contents itself.
             1 => {
                 let (_, idat, body) = find(b"idat")?;
                 let within = parts.iter().map(|&(o, n)| {
                     let n = if n == 0 { (body.len() as u64).checked_sub(o)? } else { n };
                     o.checked_add(n).filter(|end| *end <= body.len() as u64)?;
-                    Some((meta_at + 4 + idat as u64 + o, n))
+                    Some((meta_at + 4 + idat as u64 + o, Some(n)))
                 });
                 within.collect()
             }
@@ -252,27 +255,28 @@ impl<R: Read + Seek> Tiff<'_, R> {
         let at = self.start + u64::from(at);
         let count = bytes(self.r, at, 2)?;
         let rows = bytes(self.r, at + 2, usize::from(self.short(&count)) * 12)?;
-        let (mut out, mut exif, mut gps) = (Vec::<Field>::new(), None, None);
+        let (mut out, mut exif, mut gps) = (vec![], None, None);
+        // Each field once, readable or not: a table can name one 65535 times.
+        let mut left = tags.to_vec();
         for row in rows.chunks_exact(12) {
             let number = self.short(row);
             if number == Tag::ExifIFDPointer.number() {
                 exif = self.pointer(row);
             } else if number == Tag::GPSInfoIFDPointer.number() {
                 gps = self.pointer(row);
-            } else if let Some(&tag) = tags.iter().find(|t| t.number() == number)
-                && !out.iter().any(|f| f.tag == tag)
-                && let Some(value) = self.value(row)
-            {
-                out.push(Field { tag, ifd_num: In::PRIMARY, value });
+            } else if let Some(i) = left.iter().position(|t| t.number() == number) {
+                let tag = left.swap_remove(i);
+                out.extend(self.value(row).map(|value| Field { tag, ifd_num: In::PRIMARY, value }));
             }
         }
         Some((out, exif, gps))
     }
 
-    fn pointer(&mut self, row: &[u8]) -> Option<u32> {
-        match self.value(row)? {
-            Value::Short(v) => v.first().map(|n| u32::from(*n)),
-            Value::Long(v) => v.first().copied(),
+    /// Where another table is: one number, in the row itself.
+    fn pointer(&self, row: &[u8]) -> Option<u32> {
+        match (self.short(&row[2..]), self.long(&row[4..])) {
+            (3, 1) => Some(u32::from(self.short(&row[8..]))),
+            (4, 1) => Some(self.long(&row[8..])),
             _ => None,
         }
     }
@@ -486,6 +490,54 @@ pub(crate) mod tests {
             assert!(read < most, "{kind}: {read} read");
             assert_eq!(got.is_empty(), !matches!(kind, "png" | "webp"), "{kind}: {got:?}");
         }
+    }
+
+    /// Empty chunks and boxes for ever, and tables that name one far value again and again.
+    #[test]
+    fn photo_exif_is_looked_for_a_bounded_number_of_steps() {
+        let steps = 8 * STEPS as u64 + LITTLE;
+        for (kind, head) in [("png", PNG.to_vec()), ("webp", webp_head(FAR))] {
+            let (got, read) = shown(&head, u64::from(FAR), &[]);
+            assert!(got.is_empty() && read < steps, "{kind}: {read} read");
+        }
+        let empty = [boxed(&[b"ftypmif1\0\0\0\0mif1"]), b"\0\0\0\x08free".repeat(STEPS + 1000)].concat();
+        assert!(shown(&empty, 0, &[]).1 <= 8 * STEPS as u64 + 12);
+
+        const ROWS: u64 = 65535;
+        for (tag, kind, n) in [(0x8769u16, 4u16, 256u32), (0x8825, 4, 256), (0x10f, 2, 1024)] {
+            for at in [8u32, u32::MAX] {
+                let row = [&tag.to_le_bytes()[..], &kind.to_le_bytes(), &n.to_le_bytes(), &at.to_le_bytes()].concat();
+                let table = [&b"II*\0\x08\0\0\0\xff\xff"[..], &row.repeat(ROWS as usize)].concat();
+                assert!(shown(&table, 0, &[]).1 < 12 * ROWS + LITTLE, "{tag:x}");
+            }
+        }
+        // Of a field named twice, the first.
+        let row = |v: &[u8; 4]| [&b"\x0f\x01\x02\0\x03\0\0\0"[..], v].concat();
+        let twice = [&b"II*\0\x08\0\0\0\x02\0"[..], &row(b"Aa\0\0"), &row(b"Bb\0\0")].concat();
+        assert_eq!(shown(&twice, 0, &[]).0, ["Make Ascii([\"Aa\"])"]);
+    }
+
+    /// Of a HEIF's tables: a box shorter than its own head, a part past the end of `idat` or none
+    /// of it, and an item kept in another file.
+    #[test]
+    fn photo_exif_of_a_heif_is_only_what_is_its_own() {
+        let t = tiff_of(true);
+        let item = [&[0; 4], &t[..]].concat();
+        let n = item.len() as u32;
+        let good = heif_file(1, 0, n, &item);
+        assert!(!shown(&good, 0, &[]).0.is_empty());
+        let mut short = good.clone();
+        short[20..24].copy_from_slice(&4u32.to_be_bytes());
+        // The tail is the EXIF, right after an `idat` that holds none of it.
+        for (kind, file) in [("a short box", short), ("past idat", heif_file(1, 1, n, b"x")), ("the end of idat", heif_file(1, 1, 0, b"x"))] {
+            assert!(shown(&file, 0, &item).0.is_empty(), "{kind}");
+        }
+        let at = heif_file(0, 0, 0, b"").len() as u32;
+        let mut elsewhere = heif_file(0, at, n, b"");
+        assert!(!shown(&elsewhere, 0, &item).0.is_empty());
+        let iloc = elsewhere.windows(4).position(|w| w == b"iloc").unwrap();
+        elsewhere[iloc + 17] = 1;
+        assert!(shown(&elsewhere, 0, &item).0.is_empty(), "in another file");
     }
 
     /// Items of 65535 parts each, which take no bytes in the table: billions of steps one by one.
