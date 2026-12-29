@@ -1063,7 +1063,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let entry = dir.join(s.entry.file_name().unwrap());
-            std::fs::copy(&s.entry, &entry).unwrap();
+            crate::test_copy(&s.entry, &entry);
             Own { p: Program::open(entry, dir, sandboxed).unwrap() }
         }
     }
@@ -1655,7 +1655,7 @@ mod tests {
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
         let c = claim("lines");
-        std::fs::copy(&sample().entry, dir.join(&c.manifest.entry)).unwrap();
+        crate::test_copy(&sample().entry, &dir.join(&c.manifest.entry));
         let toml = format!("[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"{}\"\narch = [\"{}\"]\n[[reads]]\nid = \"lines\"\nname = \"Sample\"\nextensions = [\"txt\"]\n", c.manifest.entry, std::env::consts::ARCH);
         std::fs::write(dir.join("plugin.toml"), &toml).unwrap();
         let c = registry::Claim { manifest: manifest::parse(toml.as_bytes()).unwrap(), dir: dir.clone(), read: "lines".into() };

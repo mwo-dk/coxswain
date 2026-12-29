@@ -1943,13 +1943,7 @@ pub(crate) mod tests {
         add(&d);
         commit_as(&d, "Ada", 1_700_000_000, "one");
         let (fake, mark) = (d.join("fake-gpg"), d.join("ran"));
-        std::fs::write(
-            &fake,
-            format!("#!/bin/sh\ntouch '{}'\nexit 0\n", mark.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        crate::test_script(&fake, format!("#!/bin/sh\ntouch '{}'\nexit 0\n", mark.display()));
         std::fs::write(
             d.join(".git/config"),
             format!(
@@ -1988,13 +1982,7 @@ pub(crate) mod tests {
         std::fs::write(store.join("git_target"), "git").unwrap();
         assert!(crate::vcs::jj_store(&d).is_some());
         let (fake, mark) = (d.join("fake-filter"), d.join("ran"));
-        std::fs::write(
-            &fake,
-            format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        crate::test_script(&fake, format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display()));
         let config = store.join("git/config");
         let mut text = std::fs::read_to_string(&config).unwrap();
         text.push_str(&format!("[filter \"x\"]\n\tclean = {}\n", fake.display()));
@@ -2031,9 +2019,7 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(&s).unwrap();
         std::fs::write(store.join("git_target"), "git").unwrap();
         let (fake, mark) = (d.join("fake-filter"), d.join("ran"));
-        std::fs::write(&fake, format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display())).unwrap();
-        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        crate::test_script(&fake, format!("#!/bin/sh\ntouch '{}'\ncat\n", mark.display()));
         let config = d.join(".git/config");
         let mut text = std::fs::read_to_string(&config).unwrap();
         text.push_str(&format!("[filter \"x\"]\n\tclean = {}\n", fake.display()));
