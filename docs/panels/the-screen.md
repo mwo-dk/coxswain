@@ -40,7 +40,7 @@ bar and the status line tell you, and how to start the apps in the folders you w
    brings them back* under it ([The output flashed by](../commands/command-line.md#the-output-flashed-by-in-the-terminal-app-where-is-it)).
 
 On the very first start, before the panels, both apps show the
-[first-run guide](first-run.md): the two panels, how far Find looks, looks and privacy. **Esc**
+[first-run guide](first-run.md): the panels, how far Find looks, looks and privacy. **Esc**
 skips it. **F1** → *Show the guide again* (desktop app), **F1** then **G** (terminal app), or
 *Settings → Overview* brings it back.
 

@@ -124,6 +124,12 @@ pub(super) fn decode_xpm(b: &[u8]) -> Result<RgbaImage, String> {
         let c = pick("c").or_else(|| pick("g")).or_else(|| pick("g4")).or_else(|| pick("m")).unwrap_or([0, 0, 0, 255]);
         map.insert(key, c);
     }
+    // Every row must be there, whole, before the picture is allocated: a spoiled header of a
+    // small file could otherwise ask for 256 MB.
+    let rows = s.get(1 + n..).unwrap_or_default();
+    if rows.len() < h as usize || rows[..h as usize].iter().any(|r| (r.len() as u64) < u64::from(w) * cpp as u64) {
+        return Err(bad("rows"));
+    }
     let mut img = RgbaImage::new(w, h);
     for (y, row) in s[1 + n..].iter().take(h as usize).enumerate() {
         for (x, px) in row.chunks_exact(cpp).take(w as usize).enumerate() {
@@ -180,6 +186,9 @@ pub(super) fn decode_xbm(b: &[u8]) -> Result<RgbaImage, String> {
     }
     let unit = if short { 16 } else { 8 };
     let row = (w as usize).div_ceil(unit) * unit / 8;
+    if bytes.len() < row.saturating_mul(h as usize) {
+        return Err(bad("bits"));
+    }
     let mut img = RgbaImage::from_pixel(w, h, image::Rgba([255, 255, 255, 255]));
     for y in 0..h as usize {
         for x in 0..w as usize {
@@ -235,5 +244,17 @@ static char *rocket[] = {
         super::super::tests::hostile(x.as_bytes(), |b| {
             let _ = decode_xbm(b);
         });
+    }
+
+    #[test]
+    fn tiny_file_with_a_huge_size_is_refused() {
+        let xpm = XPM.replace("\"3 2 3 1\"", "\"8192 8192 3 1\"");
+        assert_eq!(info_xpm(xpm.as_bytes()).unwrap().width, 8192, "the header is read");
+        assert!(decode_xpm(xpm.as_bytes()).unwrap_err().contains("rows"));
+        // A row shorter than the width is refused too.
+        assert!(decode_xpm(XPM.replace("\"X. \"", "\"X.\"").as_bytes()).is_err());
+        let xbm = "#define a_width 8192\n#define a_height 8192\nstatic char a_bits[] = { 0x01 };";
+        assert_eq!(info_xbm(xbm.as_bytes()).unwrap().height, 8192);
+        assert!(decode_xbm(xbm.as_bytes()).unwrap_err().contains("bits"));
     }
 }

@@ -118,15 +118,20 @@ fn bin(p: &Path) -> bool {
 }
 
 /// At start: the folder aside of each run that ended, to the bin (or kept where the bin cannot
-/// take it), and the notices of those already dismissed forgotten.
+/// take it), and the notices of those already dismissed forgotten, in state.json too.
 pub fn sweep() {
-    let Some(d) = dir().filter(|d| d.is_dir()) else { return };
+    let Some(d) = dir() else { return };
     let dismissed = crate::state::AppState::load().notices_dismissed;
-    sweep_in(&d, bin, &dismissed);
+    // No folder (the cache cleared): no record left, so no such notice can come back.
+    let live = if d.is_dir() { sweep_in(&d, bin, &dismissed) } else { Some(vec![]) };
+    if let Some(live) = live {
+        let _ = crate::state::AppState::edit_if(|st| ((), crate::notices::forget_gone(&mut st.notices_dismissed, "sync-aside:", &live)));
+    }
 }
 
-fn sweep_in(d: &Path, bin: impl Fn(&Path) -> bool, dismissed: &[String]) {
-    let Some(_held) = locked(d) else { return };
+/// The ids of the records left, once they were swept; none when another start holds them.
+fn sweep_in(d: &Path, bin: impl Fn(&Path) -> bool, dismissed: &[String]) -> Option<Vec<String>> {
+    let _held = locked(d)?;
     let mut v = load(d);
     let before = v.clone();
     for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
@@ -159,6 +164,7 @@ fn sweep_in(d: &Path, bin: impl Fn(&Path) -> bool, dismissed: &[String]) {
     if v != before {
         save(d, &v);
     }
+    Some(v.iter().map(Left::id).collect())
 }
 
 /// Remove a kept folder aside for good (Disk use's Remove): only one the records name, of a
@@ -233,7 +239,7 @@ mod tests {
         assert!(kept.join("sub/1-b.txt").exists() && user.exists() && !empty.exists());
         assert!(live.exists() && mine.join("0-a.txt").exists(), "a live run's: left");
         // Its notice dismissed, the binned one is forgotten; the kept one stays while it is there.
-        sweep_in(&notes, |_| false, &[b.id()]);
+        assert_eq!(sweep_in(&notes, |_| false, &[b.id()]), Some(vec![k.id()]), "the ids left, for state.json");
         assert_eq!(load(&notes), vec![k.clone()]);
         std::fs::remove_dir_all(&kept).unwrap();
         sweep_in(&notes, |_| false, &[]);
