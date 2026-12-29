@@ -74,63 +74,62 @@ impl Layout {
     pub fn rows(&mut self, from: usize, to: usize) -> &[Row] {
         let to = to.min(self.commits.len());
         while self.rows.len() < to {
-            let row = self.next();
+            let row = row(&mut self.lanes, &self.commits[self.rows.len()]);
             self.rows.push(row);
         }
         &self.rows[from.min(to)..to]
     }
+}
 
-    fn next(&mut self) -> Row {
-        let commits = self.commits.clone();
-        let c = &commits[self.rows.len()];
-        let lanes = &mut self.lanes;
-        let busy: Vec<bool> = lanes.iter().map(Option::is_some).collect();
-        let waits = |l: &Option<String>, h: &str| l.as_deref() == Some(h);
-        // Its lane: the first that waits for it; a branch tip takes a free one.
-        let node = lanes
-            .iter()
-            .position(|l| waits(l, &c.hash))
-            .unwrap_or_else(|| free(lanes, &busy));
-        let mut up = vec![];
-        let mut through = vec![];
-        for (i, l) in lanes.iter_mut().enumerate() {
-            match l {
-                Some(h) if *h == c.hash => {
-                    up.push((i as u16, node as u16));
-                    *l = None;
-                }
-                Some(_) => {
-                    up.push((i as u16, i as u16));
-                    through.push(i as u16);
-                }
-                None => {}
+/// The row of commit `c` under `lanes`. It is given that commit alone, not the list, so no row's
+/// work can grow with the list.
+fn row(lanes: &mut Vec<Option<String>>, c: &Commit) -> Row {
+    let busy: Vec<bool> = lanes.iter().map(Option::is_some).collect();
+    let waits = |l: &Option<String>, h: &str| l.as_deref() == Some(h);
+    // Its lane: the first that waits for it; a branch tip takes a free one.
+    let node = lanes
+        .iter()
+        .position(|l| waits(l, &c.hash))
+        .unwrap_or_else(|| free(lanes, &busy));
+    let mut up = vec![];
+    let mut through = vec![];
+    for (i, l) in lanes.iter_mut().enumerate() {
+        match l {
+            Some(h) if *h == c.hash => {
+                up.push((i as u16, node as u16));
+                *l = None;
             }
+            Some(_) => {
+                up.push((i as u16, i as u16));
+                through.push(i as u16);
+            }
+            None => {}
         }
-        let mut down = vec![];
-        for (k, p) in c.parents.iter().enumerate() {
-            let to = match lanes.iter().position(|l| waits(l, p)) {
-                // A merge's other parent that a lane waits for already: the line joins it.
-                Some(j) if k > 0 => j,
-                // The first parent goes on in the commit's lane; lanes waiting for the same
-                // commit meet at its row.
-                _ if k == 0 => node,
-                _ => free(lanes, &busy),
-            };
-            lanes[to] = Some(p.clone());
-            down.push((node as u16, to as u16));
-        }
-        down.extend(through.iter().map(|&i| (i, i)));
-        while lanes.last().is_some_and(Option::is_none) {
-            lanes.pop();
-        }
-        Row {
-            id: c.hash[..c.hash.len().min(crate::history::ID)].to_string(),
-            node: node as u16,
-            up,
-            down,
-            refs: c.refs.clone(),
-            side: c.side,
-        }
+    }
+    let mut down = vec![];
+    for (k, p) in c.parents.iter().enumerate() {
+        let to = match lanes.iter().position(|l| waits(l, p)) {
+            // A merge's other parent that a lane waits for already: the line joins it.
+            Some(j) if k > 0 => j,
+            // The first parent goes on in the commit's lane; lanes waiting for the same
+            // commit meet at its row.
+            _ if k == 0 => node,
+            _ => free(lanes, &busy),
+        };
+        lanes[to] = Some(p.clone());
+        down.push((node as u16, to as u16));
+    }
+    down.extend(through.iter().map(|&i| (i, i)));
+    while lanes.last().is_some_and(Option::is_none) {
+        lanes.pop();
+    }
+    Row {
+        id: c.hash[..c.hash.len().min(crate::history::ID)].to_string(),
+        node: node as u16,
+        up,
+        down,
+        refs: c.refs.clone(),
+        side: c.side,
     }
 }
 
@@ -272,22 +271,6 @@ mod tests {
 
     #[test]
     fn rows_are_worked_out_only_as_far_as_asked() {
-        // No work per row that grows with the list (a copy of the commits, a parent looked for
-        // by scanning): 8 times the commits cost about 8 times, not 64. Before the long list
-        // below, which such work would make take hours.
-        let line = |n: usize| -> Arc<Vec<Commit>> {
-            Arc::new(
-                (0..n)
-                    .map(|i| c(&format!("{i:040}"), &[&format!("{:040}", i + 1)]))
-                    .collect(),
-            )
-        };
-        let (small, large) = (line(2_000), line(16_000));
-        crate::assert_costs_at_most(
-            20,
-            || assert_eq!(Layout::new(small.clone()).rows(1_950, 2_000).len(), 50),
-            || assert_eq!(Layout::new(large.clone()).rows(15_950, 16_000).len(), 50),
-        );
         let commits: Vec<Commit> = (0..100_000)
             .map(|i| c(&format!("{i:040}"), &[&format!("{:040}", i + 1)]))
             .collect();

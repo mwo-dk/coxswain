@@ -77,7 +77,8 @@ These rules hold for every contributor and every Claude session in this reposito
   Apple silicon, and `release-check.yml` runs each release on both; `ci.yml`'s `macos` input
   picks the Mac); a change that needs macOS before it merges (the plugin
   sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`, with
-  `-f macos=macos-latest` for Apple silicon). The ARM machines
+  `-f macos=macos-latest` for Apple silicon, `-f mac_only=true` for the Mac's jobs
+  alone). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
@@ -258,7 +259,8 @@ needs it, and into this list.
   our own PR the same day.
 - **No legacy.** Dependencies stay current: Rust crates, npm packages, GitHub Actions and bundled
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
-  fixed; each source or security review includes this. Old code paths, compatibility shims,
+  fixed; each source or security review includes this. The *Dependencies* workflow audits every
+  Cargo and npm lock file, those of `fuzz/` and `plugins/` too, and runs when one changes. Old code paths, compatibility shims,
   deprecated APIs and dead options are removed, not carried along.
 
 ## Every feature
