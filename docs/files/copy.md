@@ -253,10 +253,15 @@ finished and left it in …*. That is so:
 - on ZFS or UFS on FreeBSD, NetBSD and illumos, when the folder copied into hands an ACL down;
 - after a crash of version 3.3.0 or older, which did not note which folder it made.
 
-A copy that fails while the app runs takes its passing folder away at once, on the disks above
-that cannot tell whose a folder is, and on Windows, too. The exception is a folder that others may have put something in, on a disk that can tell: it
-stays, and the error names it. On ZFS and UFS (FreeBSD, NetBSD, illumos) that is every failed
-copy into a folder that hands its ACL down; a copy that succeeds leaves nothing.
+When another folder is now at the place of the one copied into, nothing in it is touched: whatever has such
+a name there is named in the notice. On FAT and exFAT disks and network shares, which can give a folder
+a new number each time, half-copied files and empty passing folders are removed there too.
+
+A copy that fails while the app runs takes its passing folder away at once, also on Windows and on the
+disks above that cannot tell whose a folder is. The exception is a folder that others may have put
+something in, on a disk that can tell: it stays, and the error names it. On ZFS and UFS (FreeBSD,
+NetBSD, illumos) that is every failed copy into a folder that hands its ACL down; a copy that
+succeeds leaves nothing.
 
 Its name starts with a dot, so show hidden files (**Alt+.**) to see it. Look into it, then delete
 it like any folder. The terminal app shows the notice in its status line, the desktop app under

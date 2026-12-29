@@ -1380,6 +1380,26 @@ fn vouches(f: &fs::File) -> bool {
     !owners_mapped(f)
 }
 
+/// A folder on a disk that may number its files anew, for a test.
+#[cfg(test)]
+pub(crate) static NUMBERS_ANEW: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Whether the disk `dir` is on may give the same folder another number when it is mounted again
+/// (FAT, a share): one that cannot tell owners. Not known, and Windows, whose disks keep them: no.
+pub(crate) fn numbers_anew(dir: &Path) -> bool {
+    #[cfg(test)]
+    if NUMBERS_ANEW.lock().unwrap().as_deref() == Some(dir) {
+        return true;
+    }
+    #[cfg(unix)]
+    return fs::File::open(dir).is_ok_and(|f| owners_mapped(&f));
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        false
+    }
+}
+
 /// Whether no one but this user (and root) can have put anything in the open folder `dir`: it is
 /// this user's, its mode lets no one else in, nor does an ACL, and its disk says so itself (`vouches`).
 /// On FreeBSD, NetBSD and illumos any ACL counts as letting someone in, one it inherited among them.

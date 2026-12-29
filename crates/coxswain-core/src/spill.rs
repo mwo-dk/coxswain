@@ -453,9 +453,10 @@ fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
 static HANG: std::sync::Mutex<Option<(PathBuf, Duration)>> = std::sync::Mutex::new(None);
 
 /// The run's passing names in `folder` removed: files, empty folders, and the folders `lines` say
-/// it made; any other is noted in `lists` as left. A name holds the run's random part, so what has
-/// one is this run's also where the folder has another number than it had (FAT gives new ones). Whether the folder was there, the one it was
-/// then: else nothing may be known of it yet.
+/// it made; any other is noted in `lists` as left. In another folder than the one it was then, all
+/// with such a name is noted and nothing is touched, unless its disk may number the same folder anew
+/// (FAT, a share): the names hold the run's random part. Whether it was that folder: else nothing
+/// may be known of it yet.
 fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool {
     #[cfg(test)]
     {
@@ -466,7 +467,9 @@ fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool 
     }
     let Ok(there) = std::fs::read_dir(folder) else { return false };
     let now = id_of(folder);
-    let mut whole = lines.iter().filter(|l| !l.made).filter_map(|l| l.id).all(|was| now.is_some_and(|now| now.same_after_restart(&was)));
+    let same = lines.iter().filter(|l| !l.made).filter_map(|l| l.id).all(|was| now.is_some_and(|now| now.same_after_restart(&was)));
+    let touch = same || crate::fs::numbers_anew(folder);
+    let mut whole = same;
     for entry in there {
         let Ok(entry) = entry else {
             whole = false;
@@ -477,6 +480,7 @@ fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool 
         }
         let path = entry.path();
         match std::fs::symlink_metadata(&path) {
+            Ok(_) if !touch => note_left(lists, &path),
             Ok(m) if m.is_file() => drop(std::fs::remove_file(&path)),
             // Only ever an empty one, whoever made it.
             Ok(m) if m.is_dir() && std::fs::remove_dir(&path).is_err() && !remove_made(&path, lines) => note_left(lists, &path),
@@ -1011,6 +1015,24 @@ mod tests {
         drop(list);
         sweep_staging_in(&lists, SWEEP_WAIT);
         assert!(!lists.join("4252").exists() && half.join("sub").exists());
+
+        // Another folder at the place: on a disk that keeps its numbers nothing in it is touched,
+        // and all is named; one that may give new ones (a FAT stick) has the run's files and empty
+        // folders taken away, by their names.
+        let (file, empty) = (target.join(".b.txt.coxswain-tmp-4252-1"), target.join(".c.coxswain-tmp-4252-2-a"));
+        std::fs::write(&file, "half").unwrap();
+        std::fs::create_dir(&empty).unwrap();
+        let other = serde_json::to_string(&Line { path: target.clone(), id: id_of(&d), made: false }).unwrap();
+        for anew in [false, true] {
+            crate::fs::NUMBERS_ANEW.lock().unwrap().clone_from(&anew.then(|| target.clone()));
+            sweep_lines(&lists, "4252", &format!("{other}\n"));
+            assert_eq!((file.exists(), empty.exists(), half.join("sub").exists()), (!anew, !anew, true), "{anew}");
+            assert!(lists.join("4252").exists());
+            if !anew {
+                assert_eq!(lefts(&lists).into_iter().map(|l| l.1.path).collect::<Vec<_>>(), [half.clone(), file.clone(), empty.clone()]);
+            }
+        }
+        *crate::fs::NUMBERS_ANEW.lock().unwrap() = None;
         std::fs::remove_dir_all(&d).unwrap();
     }
 
