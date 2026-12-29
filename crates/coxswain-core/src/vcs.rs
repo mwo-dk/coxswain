@@ -141,8 +141,21 @@ pub(crate) fn jj_root(dir: &Path) -> Option<PathBuf> {
 }
 
 /// The most of a one-line state file (`.jj/repo`, `git_target`, `.hg/branch`) read
-/// (`fs::read_small`): a pipe or a device planted there is never waited on or read to its end.
+/// (`fs::read_small_bytes`): a pipe or a device planted there is never waited on or read to
+/// its end.
 const STATE_BYTES: u64 = 4096;
+
+/// The path a one-line state file names (`.jj/repo`, `git_target`), its bytes as they are: a
+/// path in another encoding than UTF-8 still leads to its folder (#1892).
+fn state_path(file: &Path) -> io::Result<PathBuf> {
+    Ok(crate::fs::os_of_bytes(crate::fs::read_small_bytes(file, STATE_BYTES)?.trim_ascii()).into())
+}
+
+/// The name a one-line state file holds (`.hg/branch`, `bookmarks.current`), as it is shown:
+/// one in another encoding than UTF-8 is still that name (U+FFFD for its bytes), never none.
+fn state_name(file: &Path) -> io::Result<String> {
+    Ok(crate::fs::read_small_lossy(file, STATE_BYTES)?.trim().to_string())
+}
 
 /// Where a Jujutsu repository without a `.git` of its own keeps its commits: a git store
 /// below `.jj` (`git_target` names it). git reads the commits from there, for the history's
@@ -151,13 +164,13 @@ pub(crate) fn jj_store(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let root = jj_root(dir).filter(|r| !r.join(".git").exists())?;
     let dot = root.join(".jj");
     // A second workspace's `repo` is a file naming the first one's.
-    let repo = match crate::fs::read_small(&dot.join("repo"), STATE_BYTES) {
-        Ok(to) => dot.join(to.trim()),
+    let repo = match state_path(&dot.join("repo")) {
+        Ok(to) => dot.join(to),
         Err(_) => dot.join("repo"),
     };
     let store = repo.join("store");
-    let target = crate::fs::read_small(&store.join("git_target"), STATE_BYTES).ok()?;
-    Some((store.join(target.trim()), root))
+    let target = state_path(&store.join("git_target")).ok()?;
+    Some((store.join(target), root))
 }
 
 /// git pointed at the store `jj_store` finds for `dir`, when it has one.
@@ -253,8 +266,8 @@ pub(crate) fn jj_here(dir: &Path) -> bool {
 pub(crate) fn jj_config_inside(dir: &Path) -> bool {
     let Some(root) = jj_root(dir) else { return false };
     let dot = root.join(".jj");
-    let repo = match crate::fs::read_small(&dot.join("repo"), STATE_BYTES) {
-        Ok(to) => dot.join(to.trim()),
+    let repo = match state_path(&dot.join("repo")) {
+        Ok(to) => dot.join(to),
         Err(e) if e.kind() == io::ErrorKind::NotFound || dot.join("repo").is_dir() => dot.join("repo"),
         // Neither a folder nor a small file naming one (a pipe, a device): jj is not run there.
         Err(_) => return true,
@@ -648,6 +661,18 @@ fn mark(st: &mut Status, root: &Path, path: &str, kind: Kind, staged: bool) {
     }
 }
 
+/// The working folder's bookmark, or else its branch (`default` when `.hg/branch` is missing
+/// or empty), from the `.hg` folder `dot`.
+fn hg_current(dot: &Path) -> String {
+    let branch = state_name(&dot.join("branch")).unwrap_or_default();
+    let bookmark = state_name(&dot.join("bookmarks.current")).unwrap_or_default();
+    match (bookmark.is_empty(), branch.is_empty()) {
+        (false, _) => bookmark,
+        (true, false) => branch,
+        (true, true) => "default".into(),
+    }
+}
+
 /// What Mercurial says is under way, by the files it keeps while it is.
 fn hg_operation(dot: &Path) -> Option<&'static str> {
     [
@@ -714,18 +739,7 @@ impl Vcs for Hg {
         let dot = root.join(".hg");
         let s = &mut st.summary;
         s.system = "hg";
-        // The working folder's branch (`default` when the file is missing), or its bookmark.
-        let branch = crate::fs::read_small(&dot.join("branch"), STATE_BYTES)
-            .map(|b| b.trim().to_string())
-            .unwrap_or_default();
-        let bookmark = crate::fs::read_small(&dot.join("bookmarks.current"), STATE_BYTES)
-            .map(|b| b.trim().to_string())
-            .unwrap_or_default();
-        s.branch = match (bookmark.is_empty(), branch.is_empty()) {
-            (false, _) => bookmark,
-            (true, false) => branch,
-            (true, true) => "default".into(),
-        };
+        s.branch = hg_current(&dot);
         s.operation = hg_operation(&dot);
         if dot.join("merge/state2").exists() {
             let unresolved = crate::history::run({
@@ -783,9 +797,7 @@ impl Vcs for Hg {
             c.args(["branches", "-T", &format!("{{branch}}\\x1f{{active}}{tail}")]);
             c
         })?;
-        let here = crate::fs::read_small(&root.join(".hg/branch"), STATE_BYTES)
-            .map(|b| b.trim().to_string())
-            .unwrap_or_else(|_| "default".into());
+        let here = state_name(&root.join(".hg/branch")).unwrap_or_else(|_| "default".into());
         Ok(parse_hg_branches(
             &String::from_utf8_lossy(&marks),
             &String::from_utf8_lossy(&named),
@@ -1245,6 +1257,38 @@ mod tests {
                 std::fs::create_dir_all(hg.join(".hg")).unwrap();
                 plant(&hg.join(".hg").join(name));
                 assert!(answers(Box::new(move || assert!(hg_writes_files_safely(&hg).is_err()))), "{name}, endless: {endless}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A branch or bookmark name in another encoding than UTF-8 is still that name, not
+    /// "default"; a jj workspace naming its repository by a Latin-1 path finds it (#1892).
+    #[test]
+    fn vcs_state_files_in_another_encoding_are_read() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-vcs-state-latin1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let dot = d.join(".hg");
+        std::fs::create_dir_all(&dot).unwrap();
+        assert_eq!(hg_current(&dot), "default");
+        std::fs::write(dot.join("branch"), b"r\xe9lease\n").unwrap();
+        assert_eq!(hg_current(&dot), "r\u{fffd}lease");
+        std::fs::write(dot.join("bookmarks.current"), b"f\xf6rst").unwrap();
+        assert_eq!(hg_current(&dot), "f\u{fffd}rst");
+        // A path in Latin-1 where names are bytes (macOS refuses such a name: nothing to find).
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let main = d.join(std::ffi::OsStr::from_bytes(b"m\xe4in"));
+            if std::fs::create_dir_all(main.join(".jj/repo/store")).is_ok() {
+                std::fs::write(main.join(".jj/repo/store/git_target"), b"../../../.git\n").unwrap();
+                let second = d.join("second");
+                std::fs::create_dir_all(second.join(".jj")).unwrap();
+                let mut to = main.join(".jj/repo").into_os_string().as_bytes().to_vec();
+                to.push(b'\n');
+                std::fs::write(second.join(".jj/repo"), to).unwrap();
+                let (store, root) = jj_store(&second).expect("the store of the main workspace");
+                assert_eq!((store, root), (main.join(".jj/repo/store/../../../.git"), second));
             }
         }
         let _ = std::fs::remove_dir_all(&d);
