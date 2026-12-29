@@ -108,7 +108,10 @@ In the terminal app **F3** on a Markdown file opens it drawn, full screen in
 [blocks](blocks.md): headings bold, lists with bullets, tables as rows of cells, code in its own
 colour, links underlined (**Enter** on one asks before it opens in your browser); **Tab** moves
 to the *Source* tab, the Markdown highlighted. Mermaid blocks and math stay as their text
-there.
+there. **/** searches the tab that has the focus: type, then **Enter** goes to the first line that
+matches and marks what was found, **n** and **Shift+N** to the next and the one before. A drawn
+paragraph is one line, so **n** goes from paragraph to paragraph. AsciiDoc, HTML, Word and
+notebook files open and are searched the same way.
 
 ![the terminal app (Classic blue) with architecture.md full screen after F3: the heading Launch sequence in bold, the tabs Rendered and Source, the mermaid block as code, the key line at the bottom (scene tui-markdown.png in scenes.py)](../screenshots/tui-markdown.png)
 

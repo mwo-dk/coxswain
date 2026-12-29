@@ -269,7 +269,7 @@ pub async fn searchable_run(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::Ct
         let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
         let done = coxswain_core::searchable::run_all(&cfg, &paths, &SEARCHABLE_STOP, |i| set(&|p| (p.at, p.name, p.line) = (i, names[i].clone(), String::new())), |said| {
             let line = match said {
-                coxswain_core::searchable::Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&cfg.images.get(coxswain_core::searchable::TOOL).cloned().unwrap_or_default()))),
+                coxswain_core::searchable::Said::Pulling(l) => coxswain_core::images::pulling_line(&cfg.images.get(coxswain_core::searchable::TOOL).cloned().unwrap_or_default(), l),
                 coxswain_core::searchable::Said::Line(l) => l.to_string(),
             };
             set(&|p| p.line = line.clone());
@@ -405,7 +405,7 @@ pub async fn media_run(paths: Vec<PathBuf>, op: String, ctx: tauri::State<'_, cr
         let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
         let done = media::run_all(&cfg, &op, &paths, &MEDIA_STOP, |i| set(&|p| (p.at, p.name, p.line) = (i, names[i].clone(), String::new())), |said| {
             let line = match said {
-                Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&cfg.images.get(tool).cloned().unwrap_or_default()))),
+                Said::Pulling(l) => coxswain_core::images::pulling_line(&cfg.images.get(tool).cloned().unwrap_or_default(), l),
                 Said::Percent(n) => format!("{n} %"),
                 Said::Line(l) => l.to_string(),
             };
@@ -543,7 +543,7 @@ pub async fn export_run(paths: Vec<PathBuf>, op: String, ctx: tauri::State<'_, c
         let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
         let done = export::run_all(&cfg, op, &paths, &EXPORT_STOP, |i| set(&|p| (p.at, p.name, p.line) = (i, names[i].clone(), String::new())), |said| {
             let line = match said {
-                Said::Pulling(l) => format!("{} {l}", t!("convert.pulling", "image" => coxswain_core::images::short(&cfg.images.get(op.tool()).cloned().unwrap_or_default()))),
+                Said::Pulling(l) => coxswain_core::images::pulling_line(&cfg.images.get(op.tool()).cloned().unwrap_or_default(), l),
                 Said::Line(l) => l.to_string(),
             };
             set(&|p| p.line = line.clone());

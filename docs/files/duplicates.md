@@ -54,8 +54,14 @@ downloaded twice, a photo in three places with thumbnails, and a document in an 
      backup.
    - *Clear marks.*
 7. **Move marked to bin.** After a confirmation (*Move 3 copies (12 MB) to the bin? At least one
-   copy of each stays.*), the marked copies go to the trash (the Recycle Bin on Windows), so you
-   can still restore them. The groups that are left stay on screen.
+   copy of each stays. Each one is first read in full and compared with a copy that stays. One
+   that differs is left alone.*), each marked copy is [compared in full](#compared-in-full-before-it-goes)
+   with one that stays, and only then goes to the trash (the Recycle Bin on Windows), so you can
+   still restore it. The window shows a bar, the copy it is on and how much of it has been read;
+   **Stop** ends it there: what went stays in the bin, and what was not reached keeps its mark.
+   The groups that are left stay on screen. **Ctrl+Z** in the panels brings the moved copies back
+   (not in the Flatpak or on a Mac: restore them from the desktop's bin, or
+   with Finder's *Put Back*).
 
 **Every group always keeps at least one copy.** A rule never marks all of them, and a tick that
 would leave any group without an unmarked copy is refused with *Every group keeps at least one
@@ -64,7 +70,31 @@ ticking a folder is refused when it holds the last copy of a file group. *Move m
 checks this again before it starts. A rule replaces the
 marks only in the groups it decides; the tick boxes of the others stay as you set them.
 
-The `×` at the top right (or **Esc**) closes the window; the `×` also stops a scan under way.
+### Compared in full before it goes
+
+The scan is quick because it trusts checksums it already has, so a file could have changed since.
+*Move marked to bin* trusts none of them. For each marked copy, one after another, it reads the
+whole copy and a copy of its group that stays, and moves it only when the two hold the same bytes.
+The copy that stays is read once for all the marked ones of its group. Right before each move both
+are looked at once more: the same files, of the same size and date as when they were read.
+
+A marked **folder** is walked again, and so is the one that stays. One file more, less or changed,
+a link, or anything that cannot be read, and the folder is left where it is.
+
+What is left alone, or needs you, is listed above the groups, under *Left alone: 2*, each path with why:
+
+| It says | Because |
+|---|---|
+| *Not the same as the copy that stays (any more).* | The contents differ, or a file was added or removed in one of the folders |
+| *The copy that stays, /path: …* | That copy is gone, changed while it was compared, or cannot be read |
+| *The same file as the copy that stays, reached by another path: not a second copy.* | A hard link, or one folder reached in two ways: moving it could take the only copy |
+| *Moved to the bin, but the copy that stays could not be found unchanged afterwards: put this one back from the bin.* | Both were one file, reached through two mounts, or the other copy vanished in that moment. Coxswain puts it back by itself; this is said only where it cannot (the Flatpak, a Mac) |
+| *Not the same file any more: left as it is.* | It was changed or replaced while it was compared |
+| *Every group keeps at least one copy.* | Every copy of the group is marked |
+| *A link: left as it is, and not followed.* | A link in a folder. On Windows this is also said of a folder that OneDrive or another cloud app keeps: mark the files in it instead |
+
+The `×` at the top right (or **Esc**) closes the window; the `×` also stops a scan under way. A
+move to the bin goes on when the window is closed, with its bar and **Stop** on the status line.
 *Scan again* runs the same scan anew, for example after you moved things.
 
 | Key | Desktop app | Terminal app |
@@ -78,16 +108,18 @@ The `×` at the top right (or **Esc**) closes the window; the `×` also stops a 
 | Where | Says |
 |---|---|
 | Before a scan | *Pick the folders to compare, then Scan. Nothing goes to the bin without asking.* where the results will be |
-| While scanning | `Comparing the first 16 KB · 1,204 of 3,310 · 64,856 files found · 1.9 GB read`, and a bar |
+| While scanning | `Comparing the first and last 16 KB · 1,204 of 3,310 · 64,856 files found · 1.9 GB read`, and a bar |
 | After it | `42 groups of duplicates · 3.1 GB could be freed · 64,856 files (30 GB) scanned in 1.0 s, 1.9 GB read` |
 | A folder group | A folder icon, `2 identical folders`, `1.2 GB each, 340 files`, `1.2 GB extra` |
 | A file group | `3 copies`, `4.1 MB each`, `8.2 MB extra` |
 | A marked copy | Its tick box ticked and its row highlighted |
+| Moving to the bin | `Working on IMG_2041.jpg… (2/14) · 1.2 GB of 4.5 GB`, a bar, and **Stop** in place of *Scan again* |
+| Something left alone | *Left alone: 2* above the groups, each path with why |
 | The footer | `3 marked · 12 MB to free`, and *Move marked to bin* in red |
 | Nothing found | *No duplicates found.* |
 | Many groups | *Showing the 500 groups that waste the most space.* |
 
-The phases are *Looking at files*, *Comparing the first 16 KB*, *Comparing whole files* and
+The phases are *Looking at files*, *Comparing the first and last 16 KB*, *Comparing whole files* and
 *Done*.
 
 ## What counts as a duplicate
@@ -116,20 +148,28 @@ Reading every file on a large disk would take hours, so Coxswain only reads what
 
 1. **Sizes first.** A parallel walk lists every file with its size. A file whose size occurs
    only once cannot have a duplicate, and is never opened.
-2. **The first 16 KB.** Files that share a size are compared by a hash of their first 16 KB.
-   Different files usually already differ there.
+2. **The first and last 16 KB.** Files that share a size are compared by a hash of their first
+   16 KB and one of their last 16 KB. Different files usually already differ there.
 3. **The whole file,** only for the files still matching. Hashing uses
    [BLAKE3](https://github.com/BLAKE3-team/BLAKE3), which uses SIMD instructions (AVX2 and
    AVX-512 on x86, NEON on ARM) and runs on all cores.
 4. **Kept.** Full hashes are kept in the search store, `search.db` in Coxswain's cache folder
    ([Where things are kept](../reference/where-things-are-kept.md)), keyed by path, size and
-   modification time. Scanning the same disk again only reads files that changed. A file
+   modification time. Scanning the same disk again reads only files that changed in full. Of a
+   file it already knows, larger than 16 KB, it reads the first and last 16 KB again, and it
+   reads a smaller one whole: a program can rewrite a file and keep its size and time. A change
+   in the middle of a large file, with both kept, is not seen by the scan, so such a file may
+   still be listed as a copy; it is seen before anything goes to the bin
+   ([above](#compared-in-full-before-it-goes)). A file
    changed within the last two seconds is hashed but not kept: its time is counted in whole
    seconds, so a second change of the same size in that second would not show. In the
    background the [search helper](../search/helper.md) hashes the files in the folders it reads
-   (your home folder by default) that share a size, so a scan there reads nothing it already
-   knows, not even the first 16 KB. Hashes of files that are gone or have changed are dropped at
-   its next pass.
+   (your home folder by default) that share a size, so a scan there reads little of what it
+   already knows. Hashes of files that are gone or have changed are dropped at
+   its next pass. It looks through all of them once after it starts, in small steps with rests
+   between, and then only at files of a size where one was added or changed. It looks
+   through all of them again, ten minutes later at the earliest, after another program (this
+   finder, for one) wrote to the store.
 
 **Files only in the cloud are never read.** A file that OneDrive, Dropbox, Google Drive, Proton
 Drive or iCloud keeps online only would be downloaded by hashing it, so a scan leaves it out: it is
@@ -186,13 +226,20 @@ but the one under* with the folder whose copy you want to keep.
 
 #### Is it safe to move the marked copies?
 
-They go to the trash, not away for good, and at least one copy of each group always stays. Check
-with **Show** before you move them if the folder matters.
+Yes. Each is read in full and compared with a copy that stays right before it goes, whatever the
+scan found, and one that differs is left alone and listed with why. They go to the trash, not away
+for good, and at least one copy of each group always stays. Check with **Show** before you move
+them if the folder matters.
+
+#### Why does moving large copies to the bin take a while?
+
+Each marked copy, and one that stays, is read from start to end first. The bar shows how much of
+the current one has been read, and **Stop** ends it; what has gone by then stays in the bin.
 
 #### Why is the second scan so much faster?
 
 The hashes of the first scan are kept in `search.db`, by path, size and date. Only files that
-changed are read again.
+changed are read again in full; of the others that could match, at most 32 KB each.
 
 #### Does it need search inside files to be on?
 

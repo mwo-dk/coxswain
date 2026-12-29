@@ -68,7 +68,7 @@ with `--features plugins`.
 | **Enter** | Pick, open the link on the cursor's line, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
 | **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
 | **S** | In a table or tree: sort by the next column; again the other way |
-| **/** | In a table that filters, or a text: filter, type, then **Enter** |
+| **/** | In a table that filters, or a text: filter, type, then **Enter**. A text then goes to the first line that matches |
 | **N** / **Shift+N** | In a table that filters, or a text: the next or the previous row or line that matches |
 | **G** | In text: go to a line. Type its number, then **Enter**: on the line above the key line in the terminal app, in a box above the lines in the desktop app; **Esc** drops it. A number past the last line goes to the last; one past the lines read so far, while the file is still read, says *Not found yet: the file is still being read*, and text that is no number says *Not found* on the status line. In the desktop app a text the preview wraps itself (a game's moves) scrolls to the line |
 | **L** | In text: line numbers on or off. In the terminal app for every text of the preview, in the desktop app for the text with the focus |
@@ -207,9 +207,9 @@ In the desktop app the preview stays in the preview pane:
   just that. A web link that cannot be read, has a user name before the host
   (`https://bank.example@evil.example`), a host longer than 253 characters or is longer than
   2 KiB written so, does not open: the status line says *Link not opened: it has a user name
-  before the host, or its host or address is too long.* The terminal app follows the same rules
-  for `http:` and `https:` links, in any case of letters, and asks with the host on a line of
-  its own. A `mailto:` link with anything but plain addresses, a subject and a body (no `cc`,
+  before the host, or its host or address is too long.* Both apps follow the same rules
+  (one rule in `coxswain-core`) for `http:`, `https:` and `mailto:` links, in any case of
+  letters, and ask with the host on a line of its own. A `mailto:` link with anything but plain addresses, a subject and a body (no `cc`,
   `bcc` or attachment) does not open either.
 - A preview from a plugin that stopped says *This preview stopped: …* with **Open again**.
 - **Shift+F10** and **F9** list the preview's buttons first, under *This preview*, while the

@@ -22,7 +22,7 @@ Every key here is a default. Each one can be changed in `config.toml` under `[ke
 | [Quick search](quick-search.md) | Typing letters (desktop app) or **Alt+letter** jumps to a name in the panel; **Ctrl+K** is the command line |
 | [Marking files](marking.md) | **Insert**, `+`, `-`, `*`, marking with the mouse, what works on the marks |
 | [Sorting and hidden files](sorting.md) | **Ctrl+F3** to **Ctrl+F6**, sorting by column header, **Alt+.** |
-| [Tabs, back and forward, one pane or two](tabs-and-panes.md) | Tabs, history, **Ctrl+O**, the splitter |
+| [Tabs, back and forward, one pane or two](tabs-and-panes.md) | Tabs in each pane of both apps (**Ctrl+T**, **Alt+PageDown**, moving them), history, **Ctrl+O**, the splitter |
 | [Views: details, columns, thumbnails](views.md) | **Alt+V**, Miller columns, thumbnails, the columns menu, the age chip |
 | [Folder sizes](folder-sizes.md) | Sizes that fill in by themselves, the size of the folder above on `..`, where they come from, measuring again |
 | [Space: where the space goes](space.md) | **Alt+U**: a folder or a drive as a treemap, every file a rectangle by its size and coloured by its kind; the bytes by type, the largest files, zooming, clean-up with Delete |
@@ -79,8 +79,8 @@ Show the hints again* (desktop app) or `coxswain --hints reset`.
 | **Alt+.** | Yes | Yes | Hidden files on or off |
 | **Alt+F1** / **Alt+F2** | Types a path in the left / right pane | A list *Left panel* / *Right panel*: *Type a path…*, the drives, the clouds, the [bin](../files/bin.md) … | Go to a folder |
 | **Ctrl+O** | One pane or two | Hides the panels and shows the last command's output; any key brings them back ([more](../commands/command-line.md#the-output-flashed-by-in-the-terminal-app-where-is-it)) | Panels |
-| **Ctrl+T**, **Ctrl+W**, **Ctrl+Tab** | Yes | – | New, close, next tab |
-| **Alt+Left** / **Alt+Right** | Yes | – | Back / forward |
+| **Ctrl+T**, **Ctrl+W**, **Ctrl+Tab** | Yes | Yes (**Alt+PageDown** for the next tab; a tab line once a panel has two) | New, close, next tab |
+| **Alt+Left** / **Alt+Right** | Yes | Yes | Back / forward |
 | **Alt+V** | Yes | – | Details, columns, thumbnails |
 | **Ctrl+G** | Yes | Yes | The git history of the file or folder under the cursor |
 | **Alt+A** | Yes | Yes | In a git history: every branch's commits and their graph, or this branch's again |
