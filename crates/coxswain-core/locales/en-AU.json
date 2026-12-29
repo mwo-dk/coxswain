@@ -27,6 +27,7 @@
  "blame.tip": "Commit, author and date before each line ({key})",
  "blame.button": "Who changed",
  "blame.stop": "Stop",
+ "compare.stop": "Stop",
  "blame.click_hint": "Click a line's commit for the history of its function",
  "blame.history_tip": "The commits that changed the function the cursor is in, or the lines selected",
  "blame.cut_gui": "Only the start of the file is shown",

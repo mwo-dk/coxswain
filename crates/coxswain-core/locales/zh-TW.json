@@ -687,6 +687,7 @@
  "compare.save_first": "請先儲存或復原已複製的變更",
  "compare.saved": "已儲存",
  "compare.seeking": "正在尋找下一處差異… Esc 停止",
+ "compare.stop": "停止",
  "compare.show_all": "再次顯示全部",
  "compare.side_by_side": "並排",
  "compare.spaces": "忽略空白",
