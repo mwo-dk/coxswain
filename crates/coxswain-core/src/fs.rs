@@ -2672,6 +2672,12 @@ pub(crate) fn trash_renames(path: &Path) -> bool {
 /// user), so it goes to the home bin from another disk.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin(path: &Path) -> Option<PathBuf> {
+    put_bin_by(path, crate::bin::fd::far_looks())
+}
+
+/// `put_bin`, a far disk silent as `far` finds it.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let path = real_place(path)?;
     let dev = fs::symlink_metadata(&path).ok()?.dev();
@@ -2684,9 +2690,16 @@ fn put_bin(path: &Path) -> Option<PathBuf> {
     if dev_home && home.ancestors().find_map(|a| fs::metadata(a).ok()).is_some_and(|m| m.dev() == dev) {
         return Some(home);
     }
-    // Among the tops the bins are listed at (`bin::fd::bin_tops`), so nothing goes into a bin no
-    // list shows.
-    let top = disk_top(&path, dev, &crate::bin::fd::bin_tops(crate::machine::mount_table()), |p| fs::metadata(p).ok().map(|m| m.dev()))?;
+    // Among the tops the bins are listed at (`bin::fd::bin_tops`), and not a far disk a listing
+    // finds silent (`bin::fd::Far`), so nothing goes into a bin no list shows.
+    let table = crate::bin::fd::bin_tops(crate::machine::mount_table());
+    let tops: Vec<PathBuf> = table.iter().map(|t| t.0.clone()).collect();
+    let top = disk_top(&path, dev, &tops, |p| fs::metadata(p).ok().map(|m| m.dev()))?;
+    // Its mount in sight (the last at that top), as the listing looks at it (`split_far`).
+    let id = table.iter().rev().find(|t| t.0 == top).map(|t| t.2.clone()).unwrap_or_default();
+    if far.silent(&(top.clone(), id)) {
+        return None;
+    }
     // SAFETY: getuid cannot fail.
     disk_bin(&top, unsafe { libc::getuid() }, dev)
 }
@@ -5083,6 +5096,40 @@ mod tests {
         assert_ne!(r("security.selinux"), r("security.capability"));
         assert_ne!(r("system.nfs4_acl"), r("system.posix_acl_access"));
         assert_ne!(r("com.apple.quarantine"), r("com.apple.FinderInfo"));
+    }
+
+    /// A put never goes into the bin of a far disk a listing finds silent, which that listing
+    /// leaves out: the home bin instead. Answering, it goes into the disk's own bin (#1949).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn a_put_keeps_out_of_a_silent_disks_bin() {
+        use crate::machine::TABLE;
+        use std::os::unix::fs::PermissionsExt;
+        let d = super::Scratch::named("put-silent");
+        let top = std::fs::canonicalize(&*d).unwrap();
+        std::fs::set_permissions(&top, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: getuid cannot fail.
+        let uid = unsafe { libc::getuid() };
+        let item = top.join("a.txt");
+        std::fs::write(&item, "a").unwrap();
+        TABLE.set(Some(vec![top.clone()]));
+        super::OFF_HOME.set(true);
+        let answering = crate::bin::fd::Far::new(crate::test_limit(std::time::Duration::from_secs(10)), std::time::Duration::ZERO, std::sync::Arc::new(|_: &Path| (vec![], None)));
+        let into = super::put_bin_by(&item, &answering);
+        // A look that never answers, past its deadline at once.
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = std::sync::Mutex::new(wait);
+        let silent = crate::bin::fd::Far::new(std::time::Duration::ZERO, std::time::Duration::ZERO, std::sync::Arc::new(move |_: &Path| {
+            let _ = wait.lock().unwrap().recv();
+            (vec![], None)
+        }));
+        let _ = silent.answers(&[(top.clone(), String::new())]);
+        let kept_out = super::put_bin_by(&item, &silent);
+        drop(go);
+        TABLE.set(None);
+        super::OFF_HOME.set(false);
+        assert_eq!(into, Some(top.join(format!(".Trash-{uid}"))));
+        assert_eq!(kept_out, None);
     }
 
     /// F8 refused for a folder on the way that others may write (#1264): a folder of the user's

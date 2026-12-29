@@ -1061,25 +1061,32 @@ async fn bin_summary() -> Res<BinRow> {
     .await
 }
 
-/// The question before restoring, deleting for good or emptying: count, size, no undo.
-#[tauri::command]
-async fn bin_question(op: coxswain_core::bin::Op, paths: Vec<PathBuf>) -> Res<Option<String>> {
-    blocking(move || Ok(coxswain_core::bin::question(op, &paths))).await
+/// The question before restoring, deleting for good or emptying: count, size, no undo; and
+/// the bins it counted (`asked`), which the answer's command is given back.
+#[derive(Serialize)]
+struct BinQuestion {
+    text: String,
+    asked: coxswain_core::bin::Asked,
 }
 
 #[tauri::command]
-async fn bin_restore(paths: Vec<PathBuf>, free_name: bool) -> Res<coxswain_core::bin::Done> {
-    blocking(move || Ok(coxswain_core::bin::restore(&paths, free_name))).await
+async fn bin_question(op: coxswain_core::bin::Op, paths: Vec<PathBuf>) -> Res<Option<BinQuestion>> {
+    blocking(move || Ok(coxswain_core::bin::question(op, &paths).map(|(text, asked)| BinQuestion { text, asked }))).await
 }
 
 #[tauri::command]
-async fn bin_delete(paths: Vec<PathBuf>) -> Res<coxswain_core::bin::Done> {
-    blocking(move || Ok(coxswain_core::bin::delete(&paths))).await
+async fn bin_restore(paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::restore(&paths, free_name, &asked))).await
 }
 
 #[tauri::command]
-async fn bin_empty() -> Res<coxswain_core::bin::Done> {
-    blocking(|| Ok(coxswain_core::bin::empty())).await
+async fn bin_delete(paths: Vec<PathBuf>, asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::delete(&paths, &asked))).await
+}
+
+#[tauri::command]
+async fn bin_empty(asked: coxswain_core::bin::Asked) -> Res<coxswain_core::bin::Done> {
+    blocking(move || Ok(coxswain_core::bin::empty(&asked))).await
 }
 
 /// The bin in a Finder window: a Mac without Full Disk Access.

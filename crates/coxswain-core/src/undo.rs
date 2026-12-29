@@ -296,9 +296,10 @@ impl Listed {
         let mut listed = Listed::default();
         #[cfg(test)]
         LISTINGS.set(LISTINGS.get() + 1);
-        // Each bin's info files, read only (the bin's own list measures every folder in it).
+        // Each bin's info files, read only (the bin's own list measures every folder in it): the
+        // bins this undo holds, else the bins now.
         #[cfg(not(windows))]
-        for b in crate::bin::fd::bins() {
+        for b in HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.clone())).unwrap_or_else(crate::bin::fd::bins) {
             for e in std::fs::read_dir(b.dir.join("info")).into_iter().flatten().flatten() {
                 let info = e.path();
                 if info.extension() != Some("trashinfo".as_ref()) {
@@ -334,6 +335,47 @@ thread_local! {
     static LISTINGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+thread_local! {
+    /// The bins whose locks the undo under way on this thread holds (`Holding`), found by one
+    /// look: the only bins it lists and restores from, so no item comes out of a bin unlocked
+    /// (one on a disk that did not answer when the undo began is refused).
+    static HELD: std::cell::RefCell<Option<crate::bin::fd::Looked>> = const { std::cell::RefCell::new(None) };
+    /// Set when the last restore was refused as its bin's disk did not answer the undo's look:
+    /// the item is still in the bin, so the record keeps it for a later undo.
+    static SILENT_BIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The top of the far disk that did not answer the undo's look whose bin holds the item of info
+/// file `info`, if it is one.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+fn silent_top(info: &Path) -> Option<PathBuf> {
+    let top = crate::bin::fd::Bin::at(info.parent()?.parent()?.to_path_buf()).top?;
+    HELD.with_borrow(|h| h.as_ref().is_some_and(|h| h.silent.iter().any(|s| s.top == top))).then_some(top)
+}
+
+/// `HELD` for as long as the undo holds those bins' locks.
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+struct Holding(#[allow(dead_code)] Vec<crate::bin::fd::Held>);
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+impl Holding {
+    /// The bins of one look, waited for (until Stop).
+    fn wait() -> io::Result<Holding> {
+        let looked = crate::bin::fd::looked();
+        let held = crate::bin::fd::wait(&looked.bins)?;
+        HELD.set(Some(looked));
+        Ok(Holding(held))
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+impl Drop for Holding {
+    fn drop(&mut self) {
+        HELD.set(None);
+    }
+}
+
 /// The freedesktop.org bin's item whose info file is `info` (`<bin>/info/<name>.trashinfo`) put
 /// back as the bin's Restore does (`bin::fd`): never over a file, and across disks too, never
 /// leaving an empty file at the place (#977). The undo holds the locks.
@@ -344,6 +386,19 @@ fn restore_item(info: &Path, want: &Path) -> io::Result<()> {
         return Err(gone());
     };
     let bin = crate::bin::fd::Bin::at(bin.to_path_buf());
+    // Only out of a bin this undo holds (before its info file is read, which on a silent disk
+    // would hang); outside an undo, its lock taken for this item alone.
+    // One on a far disk that did not answer the undo's look stays for a later undo.
+    let held = HELD.with_borrow(|h| h.as_ref().map(|h| h.bins.contains(&bin))).map(|ok| (ok, silent_top(info)));
+    let _own = match held {
+        Some((true, _)) => None,
+        Some((false, Some(top))) => {
+            SILENT_BIN.set(true);
+            return Err(io::Error::new(io::ErrorKind::TimedOut, t!("notice.bin_silent", "path" => top.display())));
+        }
+        Some((false, None)) => return Err(gone()),
+        None => Some(crate::bin::fd::wait(std::slice::from_ref(&bin))?),
+    };
     // Put back where the bin's info file says, which must be the place undo asks for (an info
     // file with a relative path is read against its disk's top).
     let origin = crate::bin::fd::read_info(info, bin.top.as_deref());
@@ -675,9 +730,7 @@ impl Record {
         // refuses nothing (the record is used up either way).
         // Stopped while waiting: nothing is done unlocked.
         #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
-        let _held = match matches!(self.kind, Kind::Trash | Kind::Sync)
-            .then(|| crate::bin::fd::wait(&crate::bin::fd::bins()))
-        {
+        let _held = match matches!(self.kind, Kind::Trash | Kind::Sync).then(Holding::wait) {
             Some(Err(e)) => {
                 return Undone {
                     label: self.label(),
@@ -697,6 +750,25 @@ impl Record {
             held => held,
         };
         if let Some(u) = self.sync.as_ref().filter(|_| self.kind == Kind::Sync) {
+            // Its folder aside in the bin of a far disk that did not answer the undo's look: the
+            // whole undo waits for a later one, the record kept.
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+            if let Some(top) = u.trashed().and_then(|i| silent_top(Path::new(i))) {
+                return Undone {
+                    label: self.label(),
+                    done: 0,
+                    refused: vec![t!("notice.bin_silent", "path" => top.display())],
+                    back: vec![],
+                    touched: vec![],
+                    again: Some(self.clone()),
+                    next: None,
+                    waits: None,
+                    renewed: HashMap::new(),
+                    dead: Dead { rec: self.bare(), last: false },
+                    found: vec![],
+                    freed: false,
+                };
+            }
             (done, refused) = u.undo(|path, name| restore(path, name, self.since));
         } else if self.kind == Kind::Rename {
             let (n, r) = self.undo_renames();
@@ -720,7 +792,14 @@ impl Record {
                     // another, the file it took is gone for good, whatever number the new one got.
                     self.write_back(item).map(|(now, own)| renewed.extend(took(item).zip(item.took).map(|(t, taken)| (t, (taken, own.then_some(now))))))
                 } else {
-                    self.undo_one(item).map_err(|why| (why, false))
+                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+                    SILENT_BIN.set(false);
+                    // A far disk that did not answer: its item waits for a later undo.
+                    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios")))]
+                    let waits = || self.kind == Kind::Trash && SILENT_BIN.replace(false);
+                    #[cfg(not(all(unix, not(target_os = "macos"), not(target_os = "ios"))))]
+                    let waits = || false;
+                    self.undo_one(item).map_err(|why| (why, waits()))
                 };
                 match r {
                     Err((_, true)) => {
@@ -2036,6 +2115,45 @@ mod tests {
         assert_eq!(restore(&f, Path::new(""), i64::MAX).unwrap_err().kind(), io::ErrorKind::NotFound);
         restore(&f, Path::new(""), 0).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "back");
+    }
+
+    /// An undo restores only out of a bin whose lock it holds: an item in a bin its one look
+    /// left out (a far disk that did not answer then) is refused and stays in the bin, never
+    /// restored unlocked (#1949).
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+    #[test]
+    fn undo_restores_only_out_of_the_bins_it_holds() {
+        let d = crate::fs::Scratch::named("undo-held");
+        let d = fs::canonicalize(&*d).unwrap();
+        let home = crate::xdg_trash::dir().unwrap();
+        crate::xdg_trash::make(&home).unwrap();
+        let f = d.join("held.txt");
+        fs::write(&f, "held").unwrap();
+        let n = crate::xdg_trash::put_in_bin(&home, &f).unwrap();
+        let info = home.join("info").join(format!("{n}.trashinfo"));
+        // Its one look found no bin: none held.
+        HELD.set(Some(crate::bin::fd::Looked::default()));
+        let r = restore(&f, &info, 0);
+        HELD.set(None);
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert!(fs::symlink_metadata(&f).is_err() && home.join("files").join(&n).exists());
+        // A disk's bin whose disk did not answer: said so, and kept for a later undo.
+        let (top, b) = (d.join("top"), d.join("top/.Trash-1"));
+        fs::create_dir_all(b.join("info")).unwrap();
+        let far_info = b.join("info/x.trashinfo");
+        HELD.set(Some(crate::bin::fd::Looked { bins: vec![], silent: vec![crate::bin::fd::Silent { top: top.clone(), since: 0 }] }));
+        SILENT_BIN.set(false);
+        // A sync's folder aside there makes the whole sync undo wait (`silent_top`).
+        assert_eq!(silent_top(&far_info), Some(top.clone()));
+        let r = restore_item(&far_info, &top.join("x"));
+        HELD.set(None);
+        assert_eq!(r.unwrap_err().to_string(), t!("notice.bin_silent", "path" => top.display()));
+        assert!(SILENT_BIN.replace(false));
+        {
+            let _held = Holding::wait().unwrap();
+            restore(&f, &info, 0).unwrap();
+        }
+        assert_eq!(fs::read_to_string(&f).unwrap(), "held");
     }
 
     /// An undo of many items put in the bin without a name lists the bins once, not once per
