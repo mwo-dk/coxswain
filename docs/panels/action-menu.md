@@ -77,9 +77,10 @@ when the cursor is on it. With several marked, the menu offers what works on all
 
 A few entries need a look at the file itself: a disk image named `.img` or `.vhd`, a chess
 opening book, a Palm e-book (`.pdb`), an OCI layout's `index.json`, a blob in a model store. On a
-network share that has stopped answering the menu does not wait for that: it opens within a
-second or so with what the name tells, at once the next time, and has every entry again when the
-share is back. While the disk goes on answering, however slowly, nothing is left out of it.
+network share that has stopped answering the menu does not wait for that: when nothing comes for
+a second it opens with what the name tells, at once the next time, and it has every entry again
+when the share is back. A disk asleep that needs longer than that to start is the same: open the
+menu once more when it runs. Many marked files are all looked at, as long as answers keep coming.
 
 The keys shown are the ones in force: rebind *Rename* in `[keys]` and the menu shows your key.
 

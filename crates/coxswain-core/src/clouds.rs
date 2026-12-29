@@ -65,39 +65,54 @@ fn while_it_answers<T>(rx: &Receiver<T>, wait: Duration, mut steps: impl FnMut()
     }
 }
 
-/// How long the action menu, the hints and the key line wait for a disk to say something of the
-/// entries they are about.
-const ANSWER: Duration = Duration::from_secs(1);
+/// What a look at entries is for: a slow one for the key line keeps none back from the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookFor {
+    /// The action menu and the hints.
+    Menu,
+    /// What Enter does, on the terminal app's key line.
+    KeyLine,
+}
+
+impl LookFor {
+    /// How long a disk may say nothing. The key line takes a late answer when it comes.
+    fn wait(self) -> Duration {
+        match self {
+            LookFor::Menu => Duration::from_secs(1),
+            LookFor::KeyLine => Duration::from_millis(50),
+        }
+    }
+}
 
 /// The folders whose last look did not answer in time, each with whether it still looks.
-static SILENT: Mutex<Vec<(Vec<PathBuf>, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+static SILENT: Mutex<Vec<(LookFor, Vec<PathBuf>, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
 
 /// `look` at entries in `folders`, away from the caller's thread (`within`), or none when the
 /// disk does not answer: a menu then opens with what the names tell. While that look hangs, the
 /// next one there is none at once, so a share that is gone costs one wait and one thread, not
 /// one at each move of the cursor; other folders are looked at as ever.
-pub fn answered<T: Send + 'static>(folders: Vec<PathBuf>, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static) -> Option<T> {
+pub fn answered<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static) -> Option<T> {
     // A test's disk answers, however slow its machine; `silence` is one that does not.
     #[cfg(any(test, feature = "test-helpers"))]
-    let wait = crate::test_limit(ANSWER);
+    let wait = crate::test_limit(what.wait());
     #[cfg(not(any(test, feature = "test-helpers")))]
-    let wait = ANSWER;
-    answered_in(folders, wait, look)
+    let wait = what.wait();
+    answered_in(what, folders, wait, look)
 }
 
-pub(crate) fn answered_in<T: Send + 'static>(folders: Vec<PathBuf>, wait: Duration, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static) -> Option<T> {
+pub(crate) fn answered_in<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, wait: Duration, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static) -> Option<T> {
     let silent = || SILENT.lock().unwrap_or_else(|e| e.into_inner());
     {
         let mut all = silent();
-        all.retain(|(_, looks)| looks.load(Ordering::Acquire));
-        if all.iter().any(|(f, _)| *f == folders) {
+        all.retain(|(_, _, looks)| looks.load(Ordering::Acquire));
+        if all.iter().any(|(w, f, _)| *w == what && *f == folders) {
             return None;
         }
     }
     let looks = Arc::new(AtomicBool::new(false));
     let found = within(looks.clone(), wait, look);
     if found.is_none() {
-        silent().push((folders, looks));
+        silent().push((what, folders, looks));
     }
     found
 }
@@ -107,7 +122,8 @@ pub(crate) fn answered_in<T: Send + 'static>(folders: Vec<PathBuf>, wait: Durati
 #[doc(hidden)]
 pub fn silence(folder: &Path) -> Arc<AtomicBool> {
     let looks = Arc::new(AtomicBool::new(true));
-    SILENT.lock().unwrap_or_else(|e| e.into_inner()).push((vec![folder.to_path_buf()], looks.clone()));
+    let all = [LookFor::Menu, LookFor::KeyLine].map(|what| (what, vec![folder.to_path_buf()], looks.clone()));
+    SILENT.lock().unwrap_or_else(|e| e.into_inner()).extend(all);
     looks
 }
 

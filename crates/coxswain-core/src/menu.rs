@@ -102,6 +102,8 @@ pub struct Subject {
     pub whisper: bool,
     /// Typing letters jumps to a name (`Config::type_to_jump`): the command line is on its own key.
     pub jump: bool,
+    /// The disk did not answer: the files are counted by what their names tell alone.
+    pub by_name: bool,
     /// How many tabs the panel has (`panel_tabs`); 0 from a caller that does not say counts as one.
     pub tabs: usize,
 }
@@ -117,7 +119,7 @@ impl Subject {
     /// What the disk must be asked is asked on a thread of its own (`clouds::answered`): one that
     /// does not answer leaves what the names tell, and the menu opens.
     pub fn of(list: &[&crate::fs::Entry]) -> Subject {
-        Subject::looked_at(list, crate::clouds::answered)
+        Subject::looked_at(list, |folders, look| crate::clouds::answered(crate::clouds::LookFor::Menu, folders, look))
     }
 
     /// `of`, the disk asked through `ask`.
@@ -130,7 +132,7 @@ impl Subject {
         let mut folders: Vec<PathBuf> = files.iter().filter_map(|p| p.parent()).map(PathBuf::from).collect();
         folders.dedup();
         let (single, open) = (list.len() == 1, crate::disk_image::open_on());
-        let Some(read) = ask(folders, Box::new(move |steps| Subject::by_content(&files, single, open, steps))) else { return named };
+        let Some(read) = ask(folders, Box::new(move |steps| Subject::by_content(&files, single, open, steps))) else { return Subject { by_name: true, ..named } };
         Subject {
             archives: read.archives,
             disk_images: read.disk_images,
@@ -194,6 +196,11 @@ impl Subject {
     /// counts of `list` as `of` makes them: the desktop app counts the entry under the cursor
     /// here, as the marked ones, so both menus and hints agree with the terminal app's.
     pub fn counting(self, list: &[&crate::fs::Entry]) -> Subject {
+        self.with_counts(Subject::of(list))
+    }
+
+    /// `self`'s place and the rest the page knows, with the counts of `counts`.
+    pub fn with_counts(self, counts: Subject) -> Subject {
         Subject {
             one: self.one,
             marked: self.marked,
@@ -206,7 +213,7 @@ impl Subject {
             whisper: self.whisper,
             jump: self.jump,
             tabs: self.tabs,
-            ..Subject::of(list)
+            ..counts
         }
     }
 
@@ -830,12 +837,12 @@ mod tests {
         // The disk answers only once it is let go, and the first look waits for no time at all.
         let (go, held) = std::sync::mpsc::channel::<()>();
         let named = Subject::looked_at(&here, |folders, look| {
-            crate::clouds::answered_in(folders, std::time::Duration::ZERO, move |steps| {
+            crate::clouds::answered_in(crate::clouds::LookFor::Menu, folders, std::time::Duration::ZERO, move |steps| {
                 let _ = held.recv();
                 look(steps)
             })
         });
-        assert_eq!(named, Subject { ebooks: 1, ..whole.clone() }, "the Palm book is known by its header alone");
+        assert_eq!(named, Subject { ebooks: 1, by_name: true, ..whole.clone() }, "the Palm book is known by its header alone");
         // This look would find the book, had it been made: it is not while the first one hangs.
         assert_eq!(Subject::of(&here), named);
         assert_eq!(Subject::of(&there), whole, "another folder is looked at as ever");

@@ -890,7 +890,7 @@
   /** The actions that fit the marked entries (or the one under the cursor), under the
    *  headings of F1 and F9, each with its key: Enter runs one, Esc closes. */
   async function actionMenu() {
-    const groups = await invoke("action_menu", { subject: subject(), cursor: subjectCursor() }).catch(() => []);
+    const groups = await invoke("action_menu", { tab: tab().id, subject: subject(), cursor: subjectCursor() }).catch(() => []);
     const preview = previewItems();
     if (!groups.length && !preview.length) return void (ui.status = t("menu.none"));
     const paths = await targets();

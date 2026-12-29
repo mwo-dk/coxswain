@@ -371,7 +371,7 @@ impl Panel {
         let one = cur.filter(|c| c.is_dir && list.len() == 1).map(|c| (c.path.clone(), self.sizes.get(&c.path).copied()));
         let dir = self.dir.clone();
         // On a disk that does not answer: the place as the title's badge has it.
-        let (place, big) = coxswain_core::clouds::answered(vec![dir.clone()], move |_| {
+        let (place, big) = coxswain_core::clouds::answered(coxswain_core::clouds::LookFor::Menu, vec![dir.clone()], move |_| {
             let place = menu_place(&dir);
             let (at, size) = one.unwrap_or((dir, None));
             (place, place == Place::Disk && coxswain_core::space::worth_it(&at, size))
@@ -1057,6 +1057,9 @@ pub struct App {
     /// (`ui::Place::read`), read on a thread: the folder and what it is.
     place_tx: mpsc::Sender<(PathBuf, ui::Place)>,
     place_rx: mpsc::Receiver<(PathBuf, ui::Place)>,
+    /// What Enter does on an entry, as its look ended (`follow_enter`).
+    enter_tx: mpsc::Sender<(PathBuf, Option<String>)>,
+    enter_rx: mpsc::Receiver<(PathBuf, Option<String>)>,
     /// Tests hold the threads that read a title's facts with it (a write lock).
     #[cfg(test)]
     place_hold: Option<Arc<std::sync::RwLock<()>>>,
@@ -1334,6 +1337,7 @@ impl App {
         let (sizes_tx, sizes_rx) = mpsc::channel();
         let (list_tx, list_rx) = mpsc::channel();
         let (place_tx, place_rx) = mpsc::channel();
+        let (enter_tx, enter_rx) = mpsc::channel();
         let (search_tx, search_rx) = searcher(index.clone());
         if cfg.check_updates {
             // When it starts, then every hour (a request only once a day): each new version once.
@@ -1443,6 +1447,8 @@ impl App {
             watch_for: Default::default(),
             place_tx,
             place_rx,
+            enter_tx,
+            enter_rx,
             #[cfg(test)]
             place_hold: None,
             later: None,
@@ -6379,16 +6385,23 @@ impl App {
 
     /// What Enter does on the entry under the cursor, worked out again when it is another one.
     fn follow_enter(&mut self) {
+        while let Ok((path, line)) = self.enter_rx.try_recv() {
+            // The look at another entry kept this one's back: it is looked at now.
+            self.enter_on = self.enter_on.take().and_then(|(on, was)| if on == path { Some((on, line)) } else { was.is_some().then_some((on, was)) });
+        }
         let Some(e) = self.panel().current().filter(|e| !e.is_parent()) else { return self.enter_on = None };
         if self.enter_on.as_ref().is_some_and(|(p, _)| *p == e.path) {
             return;
         }
         use coxswain_core::enter;
-        // A tar or a `.bin` is read for it: no line while its disk does not answer.
+        // A tar or a `.bin` is read for it: no line until its disk answers, however late (`tick`).
+        let tx = self.enter_tx.clone();
         let (dir, path, is_dir) = (self.panel().dir.clone(), e.path.clone(), e.is_dir);
-        let label = coxswain_core::clouds::answered(vec![dir.clone()], move |_| {
+        let label = coxswain_core::clouds::answered(coxswain_core::clouds::LookFor::KeyLine, vec![dir.clone()], move |_| {
             let place = if coxswain_core::archive::split(&dir).is_some() { enter::Place::Archive } else { enter::Place::Disk };
-            enter::key_line(&path, is_dir, place)
+            let line = enter::key_line(&path, is_dir, place);
+            let _ = tx.send((path, line.clone()));
+            line
         })
         .flatten();
         self.enter_on = Some((e.path.clone(), label));
@@ -8929,6 +8942,35 @@ mod tests {
         assert_eq!(menu(&mut app), named);
         silent.store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(menu(&mut app), whole, "it answers again");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// What Enter does is shown when a slow disk answers at last, and an entry passed over
+    /// while another was looked at gets its line after it.
+    #[test]
+    fn the_key_line_takes_a_late_answer() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-late-line-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("other")).unwrap();
+        for n in ["a.zip", "b.zip"] {
+            std::fs::write(d.join(n), "").unwrap();
+        }
+        let mut app = app(d.clone(), d.join("other"));
+        let (a, b) = (app.panels[0].dir.join("a.zip"), app.panels[0].dir.join("b.zip"));
+        let silent = coxswain_core::clouds::silence(&app.panels[0].dir);
+        app.panels[0].select(&a);
+        app.follow_enter();
+        assert_eq!(app.enter_on, Some((a.clone(), None)));
+        app.enter_tx.send((a.clone(), Some("late".into()))).unwrap();
+        app.follow_enter();
+        assert_eq!(app.enter_on, Some((a.clone(), Some("late".into()))));
+        app.panels[0].select(&b);
+        app.follow_enter();
+        assert_eq!(app.enter_on, Some((b.clone(), None)));
+        silent.store(false, std::sync::atomic::Ordering::SeqCst);
+        app.enter_tx.send((a, Some("late".into()))).unwrap();
+        app.follow_enter();
+        assert!(matches!(&app.enter_on, Some((on, Some(line))) if *on == b && line != "late"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

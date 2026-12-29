@@ -564,6 +564,16 @@ struct Cursor {
     is_dir: bool,
 }
 
+/// The action menu's subject: `counted`, with marks that were counted while their disk did not
+/// answer counted again (`marks`).
+fn menu_subject(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>, marks: impl FnOnce() -> Option<coxswain_core::menu::Subject>) -> coxswain_core::menu::Subject {
+    let again = subject.by_name && subject.marked > 0 && cursor.is_none();
+    match again.then(marks).flatten() {
+        Some(now) => subject.with_counts(now),
+        None => counted(subject, cursor),
+    }
+}
+
 /// The page's subject (where it is, the marked entries' counts), with the entry under the cursor
 /// counted here as marked ones are (`Subject::counting`): a disk image, a Polyglot book or a
 /// model's blob is known by its bytes, so this runs on a blocking thread.
@@ -576,9 +586,10 @@ fn counted(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>) -> cox
 
 /// The action menu for what is under the cursor: each heading with its actions' names.
 #[tauri::command]
-async fn action_menu(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>, app: tauri::AppHandle) -> Res<Vec<(String, Vec<&'static str>)>> {
+async fn action_menu(tab: u64, subject: coxswain_core::menu::Subject, cursor: Option<Cursor>, app: tauri::AppHandle) -> Res<Vec<(String, Vec<&'static str>)>> {
+    let tabs = app.clone();
     with_ctx(app, move |ctx| {
-        let mut subject = counted(subject, cursor);
+        let mut subject = menu_subject(subject, cursor, || tabs.state::<tabs::Tabs>().marked_subject(tab));
         subject.jump = ctx.cfg().type_to_jump(true);
         Ok(coxswain_core::menu::actions(&subject, true).into_iter().map(|(g, v)| (g.label(), v.into_iter().map(Action::name).collect())).collect())
     })
@@ -4114,8 +4125,15 @@ mod tests {
         assert_eq!(books(), (1, 1, 1, 1));
         let silent = coxswain_core::clouds::silence(&d);
         assert_eq!(books(), (1, 0, 1, 0));
+        // The marks as the page keeps them, counted by name.
+        let mark = [Entry { path: path.clone(), ..Default::default() }];
+        let now = || coxswain_core::menu::Subject::of(&[&mark[0]]);
+        let kept = coxswain_core::menu::Subject { marked: 1, git: true, ..now() };
         silent.store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(books(), (1, 1, 1, 1), "it answers again");
+        let menu = menu_subject(kept, None, || Some(now()));
+        assert_eq!((menu.ebooks, menu.marked, menu.git, menu.by_name), (1, 1, true, false), "the menu counts the marks again");
+        menu_subject(menu, None, || panic!("counted already"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
