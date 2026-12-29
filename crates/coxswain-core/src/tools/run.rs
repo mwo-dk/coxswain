@@ -6,7 +6,9 @@
 //!
 //! Not run here: what is streamed with the reader holding the program back, and what is started
 //! or ended in a way of its own (`history::records_within`, `wc::run_server`, `remote::tool`'s
-//! session without a terminal, `images::pull_until`'s SIGTERM, `run_stoppable`).
+//! session without a terminal, `images::pull_until`'s SIGTERM, `run_stoppable`, a chess engine
+//! and a plugin's program, which are talked to, and the app's own children whose memory is
+//! watched: a query, an SVG, a plugin compiled). They end their program with `tools::end`.
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;

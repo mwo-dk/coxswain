@@ -662,6 +662,8 @@ mod imp {
             Ok(())
         }
         /// Ends reads and writes on this stream and every copy of it.
+        /// The server's end also discards what the client has not read yet: to end a line after an
+        /// answer, drop the stream instead (what was written stays there to be read).
         pub fn shutdown(&self) {
             let h = self.0.pipe.as_raw_handle();
             // SAFETY: a handle of ours; cancelling and disconnecting touch nothing else.

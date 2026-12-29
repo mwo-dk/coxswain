@@ -226,7 +226,7 @@ fn code_eval() {
         let mut tally = Tally::default();
         for q in qs.iter().filter(|q| q.corpus == corpus).take(limit) {
             let sources = coxswain_core::ask::sources(
-                |q, s, b| store.passages(q, s, b),
+                |q, s, b| Ok(store.passages(q, s, b)),
                 &cfg,
                 &[],
                 &q.text,
@@ -254,13 +254,20 @@ fn code_eval() {
             let (mut answer, mut first) = (String::new(), None);
             if !ask.is_empty() {
                 let t = Instant::now();
-                let r = coxswain_core::meaning::ask(&cfg, &[], &q.text, &sources, |piece| {
+                let mut on = |piece: &str| {
                     if first.is_none() && !piece.trim().is_empty() {
                         first = Some(t.elapsed().as_secs_f64());
                     }
                     answer.push_str(piece);
                     true
-                });
+                };
+                // The apps ask a built-in model in the search helper alone; this measure asks it
+                // here, in its own process, as the helper would.
+                let model = coxswain_core::ask::code_model(&cfg, &q.text, &sources).unwrap_or_else(|| cfg.ask_model.clone());
+                let r = match coxswain_core::chat::of(&model) {
+                    Some(m) => coxswain_core::chat::ask(&m, cfg.meaning_device == "cpu", cfg.ask_think, &[], &q.text, &sources, &mut on),
+                    None => coxswain_core::meaning::ask(&cfg, &[], &q.text, &sources, &mut on),
+                };
                 if let Err(e) = r {
                     answer = format!("(error: {e})");
                 }
