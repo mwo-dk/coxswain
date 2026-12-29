@@ -107,7 +107,7 @@ pub fn read(path: &Path) -> Option<Model> {
 
 /// A `.mlpackage`'s model file, as its `Manifest.json` names it (inside the package only).
 pub fn package_model(dir: &Path) -> Option<PathBuf> {
-    let manifest: serde_json::Value = serde_json::from_slice(&read_capped(&dir.join("Manifest.json"), 1 << 20)?).ok()?;
+    let manifest: serde_json::Value = serde_json::from_slice(&crate::fs::read_small_bytes(&dir.join("Manifest.json"), 1 << 20).ok()?).ok()?;
     let root = manifest.get("rootModelIdentifier")?.as_str()?;
     let rel = manifest.get("itemInfoEntries")?.get(root)?.get("path")?.as_str()?;
     let rel = Path::new(rel);
@@ -115,12 +115,6 @@ pub fn package_model(dir: &Path) -> Option<PathBuf> {
         return None;
     }
     Some(dir.join("Data").join(rel))
-}
-
-fn read_capped(path: &Path, max: u64) -> Option<Vec<u8>> {
-    let mut b = vec![];
-    File::open(path).ok()?.take(max + 1).read_to_end(&mut b).ok()?;
-    (b.len() as u64 <= max).then_some(b)
 }
 
 /// "25.6 M (25557032)": big numbers short, and exact.

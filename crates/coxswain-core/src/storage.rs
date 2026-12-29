@@ -251,8 +251,8 @@ fn list_in(cfg: &StorageConfig, root: &Path, dir: &Path) -> io::Result<Vec<Entry
         let name = o.key.strip_prefix(&prefix).unwrap_or(&o.key);
         // A key that ends in `/` is a folder's marker, made by consoles; not a file. An empty
         // object named as a folder is one too (Azure's folders with a hierarchical namespace).
-        if usable_name(name) && !(o.size == 0 && folders.contains(name)) {
-            out.push(Entry { name: name.to_string(), path: dir.join(name), size: o.size, modified: o.modified, ..Entry::default() });
+        if usable_name(name) && !(o.size.unwrap_or(0) == 0 && folders.contains(name)) {
+            out.push(Entry { name: name.to_string(), path: dir.join(name), size: o.size.unwrap_or(0), modified: o.modified, ..Entry::default() });
         }
     }
     Ok(out)
@@ -403,8 +403,9 @@ fn copy_out_in(cfg: &StorageConfig, root: &Path, src: &Path, dest: &Path) -> io:
 /// What a copy fetches: one object, or a folder's objects, each with the folders it lands in.
 #[derive(Debug, PartialEq)]
 enum Plan {
-    Object { key: String, size: u64 },
-    Folder { dirs: Vec<String>, files: Vec<(String, String, u64)> },
+    /// `size`: as the store said when asked for its first byte, when it did.
+    Object { key: String, size: Option<u64> },
+    Folder { dirs: Vec<String>, files: Vec<(String, String, Option<u64>)> },
 }
 
 /// What copying `at` fetches, decided before anything is written: the folder of that prefix
@@ -423,7 +424,7 @@ fn plan(client: &Client, at: &At) -> io::Result<Plan> {
             return Ok(Plan::Folder { dirs: vec![], files: vec![] });
         }
         return match client.get(&at.bucket, &at.key, Some(1)) {
-            Ok(got) => Ok(Plan::Object { key: at.key.clone(), size: got.total.unwrap_or(0) }),
+            Ok(got) => Ok(Plan::Object { key: at.key.clone(), size: got.total }),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Err(io::Error::new(io::ErrorKind::NotFound, t!("storage.gone", "name" => at.key))),
             Err(e) => Err(e),
         };
@@ -474,7 +475,7 @@ fn plan(client: &Client, at: &At) -> io::Result<Plan> {
     let mut kept = vec![];
     for f in files {
         if dirs.contains(&f.0) {
-            if f.2 > 0 {
+            if f.2.unwrap_or(0) > 0 {
                 return Err(clash(&f.1));
             }
             continue;
@@ -502,7 +503,7 @@ fn clash(key: &str) -> io::Error {
 /// The plan's objects written at `to`, Stop looked at before each and inside each.
 fn fetch(client: &Client, bucket: &str, plan: &Plan, to: &Path) -> io::Result<()> {
     match plan {
-        Plan::Object { key, .. } => download(client.get(bucket, key, None)?, to),
+        Plan::Object { key, size } => download(client.get(bucket, key, None)?, to, *size),
         Plan::Folder { dirs, files } => {
             let mut usual = vec![(to.to_path_buf(), made_private(to, true)?.1)];
             for d in dirs {
@@ -510,9 +511,9 @@ fn fetch(client: &Client, bucket: &str, plan: &Plan, to: &Path) -> io::Result<()
                 let p = to.join(d);
                 usual.push((p.clone(), made_private(&p, true)?.1));
             }
-            for (rel, key, _) in files {
+            for (rel, key, size) in files {
                 crate::stop::check()?;
-                download(client.get(bucket, key, None)?, &to.join(rel))?;
+                download(client.get(bucket, key, None)?, &to.join(rel), *size)?;
             }
             // Its owner's only while written; then as a copy from a disk would be.
             for (p, perms) in usual.into_iter().rev() {
@@ -539,16 +540,20 @@ fn made_private(path: &Path, dir: bool) -> io::Result<(Option<std::fs::File>, st
 }
 
 /// The object's bytes written to a new file `to`, all of them or an error: never more than the
-/// answer said it holds.
-fn download(res: Got, to: &Path) -> io::Result<()> {
+/// answer said it holds, nor than `listed`, the size the listing gave it, so an answer without a
+/// length cannot fill the disk.
+fn download(res: Got, to: &Path, listed: Option<u64>) -> io::Result<()> {
     let (f, usual) = made_private(to, false)?;
     let mut f = f.expect("a file was made");
     let mut body = crate::stop::Reader(res.body);
-    let n = match res.length {
-        Some(l) => io::copy(&mut (&mut body).take(l + 1), &mut f)?,
+    // The answer's own length when it gives one (an object may have changed since it was listed);
+    // else what the listing said.
+    let most = res.length.or(listed);
+    let n = match most {
+        Some(l) => io::copy(&mut (&mut body).take(l.saturating_add(1)), &mut f)?,
         None => io::copy(&mut body, &mut f)?,
     };
-    if res.length.is_some_and(|l| l != n) {
+    if most.is_some_and(|l| l != n && (res.length.is_some() || n > l)) {
         return Err(io::Error::new(io::ErrorKind::UnexpectedEof, t!("storage.cut_short")));
     }
     f.flush()?;
@@ -562,7 +567,8 @@ fn download(res: Got, to: &Path) -> io::Result<()> {
 #[derive(Clone, Debug, PartialEq)]
 struct Object {
     key: String,
-    size: u64,
+    /// None when the listing gave none that could be read.
+    size: Option<u64>,
     modified: u64,
 }
 
@@ -797,9 +803,9 @@ fn encode(s: &str, slash: bool) -> String {
 }
 
 /// `s` with each `%XX` and `+` (a space) decoded, as S3 sends keys with `encoding-type=url`.
+/// Only two digits of sixteen make a `%XX` (`fs::percent_decode`): `%+A` stays as it is.
 fn decode(s: &str) -> String {
-    let plus: Vec<u8> = s.bytes().map(|b| if b == b'+' { b' ' } else { b }).collect();
-    String::from_utf8_lossy(&crate::fs::percent_decode(&plus)).into_owned()
+    String::from_utf8_lossy(&crate::fs::percent_decode(s.replace('+', " ").as_bytes())).into_owned()
 }
 
 /// Query parameters, sorted by name, as `a=b&c=d`.
@@ -940,7 +946,7 @@ impl S3 {
             let url = xml.text_of("EncodingType") == "url";
             let key = |s: String| if url { decode(&s) } else { s };
             out.dirs.extend(xml.all("CommonPrefixes").map(|p| key(p.text_of("Prefix"))));
-            out.objects.extend(xml.all("Contents").map(|c| Object { key: key(c.text_of("Key")), size: c.text_of("Size").parse().unwrap_or(0), modified: c.find("LastModified").map_or(0, |d| iso_secs(&d.text)) }));
+            out.objects.extend(xml.all("Contents").map(|c| Object { key: key(c.text_of("Key")), size: c.text_of("Size").parse().ok(), modified: c.find("LastModified").map_or(0, |d| iso_secs(&d.text)) }));
             let next = if xml.text_of("IsTruncated") == "true" { xml.find("NextContinuationToken").map(|t| t.text.clone()).unwrap_or_default() } else { String::new() };
             if !out.more(pages, &next, &token)? {
                 break;
@@ -1090,7 +1096,7 @@ impl Azure {
             }
             let xml = get_xml(&self.sign(&path, &params, None, now()))?;
             out.dirs.extend(xml.all("BlobPrefix").map(|p| p.text_of("Name")));
-            out.objects.extend(xml.all("Blob").map(|b| Object { key: b.text_of("Name"), size: b.find("Content-Length").map_or(0, |l| l.text.parse().unwrap_or(0)), modified: b.find("Last-Modified").map_or(0, |d| http_secs(&d.text)) }));
+            out.objects.extend(xml.all("Blob").map(|b| Object { key: b.text_of("Name"), size: b.find("Content-Length").and_then(|l| l.text.parse().ok()), modified: b.find("Last-Modified").map_or(0, |d| http_secs(&d.text)) }));
             let next = xml.text_of("NextMarker");
             if !out.more(pages, &next, &marker)? {
                 break;

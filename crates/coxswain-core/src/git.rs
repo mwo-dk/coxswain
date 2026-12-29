@@ -158,11 +158,11 @@ pub(crate) fn readable(dir: &Path) -> bool {
         let (top, git_dir) = match std::fs::metadata(&dot) {
             Ok(m) if m.is_dir() => (Some(a), dot),
             Ok(m) if m.is_file() => match read_plain(&dot) {
-                Some(t) => match t.trim().strip_prefix("gitdir:") {
+                Ok(t) => match t.trim().strip_prefix("gitdir:") {
                     Some(g) => (Some(a), a.join(g.trim())),
                     None => return true,
                 },
-                None => return true,
+                Err(e) => return !too_large(&e),
             },
             Ok(_) => return false,
             // A bare repository, as git finds one.
@@ -174,8 +174,11 @@ pub(crate) fn readable(dir: &Path) -> bool {
         if waits(&git_dir.join("commondir")) {
             return false;
         }
-        let common = read_plain(&git_dir.join("commondir"))
-            .map_or_else(|| git_dir.clone(), |c| git_dir.join(c.trim()));
+        let common = match read_plain(&git_dir.join("commondir")) {
+            Ok(c) => git_dir.join(c.trim()),
+            Err(e) if too_large(&e) => return false,
+            Err(_) => git_dir.clone(),
+        };
         let base = top.unwrap_or(&git_dir);
         return ![
             git_dir.join("HEAD"),
@@ -228,11 +231,18 @@ fn names_device(p: &Path) -> bool {
     }
 }
 
-/// A small file of the repository, read only when it is a plain file.
-fn read_plain(p: &Path) -> Option<String> {
-    let mut b = vec![];
-    std::io::Read::read_to_end(&mut crate::fs::open_regular(p).ok()?, &mut b).ok()?;
-    Some(String::from_utf8_lossy(&b).into_owned())
+/// The most a small file of the repository (`.git`, `commondir`, a config) is read to.
+const MOST_PLAIN: u64 = 1 << 20;
+
+/// A small file of the repository, read only when it is a plain file of at most `MOST_PLAIN`.
+/// One larger is `InvalidData` (`too_large`): what it names is not known, so git is not run.
+fn read_plain(p: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&crate::fs::read_small_bytes(p, MOST_PLAIN)?).into_owned())
+}
+
+/// `read_plain` refused the file for its size (`fs::read_capped`).
+fn too_large(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::InvalidData
 }
 
 /// A config file of the repository and every file it includes (as deep as git goes) or names
@@ -242,8 +252,10 @@ fn config_readable(file: &Path, top: &Path, depth: u32) -> bool {
     if waits(file) {
         return false;
     }
-    let Some(text) = read_plain(file) else {
-        return true;
+    let text = match read_plain(file) {
+        Ok(text) => text,
+        // Too large to look through for an include: it may name a FIFO.
+        Err(e) => return !too_large(&e),
     };
     // Section and key names are plain words in the file (no escapes, no line joins there), so
     // a file without these words names none: git is asked only about the others.
@@ -819,6 +831,28 @@ mod tests {
         for d in ["CONS", "COM", "COM10", "lpt", "xcon", "con_x", "a/CON/b", ".gitconfig", ""] {
             assert!(!names_device(Path::new(d)), "{d}");
         }
+    }
+
+    /// A config past `MOST_PLAIN` cannot be looked through for an include that waits: git is
+    /// not run there. One of `MOST_PLAIN` bytes is read.
+    #[test]
+    fn a_config_too_large_to_look_through_is_refused() {
+        let Some(d) = crate::history::tests::repo("large-config") else {
+            return;
+        };
+        let config = d.join(".git/config");
+        let plain = std::fs::read_to_string(&config).unwrap();
+        let padded = |len: u64| {
+            let mut t = format!("{plain}#");
+            t.push_str(&"x".repeat(len as usize - t.len() - 1));
+            t.push('\n');
+            std::fs::write(&config, t).unwrap();
+        };
+        padded(MOST_PLAIN + 1);
+        assert!(!readable(&d), "a config of MOST_PLAIN + 1 bytes");
+        padded(MOST_PLAIN);
+        assert!(readable(&d), "a config of MOST_PLAIN bytes");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     /// On Windows a config that includes `CON` (the console) would wait for typing: refused.
