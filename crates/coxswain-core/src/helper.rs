@@ -35,6 +35,8 @@ use socket::Stream;
 pub const ARG: &str = "--index-helper";
 /// How long the helper stays after the last app has gone.
 const LINGER: Duration = Duration::from_secs(600);
+/// How often the helper looks whether an update replaced its program or its socket was removed.
+const LOOK: Duration = Duration::from_secs(5);
 /// A helper of an older version steps down for ours; one of a newer version serves us while
 /// it speaks our `PROTOCOL`.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -616,7 +618,10 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
     // Apache Tika's image, when it is turned on and not pulled yet: once there, the files it
     // reads are read at once.
     if let Some(s) = store.clone() {
-        crate::extract::tika::prepare(move || s.rescan.store(true, Ordering::Relaxed));
+        crate::extract::tika::prepare(move || {
+            s.rescan.store(true, Ordering::Relaxed);
+            s.gate.bell.ring();
+        });
     }
     // calibre, when it can run: the books it reads are read.
     crate::ebook::prepare();
@@ -690,11 +695,14 @@ fn serve_in(
         Arc::new(AtomicBool::new(false)),
         Arc::new(Mutex::new(Instant::now())),
     );
+    // Rung when an app has gone, or asked the helper to go.
+    let left = Arc::new(crate::gentle::Bell::default());
     let counted = Arc::new(Counted::default());
     {
-        let (clients, quit, last, text_roots) = (
+        let (clients, quit, left, last, text_roots) = (
             clients.clone(),
             quit.clone(),
+            left.clone(),
             last.clone(),
             text_roots.clone(),
         );
@@ -716,7 +724,7 @@ fn serve_in(
                     std::thread::sleep(Duration::from_millis(100));
                     continue;
                 };
-                let (index, store, roots, token, proof, clients, quit, last, counted) = (
+                let (index, store, roots, token, proof, clients, quit, left, last, counted) = (
                     index.clone(),
                     store.clone(),
                     text_roots.clone(),
@@ -724,6 +732,7 @@ fn serve_in(
                     proof.clone(),
                     clients.clone(),
                     quit.clone(),
+                    left.clone(),
                     last.clone(),
                     counted.clone(),
                 );
@@ -739,6 +748,7 @@ fn serve_in(
                         &token,
                         &proof,
                         &quit,
+                        &left,
                         &counted,
                         &mut || {
                             waiting = None;
@@ -748,6 +758,7 @@ fn serve_in(
                     if waiting.is_none() {
                         clients.fetch_sub(1, Ordering::SeqCst);
                         *last.lock().unwrap() = Instant::now();
+                        left.ring();
                     }
                 });
                 // No thread to be had: the connection is closed, and its count goes with it.
@@ -758,20 +769,30 @@ fn serve_in(
             }
         });
     }
-    let mut turns = 0u32;
+    let mut looked = Instant::now();
     while !quit.load(Ordering::SeqCst)
         && (clients.load(Ordering::SeqCst) > 0 || last.lock().unwrap().elapsed() < linger)
     {
-        std::thread::sleep(linger.min(Duration::from_millis(200)));
-        turns = turns.wrapping_add(1);
-        // About every 5 seconds: an update replaced the program it runs.
-        if turns % 25 == 0 && PROGRAM.get().and_then(Option::as_ref).is_some_and(|(was, at)| replaced(was, at)) {
+        let heard = left.heard();
+        let mut most = LOOK.saturating_sub(looked.elapsed());
+        if clients.load(Ordering::SeqCst) == 0 {
+            most = most.min(linger.saturating_sub(last.lock().unwrap().elapsed()));
+        }
+        if !quit.load(Ordering::SeqCst) {
+            left.wait(heard, most);
+        }
+        if looked.elapsed() < LOOK {
+            continue;
+        }
+        looked = Instant::now();
+        // An update replaced the program it runs.
+        if PROGRAM.get().and_then(Option::as_ref).is_some_and(|(was, at)| replaced(was, at)) {
             REPLACED.store(true, Ordering::SeqCst);
             break;
         }
         // Its socket removed (a cleaner of the temporary folder): it leaves, and the next app
         // starts one that can be reached.
-        if turns % 25 == 0 && socket::gone(dir, &endpoint) {
+        if socket::gone(dir, &endpoint) {
             note(format_args!("helper leaves: its socket was removed"));
             break;
         }
@@ -903,6 +924,7 @@ fn answer(
     token: &str,
     proof: &str,
     quit: &AtomicBool,
+    left: &crate::gentle::Bell,
     counted: &Counted,
     greeted: &mut dyn FnMut(),
 ) -> io::Result<()> {
@@ -1174,7 +1196,12 @@ fn answer(
                 }
             }),
         };
-        send(&mut out, &reply)?;
+        let sent = send(&mut out, &reply);
+        // Only now, so the helper does not go before its answer has.
+        if quit.load(Ordering::SeqCst) {
+            left.ring();
+        }
+        sent?;
     }
 }
 
