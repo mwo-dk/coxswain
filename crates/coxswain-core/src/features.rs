@@ -70,7 +70,7 @@ pub const FEATURES: &[Feature] = &[
     f(
         "tabs_and_panes",
         "panels/tabs-and-panes.md",
-        &[NewTab, CloseTab, NextTab, PrevTab, Back, Forward, TogglePanels],
+        &[NewTab, CloseTab, NextTab, PrevTab, MoveTabLeft, MoveTabRight, MoveTabOther, Back, Forward, TogglePanels],
     ),
     f("views", "panels/views.md", &[ToggleView, Columns]),
     f(

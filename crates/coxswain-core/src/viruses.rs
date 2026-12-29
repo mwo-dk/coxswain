@@ -12,10 +12,9 @@
 //! it in the bin, or move it into the quarantine folder (`quarantine_dir`), where it can no
 //! longer be run.
 
-use std::collections::HashMap;
-use std::io::Read;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -31,6 +30,9 @@ pub const FRESH: u64 = 24 * 3600;
 /// Files with a line break in their name, mounted one by one (a list of names is one per
 /// line); past this many they are left out, and the report says so.
 const ODD_MAX: usize = 100;
+/// The longest name, in bytes as the container sees it, that its list can hold: clamscan reads
+/// a line of it into 1024 bytes and takes the rest for another file.
+const LISTED_MAX: usize = 1000;
 /// Findings kept from one scan; the report says when there were more.
 const FOUND_MAX: usize = 10_000;
 
@@ -127,18 +129,28 @@ fn chosen(targets: &[PathBuf]) -> Vec<PathBuf> {
 
 /// The regular files under `targets` (as `chosen` gives them), each once, links and special
 /// files left out (a pipe would hold the scan up), and those only in the cloud too (they are
-/// not downloaded to be read). The second number: files left out for that.
-fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize) {
-    let (mut files, mut left) = (vec![], 0);
+/// not downloaded to be read). The second number: files left out for that. The last: what could
+/// not be looked at, a folder that may not be opened as itself, and why (`shut_out`).
+fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize, Vec<String>) {
+    let (mut files, mut left, mut shut) = (vec![], 0, Vec::<(PathBuf, String)>::new());
     let mut todo: Vec<PathBuf> = targets.to_vec();
     while let Some(p) = todo.pop() {
         if stop.load(Ordering::Relaxed) {
             break;
         }
-        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        let m = match std::fs::symlink_metadata(&p) {
+            Ok(m) => m,
+            // Gone since its folder was listed.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                shut.push((p, e.to_string()));
+                continue;
+            }
+        };
         if m.is_dir() {
-            if let Ok(rd) = std::fs::read_dir(&p) {
-                todo.extend(rd.flatten().map(|e| e.path()));
+            match std::fs::read_dir(&p).and_then(|rd| rd.map(|e| e.map(|e| e.path())).collect::<std::io::Result<Vec<_>>>()) {
+                Ok(inside) => todo.extend(inside),
+                Err(e) => shut.push((p, e.to_string())),
             }
         } else if m.is_file() {
             if crate::cloud::unasked(&p) {
@@ -150,7 +162,15 @@ fn walk(targets: &[PathBuf], stop: &AtomicBool) -> (Vec<PathBuf>, usize) {
     }
     files.sort();
     files.dedup();
-    (files, left)
+    shut.sort();
+    // By their paths: two may read the same once they are shown.
+    shut.dedup_by(|a, b| a.0 == b.0);
+    (files, left, shut.iter().map(|(p, why)| shut_out(p, why)).collect())
+}
+
+/// The line of a report for `path`, which was not read, and why. The path alone is cut short.
+fn shut_out(path: &Path, why: &str) -> String {
+    format!("{}: {why}", clean(&path.display().to_string()))
 }
 
 /// What a scan says while it goes.
@@ -285,14 +305,15 @@ pub struct Report {
 impl Report {
     /// What clamscan said of `file`: read and clean (`OK`, `Empty file`), something found,
     /// read only in part (a `Heuristics.Limits.Exceeded` alert: a note, not a finding), or not
-    /// read at all (an error), which is never counted as scanned.
-    fn tally(&mut self, file: &Path, verdict: &str) {
+    /// read at all (an error), which is never counted as scanned. `again`: not its first line.
+    fn tally(&mut self, file: &Path, verdict: &str, again: bool) {
         // After an alert on a file (a limit passed), a second line on it: already counted.
-        if verdict.starts_with("Virus(es) detected") {
+        if again && (verdict.starts_with("Virus(es) detected") || matches!(verdict, "OK" | "Empty file")) {
             return;
         }
+        let read = usize::from(!again);
         match verdict.strip_suffix(" FOUND") {
-            None if matches!(verdict, "OK" | "Empty file") => self.scanned += 1,
+            None if matches!(verdict, "OK" | "Empty file") => self.scanned += read,
             None => {
                 self.unread += 1;
                 if self.problems.len() < 20 {
@@ -300,14 +321,14 @@ impl Report {
                 }
             }
             Some(sig) if sig.starts_with("Heuristics.Limits.Exceeded") => {
-                self.scanned += 1;
+                self.scanned += read;
                 self.partly += 1;
                 if self.partly_files.len() < 20 {
                     self.partly_files.push(clean(&file.display().to_string()));
                 }
             }
             Some(sig) => {
-                self.scanned += 1;
+                self.scanned += read;
                 if self.found.len() < FOUND_MAX {
                     self.found.push(Finding { path: file.to_path_buf(), name: clean(sig), id: Ident::of(file) });
                 } else {
@@ -315,6 +336,15 @@ impl Report {
                 }
             }
         }
+    }
+
+    /// What was `shut` out (`shut_out`): counted, and named before the files ClamAV could not
+    /// read, as one of them may be a whole folder.
+    fn not_read(&mut self, mut shut: Vec<String>) {
+        self.unread += shut.len();
+        shut.append(&mut self.problems);
+        shut.truncate(20);
+        self.problems = shut;
     }
 }
 
@@ -324,7 +354,7 @@ pub fn summary(r: &Report) -> String {
     if r.scanned > 0 {
         return t!("viruses.clean", "n" => crate::i18n::digits(r.scanned.to_string()));
     }
-    t!(if r.files == 0 && r.left_out == 0 { "viruses.no_files" } else { "viruses.nothing_scanned" })
+    t!(if r.files == 0 && r.left_out == 0 && r.unread == 0 { "viruses.no_files" } else { "viruses.nothing_scanned" })
 }
 
 /// What a report says beyond its findings, a line each: the database, then (when there is
@@ -391,68 +421,144 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
         report.update_failed = Some(e);
     }
     report.db = db_updated();
-    let (files, left) = walk(targets, stop);
+    let (files, left, mut shut) = walk(targets, stop);
     if stop.load(Ordering::Relaxed) {
         return Err(t!("viruses.stopped"));
     }
     report.files = files.len();
     report.left_out = left;
-    if files.is_empty() {
+    let root = root(targets);
+    let Listed { list, back, odd, left, shut: unlisted } = listed(&files, &root);
+    report.left_out += left;
+    shut.extend(unlisted);
+    if back.is_empty() {
+        report.not_read(shut);
         return Ok(report);
     }
-    let root = root(targets);
-    // The list clamscan reads, one name a line, as the container sees each; and back from
-    // that name to the file here. A name with a line break gets a mount of its own.
-    let mut back: HashMap<Vec<u8>, PathBuf> = HashMap::new();
-    let (mut list, mut odd) = (Vec::<u8>::new(), vec![]);
-    for f in &files {
-        let inside = match f.strip_prefix(&root) {
-            Ok(rel) if !bytes(rel).iter().any(|b| matches!(b, b'\n' | b'\r')) => [b"/src/".as_slice(), &bytes(rel)].concat(),
-            _ if odd.len() < ODD_MAX => {
-                odd.push(f.clone());
-                format!("/odd/{}", odd.len()).into_bytes()
-            }
-            _ => {
-                report.left_out += 1;
-                continue;
-            }
-        };
-        list.extend_from_slice(&inside);
-        list.push(b'\n');
-        back.insert(inside, f.clone());
-    }
     let all = back.len();
+    let longest = back.keys().map(Vec::len).max().unwrap_or(0);
     std::fs::write(scratch.0.join("files"), &list).map_err(|e| e.to_string())?;
     let name = crate::images::name("clamscan");
     let mut c = sealed(&rt_path, &name, &who, bounds, false);
-    c.arg("--mount").arg(crate::images::bind(&root, "/src", true));
-    c.arg("--mount").arg(crate::images::bind(&db, "/db", true));
-    c.arg("--mount").arg(crate::images::bind(&scratch.0, "/list", true));
-    for (i, f) in odd.iter().enumerate() {
-        c.arg("--mount").arg(crate::images::bind(f, &format!("/odd/{}", i + 1), true));
+    c.arg("--mount").arg(crate::images::bind(&root, "/src", true)?);
+    c.arg("--mount").arg(crate::images::bind(&db, "/db", true)?);
+    c.arg("--mount").arg(crate::images::bind(&scratch.0, "/list", true)?);
+    for mount in &odd {
+        c.arg("--mount").arg(mount);
     }
     // `--alert-exceeds-max`: a file past ClamAV's limits (size, depth, files in an archive) is
     // said to be, not taken for clean.
     c.args(["--entrypoint", "clamscan", image.as_str(), "--database=/db", "--file-list=/list/files", "--tempdir=/tmp", "--no-summary", "--stdout", "--alert-exceeds-max=yes"]);
     said(Said::Scanned(0, all));
-    let (status, err) = follow(c, &rt_path, &name, stop, |line| {
-        let Some((path, verdict)) = parse(line) else { return };
-        let Some(file) = back.get(path) else { return };
-        report.tally(file, verdict);
-        said(Said::Scanned((report.scanned + report.unread).min(all), all));
+    let (mut told, mut stray) = (HashSet::<&Path>::new(), None);
+    let (status, err) = follow(c, &rt_path, &name, stop, |line| match judged(line, &back, longest) {
+        Some((file, verdict)) => {
+            let again = !told.insert(file);
+            report.tally(file, verdict, again);
+            said(Said::Scanned((report.scanned + report.unread).min(all), all));
+        }
+        None if about_a_file(line) => stray = stray.take().or_else(|| Some(clean(&String::from_utf8_lossy(line)))),
+        None => {}
     })?;
-    // 0: nothing found, 1: something found, 2: some files could not be read.
+    let mut untold: Vec<&Path> = back.values().map(PathBuf::as_path).filter(|f| !told.contains(f)).collect();
+    untold.sort_unstable();
+    let mut report = concluded(report, status, err, stray, &untold)?;
+    report.not_read(shut);
+    Ok(report)
+}
+
+/// What clamscan is given to read.
+#[derive(Default)]
+struct Listed {
+    /// Its list: one name a line, as the container sees each.
+    list: Vec<u8>,
+    /// Back from that name to the file here.
+    back: HashMap<Vec<u8>, PathBuf>,
+    /// The mounts of the files whose name the list cannot hold, at /odd/1, /odd/2, …
+    odd: Vec<String>,
+    /// How many are left out: past `ODD_MAX`.
+    left: usize,
+    /// Those a container cannot be given as they are (`images::exact`), or too long, and why.
+    shut: Vec<String>,
+}
+
+/// `files`, with `root` mounted at /src. Every one is in `back`, counted in `left` or in `shut`.
+fn listed(files: &[PathBuf], root: &Path) -> Listed {
+    let mut l = Listed::default();
+    for f in files {
+        let rel = f.strip_prefix(root).ok().and_then(bytes).map(|rel| [b"/src/".as_slice(), &rel].concat());
+        let broken = rel.as_ref().is_none_or(|r| r.iter().any(|b| matches!(b, b'\n' | b'\r')));
+        let inside = match rel {
+            Some(rel) if !broken && rel.len() <= LISTED_MAX => rel,
+            _ if l.odd.len() < ODD_MAX => {
+                let at = format!("/odd/{}", l.odd.len() + 1);
+                let Ok(mount) = crate::images::bind(f, &at, true) else {
+                    l.shut.push(shut_out(f, &t!("err.odd_path")));
+                    continue;
+                };
+                l.odd.push(mount);
+                at.into_bytes()
+            }
+            _ if !broken => {
+                l.shut.push(shut_out(f, &std::io::Error::from(std::io::ErrorKind::InvalidFilename).to_string()));
+                continue;
+            }
+            _ => {
+                l.left += 1;
+                continue;
+            }
+        };
+        l.list.extend_from_slice(&inside);
+        l.list.push(b'\n');
+        l.back.insert(inside, f.clone());
+    }
+    l
+}
+
+/// The file a line of clamscan's is about and its verdict: of the files in `back` the one whose
+/// name is the longest start of the line, as an error can have a `: ` of its own. No name is
+/// longer than `longest`: nothing past it is looked at.
+fn judged<'l, 'b>(line: &'l [u8], back: &'b HashMap<Vec<u8>, PathBuf>, longest: usize) -> Option<(&'b Path, &'l str)> {
+    let mut end = line.len().min(longest + 2);
+    while let Some(at) = line[..end].windows(2).rposition(|w| w == b": ") {
+        if let Some(file) = back.get(&line[..at]) {
+            return Some((file, std::str::from_utf8(&line[at + 2..]).ok()?.trim_end()));
+        }
+        end = at;
+    }
+    None
+}
+
+/// A line that says something of a file, not a warning of ClamAV's own.
+fn about_a_file(line: &[u8]) -> bool {
+    line.starts_with(b"/src/") || line.starts_with(b"/odd/") || line.trim_ascii_end().ends_with(b" FOUND")
+}
+
+/// What the run came to, from its exit status (0: nothing found, 1: something found, 2: some
+/// files could not be read), its complaints, the first line about a file that is none of ours
+/// (`stray`) and the files it said nothing of (`untold`). Never clean when that does not add up:
+/// a file it said nothing of is not read, and where nothing explains it the scan has failed.
+fn concluded(mut report: Report, status: Option<i32>, err: Vec<String>, stray: Option<String>, untold: &[&Path]) -> Result<Report, String> {
+    let failed = || t!("convert.failed", "status" => status.map_or("?".into(), |s| s.to_string()));
+    if let Some(line) = stray {
+        return Err(format!("{}\n{line}", failed()));
+    }
     match status {
-        Some(0 | 1) => Ok(report),
+        Some(0 | 1) if report.found.is_empty() && !untold.is_empty() => {
+            return Err(format!("{}\n{}\n{}", failed(), t!("viruses.unread", "n" => untold.len()), untold.iter().take(20).map(|f| clean(&f.display().to_string())).collect::<Vec<_>>().join("\n")));
+        }
+        // It found something, and no line said in what.
+        Some(1) if report.found.is_empty() && report.partly == 0 => return Err(failed()),
+        Some(0 | 1) => {}
         Some(2) if report.scanned + report.unread > 0 => {
             report.problems.extend(err.into_iter().take(20usize.saturating_sub(report.problems.len())));
-            Ok(report)
         }
-        s => {
-            let tail = err.join("\n");
-            Err(if tail.is_empty() { t!("convert.failed", "status" => s.map_or("?".into(), |s| s.to_string())) } else { tail })
-        }
+        _ => return Err(if err.is_empty() { failed() } else { err.join("\n") }),
     }
+    report.unread += untold.len();
+    let room = 20usize.saturating_sub(report.problems.len());
+    report.problems.extend(untold.iter().take(room).map(|f| clean(&f.display().to_string())));
+    Ok(report)
 }
 
 /// The folder mounted at /src: the one folder scanned, else the folder the targets are in.
@@ -472,28 +578,22 @@ fn root(targets: &[PathBuf]) -> PathBuf {
     }
 }
 
-/// A line of clamscan's: the name it read and what it says of it (`OK`, `<sig> FOUND`, an
-/// error). The verdict comes last and has no `: ` in it, so a name with `: ` in it stays whole.
-fn parse(line: &[u8]) -> Option<(&[u8], &str)> {
-    let at = line.windows(2).rposition(|w| w == b": ")?;
-    Some((&line[..at], std::str::from_utf8(&line[at + 2..]).ok()?.trim_end()))
-}
-
 /// Text from a container, safe to show: control characters (escape sequences) become spaces,
 /// and it is cut at 200 characters.
 fn clean(s: &str) -> String {
     s.chars().take(200).map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 
+/// `p` as the container sees it below /src; none where that would be another name.
 #[cfg(unix)]
-fn bytes(p: &Path) -> Vec<u8> {
+fn bytes(p: &Path) -> Option<Vec<u8>> {
     use std::os::unix::ffi::OsStrExt;
-    p.as_os_str().as_bytes().to_vec()
+    Some(p.as_os_str().as_bytes().to_vec())
 }
 
 #[cfg(not(unix))]
-fn bytes(p: &Path) -> Vec<u8> {
-    p.to_string_lossy().replace('\\', "/").into_bytes()
+fn bytes(p: &Path) -> Option<Vec<u8>> {
+    p.to_str().map(|p| p.replace('\\', "/").into_bytes())
 }
 
 /// `<rt> run` as both runs start: removed when it ends, a read-only root with a small `/tmp`
@@ -549,8 +649,8 @@ fn update(who: &[String], rt_path: &Path, image: &str, db: &Path, scratch: &Path
     std::fs::write(conf.join("freshclam.conf"), format!("DatabaseDirectory /db\nDatabaseMirror {SERVER}\nForeground yes\nConnectTimeout 30\n")).map_err(|e| e.to_string())?;
     let name = crate::images::name("freshclam");
     let mut c = sealed(rt_path, &name, who, bounds, true);
-    c.arg("--mount").arg(crate::images::bind(db, "/db", false));
-    c.arg("--mount").arg(crate::images::bind(&conf, "/conf", true));
+    c.arg("--mount").arg(crate::images::bind(db, "/db", false)?);
+    c.arg("--mount").arg(crate::images::bind(&conf, "/conf", true)?);
     c.args(["--entrypoint", "freshclam", image, "--config-file=/conf/freshclam.conf", "--stdout", "--log=/dev/null"]);
     let started = std::time::Instant::now();
     let watch = AtomicBool::new(false);
@@ -590,61 +690,17 @@ fn update(who: &[String], rt_path: &Path, image: &str, db: &Path, scratch: &Path
 /// complaints kept. `stop` kills it and its container named `name`, and is an error. The exit
 /// code, and the last lines it complained.
 fn follow(c: Command, rt: &Path, name: &str, stop: &AtomicBool, mut line: impl FnMut(&[u8])) -> Result<(Option<i32>, Vec<String>), String> {
-    let mut c = crate::tools::hosted(c);
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let err = child.stderr.take();
-    let complaints = std::thread::spawn(move || {
-        let mut b = vec![];
-        if let Some(mut e) = err {
-            let _ = (&mut e).take(1 << 20).read_to_end(&mut b);
-            // What is past the first MiB is read and dropped: a closed pipe would kill the run.
-            let _ = std::io::copy(&mut e, &mut std::io::sink());
-        }
-        String::from_utf8_lossy(&b).lines().map(clean).filter(|l| !l.is_empty()).collect::<Vec<_>>().into_iter().rev().take(8).rev().collect::<Vec<_>>()
-    });
-    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let mut out = child.stdout.take().expect("piped");
-    std::thread::spawn(move || {
-        let (mut buf, mut acc) = ([0u8; 8192], Vec::new());
-        while let Ok(n) = out.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            acc.extend_from_slice(&buf[..n]);
-            while let Some(i) = acc.iter().position(|&b| b == b'\n') {
-                let l: Vec<u8> = acc.drain(..=i).take(i).collect();
-                if tx.send(l).is_err() {
-                    return;
-                }
-            }
-            if acc.len() > 64 << 10 {
-                acc.clear();
-            }
-        }
-        if !acc.is_empty() {
-            let _ = tx.send(acc);
-        }
-    });
-    let status = loop {
-        while let Ok(l) = rx.try_recv() {
-            line(&l);
-        }
-        if stop.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            crate::images::stop(rt, name);
-            let _ = child.wait();
-            return Err(t!("viruses.stopped"));
-        }
-        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
-            break s;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    // What it wrote last, after it ended.
-    while let Ok(l) = rx.recv_timeout(Duration::from_millis(500)) {
-        line(&l);
-    }
-    Ok((status.code(), complaints.join().unwrap_or_default()))
+    let f = crate::tools::Run::hosted(c)
+        .out_lines_raw()
+        .keep_err(1 << 20)
+        .stop(stop)
+        .container(rt, name)
+        .run_lines(&mut line)
+        .map_err(|e| e.to_string())?;
+    let Some(status) = f.status() else { return Err(t!("viruses.stopped")) };
+    let err = String::from_utf8_lossy(&f.err);
+    let complaints = err.lines().map(clean).filter(|l| !l.is_empty()).collect::<Vec<_>>();
+    Ok((status.code(), complaints.into_iter().rev().take(8).rev().collect()))
 }
 
 /// What to do with a file something was found in.
@@ -880,10 +936,77 @@ mod tests {
 
     #[test]
     fn viruses_lines_are_read_from_the_right_and_only_for_listed_files() {
-        assert_eq!(parse(b"/src/a: b: Eicar-Test-Signature FOUND"), Some((b"/src/a: b".as_slice(), "Eicar-Test-Signature FOUND")));
-        assert_eq!(parse(b"/src/x: OK: OK"), Some((b"/src/x: OK".as_slice(), "OK")));
-        assert_eq!(parse(b"no verdict"), None);
+        let back: HashMap<Vec<u8>, PathBuf> = [("/src/a", "a"), ("/src/a: b", "b"), ("/src/x: OK", "x")].map(|(k, v)| (k.into(), v.into())).into();
+        let of = |l: &'static str| judged(l.as_bytes(), &back, 10).map(|(f, v)| (f.to_str().unwrap(), v));
+        assert_eq!(of("/src/a: b: Eicar-Test-Signature FOUND"), Some(("b", "Eicar-Test-Signature FOUND")));
+        assert_eq!(of("/src/x: OK: OK\r"), Some(("x", "OK")));
+        assert_eq!(of("/src/a: Can't open: denied"), Some(("a", "Can't open: denied")));
+        assert_eq!(of("/src/c: OK"), None);
+        assert_eq!(of("no verdict"), None);
+        assert!(about_a_file(b"/src/c: OK") && about_a_file(b"c: Sig FOUND\r") && !about_a_file(b"LibClamAV Warning: old: x"));
         assert_eq!(clean("Bad\x1b[31mName\n"), "Bad [31mName");
+    }
+
+    /// Names reach the verdicts byte for byte: one that is no UTF-8, ends in a space or holds a
+    /// carriage return is still the file it is. A long complaint does not hold the run up.
+    #[test]
+    #[cfg(unix)]
+    fn viruses_names_are_bytes() {
+        let mut c = crate::tools::command("sh");
+        c.args(["-c", r"dd if=/dev/zero bs=1000 count=3000 2>/dev/null >&2; printf '/src/caf\351 : Eicar FOUND\n/src/a\rb: OK\n'; exit 1"]);
+        let mut seen = vec![];
+        let (status, _) = follow(c, Path::new("/nonexistent/podman"), "none", &AtomicBool::new(false), |l| seen.push(l.to_vec())).unwrap();
+        assert_eq!(status, Some(1));
+        assert_eq!(seen, [&b"/src/caf\xe9 : Eicar FOUND"[..], b"/src/a\rb: OK"]);
+        let back: HashMap<Vec<u8>, PathBuf> = [(b"/src/caf\xe9 ".to_vec(), "cafe".into())].into();
+        assert_eq!(judged(&seen[0], &back, 10), Some((Path::new("cafe"), "Eicar FOUND")));
+    }
+
+    /// A file a container would get another file for is never listed as scanned, beside that
+    /// other file or not: it is named as not read.
+    #[test]
+    #[cfg(unix)]
+    fn viruses_never_scan_another_file_for_an_odd_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let p = |b: &[u8]| PathBuf::from(std::ffi::OsStr::from_bytes(b));
+        let bad = [p(b"/x/a\n\xe9"), p(b"/x/b\r\nc")];
+        let other = [p("/x/a\n\u{fffd}".as_bytes()), p(b"/x/b\nc")];
+        let l = listed(&[bad.clone(), other.clone()].concat(), Path::new("/x"));
+        assert_eq!(l.shut, bad.map(|p| shut_out(&p, &t!("err.odd_path"))));
+        assert_eq!((l.back[&b"/odd/1"[..]].clone(), l.back[&b"/odd/2"[..]].clone()), (other[0].clone(), other[1].clone()));
+        assert_eq!((l.back.len(), l.odd.len(), l.left), (2, 2, 0));
+        // In the list a name is its bytes: read as it is, without a mount of its own.
+        let l = listed(&[p(b"/x/\xe9")], Path::new("/x"));
+        assert_eq!((l.list.as_slice(), l.shut.len()), (&b"/src/\xe9\n"[..], 0));
+        // Longer than a line of the list can be: a mount of its own.
+        let l = listed(&[p(&[b"/x/".as_slice(), &[b'n'; LISTED_MAX]].concat())], Path::new("/x"));
+        assert_eq!((l.list.as_slice(), l.odd.len()), (&b"/odd/1\n"[..], 1));
+    }
+
+    /// A run whose verdicts do not add up is never clean.
+    #[test]
+    fn viruses_a_scan_that_does_not_add_up_fails() {
+        let (a, b) = (Path::new("/x/a"), Path::new("/x/b"));
+        let with = |lines: &[(&Path, &str)]| {
+            let mut r = Report { files: 2, ..Default::default() };
+            lines.iter().for_each(|(f, v)| r.tally(f, v, false));
+            r
+        };
+        let both = || with(&[(a, "OK"), (b, "OK")]);
+        assert_eq!(concluded(both(), Some(0), vec![], None, &[]).unwrap().scanned, 2);
+        assert!(concluded(both(), Some(1), vec![], None, &[]).is_err(), "found, and not said in what");
+        assert!(concluded(with(&[(a, "OK")]), Some(0), vec![], None, &[b]).unwrap_err().contains("/x/b"), "no word of b");
+        assert!(concluded(both(), Some(0), vec![], Some("/src/c: Sig FOUND".into()), &[]).is_err(), "of a file not asked about");
+        assert!(concluded(with(&[]), Some(2), vec!["no database".into()], None, &[a, b]).unwrap_err().contains("no database"));
+        assert!(concluded(both(), None, vec![], None, &[]).is_err(), "ended by a signal");
+        // What was found is not lost with a file that went away meanwhile: that one is not read.
+        for (status, verdict, found) in [(1, "Sig FOUND", 1), (2, "OK", 0)] {
+            let r = concluded(with(&[(a, verdict)]), Some(status), vec![], None, &[b]).unwrap();
+            assert_eq!((r.found.len(), r.scanned, r.unread), (found, 1, 1));
+            assert!(r.problems[0].contains("/x/b"));
+        }
+        // Only a limit of ClamAV's passed: it ends with 1 too, and that is said.
+        assert!(concluded(with(&[(a, "Heuristics.Limits.Exceeded.MaxFileSize FOUND"), (b, "OK")]), Some(1), vec![], None, &[]).is_ok());
     }
 
     #[test]
@@ -913,8 +1036,31 @@ mod tests {
         std::fs::write(d.join("sub/b"), "b").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink("/etc/passwd", d.join("link")).unwrap();
-        let (files, left) = walk(std::slice::from_ref(&d), &AtomicBool::new(false));
-        assert_eq!((files, left), (vec![d.join("a"), d.join("sub/b")], 0));
+        let (files, left, shut) = walk(std::slice::from_ref(&d), &AtomicBool::new(false));
+        assert_eq!((files, left, shut), (vec![d.join("a"), d.join("sub/b")], 0, vec![]));
+        // A folder that may not be opened is told of (root opens it all the same).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |m| std::fs::set_permissions(d.join("sub"), std::fs::Permissions::from_mode(m)).unwrap();
+            mode(0o0);
+            let told = std::fs::read_dir(d.join("sub")).is_ok() || walk(std::slice::from_ref(&d), &AtomicBool::new(false)).2.iter().any(|l| l.starts_with(&d.join("sub").display().to_string()));
+            mode(0o755);
+            // Two that read the same once shown are two.
+            let long = |c: &str| d.join("n".repeat(250)).join(c);
+            let shut = |p: &Path| {
+                std::fs::create_dir_all(p).unwrap();
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o0)).unwrap();
+                std::fs::read_dir(p).is_err()
+            };
+            if shut(&long("a")) && shut(&long("b")) {
+                assert_eq!(walk(&[d.join("n".repeat(250)), long("a")], &AtomicBool::new(false)).2.len(), 2);
+            }
+            for p in [long("a"), long("b")] {
+                let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755));
+            }
+            assert!(told, "the shut folder is named");
+        }
         assert_eq!(root(std::slice::from_ref(&d)), d);
         assert_eq!(root(&[d.join("a"), d.join("sub")]), d);
         std::fs::remove_dir_all(d).unwrap();
@@ -927,8 +1073,24 @@ mod tests {
         crate::i18n::set_language("en-GB");
         let mut r = Report { files: 5, ..Default::default() };
         for (f, v) in [("a", "OK"), ("e", "Empty file"), ("x", "Access denied. ERROR"), ("big.iso", "Heuristics.Limits.Exceeded.MaxFileSize FOUND"), ("big.iso", "Virus(es) detected ERROR"), ("v", "Win.Test.EICAR_HDB-1 FOUND")] {
-            r.tally(Path::new(f), v);
+            r.tally(Path::new(f), v, v.starts_with("Virus(es)"));
         }
+        let mut lone = Report::default();
+        lone.tally(Path::new("x"), "Virus(es) detected ERROR", false);
+        assert_eq!((lone.scanned, lone.unread), (0, 1), "nothing said of it before: not read");
+        let mut shut = Report::default();
+        shut.not_read(vec![shut_out(Path::new("/x/locked"), "denied")]);
+        assert_eq!(summary(&shut), t!("viruses.nothing_scanned"), "never that the folder is empty");
+        assert!(notes(&shut).join("\n").contains("/x/locked: denied"));
+        // It is named also when ClamAV could not read many files.
+        let mut many = Report::default();
+        (0..30).for_each(|i| many.tally(Path::new(&format!("/x/{i}")), "Access denied. ERROR", false));
+        many.not_read(vec![shut_out(Path::new("/x/locked"), "denied")]);
+        assert_eq!((many.unread, many.problems.len(), many.problems[0].as_str()), (31, 20, "/x/locked: denied"));
+        let mut twice = Report::default();
+        [false, true].into_iter().for_each(|again| twice.tally(Path::new("x"), "OK", again));
+        twice.tally(Path::new("x"), "Eicar FOUND", true);
+        assert_eq!((twice.scanned, twice.found.len()), (1, 1), "one file is counted once, and what is found in it told");
         assert_eq!((r.scanned, r.unread, r.partly, r.found.len()), (4, 1, 1, 1));
         assert_eq!((r.partly_files.as_slice(), r.found[0].name.as_str()), (["big.iso".to_string()].as_slice(), "Win.Test.EICAR_HDB-1"));
         let said = notes(&r).join("\n");
@@ -958,7 +1120,7 @@ mod tests {
         std::os::unix::fs::symlink("/etc", d.join("real/etc")).unwrap();
         let t = chosen(&[d.join("Downloads"), d.join("real/a")]);
         assert_eq!(t, [std::fs::canonicalize(d.join("real")).unwrap(), d.join("real/a")]);
-        let (files, _) = walk(&t, &AtomicBool::new(false));
+        let (files, ..) = walk(&t, &AtomicBool::new(false));
         assert!(files.contains(&std::fs::canonicalize(d.join("real/a")).unwrap()), "{files:?}");
         assert!(files.iter().all(|f| f.file_name().unwrap() == "a"), "nothing through the link inside: {files:?}");
         std::fs::remove_dir_all(d).unwrap();
