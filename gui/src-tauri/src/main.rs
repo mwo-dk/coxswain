@@ -1768,7 +1768,7 @@ async fn long_files_change(changes: serde_json::Map<String, serde_json::Value>, 
     let new = coxswain_core::settings::apply(&text, &changes).and_then(|t| coxswain_core::config::Config::parse_saved(&text, &t))?;
     tauri::async_runtime::spawn_blocking(move || {
         let measured = index.status().meaning_ms_per_passage;
-        coxswain_core::long_files::change_notice(&cfg.search, &new.search, measured, |r| index.long_files_cost(r))
+        coxswain_core::long_files::change_notice(&cfg.search, &new.search, measured, |r| index.long_files_cost(r, None))
             // The changes of commits: their room and time said first, or what turning them off frees.
             .or_else(|| coxswain_core::store::changes_notice(&cfg.search, &new.search))
     })
@@ -1783,7 +1783,7 @@ async fn long_files_choices(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<Vec
     let (cfg, index) = (ctx.cfg().search.clone(), ctx.index.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let measured = index.status().meaning_ms_per_passage;
-        coxswain_core::long_files::choices(&cfg, &dir, measured, |r| index.long_files_cost(r))
+        coxswain_core::long_files::choices(&cfg, &dir, measured, |r| index.long_files_cost(r, Some(&dir)))
     })
     .await
     .map_err(|e| e.to_string())
