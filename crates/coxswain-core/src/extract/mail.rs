@@ -20,7 +20,6 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use mail_parser::decoders::charsets::map::charset_decoder;
-use mail_parser::decoders::html::add_html_token;
 use mail_parser::parsers::MessageStream;
 use mail_parser::{Addr, Address, MessageParser, MimeHeaders};
 use memchr::{memchr, memmem};
@@ -336,7 +335,7 @@ fn part(head: &Head, body: &[u8], depth: usize, room: usize, found: &mut Found) 
         add(
             &mut found.body,
             &if kind == "text/html" {
-                plain(&text)
+                super::book::page_text(&text)
             } else {
                 text
             },
@@ -640,48 +639,6 @@ fn characters(bytes: &[u8], charset: Option<&str>) -> String {
     lines.collect()
 }
 
-/// HTML as plain text: the tags dropped, with a line break for each that is not part of a
-/// line of text, the comments, style sheets, scripts and title left out, and the entities
-/// resolved. It forgives what a browser forgives: a comment ends at the first "-->", "<"
-/// begins a tag only before a letter, and ">" inside the quotes of an attribute ends none.
-pub(crate) fn plain(html: &str) -> String {
-    const INLINE: [&str; 32] = [
-        "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "del", "dfn", "em",
-        "font", "i", "ins", "kbd", "mark", "nobr", "q", "s", "samp", "small", "span", "strike",
-        "strong", "sub", "sup", "time", "tt", "u", "var", "wbr",
-    ];
-    const HIDDEN: [&str; 4] = ["script", "style", "template", "title"];
-    static MARKUP: LazyLock<Regex> = LazyLock::new(|| {
-        // What opens also ends, at the end of the text when nowhere else. That a comment is
-        // left open is then not found out by reading to the end, from every comment anew.
-        let hidden = HIDDEN
-            .map(|tag| format!(r"<{tag}(?:\s[^>]*)?>.*?(?:</{tag}\s*>|\z)"))
-            .join("|");
-        let tag = r#"</?[a-z](?:=\s*"[^"]*"|=\s*'[^']*'|[^>])*(?:>|\z)"#;
-        pattern(&format!(
-            r"(?is-u)<!--+>|<!--.*?(?:-->|\z)|{hidden}|{tag}|<[!?/][^>]*(?:>|\z)|&#?[a-z0-9]{{1,32}};"
-        ))
-    });
-    let text = MARKUP.replace_all(html.as_bytes(), |found: &Captures| {
-        let (found, mut text) = (&found[0], String::new());
-        let letters = found[1..]
-            .iter()
-            .skip_while(|b| **b == b'/')
-            .take_while(|b| b.is_ascii_alphanumeric());
-        let name: String = letters.map(|b| b.to_ascii_lowercase() as char).collect();
-        if found.starts_with(b"&") {
-            add_html_token(&mut text, found, false);
-        } else if !name.is_empty()
-            && !INLINE.contains(&name.as_str())
-            && !HIDDEN.contains(&name.as_str())
-        {
-            text.push('\n');
-        }
-        text
-    });
-    String::from_utf8_lossy(&text).into_owned()
-}
-
 /// The text without the colours of a terminal, which mail from cron and from build servers
 /// has. `tidy` takes out the rest of what is not seen.
 fn shown(text: &str) -> String {
@@ -894,7 +851,7 @@ mod tests {
             <p>R&oslash;dgr&oslash;d p&aring; &aring;en, caf&eacute; &amp; cr=C3=A8me &#1513;&#1500;&#1493;&#1501; &#x706B;&#x7BAD;</p>=\n\
             <table><tr><th>Stage</th><th>Fuel</th></tr><tr><td>One</td><td>1200&nbsp;kg</td></tr></table>=\n\
             <ul><li>Alpha</li><li>Beta</li></ul><h1>Heading</h1>Tail<br>after the break, <b>bold</b>ly joined</body></html>\n";
-        let text = "Newsletter\nFirst block\nSecond block\nRødgrød på åen, café & crème שלום 火箭\nStage\nFuel\nOne\n1200 kg\nAlpha\nBeta\nHeading\n\
+        let text = "Newsletter\nFirst block\nSecond block\nRødgrød på åen, café & crème שלום 火箭\nStage Fuel\nOne 1200 kg\nAlpha\nBeta\nHeading\n\
             Tail\nafter the break, boldly joined";
         assert_eq!(read("news.eml", html.as_bytes()).as_deref(), Some(text));
     }
@@ -1395,7 +1352,12 @@ mod tests {
         assert_eq!(
             html("<SPAN>Dear</SPAN> Michael,<table><tr><td>One</td><td>Two</td></tr></table>H<sub>2</sub>O in the turbo&shy;pump<new-tag>new</new-tag>tag")
                 .as_deref(),
-            Some("s\nDear Michael,\nOne\nTwo\nH2O in the turbopump\nnew\ntag")
+            Some("s\nDear Michael,\nOne Two\nH2O in the turbopump\nnew\ntag")
+        );
+        assert_eq!(
+            html("<p>Our <img src=\"cid:1\" alt=\"harvest &amp; sowing\">calendar</p>").as_deref(),
+            Some("s\nOur harvest & sowing calendar"),
+            "what a picture says"
         );
     }
 
@@ -1429,6 +1391,14 @@ mod tests {
             html("<a title=x\">One</a> <a title='y>Two</a> three").as_deref(),
             Some("s\nOne Two three"),
             "quotes that are left open"
+        );
+        // Each open quote is looked for once: as linear as the same tags with their quotes closed.
+        let tags = |tag: &str| tag.repeat(200_000);
+        let (good, bad) = (tags("<a title=\"x\">b</a> "), tags("<a title=x\">b</a> ") + "<a title='y>");
+        crate::assert_costs_at_most(
+            10,
+            || drop(super::super::book::page_text(&good)),
+            || drop(super::super::book::page_text(&bad)),
         );
         assert_eq!(
             html("<p>Words</p><a href=\"http://exam").as_deref(),
@@ -1513,7 +1483,7 @@ mod tests {
             --n\nContent-Disposition: attachment; filename=\"a\0b.txt\"\n\nx\n--n--\n";
         assert_eq!(
             read("zero.eml", mail.as_bytes()).as_deref(),
-            Some("Zero\nbefore after not found budget\nbuild failed to link\na b.txt")
+            Some("Zero\nbefore\u{fffd}after not found budget\nbuild failed to link\na b.txt")
         );
     }
 

@@ -322,6 +322,13 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if let Some(p) = crate::bin::UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("bin-untrusted:{}", p.display()), t!("notice.bin_untrusted", "path" => p.display()), None));
     }
+    // A far disk (NFS, SMB, FUSE) that did not answer the last listing in time: its bin is left
+    // out, not waited for. Named, so nothing is hidden.
+    // Each silence its own notice (when its look began), so a share that is gone again next
+    // week is named again.
+    for s in crate::bin::SILENT.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        all.push(Notice::new(format!("bin-silent:{}:{}", s.top.display(), s.since), t!("notice.bin_silent", "path" => s.top.display()), None));
+    }
     // The folder compiled plugins are kept in is not this user's alone: plugins load without it.
     // Once, whatever the reason.
     #[cfg(wasmtime)]
@@ -332,7 +339,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if let Some(p) = crate::bin::shadowed() {
         all.push(Notice::new("bin-shadowed", t!("notice.bin_shadowed", "path" => p.display()), None));
     }
-    // A Parquet or CSV file was previewed in a build without SQL (`cargo install` without
+    // A Parquet, CSV or workbook file was previewed in a build without DuckDB (`cargo install` without
     // `--features sql`, the OpenBSD port, pkgsrc, illumos, where DuckDB does not build): its
     // preview has no SQL button. Once.
     if crate::sql::MISSING.load(std::sync::atomic::Ordering::Relaxed) {
@@ -709,6 +716,11 @@ fn name_for(state: &mut AppState, gpu: &str) -> bool {
 
 /// Remember a notice as seen, and the version in use.
 pub fn dismiss(state: &mut AppState, id: &str) {
+    // One silence of a far disk's bin kept per disk: each new one has an id of its own.
+    if let Some(top) = id.strip_prefix("bin-silent:").and_then(|r| r.rsplit_once(':')).map(|(t, _)| t) {
+        let same = format!("bin-silent:{top}:");
+        state.notices_dismissed.retain(|d| !d.starts_with(&same));
+    }
     if !state.notices_dismissed.iter().any(|d| d == id) {
         state.notices_dismissed.push(id.to_string());
     }
@@ -884,6 +896,8 @@ mod tests {
         dismiss(&mut state, "media");
         // Nor whether the bin, looked at by another test, is all of the system's here.
         dismiss(&mut state, "bin-limited");
+        // Nor whether another test found no Mercurial.
+        dismiss(&mut state, "hg-missing");
         // Nor whether the home folder is on ZFS (it is on illumos and many FreeBSD machines).
         dismiss(&mut state, "zfs");
         // The desktop app's changed defaults are told to whoever never set them.
@@ -1114,5 +1128,16 @@ mod tests {
             ("Ask".into(), Some(format!("{DOCS_URL}docs/search/ask.md")))
         );
         assert_eq!(c.parts[3], ("site".into(), Some("https://x.dk".into())));
+    }
+
+    /// A far disk's silence dismissed is kept once per disk: the next silence's id replaces it,
+    /// so the list of dismissed notices does not grow with each one.
+    #[test]
+    fn a_far_disks_silences_keep_one_dismissed_id() {
+        let mut state = AppState::default();
+        dismiss(&mut state, "bin-silent:/mnt/nas:100");
+        dismiss(&mut state, "bin-silent:/mnt/other:100");
+        dismiss(&mut state, "bin-silent:/mnt/nas:200");
+        assert_eq!(state.notices_dismissed, ["bin-silent:/mnt/other:100", "bin-silent:/mnt/nas:200"]);
     }
 }

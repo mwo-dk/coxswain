@@ -6,10 +6,10 @@
   // the action menu (Shift+F10), F9 and F1 while it has the focus. Everything a view holds may
   // come from a plugin: it is drawn as text, never as HTML.
   import { onDestroy, tick, untrack } from "svelte";
-  import { invoke, keyString, keysToBoard, keyShown } from "./lib.js";
+  import { invoke, webLink, keyString, keysToBoard, keyShown } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport, pageScripts } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, webLink, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
+  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -48,6 +48,7 @@
     if (root?.contains(document.activeElement)) tick().then(() => root?.querySelector(".link-ask[role=dialog] .primary")?.focus());
   }
   onDestroy(() => clearTimeout(armWait));
+  let linksAsked = 0;
   function linkDone(open) {
     if (open && link) invoke("open_path", { path: link.href });
     link = null;
@@ -159,10 +160,13 @@
       pickedIn = el?.closest?.("[data-index]") ?? null;
       return send({ pick: [block, target] });
     },
-    follow(l) {
+    async follow(l) {
+      const asked = ++linksAsked;
       // A link that cannot be shown safely (a user name before the host, too long) is refused, and says so.
       if (isWeb(l)) {
-        const w = webLink(l);
+        const w = await webLink(l).catch(() => null);
+        // A later link, or the preview gone, while core was asked: drop this one.
+        if (gone || asked !== linksAsked) return;
         if (w) askLink(w);
         else said = t("preview.link_refused");
       }
@@ -317,7 +321,7 @@
     if (v?.ask) {
       const r = lastPick ?? root?.getBoundingClientRect();
       const box = root?.getBoundingClientRect();
-      asked = { ...v.ask, x: r && box ? r.left - box.left : 0, y: r && box ? r.bottom - box.top : 0 };
+      asked = { ...v.ask, x: r && box ? r.left - box.left + root.scrollLeft : 0, y: r && box ? r.bottom - box.top + root.scrollTop : 0 };
       if (here && askNew) tick().then(() => root?.querySelector(".ask button")?.focus());
     } else asked = null;
     if (v?.focus && here && focusNew) tick().then(() => root?.querySelector(`[data-index="${v.focus.block}"]`)?.focus());
@@ -460,6 +464,10 @@
     }
   }
 
+  /** A popup whole in sight, also in a preview that is scrolled: its focused button alone
+   *  would leave the question, or the link's address, above the top (#1998). */
+  const reveal = (el) => el.scrollIntoView({ block: "nearest" });
+
   function answer(i) {
     asked = null;
     pickedIn?.focus();
@@ -479,7 +487,7 @@
     </div>
     {#if said || view.status || busy || hint}<p class="status">{said || view.status}{#if hint && !said}<span>{t("logs.hint")}</span>{/if}{#if busy}<span class="busy">{t("preview.reading")}</span>{/if}</p>{/if}
     {#if asked}
-      <div class="ask" role="menu" aria-label={asked.question} style:left="{asked.x}px" style:top="{asked.y}px">
+      <div class="ask" {@attach reveal} role="menu" aria-label={asked.question} style:left="{asked.x}px" style:top="{asked.y}px">
         <p>{asked.question}</p>
         {#each asked.options as o, i (i)}
           {@const s = symbol(o.includes(":") ? o : "")}
@@ -488,7 +496,7 @@
       </div>
     {/if}
     {#if picking}
-      <form class="link-ask pick-file" aria-label={picking.prompt} onsubmit={(ev) => (ev.preventDefault(), pickDone(picking.value))}>
+      <form class="link-ask pick-file" {@attach reveal} aria-label={picking.prompt} onsubmit={(ev) => (ev.preventDefault(), pickDone(picking.value))}>
         <p>{picking.prompt}</p>
         <input class="mono" spellcheck="false" bind:value={picking.value} onkeydown={(ev) => ev.key === "Escape" && (ev.stopPropagation(), pickDone(null))} />
         <button class="primary" type="submit" disabled={!picking.value.trim()}>{t("action.open")}</button>
@@ -496,7 +504,7 @@
       </form>
     {/if}
     {#if link}
-      <div class="link-ask" role="dialog" aria-label={t("preview.open_in_browser")}>
+      <div class="link-ask" {@attach reveal} role="dialog" aria-label={t("preview.open_in_browser")}>
         <p>{opened.plugin ? t("preview.by", { name: opened.plugin, label: t("preview.open_in_browser") }) : t("preview.open_in_browser")}</p>
         <p class="host"><bdi>{link.host}</bdi></p>
         <p class="address"><bdi>{link.href}</bdi></p>
@@ -510,12 +518,16 @@
 </div>
 
 <style>
-  .blocks { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; box-sizing: border-box; padding: 0.4em; gap: 0.3em; }
-  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .blocks { position: relative; display: flex; flex-direction: column; height: 100%; min-height: min(100%, 14em); box-sizing: border-box; padding: 0.4em; gap: 0.3em; overflow: auto; }
+  /* A split that is the whole view and higher than it (its parts keep 4em) scrolls here, not over
+     the status line (#1998). */
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
   /* A picture, a player or a note with its facts: as high as they are, so what the preview shows
      under them (Convert or edit pictures) sits right below, as in 2.40 (#1573). */
-  .blocks.fit { height: auto; }
+  .blocks.fit { height: auto; min-height: 0; flex-shrink: 0; overflow: visible; }
   .blocks.fit .body, .blocks.fit :global(.blk), .blocks.fit :global(.part), .blocks.fit :global(.split) { flex: none !important; }
+  /* A part as high as what it holds needs no floor (`Block.svelte`'s 4em): nothing is added under it. */
+  .blocks.fit :global(.part) { min-height: 0 !important; }
   h4 { margin: 0; }
   .status { margin: 0; color: var(--hidden-fg); font-size: 0.9em; display: flex; gap: 1em; }
   .busy { font-style: italic; }
