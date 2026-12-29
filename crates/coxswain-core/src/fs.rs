@@ -2630,7 +2630,9 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
         // A disk's bin is checked, and its `files` and `info` made, by `disk_bin`.
         let bin = put_bin(path).unwrap_or(home.clone());
         // Made before the lock, which is taken only in a bin that is there.
-        let _ = crate::xdg_trash::make(&home);
+        if home_in_sight(&home).is_ok() {
+            let _ = crate::xdg_trash::make(&home);
+        }
         // No other Coxswain empties the bins while this put may be moving file by file. Only
         // these two: a bin `disk_bin` did not pass may be another user's, who could hold its lock.
         let mut bins = vec![home.clone(), bin.clone()];
@@ -2643,7 +2645,12 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
         // share that does not answer (#2026).
         answering(path)?;
         home_answers()?;
-        let put = |bin: &Path| crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))));
+        let put = |bin: &Path| {
+            if bin == home {
+                home_in_sight(&home)?;
+            }
+            crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))))
+        };
         return match put(&bin) {
             // A disk's bin that does not let this user write: the home bin, as the spec says.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && bin != home => put(&home),
@@ -2662,7 +2669,10 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
     return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
-    crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
+    {
+        crate::xdg_trash::dir().map_or(Ok(()), |home| home_in_sight(&home))?;
+        crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
+    }
 }
 
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
@@ -2766,6 +2776,32 @@ fn home_answers() -> io::Result<()> {
     crate::xdg_trash::dir().map_or(Ok(()), |home| in_home_bin(&home).iter().try_for_each(|p| answering(p)))
 }
 
+/// The top of the far disk found silent (`silent_disk`) that the home bin is on.
+pub(crate) fn silent_home() -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return in_home_bin(&crate::xdg_trash::dir()?).iter().find_map(|p| silent_disk(p));
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    None
+}
+
+/// The one of these disks' `tops` that the home bin is on, told without asking it.
+pub(crate) fn home_on(tops: &[&PathBuf]) -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return in_home_bin(&crate::xdg_trash::dir()?).iter().find_map(|p| on_one_of(p, tops));
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    {
+        let _ = tops;
+        None
+    }
+}
+
+/// Refused, naming the link, when the home bin leads where no list and no undo looks
+/// (`fd::leads_away`), before anything is made or moved there.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+fn home_in_sight(home: &Path) -> io::Result<()> {
+    crate::bin::fd::leads_away(home).map_or(Ok(()), |why| Err(io::Error::new(io::ErrorKind::InvalidInput, why)))
+}
+
 /// `put_bin`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
@@ -2816,17 +2852,23 @@ pub fn silent_disk(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it. The links on the
-/// way are followed one at a time from `/`, each only once the part before it is known to be on no
-/// silent disk: resolving `path` whole would ask the disk a link leads to.
+/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 fn silent_on(path: &Path, table: &[(PathBuf, String, String)], far: &crate::bin::fd::Far) -> Option<PathBuf> {
-    use std::path::Component;
     // Each top's mount in sight (the last there), as the listing looks at it (`split_far`).
     let silent: Vec<&PathBuf> = (table.iter().enumerate())
         .filter(|(i, t)| far.silent(&(t.0.clone(), t.2.clone())) && !table[i + 1..].iter().any(|l| l.0 == t.0))
         .map(|(_, t)| &t.0)
         .collect();
+    on_one_of(path, &silent)
+}
+
+/// The one of the disks' tops `silent` that `path` is on. The links on the way are followed one at a
+/// time from `/`, each only once the part before it is known to be on no silent disk: resolving
+/// `path` whole would ask the disk a link leads to.
+#[cfg(all(unix, any(test, not(any(target_os = "macos", target_os = "ios")))))]
+pub(crate) fn on_one_of(path: &Path, silent: &[&PathBuf]) -> Option<PathBuf> {
+    use std::path::Component;
     if silent.is_empty() {
         return None;
     }
@@ -3174,6 +3216,41 @@ pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnO
     (owner == uid || owner == 0)
         && (mode & 0o1000 != 0 || (mode & 0o002 == 0 && (mode & 0o020 == 0 || personal_gid() == Some(gid))))
         && !(acl_counts(mode) && acl())
+}
+
+/// Where `path` leads, links followed, when no one but `uid` and root can change that: every
+/// folder on the way passes [`only_ours`] and every link is theirs. The links are followed one at
+/// a time, so one another user could lead elsewhere is met before what it leads to. On Android the
+/// folders above an app's own are the system's (`/data`, uid 1000), which counts as root there.
+#[cfg(unix)]
+pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Component;
+    let parts = |p: &Path| p.components().rev().map(|c| c.as_os_str().to_owned()).collect::<Vec<_>>();
+    let system = |owner: u32| owner == 0 || (cfg!(target_os = "android") && owner == 1000);
+    let (mut left, mut at, mut links) = (parts(&std::path::absolute(path).ok()?), PathBuf::from("/"), 0);
+    while let Some(part) = left.pop() {
+        match Path::new(&part).components().next() {
+            Some(Component::RootDir) => at = PathBuf::from("/"),
+            Some(Component::ParentDir) => {
+                at.pop();
+            }
+            Some(Component::Normal(_)) => at.push(&part),
+            _ => continue,
+        }
+        let m = fs::symlink_metadata(&at).ok()?;
+        if m.is_symlink() {
+            links += 1;
+            if links > 40 || !(m.uid() == uid || system(m.uid())) {
+                return None;
+            }
+            left.extend(parts(&fs::read_link(&at).ok()?));
+            at.pop();
+        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(m.uid()) && m.mode() & 0o002 == 0) || only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at))) {
+            return None;
+        }
+    }
+    Some(at)
 }
 
 /// Whether a restore from a disk's bin passes a folder on its way to the place (`fd::place`):

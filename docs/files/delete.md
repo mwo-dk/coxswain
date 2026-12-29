@@ -131,6 +131,17 @@ Termux Coxswain does not look at other disks' bins, so **F8** there waits.) Pres
 file is being moved, is not known yet: that move waits for it, and **Esc** or *Stop* takes effect
 when the disk answers or gives an error.
 
+#### Why does F8 say that the bin does not follow a link?
+
+`~/.local/share/Trash`, or the `info` in it, is a link that leads nowhere, into another
+disk's own bin, or to a folder that is not yours or that other users can change (it, a folder on the
+way to it, or a link between). The bin's list and **Ctrl+Z** do not look there, so **F8** moves
+nothing: the failure names the link, and your files stay where they are. So it does when `files` in
+it is a link, wherever it leads, as *Empty the bin* could reach files there that you never deleted:
+link the whole bin instead. Make the link a folder, or link it
+to one that only you can change (`chmod go-w`); such a link is followed
+([The bin](bin.md#can-i-keep-the-bin-on-another-disk)).
+
 #### Why did F8 on a shared disk put my files in the home bin?
 
 On FreeBSD, the other BSDs and Linux, **F8** uses a disk's own bin only when no other user of

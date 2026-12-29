@@ -683,6 +683,8 @@ thread_local! {
 thread_local! {
     /// A test's mount table, in place of the machine's, and how often it was read.
     pub(crate) static TABLE: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+    /// Whether those are far disks (NFS).
+    pub(crate) static TABLE_FAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(crate) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -755,7 +757,7 @@ fn read_mount_table() -> Vec<(PathBuf, String, String)> {
     {
         READS.set(READS.get() + 1);
         if let Some(t) = TABLE.with_borrow(Clone::clone) {
-            return t.into_iter().map(|p| (p, String::new(), String::new())).collect();
+            return t.into_iter().map(|p| (p, if TABLE_FAR.get() { "nfs".into() } else { String::new() }, String::new())).collect();
         }
     }
     #[cfg(target_os = "linux")]

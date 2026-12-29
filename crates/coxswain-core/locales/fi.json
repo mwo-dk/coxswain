@@ -5264,6 +5264,8 @@
  "notice.bin_mac": "macOS: Coxswain näyttää roskakorin vain täydellä levyn käyttöoikeudella (Järjestelmäasetukset → Tietosuoja ja turvallisuus → Täysi levyn käyttöoikeus); ilman sitä roskakori avautuu Finderissa. Tiedostoja ei voi palauttaa Coxswainista, vain poistaa pysyvästi.",
  "notice.bin_flatpak": "Flatpakissa Coxswain näkee vain oman roskakorinsa, ei järjestelmän: mitä muut sovellukset ja Coxswainin Poista vievät roskakoriin, ei näy siinä.",
  "notice.bin_shadowed": "Kotikansiossasi oleva oikea kansio nimeltä @bin ({path}) peittää roskakorin: Roskakori avaa sen sijaan tämän kansion. Nimeä se uudelleen tai siirrä se, niin roskakori näkyy taas.",
+ "bin.files_link": "{path} on linkki, ja roskakorin tyhjennys voisi yltää sen kautta tiedostoihin, joita ei ole koskaan poistettu. Mitään ei siirretty. Tee siitä kansio tai tee koko roskakorista ({bin}) linkki.",
+ "bin.home_link": "{path} on linkki, jota roskakori ei seuraa: se ei johda mihinkään, tai se johtaa toisen levyn roskakoriin tai kansioon, joka ei ole sinun tai jota muut käyttäjät voivat muuttaa. Mitään ei siirretty. Tee siitä kansio tai linkki kansioon, jota vain sinä voit muuttaa.",
  "bin.disk_silent": "Levy {path} ei vastannut ajoissa (verkkojako, jonka palvelin on poissa?): jätettiin ennalleen. Yritä uudelleen, kun levy vastaa.",
  "notice.bin_silent": "Levy {path} ei vastannut ajoissa (verkkojako, jonka palvelin on poissa?): sen roskakoria ei näytetä, siitä ei palauteta eikä sitä tyhjennetä ennen kuin se vastaa taas.",
  "notice.bin_untrusted": "Roskakori {path} ei ole vain sinun: toinen käyttäjä on voinut tehdä sen tai voi muuttaa sitä. Sen kohteita ei näytetä, palauteta eikä tyhjennetä. Tarkista, kuka omistaa sen ja sen kansiot files ja info.",
