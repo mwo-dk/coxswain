@@ -9,13 +9,15 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 pub(crate) use coxswain_core::convert::{cache_dir, cache_name, previews_dir, USED};
 use coxswain_core::convert::{last_lines, made};
 use coxswain_core::tools::container_runtime as runtime;
 
-type Res<T> = Result<T, String>;
+use crate::Res;
+use crate::runs::Runs;
 
 /// While the app runs: once an hour, the pulled images are updated when
 /// `[preview] image_updates` says a round is due, and those no preview used for 90 days are
@@ -229,69 +231,57 @@ pub async fn searchable_plan(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::C
     .map_err(|e| e.to_string())
 }
 
-/// How far a *Make PDF searchable* run is, for the status line.
+/// How far a run over files is, for the status line.
 #[derive(Serialize, Clone, Default)]
-pub struct SearchableProgress {
-    /// The PDF being worked on, counted from 0, of `all`.
+pub struct FilesProgress {
+    /// The file being worked on, counted from 0, of `all`.
     at: usize,
     all: usize,
     name: String,
-    /// What OCRmyPDF (or the pull) said last.
+    /// What the program (or the pull) said last.
     line: String,
 }
 
-static SEARCHABLE: Mutex<Option<SearchableProgress>> = Mutex::new(None);
-static SEARCHABLE_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A kind of run over files (*Make PDF searchable*, a conversion, an export), one at a time.
+pub type FileRuns = Runs<Mutex<FilesProgress>>;
 
-/// Make each of `paths` searchable, one after the other; one at a time in the app. The copies
-/// made, and what failed (`path: why`, one per line).
-#[tauri::command]
-pub async fn searchable_run(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Vec<PathBuf>> {
-    use std::sync::atomic::Ordering;
+/// The line of a pull of `tool`'s image, which said `l`.
+pub(crate) fn pulling(cfg: &coxswain_core::config::PreviewConfig, tool: &str, l: &str) -> String {
+    coxswain_core::images::pulling_line(cfg.images.get(tool).map_or("", String::as_str), l)
+}
+
+/// Work on `paths` one after the other, as the one run of `runs` (`busy` when one is under way).
+/// `work` gets the files, the stop, where to say which file it is on and what the program said;
+/// it gives what each file became and the container's image when one ran, not the installed
+/// program. The files made, or what failed (`name: why`, one per line).
+pub(crate) async fn run_files(
+    ctx: &crate::Ctx,
+    runs: &'static FileRuns,
+    busy: String,
+    paths: Vec<PathBuf>,
+    work: impl FnOnce(&coxswain_core::config::PreviewConfig, &[PathBuf], &AtomicBool, &dyn Fn(usize), &dyn Fn(String)) -> (Vec<Res<Vec<PathBuf>>>, Option<String>) + Send + 'static,
+) -> Res<Vec<PathBuf>> {
     for p in &paths {
         crate::here(p)?;
     }
     let cfg = ctx.cfg().preview.clone();
-    {
-        let mut s = SEARCHABLE.lock().unwrap();
-        if s.is_some() {
-            return Err(t!("searchable.busy_already"));
-        }
-        *s = Some(SearchableProgress { all: paths.len(), ..Default::default() });
-    }
-    SEARCHABLE_STOP.store(false, Ordering::Relaxed);
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let set = |f: &dyn Fn(&mut SearchableProgress)| {
-            if let Some(p) = SEARCHABLE.lock().unwrap().as_mut() {
-                f(p)
+    let turn = runs.begin(Mutex::new(FilesProgress { all: paths.len(), ..Default::default() }), busy)?;
+    let result = turn
+        .run(move |r| {
+            let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
+            let at = |i: usize| r.set(|p| (p.at, p.name, p.line) = (i, names[i].clone(), String::new()));
+            let (done, image) = work(&cfg, &paths, &r.stop, &at, &|line| r.set(|p| p.line = line));
+            USED.lock().unwrap().extend(image);
+            let (mut made, mut failed) = (vec![], vec![]);
+            for (i, r) in done.into_iter().enumerate() {
+                match r {
+                    Ok(p) => made.extend(p),
+                    Err(e) => failed.push(format!("{}: {e}", names.get(i).cloned().unwrap_or_default())),
+                }
             }
-        };
-        let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-        let done = coxswain_core::searchable::run_all(&cfg, &paths, &SEARCHABLE_STOP, |i| set(&|p| (p.at, p.name, p.line) = (i, names[i].clone(), String::new())), |said| {
-            let line = match said {
-                coxswain_core::searchable::Said::Pulling(l) => coxswain_core::images::pulling_line(&cfg.images.get(coxswain_core::searchable::TOOL).cloned().unwrap_or_default(), l),
-                coxswain_core::searchable::Said::Line(l) => l.to_string(),
-            };
-            set(&|p| p.line = line.clone());
-        });
-        // The image was used only when the container ran, not the installed program.
-        if let Ok(coxswain_core::searchable::How::Container { image, .. }) = coxswain_core::searchable::how(&cfg) {
-            USED.lock().unwrap().insert(image);
-        }
-        // Done here, on this thread, so an app that is ending sees it (`searchable_end`).
-        *SEARCHABLE.lock().unwrap() = None;
-        let (mut made, mut failed) = (vec![], vec![]);
-        for (i, r) in done.into_iter().enumerate() {
-            match r {
-                Ok(p) => made.push(p),
-                Err(e) => failed.push(format!("{}: {e}", names.get(i).cloned().unwrap_or_default())),
-            }
-        }
-        if failed.is_empty() { Ok(made) } else { Err(failed.join("\n")) }
-    })
-    .await
-    .map_err(|e| e.to_string());
-    *SEARCHABLE.lock().unwrap() = None;
+            if failed.is_empty() { Ok(made) } else { Err(failed.join("\n")) }
+        })
+        .await;
     let used = std::mem::take(&mut *USED.lock().unwrap());
     if !used.is_empty() {
         let now = coxswain_core::fs::now();
@@ -300,26 +290,37 @@ pub async fn searchable_run(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::Ct
     result?
 }
 
+/// One file made of each: what `run_files` wants of a `run_all` that makes one.
+pub(crate) fn one_each(done: Vec<Res<PathBuf>>) -> Vec<Res<Vec<PathBuf>>> {
+    done.into_iter().map(|r| r.map(|p| vec![p])).collect()
+}
+
+pub static SEARCHABLE: FileRuns = Runs::new();
+
+/// Make each of `paths` searchable, one after the other; one at a time in the app. The copies
+/// made, and what failed (`path: why`, one per line).
 #[tauri::command]
-pub fn searchable_progress() -> Option<SearchableProgress> {
-    SEARCHABLE.lock().unwrap().clone()
+pub async fn searchable_run(paths: Vec<PathBuf>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Vec<PathBuf>> {
+    use coxswain_core::searchable::{self, How, Said, TOOL};
+    run_files(&ctx, &SEARCHABLE, t!("searchable.busy_already"), paths, |cfg, pdfs, stop, at, line| {
+        let done = searchable::run_all(cfg, pdfs, stop, at, |said| line(match said {
+            Said::Pulling(l) => pulling(cfg, TOOL, l),
+            Said::Line(l) => l.to_string(),
+        }));
+        (one_each(done), if let Ok(How::Container { image, .. }) = searchable::how(cfg) { Some(image) } else { None })
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn searchable_progress() -> Option<FilesProgress> {
+    SEARCHABLE.progress()
 }
 
 /// Stop the run under way: the PDF being worked on gets no copy, the rest are not started.
 #[tauri::command]
 pub fn searchable_stop() {
-    SEARCHABLE_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Stop the run under way and wait for it, ten seconds at most: the app is ending.
-pub fn searchable_end() {
-    searchable_stop();
-    for _ in 0..100 {
-        if SEARCHABLE.lock().unwrap().is_none() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    SEARCHABLE.stop();
 }
 
 /// Has the PDF no text on its pages (a scan)? The preview then offers *Make PDF searchable*.
@@ -392,88 +393,34 @@ pub async fn media_plan(paths: Vec<PathBuf>, op: String, ctx: tauri::State<'_, c
     .map_err(|e| e.to_string())
 }
 
-static MEDIA: Mutex<Option<SearchableProgress>> = Mutex::new(None);
-static MEDIA_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static MEDIA: FileRuns = Runs::new();
 
 /// Do `op` on each of `paths`, one after the other, one run at a time in the app: the files
 /// made, or what failed (`name: why`, one per line).
 #[tauri::command]
 pub async fn media_run(paths: Vec<PathBuf>, op: String, ctx: tauri::State<'_, crate::Ctx>) -> Res<Vec<PathBuf>> {
-    use coxswain_core::media::{self, Said};
-    use std::sync::atomic::Ordering;
+    use coxswain_core::media::{self, How, Said};
     let op = media::Op::parse(&op).ok_or_else(|| t!("convert.unknown_engine"))?;
-    for p in &paths {
-        crate::here(p)?;
-    }
-    let cfg = ctx.cfg().preview.clone();
-    {
-        let mut s = MEDIA.lock().unwrap();
-        if s.is_some() {
-            return Err(t!("media.busy_already"));
-        }
-        *s = Some(SearchableProgress { all: paths.len(), ..Default::default() });
-    }
-    MEDIA_STOP.store(false, Ordering::Relaxed);
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let set = |f: &dyn Fn(&mut SearchableProgress)| {
-            if let Some(p) = MEDIA.lock().unwrap().as_mut() {
-                f(p)
-            }
-        };
-        let tool = op.program().tool();
-        let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-        let done = media::run_all(&cfg, &op, &paths, &MEDIA_STOP, |i| set(&|p| (p.at, p.name, p.line) = (i, names[i].clone(), String::new())), |said| {
-            let line = match said {
-                Said::Pulling(l) => coxswain_core::images::pulling_line(&cfg.images.get(tool).cloned().unwrap_or_default(), l),
-                Said::Percent(n) => format!("{n} %"),
-                Said::Line(l) => l.to_string(),
-            };
-            set(&|p| p.line = line.clone());
-        });
-        if let Ok(media::How::Container { image, .. }) = media::how(&cfg, op.program()) {
-            USED.lock().unwrap().insert(image);
-        }
-        *MEDIA.lock().unwrap() = None;
-        let (mut made, mut failed) = (vec![], vec![]);
-        for (i, r) in done.into_iter().enumerate() {
-            match r {
-                Ok(p) => made.push(p),
-                Err(e) => failed.push(format!("{}: {e}", names.get(i).cloned().unwrap_or_default())),
-            }
-        }
-        if failed.is_empty() { Ok(made) } else { Err(failed.join("\n")) }
+    run_files(&ctx, &MEDIA, t!("media.busy_already"), paths, move |cfg, files, stop, at, line| {
+        let done = media::run_all(cfg, &op, files, stop, at, |said| line(match said {
+            Said::Pulling(l) => pulling(cfg, op.program().tool(), l),
+            Said::Percent(n) => format!("{n} %"),
+            Said::Line(l) => l.to_string(),
+        }));
+        (one_each(done), if let Ok(How::Container { image, .. }) = media::how(cfg, op.program()) { Some(image) } else { None })
     })
     .await
-    .map_err(|e| e.to_string());
-    *MEDIA.lock().unwrap() = None;
-    let used = std::mem::take(&mut *USED.lock().unwrap());
-    if !used.is_empty() {
-        let now = coxswain_core::fs::now();
-        let _ = ctx.edit(|st| used.iter().for_each(|i| coxswain_core::images::used(st, i, now)));
-    }
-    result?
 }
 
 #[tauri::command]
-pub fn media_progress() -> Option<SearchableProgress> {
-    MEDIA.lock().unwrap().clone()
+pub fn media_progress() -> Option<FilesProgress> {
+    MEDIA.progress()
 }
 
 /// Stop the run under way: the file being worked on gets no result, the rest are not started.
 #[tauri::command]
 pub fn media_stop() {
-    MEDIA_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Stop the run under way and wait for it, ten seconds at most: the app is ending.
-pub fn media_end() {
-    media_stop();
-    for _ in 0..100 {
-        if MEDIA.lock().unwrap().is_none() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    MEDIA.stop();
 }
 
 /// A GPX file's map, drawn without GDAL (`coxswain_core::geo::gpx_map`), kept in the preview
@@ -531,88 +478,33 @@ pub async fn export_plan(paths: Vec<PathBuf>, op: String, ctx: tauri::State<'_, 
     .map_err(|e| e.to_string())
 }
 
-static EXPORT: Mutex<Option<SearchableProgress>> = Mutex::new(None);
-static EXPORT_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static EXPORT: FileRuns = Runs::new();
 
 /// Make `op` of each of `paths`, one after the other; one export at a time in the app. What was
 /// written, and what failed (`name: why`, one per line).
 #[tauri::command]
 pub async fn export_run(paths: Vec<PathBuf>, op: String, ctx: tauri::State<'_, crate::Ctx>) -> Res<Vec<PathBuf>> {
-    use coxswain_core::export::{self, Said};
-    use std::sync::atomic::Ordering;
+    use coxswain_core::export::{self, How, Said};
     let op = export::Op::from_id(&op).ok_or_else(|| t!("convert.unknown_engine"))?;
-    for p in &paths {
-        crate::here(p)?;
-    }
-    let cfg = ctx.cfg().preview.clone();
-    {
-        let mut s = EXPORT.lock().unwrap();
-        if s.is_some() {
-            return Err(t!("export.busy_already"));
-        }
-        *s = Some(SearchableProgress { all: paths.len(), ..Default::default() });
-    }
-    EXPORT_STOP.store(false, Ordering::Relaxed);
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        let set = |f: &dyn Fn(&mut SearchableProgress)| {
-            if let Some(p) = EXPORT.lock().unwrap().as_mut() {
-                f(p)
-            }
-        };
-        let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-        let done = export::run_all(&cfg, op, &paths, &EXPORT_STOP, |i| set(&|p| (p.at, p.name, p.line) = (i, names[i].clone(), String::new())), |said| {
-            let line = match said {
-                Said::Pulling(l) => coxswain_core::images::pulling_line(&cfg.images.get(op.tool()).cloned().unwrap_or_default(), l),
-                Said::Line(l) => l.to_string(),
-            };
-            set(&|p| p.line = line.clone());
-        });
-        // The image was used only when the container ran, not the installed program.
-        if let Ok(export::How::Container { image, .. }) = export::how(&cfg, op.tool()) {
-            USED.lock().unwrap().insert(image);
-        }
-        // Done here, on this thread, so an app that is ending sees it (`export_end`).
-        *EXPORT.lock().unwrap() = None;
-        let (mut made, mut failed) = (vec![], vec![]);
-        for (i, r) in done.into_iter().enumerate() {
-            match r {
-                Ok(p) => made.extend(p),
-                Err(e) => failed.push(format!("{}: {e}", names.get(i).cloned().unwrap_or_default())),
-            }
-        }
-        if failed.is_empty() { Ok(made) } else { Err(failed.join("\n")) }
+    run_files(&ctx, &EXPORT, t!("export.busy_already"), paths, move |cfg, files, stop, at, line| {
+        let done = export::run_all(cfg, op, files, stop, at, |said| line(match said {
+            Said::Pulling(l) => pulling(cfg, op.tool(), l),
+            Said::Line(l) => l.to_string(),
+        }));
+        (done, if let Ok(How::Container { image, .. }) = export::how(cfg, op.tool()) { Some(image) } else { None })
     })
     .await
-    .map_err(|e| e.to_string());
-    *EXPORT.lock().unwrap() = None;
-    let used = std::mem::take(&mut *USED.lock().unwrap());
-    if !used.is_empty() {
-        let now = coxswain_core::fs::now();
-        let _ = ctx.edit(|st| used.iter().for_each(|i| coxswain_core::images::used(st, i, now)));
-    }
-    result?
 }
 
 #[tauri::command]
-pub fn export_progress() -> Option<SearchableProgress> {
-    EXPORT.lock().unwrap().clone()
+pub fn export_progress() -> Option<FilesProgress> {
+    EXPORT.progress()
 }
 
 /// Stop the export under way: the file being worked on gets nothing, the rest are not started.
 #[tauri::command]
 pub fn export_stop() {
-    EXPORT_STOP.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Stop the export under way and wait for it, ten seconds at most: the app is ending.
-pub fn export_end() {
-    export_stop();
-    for _ in 0..100 {
-        if EXPORT.lock().unwrap().is_none() {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    EXPORT.stop();
 }
 
 /// The diagram of a draw.io file, a `.drawio.svg` or a `.drawio.png`, as draw.io's XML, for its

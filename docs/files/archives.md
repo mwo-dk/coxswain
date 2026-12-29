@@ -525,7 +525,8 @@ that way: `tar -cf folder.tar folder && pzstd folder.tar` ([Limits](#limits)).
 
 Inside an archive there is no trash: the file is an entry of the archive, and taking it out
 writes the archive without it. The question says so. Copy the file out first if you may want it
-back.
+back. In an archive on a network disk that does not answer, **F8** takes nothing out
+([Delete](delete.md#why-is-there-no-trash-inside-an-archive)).
 
 #### Can I copy from one archive straight into another?
 
