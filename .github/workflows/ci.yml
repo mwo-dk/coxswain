@@ -665,6 +665,8 @@ jobs:
   # each with its Rust (named in tools/msrv-check.py), so newer Rust in our code fails here and
   # not in the release (3.3.0's first run). A type check only: the systems' own workflows still
   # link and run the tests, and check against their C libraries.
+  # Not cached: build scripts and macros alone (0.8 GB) save no time, and all of it with the
+  # standard library, which halves the time, is 1.5 GB of the repository's 10.
   packaged-rust:
     name: The BSDs' Rust
     needs: changes
@@ -683,18 +685,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: packaged-rust-${{ hashFiles('tools/msrv-check.py') }}
-          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Type check with each system's Rust
         run: |
           # The page is not built here: an empty folder is enough for the desktop app to compile.
           mkdir -p gui/dist
           python3 tools/msrv-check.py --code
-          # Not worth room in the cache: the standard library is checked anew in each run, and
-          # everything for the BSDs after it. The build scripts and macros (target/debug) stay.
-          rm -rf target/x86_64-*bsd
 
   # A packager can leave modules out (a feature each of both apps and coxswain-core): the build
   # with every module left out, and with each module alone, has to compile; each module then

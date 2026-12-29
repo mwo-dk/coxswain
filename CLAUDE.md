@@ -245,8 +245,9 @@ needs it, and into this list.
   then raise its line in the script. Nothing else is held back. Our own code is held to the same
   Rust: CI's *The BSDs' Rust* job runs `python3 tools/msrv-check.py --code` on every pull request
   that changes code, a type check of both apps and their tests for OpenBSD and NetBSD, each with
-  its packaged Rust (their `cfg` code too; it links and runs nothing). Run it before pushing code
-  that uses a recent Rust feature; it needs `gui/dist` to exist (an empty folder will do).
+  its packaged Rust (their `cfg` code too; it links and runs nothing; about 11 minutes, not
+  cached). Run it before pushing code that uses a recent Rust feature; it needs `gui/dist` to
+  exist (an empty folder will do).
 - **The terminal app ships as a static musl binary.** A dependency that compiles C must build
   for `x86_64-unknown-linux-musl` too; CI checks it. Prefer pure-Rust crates.
 
