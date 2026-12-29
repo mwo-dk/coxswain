@@ -52,6 +52,9 @@ impl Preview for Demo {
     fn open_text(files: Files, kind: &str) -> Result<Self, Error> {
         Ok(Demo { kind: kind.into(), selected: None, step: 0, sorted: None, asking: false, revision: 0, want: None, files, big: false })
     }
+    fn built_in(&self) -> bool {
+        self.kind == "back"
+    }
     fn event(&mut self, e: Event<'_>) -> Result<Next, Error> {
         log(format!("{e:?}"));
         match e {
@@ -206,9 +209,9 @@ impl Preview for Demo {
             }
             // A game as the built-in games preview has it: a board, its moves, and buttons with
             // keys a table or a text block would take, and Esc to go back.
-            "back" => {
+            "back" | "back plugin" => {
                 let kids = out.children.len() as u32;
-                out.children.extend([2, 3, 4]);
+                out.children.extend([1, 2, 3]);
                 out.block(1, 0, B::Split { across: false, children: kids..kids + 3, shares: 0..0 });
                 out.block(2, 0, B::Grid { on: GridOn::Cells, keys: GridKeys::Step, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
                 out.block(3, 0, B::Timeline { steps: Count::Exact(10), current: self.step });
@@ -538,7 +541,7 @@ fn esc_presses_a_built_in_previews_back_button_and_a_plugins_never() {
     assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Stay);
     assert_eq!(events(), vec!["Press(\"back\", None)"]);
     // A plugin's view: Esc closes, and its button shows no key.
-    let mut v = viewer_by("back", Files::default(), Some("Rocket"));
+    let mut v = viewer_by("back plugin", Files::default(), Some("Rocket"));
     screen(&mut v, 100, 30);
     assert_eq!(v.buttons()[0].0, "");
     assert!(!screen(&mut v, 100, 30).contains("[Esc]"));
