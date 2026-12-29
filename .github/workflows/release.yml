@@ -1401,11 +1401,12 @@ jobs:
           packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" up/*
       - name: Every file, uploaded completely
         run: |
-          # A failed call is not an empty list: tried three times (a passing fault), then red.
-          for n in 1 2 3; do
+          # A failed call is not an empty list: tried five times over some minutes (a passing
+          # fault), then red. packaging/retry.sh would put its warnings into the list.
+          for n in 1 2 3 4 5; do
             gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[] | [.name, .state, .size] | @tsv' > listed.tsv && break
-            [ "$n" = 3 ] && { echo "::error title=$TAG is not complete::the draft's files could not be listed"; exit 1; }
-            sleep 20
+            [ "$n" = 5 ] && { echo "::error title=$TAG is not complete::the draft's files could not be listed"; exit 1; }
+            sleep $((15 << (n - 1)))
           done
           cat listed.tsv
           [ -s listed.tsv ] || { echo "::error title=$TAG is not complete::the draft lists no files"; exit 1; }
