@@ -96,6 +96,8 @@ enum Request {
     },
     /// Read the backlog without rests.
     IndexNow,
+    /// Read every file's meaning again with the model in use (`Store::read_again`).
+    ReadAgain,
     /// Empty the store; it fills again.
     Forget,
     /// Go, so that a helper with the new settings comes.
@@ -246,6 +248,9 @@ pub struct Status {
     pub meaning_engine: String,
     #[serde(default)]
     pub meaning_error: Option<String>,
+    /// Why what was read is kept and not searched, until the user decides.
+    #[serde(default)]
+    pub meaning_held: Option<crate::store::Held>,
     /// Where the built-in model runs: the GPU or the CPU, and why the CPU on a Mac.
     #[serde(default)]
     pub meaning_runs: Option<crate::meaning::Runs>,
@@ -291,6 +296,16 @@ pub struct Status {
     pub changes_left: usize,
     #[serde(default)]
     pub changes_freed: Option<(u64, u64)>,
+}
+
+impl Status {
+    /// What was read for its meaning is kept and not searched: why, and the way out.
+    pub fn held_text(&self) -> Option<String> {
+        Some(match self.meaning_held.as_ref().filter(|_| self.meaning)? {
+            crate::store::Held::Changed(_) => crate::meaning::changed_text(&self.meaning_engine, self.meaning_done),
+            crate::store::Held::Unsaid => crate::t!("search.meaning_unsaid", "n" => crate::settings::count(self.meaning_done), "button" => crate::t!("settings.step.read_again")),
+        })
+    }
 }
 
 /// Where the helper's address and lock live: the cache folder, which is the user's own.
@@ -1037,6 +1052,12 @@ fn answer(
                 *counted.lock().unwrap() = None;
                 Reply::Done
             }
+            Request::ReadAgain => {
+                store.map(Store::read_again).transpose().map_err(io::Error::other)?;
+                store.inspect(|s| s.hurry.store(true, Ordering::Relaxed));
+                *counted.lock().unwrap() = None;
+                Reply::Done
+            }
             Request::Forget => {
                 store
                     .map(Store::clear)
@@ -1108,6 +1129,7 @@ fn answer(
                         .map_or(0, |s| s.ms_per_passage.load(Ordering::Relaxed)),
                     meaning_engine: store.and_then(Store::engine_id).unwrap_or_default(),
                     meaning_error: store.and_then(|s| s.meaning_error.lock().unwrap().clone()),
+                    meaning_held: store.and_then(Store::held),
                     meaning_runs: store.and_then(Store::engine_runs),
                     chat_loaded: crate::chat::loaded().map(|(id, metal)| (id.to_string(), metal)),
                     error: store.map_or_else(
@@ -1483,6 +1505,13 @@ impl Client {
             Some(Reply::Transcript { transcript }) => transcript,
             _ => None,
         }
+    }
+
+    /// *Read every file again*, when what was read is kept and not searched
+    /// (`Status::meaning_held`). Not from the screen's thread.
+    pub fn read_again(&self) {
+        self.ask(&Request::ReadAgain);
+        self.ask_anew();
     }
 
     /// Empty the search store; the helper fills it again.

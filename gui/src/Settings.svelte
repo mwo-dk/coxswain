@@ -256,7 +256,9 @@
     const changes = await invoke("search_level", { level }).catch((e) => ((error = String(e)), undefined));
     if (changes === undefined) return;
     if (!changes) return openSetup();
-    await save(changes);
+    await askVectors(changes, "level", () => {
+      for (const el of document.querySelectorAll("input[name=level]")) el.checked = el.value === ui.cfg.level;
+    });
   }
   // Ask's test question: how long the first word took.
   let trial = $state(null);
@@ -287,7 +289,7 @@
     if (line.step === "try_it") return tryAsk();
     if (line.step === "bench") return runBench();
     if (line.step === "details") return (details[line.part] = !details[line.part]);
-    const what = { read_now: "now", pause: "pause", resume: "resume", stop_transcribing: "stop_transcribing", retry_now: "retry_pulls" }[line.step] ?? "restart";
+    const what = { read_now: "now", pause: "pause", resume: "resume", stop_transcribing: "stop_transcribing", retry_now: "retry_pulls", read_again: "read_again" }[line.step] ?? "restart";
     await invoke("index_action", { what }).catch((e) => (error = String(e)));
     loadIndex();
   }
@@ -484,13 +486,7 @@
   async function usePoor(p) {
     if (p.ask) return "ask_model" in p.changes ? setAskModel(p.changes.ask_model) : save(p.changes);
     const c = p.changes;
-    leaveVectors();
-    const go = () => save(c);
-    try {
-      await vectorsQuestion({ name: "meaning_model", value: c.meaning_model, engine: c.meaning_engine, url: c.meaning_url }, go, (why) => (vectorsChange = { why, go, keep: () => {} }));
-    } catch (e) {
-      error = String(e);
-    }
+    await askVectors(c, "meaning");
   }
   // The built-in models on the disk: loaded when their group opens, and after each action.
   let models_ = $state(null);
@@ -536,13 +532,15 @@
     if (vectorsKeep && vectorsKeep.el !== el) vectorsKeep.keep();
     vectorsKeep = vectorsChange = null;
   }
-  async function setVectors(el, name, value) {
+  const setVectors = (el, name, value) => askVectors({ [name]: value }, "meaning", () => { if (el) el.value = s[name]; }, el);
+  /** Save `changes`, asked about first when files are read again or their text goes elsewhere: the
+   *  question shows at `at`, and `keep` puts the control back. */
+  async function askVectors(changes, at, keep = () => {}, el = null) {
     leaveVectors(el);
-    const go = () => set(name, value);
-    const keep = () => { if (el) el.value = s[name]; };
+    const go = () => save(changes);
     vectorsKeep = { el, keep };
     try {
-      await vectorsQuestion({ name, value }, go, (why) => (vectorsChange = { why, go, keep, server: name === "meaning_url" }));
+      await vectorsQuestion(changes, go, (q) => (vectorsChange = { ...q, go, keep, at }));
     } catch (e) {
       keep();
       error = String(e);
@@ -816,6 +814,15 @@
     <p class="hint">{t(`setting.${name}.hint`)}</p>
   </div>
 {/snippet}
+{#snippet vectorsAsk(at)}
+  {#if vectorsChange?.at === at}
+    <p role="alert"><strong>{vectorsChange.why}</strong></p>
+    <div class="buttons">
+      <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t(vectorsChange.again ? "settings.meaning_change_go" : "common.apply")}</button>
+      <button onclick={() => { vectorsChange.keep(); vectorsChange = null; }}>{t(vectorsChange.again ? "settings.meaning_change_keep" : "common.cancel")}</button>
+    </div>
+  {/if}
+{/snippet}
 {#snippet field(name, control)}
   <div class="opt" id="opt-{name}" class:flash={flash === name} title={keyOf(name)}>
     <label class="field" for="in-{name}">{@render head(name)}</label>
@@ -993,7 +1000,7 @@
           <div class="level-list">
             {#each ui.cfg.levels as [l, costs] (l)}
               <label class="level" class:on={ui.cfg.level === l}>
-                <input type="radio" name="level" checked={ui.cfg.level === l} onchange={() => chooseLevel(l)} />
+                <input type="radio" name="level" value={l} checked={ui.cfg.level === l} onchange={() => chooseLevel(l)} />
                 <span><span class="lab">{t(`settings.level.${l}`)}</span>{#each costs as b (b.cost)}<span class="badge" class:out={b.cost === "leaves"}>{costLabel(b)}</span>{/each}
                   <small class="hint">{t(`settings.level.${l}.hint`)}</small></span>
               </label>
@@ -1001,6 +1008,7 @@
             {#if !ui.cfg.level}<p class="hint err">{t("settings.level.custom")}</p>{/if}
           </div>
         </fieldset>
+        {@render vectorsAsk("level")}
         <div class="buttons"><button class="primary" onclick={openSetup}>{t("setup.open")}</button> <span class="hint">{t("setup.open_hint")}</span></div>
         <div class="buttons"><button onclick={() => (ui.modal = { kind: "guide", step: 0 })}>{t("guide.show_again")}</button> <span class="hint">{t("guide.show_again_hint")}</span></div>
 
@@ -1009,7 +1017,7 @@
 
           <details class="group" open>
             <summary>{t("settings.group.reads")}</summary>
-            {@render check("search_text")}
+            {@render check("search_text", s.search_text, (v) => askVectors({ search_text: v }, "level", () => (document.querySelector("#opt-search_text input").checked = s.search_text)))}
             {@render check("search_archives")}
             {#if s.search_archives}{@render check("search_archives_everywhere", undefined, undefined, true)}{/if}
             {@render check("search_history")}
@@ -1093,7 +1101,7 @@
                   {#if s.search_meaning}
                     <button onclick={() => meaningAction("off")}>{t("settings.meaning_off")}</button>
                   {:else if server || meaning?.installed}
-                    <button class="primary" onclick={() => save({ search_text: true, search_meaning: true })}>{t("settings.meaning_on")}</button>
+                    <button class="primary" onclick={() => askVectors({ search_text: true, search_meaning: true }, "meaning")}>{t("settings.meaning_on")}</button>
                   {:else}
                     <button class="primary" onclick={() => (s.search_text ? meaningAction("download") : save({ search_text: true }).then(() => meaningAction("download")))}>{t("settings.meaning_download", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>
                   {/if}
@@ -1149,13 +1157,7 @@
               {@render field("meaning_model", model)}
               {#if server === "openai"}{@render text("meaning_key_env", "OPENAI_API_KEY")}{/if}
             {/if}
-            {#if vectorsChange}
-              <p><strong>{vectorsChange.why}</strong></p>
-              <div class="buttons">
-                <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t(vectorsChange.server ? "common.apply" : "settings.meaning_change_go")}</button>
-                <button onclick={() => { vectorsChange.keep(); vectorsChange = null; }}>{t(vectorsChange.server ? "common.cancel" : "settings.meaning_change_keep")}</button>
-              </div>
-            {/if}
+            {@render vectorsAsk("meaning")}
             {#each poorOf("meaning") as p (p.text)}
               <p class={p.tip ? "hint" : "err"}>{beforeLine(p)}</p>
               <div class="buttons">{#if p.button}<button class="primary" onclick={() => usePoor(p)}>{p.button}</button>{/if}{@render tipEnd(p)}</div>

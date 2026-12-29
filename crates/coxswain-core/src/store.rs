@@ -2991,9 +2991,42 @@ impl Store {
             .filter(|_| self.meaning.load(Ordering::Relaxed))
     }
 
-    /// Whether the vectors in the store are those of the model `id`.
+    /// Whether the vectors in the store are those of the model `id`: its name, and as far as its
+    /// server has said, its weights.
     fn made_by(&self, id: &str) -> bool {
-        crate::meaning::same_model(&meta_value(&self.db.lock().unwrap(), "meaning_model").unwrap_or_default(), id)
+        let db = self.db.lock().unwrap();
+        crate::meaning::same_model(&meta_value(&db, "meaning_model").unwrap_or_default(), id) && meta_value(&db, "meaning_other").is_none()
+    }
+
+    fn has_vectors(&self) -> bool {
+        self.db.lock().unwrap().query_row("SELECT 1 FROM chunks LIMIT 1", [], |_| Ok(())).is_ok()
+    }
+
+    /// Why the vectors are kept but neither searched nor added to, until the user has every file
+    /// read again (`read_again`) or the server says they are the model's after all.
+    pub fn held(&self) -> Option<Held> {
+        let id = self.engine_id()?;
+        if self.made_by(&id) || !self.has_vectors() {
+            return None;
+        }
+        let (model, other) = {
+            let db = self.db.lock().unwrap();
+            (meta_value(&db, "meaning_model").unwrap_or_default(), meta_value(&db, "meaning_other"))
+        };
+        match other {
+            Some(d) if crate::meaning::same_model(&model, &id) => Some(Held::Changed(d)),
+            _ => self.meaning_error.lock().unwrap().is_some().then_some(Held::Unsaid),
+        }
+    }
+
+    /// The user has every file read again with the model in use, whatever its server says of its
+    /// weights. Nothing when the vectors are not `held`.
+    pub fn read_again(&self) -> rusqlite::Result<()> {
+        let Some(id) = self.engine_id().filter(|_| self.held().is_some()) else { return Ok(()) };
+        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN ('meaning_model', 'meaning_digest')", [])?;
+        self.model_is(&id, None)?;
+        *self.meaning_error.lock().unwrap() = None;
+        Ok(())
     }
 
     /// The vectors in the store were made by another model: they go, and every file gets new
@@ -3012,6 +3045,7 @@ impl Store {
             self.commit_signs(|| Ok(()), SignsChange::Reset)?;
             done?;
         }
+        db.execute("DELETE FROM meta WHERE key = 'meaning_other'", [])?;
         db.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_model', ?1)",
             [id],
@@ -4427,8 +4461,9 @@ fn scan_for(
     let plugin_readers = crate::plugins::run::scan_started(cfg);
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
-    // Another model: known before the walk, also on battery, as nothing is found by meaning until then.
-    if let Some(engine) = store.engine().filter(|e| !store.made_by(&e.id())) {
+    // Another model, or other weights under its name: known before the walk, also on battery, as
+    // nothing is found by meaning until the one is and wrong things until the other is.
+    if let Some(engine) = store.engine() {
         settle_model(store, &engine)?;
     }
     let (roots, offline) = place(store, cfg)?;
@@ -5103,14 +5138,14 @@ const LONG_MARGIN: usize = 64 << 10;
 /// takes away is little: the line breaks between paragraphs, the spaces after cells.
 const DOCUMENT_MARGIN: usize = crate::extract::MAX_TEXT / 4;
 
-/// The vectors in the store made this engine's, or gone (`Store::model_is`); false while its
-/// server does not say whether they are.
+/// The vectors in the store made this engine's, or gone (`Store::model_is`); false while they are
+/// `Store::held`: its server does not say whether they are its, or says the weights are others.
 fn settle_model(store: &Store, engine: &crate::meaning::Engine) -> rusqlite::Result<bool> {
     let digest = match engine.digest() {
         Ok(d) => d,
         // Another name, perhaps the same weights: while the server does not say, the vectors
         // neither go nor count as this model's (`similar_with`); the next scan asks again.
-        Err(e) if !store.made_by(&engine.id()) && store.passage_count() > 0 => {
+        Err(e) if !store.made_by(&engine.id()) && store.has_vectors() => {
             store.note_error(None, &e);
             *store.meaning_error.lock().unwrap() = Some(e);
             return Ok(false);
@@ -5120,6 +5155,23 @@ fn settle_model(store: &Store, engine: &crate::meaning::Engine) -> rusqlite::Res
     if !store.made_by(&engine.id()) {
         // It may have waited above for this answer.
         *store.meaning_error.lock().unwrap() = None;
+    }
+    // The same name with other weights (pulled again, or another server's): nothing is made again
+    // unasked, and the vectors of the two are never mixed.
+    if store.has_vectors() {
+        let db = store.db.lock().unwrap();
+        let meta = |key: &str| meta_value(&db, key);
+        if crate::meaning::same_model(&meta("meaning_model").unwrap_or_default(), &engine.id()) {
+            match (&digest, meta("meaning_digest")) {
+                (Some(d), Some(made)) if *d != made => {
+                    db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_other', ?1)", [d])?;
+                    return Ok(false);
+                }
+                // The list does not name the model now: what it said before stands.
+                (None, _) if meta("meaning_other").is_some() => return Ok(false),
+                _ => {}
+            }
+        }
     }
     store.model_is(&engine.id(), digest.as_deref())?;
     Ok(true)
@@ -5824,6 +5876,16 @@ pub fn repositories(path: &Path) -> Vec<PathBuf> {
         .and_then(|mut q| q.query_map([], |r| r.get::<_, String>(0))?.collect())
         .map(|v: Vec<String>| v.into_iter().map(PathBuf::from).collect())
         .unwrap_or_default()
+}
+
+/// Why the vectors in a store are kept and not searched (`Store::held`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    /// The model of that name has other weights now: their digest.
+    Changed(String),
+    /// Another name, and its server does not say whether the weights are the same.
+    Unsaid,
 }
 
 /// The vectors a store keeps, for `meaning::change_notice`.
@@ -9818,6 +9880,85 @@ mod tests {
         assert!(!asks("renamed"));
         *tags.lock().unwrap() = None;
         assert!(asks("renamed"), "no answer: asked");
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Other weights under the same name (the model pulled again, another server's): the vectors
+    /// are kept, not searched, none is added, until the server has the old weights again or the
+    /// user has every file read again. The same yes is the way out when the server never says.
+    /// Known at the scan's start, so on battery too, where nothing is embedded.
+    #[test]
+    fn other_weights_under_the_same_name_wait_for_the_user() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-same-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        let says = |digest: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"{digest}"}},{{"name":"renamed:latest","digest":"{digest}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("1")));
+        let url = fake_ollama_server(tags.clone());
+        let cfg = |model: &str| SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: url.clone(),
+            meaning_model: model.into(),
+            ..SearchConfig::default()
+        };
+        let open = |model: &str| {
+            let store = Store::open(&d.join("search.db")).unwrap();
+            store.hurry.store(true, Ordering::Relaxed);
+            store.quiet.store(0, Ordering::Relaxed);
+            store.set_engine(crate::meaning::Engine::from_config(&cfg(model)));
+            store
+        };
+        // `began`: the scan's start alone, as far as one on battery comes with the vectors.
+        let go = |store: &Store, model: &str, began: bool| {
+            scan(store, &cfg(model), &AtomicBool::new(began)).unwrap();
+            (store.meaning_counts(), store.similar("zebra quartz", None, 10).len(), store.held())
+        };
+        let digest = || vectors_kept(&d.join("search.db")).unwrap().digest;
+        let changed = || Some(Held::Changed("2".into()));
+        let store = open("fake");
+        assert_eq!(go(&store, "fake", false), ((0, 1), 1, None));
+        *tags.lock().unwrap() = says("2");
+        std::fs::write(d.join("home/b.txt"), "quartz zebra ".repeat(20)).unwrap();
+        assert_eq!(go(&store, "fake", true).1, 0, "known before anything is read");
+        assert_eq!(go(&store, "fake", false), ((1, 1), 0, changed()), "kept, not searched, none added");
+        assert_eq!(digest().as_deref(), Some("1"));
+        drop(store);
+        // So it stays in a new helper, before it has asked the server and when that is down.
+        let store = open("fake");
+        assert_eq!((store.similar("zebra quartz", None, 10).len(), store.held()), (0, changed()));
+        *tags.lock().unwrap() = None;
+        assert_eq!(go(&store, "fake", false), ((1, 1), 0, changed()));
+        // The old weights are back: as if nothing had been.
+        *tags.lock().unwrap() = says("1");
+        assert_eq!(go(&store, "fake", false), ((0, 2), 2, None));
+        // A yes with nothing held does nothing; with other weights everything is made with them.
+        store.read_again().unwrap();
+        assert_eq!(store.meaning_counts(), (0, 2));
+        *tags.lock().unwrap() = says("2");
+        assert_eq!(go(&store, "fake", false), ((0, 2), 0, changed()));
+        store.read_again().unwrap();
+        assert_eq!((store.meaning_counts(), store.held()), ((2, 0), None));
+        assert_eq!(go(&store, "fake", false), ((0, 2), 2, None));
+        assert_eq!(digest().as_deref(), Some("2"));
+        // Another name, and a server that never says: held until the yes, then made without it.
+        *tags.lock().unwrap() = None;
+        store.set_engine(crate::meaning::Engine::from_config(&cfg("renamed")));
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 0, Some(Held::Unsaid)));
+        store.read_again().unwrap();
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None));
+        assert_eq!(digest(), None);
+        // It says at last: these weights are the ones the vectors were made with.
+        *tags.lock().unwrap() = says("3");
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None));
+        assert_eq!(digest().as_deref(), Some("3"));
+        // Another model is taken at the scan's start, on battery too: found by it at once, as its
+        // weights are the same.
+        store.set_engine(crate::meaning::Engine::from_config(&cfg("fake")));
+        assert_eq!(go(&store, "fake", true), ((0, 2), 2, None));
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }

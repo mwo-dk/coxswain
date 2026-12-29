@@ -539,19 +539,19 @@ export const webLink = (l) => invoke("web_link", { link: l }).then((r) => (r ? {
 /** Which question about the vectors' model is the last: working one out takes seconds, and an
  *  answer to an older one is dropped, or it would save a model the user has left. */
 let vectorsAsked = 0;
-/** A change of the vectors' model (`meaning_change`'s arguments): made by `go` when it costs
- *  nothing, else its question is given to `show`. What it costs not known is an error for the
+/** Settings to save that may change the vectors' model or where the files' text goes: made by `go`
+ *  when that means nothing, else its question (`{ why, again }`) is given to `show`. What it costs not known is an error for the
  *  caller to show: the change is never made unasked. */
-export async function vectorsQuestion(change, go, show, ask = invoke) {
+export async function vectorsQuestion(changes, go, show, ask = invoke) {
   const mine = ++vectorsAsked;
-  let why;
+  let question;
   try {
-    why = await ask("meaning_change", change);
+    question = await ask("meaning_change", { changes });
   } catch (e) {
     if (mine === vectorsAsked) throw e;
     return;
   }
   if (mine !== vectorsAsked) return;
-  if (why) show(why);
+  if (question) show(question);
   else await go();
 }

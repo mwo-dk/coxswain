@@ -1745,25 +1745,17 @@ async fn meaning_models(engine: String, url: String, chat: Option<bool>, ctx: ta
     tauri::async_runtime::spawn_blocking(move || list(engine == "openai", &url, key.as_deref())).await.map_err(|e| e.to_string())?
 }
 
-/// What changing the vectors' engine, model or server to `value` means, said before it is saved:
-/// the files whose meaning is read again and about how long that takes, and where the files' text
-/// is sent when that leaves this machine; None when neither changes.
+/// What saving `changes` means for the vectors (`meaning::change_notice`), said before it is done;
+/// None when nothing is read again and the files' text goes nowhere new.
 #[tauri::command]
-async fn meaning_change(name: String, value: String, engine: Option<String>, url: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+async fn meaning_change(changes: serde_json::Map<String, serde_json::Value>, ctx: tauri::State<'_, Ctx>) -> Res<Option<coxswain_core::meaning::Change>> {
     let (old, index) = (ctx.cfg().search.clone(), ctx.index.clone());
-    let mut new = old.clone();
-    // The setup changes the server along with the model.
-    if let (Some(engine), Some(url)) = (engine, url) {
-        (new.meaning_engine, new.meaning_url) = (engine, url);
-    }
-    match name.as_str() {
-        "meaning_engine" => new.meaning_engine = value,
-        "meaning_model" => new.meaning_model = value,
-        "meaning_url" => new.meaning_url = value,
-        "meaning_builtin" => new.meaning_builtin = value,
-        _ => return Ok(None),
-    }
-    tauri::async_runtime::spawn_blocking(move || coxswain_core::meaning::change_notice(&old, &new, index.vectors_kept())).await.map_err(|e| e.to_string())
+    blocking(move || {
+        let text = Config::path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        let new = coxswain_core::settings::apply(&text, &changes).and_then(|t| Config::parse_saved(&text, &t))?.search;
+        Ok(if coxswain_core::meaning::may_ask(&old, &new) { coxswain_core::meaning::change_notice(&old, &new, index.vectors_kept()) } else { None })
+    })
+    .await
 }
 
 /// What changing what is kept of long files (`long_files`, `long_files_everything`,
@@ -2008,7 +2000,7 @@ async fn index_service(on: bool, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     .map_err(|e| e.to_string())?
 }
 
-/// "now": read the backlog at full speed; "forget": empty the store; "restart": a helper
+/// "now": read the backlog at full speed; "read_again": every file's meaning again; "forget": empty the store; "restart": a helper
 /// with the settings as they are now.
 #[tauri::command]
 async fn index_action(what: String, ctx: tauri::State<'_, Ctx>) -> Res<()> {
@@ -2020,6 +2012,7 @@ async fn index_action(what: String, ctx: tauri::State<'_, Ctx>) -> Res<()> {
         "resume" => index.transcribe_pause(false, false),
         "stop_transcribing" => index.transcribe_pause(false, true),
         "retry_pulls" => index.retry_pulls(),
+        "read_again" => index.read_again(),
         _ => index.restart(),
     })
     .await

@@ -1205,20 +1205,50 @@ pub fn config_id(cfg: &crate::config::SearchConfig) -> String {
     }
 }
 
+/// What a change of the vectors' model or server means (`change_notice`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Change {
+    pub why: String,
+    /// Files read so far are read again, not only their text sent elsewhere.
+    pub again: bool,
+}
+
+/// Whether the files are read for their meaning, and so sent to the server there is.
+fn reads(c: &crate::config::SearchConfig) -> bool {
+    c.text && c.meaning
+}
+
+/// Whether a change may need `change_notice`, which takes a while: another model or server for
+/// the vectors, or search by meaning turned on.
+pub fn may_ask(old: &crate::config::SearchConfig, new: &crate::config::SearchConfig) -> bool {
+    config_id(old) != config_id(new) || old.meaning_url != new.meaning_url || (reads(new) && !reads(old))
+}
+
+/// The model of the same name has other weights than the `n` files were read with (`store::Held`).
+pub fn changed_text(engine: &str, n: usize) -> String {
+    let model = engine.strip_prefix("ollama:").unwrap_or(engine);
+    crate::t!("search.meaning_changed", "model" => model, "n" => crate::settings::count(n), "button" => crate::t!("settings.step.read_again"))
+}
+
 /// What a change of the vectors' model or server means, for the user to confirm before it is
 /// saved: what is read again (`reread_notice`), and where the text of the files is sent when that
-/// leaves this machine, also when nothing is read again but it goes elsewhere than before.
+/// leaves this machine: also when nothing is read again but it goes elsewhere than before, or
+/// starts to with search by meaning turned on.
 pub fn change_notice(
     old: &crate::config::SearchConfig,
     new: &crate::config::SearchConfig,
     kept: Option<crate::store::Kept>,
-) -> Option<String> {
+) -> Option<Change> {
     let again = reread_notice(old, new, kept);
+    let starts = reads(new) && !reads(old);
     let sent = crate::settings::leaves_said(new, "meaning_url")
-        .filter(|s| again.is_some() || crate::settings::leaves_said(old, "meaning_url").as_ref() != Some(s));
+        .filter(|s| again.is_some() || starts || crate::settings::leaves_said(old, "meaning_url").as_ref() != Some(s));
+    let change = |why, again| Some(Change { why, again });
     match (again, sent) {
-        (Some(a), Some(s)) => Some(format!("{a} {s}")),
-        (a, s) => a.or(s),
+        (Some(a), Some(s)) => change(format!("{a} {s}"), true),
+        (Some(a), None) => change(a, true),
+        (None, Some(s)) => change(s, false),
+        (None, None) => None,
     }
 }
 
@@ -3101,6 +3131,11 @@ mod tests {
         url
     }
 
+    /// `change_notice`'s words.
+    fn asked(old: &crate::config::SearchConfig, new: &crate::config::SearchConfig, kept: Option<crate::store::Kept>) -> Option<String> {
+        super::change_notice(old, new, kept).map(|c| c.why)
+    }
+
     /// Vectors of a model no test names.
     fn kept(files: usize, passages: usize) -> Option<crate::store::Kept> {
         Some(crate::store::Kept { files, passages, model: "another".into(), digest: None })
@@ -3116,17 +3151,17 @@ mod tests {
         assert_eq!(config_id(&cfg("org/bge@aaaaaaaa")), "builtin:org/bge@aaaaaaaa");
         assert!(!same_model(&config_id(&cfg("")), &config_id(&cfg("org/bge@aaaaaaaa"))));
         assert!(!same_model(&config_id(&cfg("org/bge@aaaaaaaa")), &config_id(&cfg("org/bge@bbbbbbbb"))), "a newer revision is chosen, then it asks");
-        assert!(change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), kept(0, 0)).is_none(), "no vectors yet: nothing to lose");
-        let said = change_notice(&cfg(""), &cfg("org/bge@aaaaaaaa"), kept(120, 900)).unwrap();
+        assert!(asked(&cfg(""), &cfg("org/bge@aaaaaaaa"), kept(0, 0)).is_none(), "no vectors yet: nothing to lose");
+        let said = asked(&cfg(""), &cfg("org/bge@aaaaaaaa"), kept(120, 900)).unwrap();
         assert!(said.contains("120"), "{said}");
-        assert!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg("org/bge@aaaaaaaa"), kept(120, 900)).is_none());
-        let back = change_notice(&cfg("org/bge@aaaaaaaa"), &cfg(""), kept(120, 900));
+        assert!(asked(&cfg("org/bge@aaaaaaaa"), &cfg("org/bge@aaaaaaaa"), kept(120, 900)).is_none());
+        let back = asked(&cfg("org/bge@aaaaaaaa"), &cfg(""), kept(120, 900));
         assert!(back.is_some(), "back to the default reads every file again too");
         // Changed with search by meaning off, the vectors are still the first model's: back to
         // it, nothing is redone; on to a third, all is.
         let first = Some(crate::store::Kept { model: config_id(&cfg("")), ..kept(120, 900).unwrap() });
-        assert_eq!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg(""), first.clone()), None);
-        assert!(change_notice(&cfg("org/bge@aaaaaaaa"), &cfg("org/other@cccccccc"), first).is_some());
+        assert_eq!(asked(&cfg("org/bge@aaaaaaaa"), &cfg(""), first.clone()), None);
+        assert!(asked(&cfg("org/bge@aaaaaaaa"), &cfg("org/other@cccccccc"), first).is_some());
     }
 
     /// An embedding model is not offered for Ask, and one set by hand is named as such.
@@ -3169,7 +3204,7 @@ mod tests {
             meaning_model: "bge-m3:latest".into(),
             ..old.clone()
         };
-        assert_eq!(change_notice(&old, &tagged, kept(3437, 3437)), None);
+        assert_eq!(asked(&old, &tagged, kept(3437, 3437)), None);
         let vectors = format!(
             "{{\"data\":[{}]}}",
             ["{\"embedding\":[0.6,0.8]}"; 8].join(",")
@@ -3182,14 +3217,14 @@ mod tests {
             ..old.clone()
         };
         assert_eq!(
-            change_notice(&old, &other, kept(0, 0)),
+            asked(&old, &other, kept(0, 0)),
             None,
             "no vectors, nothing to lose"
         );
-        let said = change_notice(&old, &other, None).unwrap();
+        let said = asked(&old, &other, None).unwrap();
         assert_eq!(said, crate::t!("search.meaning_change_unknown"), "not known: asked without a number");
-        assert_eq!(change_notice(&old, &tagged, None), None, "the same model is no change, counted or not");
-        let said = change_notice(&old, &other, kept(3437, 3437)).unwrap();
+        assert_eq!(asked(&old, &tagged, None), None, "the same model is no change, counted or not");
+        let said = asked(&old, &other, kept(3437, 3437)).unwrap();
         assert!(said.contains("3437") && said.contains("about"), "{said}");
         assert!(server.join().unwrap().starts_with("POST /embeddings"));
     }
@@ -3205,17 +3240,28 @@ mod tests {
         let sent = |host: &str| crate::t!("settings.meaning_remote", "host" => host);
         let away = on("openai", "http://box:8080/v1", "m");
         let unknown = crate::t!("search.meaning_change_unknown");
-        assert_eq!(change_notice(&built_in, &away, None), Some(format!("{unknown} {}", sent("box:8080"))));
-        assert_eq!(change_notice(&built_in, &away, kept(0, 0)), Some(sent("box:8080")), "nothing read yet: still said");
-        assert_eq!(change_notice(&away, &on("openai", "http://other/v1", "m"), kept(3, 3)), Some(sent("other")), "only the server changes");
-        assert_eq!(change_notice(&away, &away, kept(3, 3)), None, "it goes there already");
-        assert_eq!(change_notice(&away, &built_in, None), Some(unknown.clone()), "back here: nothing leaves");
-        assert_eq!(change_notice(&built_in, &on("ollama", here, "own"), None), Some(unknown.clone()), "a model of its own stays here");
-        let cloud = change_notice(&built_in, &on("ollama", here, "mine"), None).unwrap();
+        assert_eq!(asked(&built_in, &away, None), Some(format!("{unknown} {}", sent("box:8080"))));
+        assert_eq!(asked(&built_in, &away, kept(0, 0)), Some(sent("box:8080")), "nothing read yet: still said");
+        assert_eq!(asked(&away, &on("openai", "http://other/v1", "m"), kept(3, 3)), Some(sent("other")), "only the server changes");
+        assert_eq!(asked(&away, &away, kept(3, 3)), None, "it goes there already");
+        assert_eq!(asked(&away, &built_in, None), Some(unknown.clone()), "back here: nothing leaves");
+        assert_eq!(asked(&built_in, &on("ollama", here, "own"), None), Some(unknown.clone()), "a model of its own stays here");
+        let cloud = asked(&built_in, &on("ollama", here, "mine"), None).unwrap();
         assert!(cloud.starts_with(&unknown) && cloud.contains("ollama.com") && !cloud.contains("127.0.0.1"), "{cloud}");
         let nowhere = "http://127.0.0.1:9/leaves-unknown";
         crate::settings::note_ollama_tags(nowhere, crate::settings::Tags::Unknown);
-        assert_eq!(change_notice(&built_in, &on("ollama", nowhere, "x"), kept(0, 0)), Some(crate::t!("settings.meaning_remote_maybe")), "it does not say");
+        assert_eq!(asked(&built_in, &on("ollama", nowhere, "x"), kept(0, 0)), Some(crate::t!("settings.meaning_remote_maybe")), "it does not say");
+        // Search by meaning turned on, or search inside files with it on: the text starts to go.
+        let set = |text: bool, meaning: bool, c: &crate::config::SearchConfig| crate::config::SearchConfig { text, meaning, ..c.clone() };
+        for old in [set(true, false, &away), set(false, true, &away)] {
+            let on = set(true, true, &away);
+            assert!(may_ask(&old, &on));
+            assert_eq!(super::change_notice(&old, &on, kept(3, 3)), Some(Change { why: sent("box:8080"), again: false }), "nothing is read again, and the buttons do not say so");
+            assert_eq!(asked(&on, &old, kept(3, 3)), None, "turned off: nothing goes");
+        }
+        assert_eq!(asked(&set(true, false, &built_in), &set(true, true, &built_in), kept(3, 3)), None, "read here: not asked");
+        assert!(super::change_notice(&built_in, &away, kept(3, 3)).unwrap().again);
+        assert!(!super::change_notice(&built_in, &away, kept(0, 0)).unwrap().again);
     }
 
     /// An OpenAI server does not say what a model can do: it is tried with a one-word

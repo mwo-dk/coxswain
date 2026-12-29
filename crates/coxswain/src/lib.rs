@@ -5264,6 +5264,7 @@ impl App {
                 self.search_now();
             }
             Off::Busy => self.search_now(),
+            Off::MeaningChanged(..) => self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, "search_meaning")))),
             Off::NotRead(dir) => match find::save_read_too(&self.cfg.search, &dir) {
                 Ok(cfg) => {
                     self.cfg.search = cfg.search;
@@ -5292,6 +5293,11 @@ impl App {
         if poor.button.is_none() {
             let at = if poor.ask { "ask_model" } else { "meaning_engine" };
             return self.dialog = Some(Dialog::Settings(Box::new(settings::Settings::open(self, at))));
+        }
+        // Another model for the vectors is asked about, in Settings.
+        if !poor.ask {
+            let s = settings::Settings::open(self, "meaning_engine");
+            return self.settings_change(Box::new(s), poor.changes.clone());
         }
         let Some(path) = Config::path() else { return self.status = Some(t!("err.no_config_folder")) };
         self.status = Some(match self.save_options(&path, &poor.changes) {
@@ -6756,6 +6762,8 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
                            file's vectors are then made again, which is asked first
   --meaning cpu|auto       the built-in model on the CPU only, or on the Mac's GPU (Metal)
                            when it has one (auto, the default)
+  --meaning again          read every file again, when what was read is kept but not searched:
+                           the model changed under its name, or its server does not say
   --meaning bench [URL MODEL]  time the model on 64 passages and say what the files to go take;
                            with a server and model named, that server is tried instead
   --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
@@ -7044,8 +7052,8 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         let old = Config::load_search();
         let mut new = old.clone();
         change(&mut new);
-        if let Some(why) = meaning::change_notice(&old, &new, coxswain_core::helper::vectors_kept()) {
-            eprint!("{why} {} ", t!("tui.meaning_change_ask"));
+        if let Some(c) = meaning::change_notice(&old, &new, coxswain_core::helper::vectors_kept()) {
+            eprint!("{} {} ", c.why, t!("tui.meaning_change_ask"));
             let mut answer = String::new();
             let _ = std::io::stdin().read_line(&mut answer);
             if !matches!(answer.trim(), "y" | "Y") {
@@ -7057,7 +7065,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         // Ollama on this machine makes the vectors; the model is pulled when it is not there.
         Some("ollama") => {
             let model = rest.first().map_or("bge-m3", String::as_str);
-            confirm(&|c| (c.meaning_engine, c.meaning_url, c.meaning_model) = ("ollama".into(), String::new(), model.into()));
+            confirm(&|c| (c.meaning, c.meaning_engine, c.meaning_url, c.meaning_model) = (true, "ollama".into(), String::new(), model.into()));
             let have = meaning::server_models(false, "", None).unwrap_or_else(|e| fail(e));
             if !have.iter().any(|m| m == model || m.split(':').next() == Some(model)) {
                 eprintln!("{}", t!("tui.meaning_pulling", "model" => model));
@@ -7071,7 +7079,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         // Any server with the OpenAI API: `--meaning server http://my-server:8000/api/v1 <model>`.
         Some("server") => {
             let (Some(url), Some(model)) = (rest.first(), rest.get(1)) else { fail(t!("tui.meaning_server_usage")) };
-            confirm(&|c| (c.meaning_engine, c.meaning_url, c.meaning_model) = ("openai".into(), url.clone(), model.clone()));
+            confirm(&|c| (c.meaning, c.meaning_engine, c.meaning_url, c.meaning_model) = (true, "openai".into(), url.clone(), model.clone()));
             let key = meaning::key_of(&Config::load_search());
             meaning::server_models(true, url, key.as_deref()).unwrap_or_else(|e| fail(e));
             save("meaning_engine", "openai");
@@ -7100,6 +7108,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         }
         // The model is downloaded for the built-in engine; a server needs none.
         Some("on") => {
+            confirm(&|c| c.meaning = true);
             let cfg = Config::load_search();
             if cfg.meaning_engine == "builtin" && !meaning::installed_for(&cfg) {
                 download(&|p| meaning::download_for(&cfg, p)).unwrap_or_else(|e| fail(e.to_string()));
@@ -7117,6 +7126,15 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             }
             let status = Client::start(&saved).status_now();
             println!("{}", meaning::bench_report(&cfg, Some(&status)).unwrap_or_else(|e| fail(e)));
+        }
+        // What was read is kept and not searched: every file read again with the model in use.
+        Some("again") => {
+            let client = Client::start(&Config::load_search());
+            let held = client.status_now().meaning_held.is_some();
+            if held {
+                client.read_again();
+            }
+            return println!("{}", if held { t!("tui.meaning_again") } else { t!("tui.meaning_again_none") });
         }
         // As `--models delete` has it: what follows is said first when it is in use.
         Some("delete") => {
@@ -7200,9 +7218,14 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let search = Config::load_search();
             let on = search.meaning && (search.meaning_engine != "builtin" || meaning::installed_for(&search));
             println!("{}", if on { "on" } else { "off" });
-            // The built-in model: on the GPU (Metal) or on the CPU, and why.
-            if let Some(runs) = Client::start(&search).status_now().meaning_runs.filter(|_| on) {
+            // The built-in model: on the GPU (Metal) or on the CPU, and why. What was read, when it
+            // is kept and not searched.
+            let status = Client::start(&search).status_now();
+            if let Some(runs) = status.meaning_runs.as_ref().filter(|_| on) {
                 println!("{}", t!("settings.meaning_runs", "where" => runs.text()));
+            }
+            if let Some(held) = status.held_text().filter(|_| on) {
+                println!("{held}\n{}: coxswain --meaning again", t!("settings.step.read_again"));
             }
             return;
         }
@@ -7240,7 +7263,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--whats-new", &["all"]),
     ("--index-service", &["on", "off"]),
     ("--setup-search", &[]),
-    ("--meaning", &["on", "off", "delete", "ollama", "server", "builtin", "cpu", "auto", "ask", "bench"]),
+    ("--meaning", &["on", "off", "delete", "ollama", "server", "builtin", "cpu", "auto", "again", "ask", "bench"]),
     ("--models", &["delete", "update"]),
     ("--disk", &["clear"]),
     ("--settings", &[]),

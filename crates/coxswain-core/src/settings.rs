@@ -717,6 +717,8 @@ pub enum Step {
     Start,
     /// Read what waits, at full speed.
     ReadNow,
+    /// Read every file's meaning again with the model in use.
+    ReadAgain,
     /// Open the search setup guide.
     SetUp,
     /// Ask the chat model a test question.
@@ -738,6 +740,7 @@ impl Step {
             Step::TurnOn => "settings.step.turn_on",
             Step::Start => "settings.step.start",
             Step::ReadNow => "settings.step.read_now",
+            Step::ReadAgain => "settings.step.read_again",
             Step::SetUp => "settings.step.set_up",
             Step::TryIt => "settings.step.try_it",
             Step::Bench => "settings.step.bench",
@@ -1118,7 +1121,12 @@ pub fn status(
         };
         let total = st.meaning_done + st.meaning_pending;
         meaning.text = t!("settings.status.meaning_ready", "done" => count(st.meaning_done), "total" => count(total), "by" => by);
-        if let Some(why) = &st.meaning_error {
+        if let Some(held) = st.held_text() {
+            let why = st.meaning_error.as_ref().filter(|_| st.meaning_held == Some(crate::store::Held::Unsaid));
+            meaning.note = Some(why.map_or(held.clone(), |w| format!("{} {held}", cause(w, &url))));
+            meaning.bad = true;
+            meaning.step = Some(Step::ReadAgain);
+        } else if let Some(why) = &st.meaning_error {
             meaning.note = Some(cause(why, &url));
             meaning.bad = true;
             meaning.step = Some(Step::SetUp);
@@ -1161,7 +1169,7 @@ pub fn status(
         }
     }
     // A tip is listed whatever the part's state: what was silenced can always be shown again.
-    let runs = [s.meaning && st.meaning_error.is_none(), crate::find::ask_ready(s).is_ok()];
+    let runs = [s.meaning && st.meaning_error.is_none() && st.meaning_held.is_none(), crate::find::ask_ready(s).is_ok()];
     meaning.poor = poor.iter().filter(|p| !p.ask && (runs[0] || p.id.is_some())).cloned().collect();
     ask.poor = poor.iter().filter(|p| p.ask && (runs[1] || p.id.is_some())).cloned().collect();
     let mut lines = vec![names, text, meaning, ask];
@@ -1736,6 +1744,7 @@ mod tests {
             meaning_ms_per_passage: 0,
             meaning_engine: String::new(),
             meaning_error: Some("down".into()),
+            meaning_held: None,
             meaning_runs: None,
             chat_loaded: None,
             error: Some("stalled".into()),
@@ -1845,6 +1854,7 @@ mod tests {
             meaning_ms_per_passage: 0,
             meaning_engine: String::new(),
             meaning_error: None,
+            meaning_held: None,
             meaning_runs: None,
             chat_loaded: None,
             error: None,
@@ -1905,6 +1915,14 @@ mod tests {
             lines[2]
         );
         assert_eq!(lines[3].step, Some(Step::TryIt));
+        // What was read is kept and not searched: why, how many files, and the way out.
+        for held in [crate::store::Held::Changed("2".into()), crate::store::Held::Unsaid] {
+            let st = Status { meaning: true, meaning_held: Some(held), meaning_done: 1234, meaning_engine: "ollama:bge-m3:latest".into(), ..st.clone() };
+            let line = &status(&s, &st, true, &[], &crate::preview_tools::default_images())[2];
+            let note = line.note.as_deref().unwrap();
+            assert!(line.bad && note.contains("1\u{202f}234") && note.contains(&t!("settings.step.read_again")), "{line:?}");
+            assert_eq!(line.step, Some(Step::ReadAgain));
+        }
         let st = Status {
             meaning_error: None,
             meaning_done: 23_611,

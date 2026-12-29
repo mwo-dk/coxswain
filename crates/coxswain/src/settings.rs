@@ -190,10 +190,11 @@ pub enum Mode {
     /// Find a setting: the words, the cursor on a result.
     Find { query: String, at: usize },
     /// Another model reads every file's meaning again: why, and the change that waits for a yes.
-    Confirm(String, Map<String, Value>),
+    /// The last: files are read again (the buttons say so).
+    Confirm(String, Map<String, Value>, bool),
     /// What a change costs is being worked out on a thread (`settings_change`): the change, and
     /// the notice on its way. `Confirm` follows, or the save.
-    Costing(Map<String, Value>, mpsc::Receiver<Option<String>>),
+    Costing(Map<String, Value>, mpsc::Receiver<Option<(String, bool)>>),
     /// A built-in model in use is to be deleted: its folder's name and the question, which says
     /// what follows, waiting for a yes.
     ConfirmDelete(String, String),
@@ -419,11 +420,11 @@ impl Settings {
             let why = match rx.try_recv() {
                 Ok(why) => why,
                 Err(mpsc::TryRecvError::Empty) => return None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(cost_unknown(changes)),
+                Err(mpsc::TryRecvError::Disconnected) => Some((cost_unknown(changes), changes.keys().any(|k| k.starts_with("meaning_")))),
             };
             let Mode::Costing(changes, _) = std::mem::replace(&mut self.mode, Mode::Browse) else { return None };
             match why {
-                Some(why) => self.mode = Mode::Confirm(why, changes),
+                Some((why, again)) => self.mode = Mode::Confirm(why, changes, again),
                 None => return Some(changes),
             }
         }
@@ -1401,10 +1402,10 @@ impl App {
                     _ => s.mode = Mode::Find { query, at },
                 }
             }
-            Mode::Confirm(why, changes) => match key.code {
+            Mode::Confirm(why, changes, again) => match key.code {
                 KeyCode::Enter => return self.settings_save(s, changes),
                 _ if esc => {}
-                _ => s.mode = Mode::Confirm(why, changes),
+                _ => s.mode = Mode::Confirm(why, changes, again),
             },
             // Esc leaves the change unsaved; what the thread works out is dropped.
             Mode::Costing(..) if esc => {}
@@ -1516,6 +1517,11 @@ impl App {
                 Some(Step::Resume) => self.index.transcribe_pause(false, false),
                 Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),
                 Some(Step::RetryNow) => self.index.retry_pulls(),
+                Some(Step::ReadAgain) => {
+                    let index = self.index.clone();
+                    std::thread::spawn(move || index.read_again());
+                    s.said = Some((t!("tui.meaning_again"), false));
+                }
                 Some(Step::SetUp) => self.setup_guide(),
                 Some(Step::TryIt) if s.trial_rx.is_none() => {
                     let (tx, rx) = mpsc::channel();
@@ -1673,7 +1679,7 @@ impl App {
 
     /// A change: asked about first when another model would read every file again; the guide
     /// instead when meaning is turned on without its model.
-    fn settings_change(&mut self, mut s: Box<Settings>, changes: Map<String, Value>) {
+    pub(crate) fn settings_change(&mut self, mut s: Box<Settings>, changes: Map<String, Value>) {
         let text = s.path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         let new = match cs::apply(&text, &changes).and_then(|t| Config::parse_saved(&text, &t)) {
             Ok(c) => c,
@@ -1690,8 +1696,7 @@ impl App {
         // model timed), what is kept of long files, the changes of commits (git counts them in
         // every repository). Each may take a while, so on a thread.
         let (old, now) = (&self.cfg.search, &new.search);
-        // Another server for the same model asks too, when the files' text is then sent elsewhere.
-        let model = coxswain_core::meaning::config_id(old) != coxswain_core::meaning::config_id(now) || old.meaning_url != now.meaning_url;
+        let model = coxswain_core::meaning::may_ask(old, now);
         if model
             || coxswain_core::long_files::Rule::of(old) != coxswain_core::long_files::Rule::of(now)
             || (old.history, old.commit_changes, &old.commit_changes_in) != (now.history, now.commit_changes, &now.commit_changes_in)
@@ -1702,8 +1707,9 @@ impl App {
                 let why = model
                     .then(|| coxswain_core::meaning::change_notice(&old, &now, index.vectors_kept()))
                     .flatten()
-                    .or_else(|| coxswain_core::long_files::change_notice(&old, &now, index.status().meaning_ms_per_passage, |r| index.long_files_cost(r, None)))
-                    .or_else(|| coxswain_core::store::changes_notice(&old, &now));
+                    .map(|c| (c.why, c.again))
+                    .or_else(|| coxswain_core::long_files::change_notice(&old, &now, index.status().meaning_ms_per_passage, |r| index.long_files_cost(r, None)).map(|w| (w, false)))
+                    .or_else(|| coxswain_core::store::changes_notice(&old, &now).map(|w| (w, false)));
                 tx.send(why)
             });
             s.mode = Mode::Costing(changes, rx);
@@ -1885,11 +1891,10 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
     let red = base.fg(Color::Red);
     let mut text: Vec<Span> = vec![];
     match &s.mode {
-        // A change of what is kept of long files, or of the vectors' model or server (another
-        // server alone reads nothing again).
-        Mode::Confirm(why, changes) if changes.keys().any(|k| k.starts_with("long_files") || k.starts_with("search_commit_changes")) || changes.keys().all(|k| k == "meaning_url") => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("common.apply"), t!("common.cancel")), red)),
+        // A change of what is kept of long files, or of the vectors' model or server.
+        Mode::Confirm(why, _, false) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("common.apply"), t!("common.cancel")), red)),
         Mode::Costing(..) => text.push(Span::styled(format!("{} Esc: {}", t!("changes.costing"), t!("common.cancel")), red)),
-        Mode::Confirm(why, _) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("settings.meaning_change_go"), t!("settings.meaning_change_keep")), red)),
+        Mode::Confirm(why, _, true) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("settings.meaning_change_go"), t!("settings.meaning_change_keep")), red)),
         Mode::ConfirmDelete(_, why) => text.push(Span::styled(format!("{why} {}", t!("models.confirm_tui")), red)),
         // What goes, exactly, before it goes.
         Mode::ConfirmClear(id) => {
@@ -2625,7 +2630,7 @@ mod tests {
                 let saved = s.poll();
                 match &s.mode {
                     Mode::Costing(..) => assert!(t.elapsed() < coxswain_core::test_limit(std::time::Duration::from_secs(20)), "never worked out"),
-                    Mode::Confirm(why, _) => return Some(why.clone()),
+                    Mode::Confirm(why, ..) => return Some(why.clone()),
                     _ => return saved.map(|_| String::new()),
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -2645,7 +2650,7 @@ mod tests {
         let why = loop {
             let Some(Dialog::Settings(s)) = app.dialog.as_mut() else { panic!("settings closed") };
             assert!(s.poll().is_none(), "saved unasked");
-            if let Mode::Confirm(why, _) = &s.mode {
+            if let Mode::Confirm(why, _, false) = &s.mode {
                 break why.clone();
             }
             assert!(t.elapsed() < coxswain_core::test_limit(std::time::Duration::from_secs(20)), "never worked out");

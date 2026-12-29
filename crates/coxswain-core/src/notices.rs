@@ -170,7 +170,10 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             all.push(Notice { image: Some(image.clone()), ..Notice::new(image_id(image, build), text, Some("previews")) });
         }
     }
-    if let Some(why) = status.meaning_error.as_ref().filter(|_| status.meaning) {
+    // The model has other weights under its name: told once for each, the user decides.
+    if let (Some(crate::store::Held::Changed(weights)), Some(text)) = (&status.meaning_held, status.held_text()) {
+        all.push(Notice::new(format!("meaning-changed:{weights}"), text, Some("search_meaning")));
+    } else if let Some(why) = status.meaning_error.as_ref().filter(|_| status.meaning) {
         all.push(Notice::new(
             format!("error:{why}"),
             t!("notice.meaning_error", "why" => why),
@@ -880,6 +883,7 @@ mod tests {
             meaning_ms_per_passage: 0,
             meaning_engine: String::new(),
             meaning_error: None,
+            meaning_held: None,
             meaning_runs: None,
             chat_loaded: None,
             error: None,
@@ -932,6 +936,14 @@ mod tests {
         }
         dismiss(&mut state, "tesseract");
         assert_eq!(ids(&state, &status), None);
+
+        // A model changed under its name is told once, and again when it changes once more.
+        let changed = |weights: &str| Status { meaning: true, meaning_done: 7, meaning_held: Some(crate::store::Held::Changed(weights.into())), ..status.clone() };
+        let told = next(&cfg, &changed("2"), &state, false).unwrap();
+        assert!(told.text.contains('7') && told.settings == Some("search_meaning"), "{told:?}");
+        dismiss(&mut state, &told.id);
+        assert_eq!(ids(&state, &changed("2")), None);
+        assert!(ids(&state, &changed("3")).is_some());
 
         state.seen_version = "0.9.0".into();
         assert_eq!(

@@ -74,6 +74,8 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
                            file's vectors are then made again, which is asked first
   --meaning cpu|auto       the built-in model on the CPU only, or on the Mac's GPU (Metal)
                            when it has one (auto, the default)
+  --meaning again          read every file again, when what was read is kept but not searched:
+                           the model changed under its name, or its server does not say
   --meaning bench [URL MODEL]  time the model on 64 passages and say what the files to go take;
                            with a server and model named, that server is tried instead
   --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
@@ -111,7 +113,7 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
 | `--paths` | Prints where everything is kept, one line each: `config`, `state`, `cache`, `name index`, `search store`, `models` (the folder of the built-in models), `previews`, `archive looks`. See [Where things are kept](where-things-are-kept.md) |
 | `--setup-search` | The guided setup of search inside files, by meaning and Ask: see [below](#--setup-search) |
 | `--index-service [on\|off]` | The search helper with your session: see [below](#--index-service) |
-| `--meaning [on\|off\|delete\|ollama\|server\|builtin\|cpu\|auto\|ask\|bench]` | Search by meaning: see [below](#--meaning) |
+| `--meaning [on\|off\|delete\|ollama\|server\|builtin\|cpu\|auto\|again\|ask\|bench]` | Search by meaning: see [below](#--meaning) |
 | `--models` | Lists the [built-in models](../search/models.md) on the disk, leftovers too: for each its folder's name, its name, *for Ask · 8.4 GB · in use · loaded on the CPU, about 8.4 GB of memory · last used 2026-10-08*, and its folder; then *Delete all not in use (…): coxswain --models delete unused* when there is something to free |
 | `--models delete NAME` | Deletes one, named by its folder's name, its id (`qwen3-14b`) or its name; the one in use says what follows (*Ask then uses Qwen3 4B, built in.*) and asks *[y/N]* before anything is deleted or saved. No such model: exit status 1 |
 | `--models update NAME` | For a model you named from Hugging Face (by its folder's name, `owner/repository/file.gguf` or its name): asks the Hub for a newer revision of its file and downloads it beside the one there, which stays, listed as an older version. Prints *A newer version of … is downloaded and used; …* or *… is the newest version already: nothing was downloaded.* A suggestion: *… is no model from Hugging Face: its files are fixed.* ([Any model from Hugging Face](../search/ask-builtin.md#any-model-from-hugging-face)) |
@@ -135,7 +137,7 @@ coxswain: unknown option --model
 did you mean --models?
 coxswain --help lists them
 $ coxswain --meaning of
-coxswain: unknown value of for --meaning: it takes on, off, delete, ollama, server, builtin, cpu, auto, ask, bench
+coxswain: unknown value of for --meaning: it takes on, off, delete, ollama, server, builtin, cpu, auto, again, ask, bench
 did you mean --meaning off?
 $ coxswain nowhere
 coxswain: no such folder or file: nowhere
@@ -152,10 +154,11 @@ new search helper with the new settings. See [Search by meaning](../search/meani
 
 | Flag | Does |
 |---|---|
-| `--meaning` | Prints `on` when `[search] meaning` is on and its engine is ready (the built-in model downloaded, or a server set), else `off`. With the built-in model on, a second line says where it runs: `Built-in model · on the GPU (Metal)`, `Built-in model · on the CPU`, or on a Mac that could not use its GPU `Built-in model · on the CPU (this Mac has no Metal GPU to use)` |
+| `--meaning` | Prints `on` when `[search] meaning` is on and its engine is ready (the built-in model downloaded, or a server set), else `off`. With the built-in model on, a second line says where it runs: `Built-in model · on the GPU (Metal)`, `Built-in model · on the CPU`, or on a Mac that could not use its GPU `Built-in model · on the CPU (this Mac has no Metal GPU to use)`. When what was read is kept but not searched, it says why and names `--meaning again` |
 | `--meaning cpu` | The built-in model on the CPU only, on a Mac too: sets `meaning_device = "cpu"` |
 | `--meaning auto` | The built-in model on the Mac's GPU (Metal) when it can, the CPU elsewhere: sets `meaning_device = "auto"`, the default |
-| `--meaning on` | Downloads the built-in model (multilingual-e5-small, about 465 MB) if it is not there, showing `Downloading: 42 %`, then sets `meaning = true`. It does not change `meaning_engine` |
+| `--meaning again` | Has every file's meaning read again with the model in use, when what was read is [kept but not searched](../search/servers.md#the-model-changed-under-its-name-what-now); else it says that no files wait |
+| `--meaning on` | Downloads the built-in model (multilingual-e5-small, about 465 MB) if it is not there, showing `Downloading: 42 %`, then sets `meaning = true`. It does not change `meaning_engine`. With a server on another machine set, it first says where the text of your files is sent, and asks |
 | `--meaning off` | Sets `meaning = false`. The model stays on disk |
 | `--meaning delete` | Deletes the built-in embedding model. When search by meaning uses it, says what follows, asks `[y/N]`, and sets `meaning = false` ([Deleting the model in use](../search/models.md#deleting-the-model-in-use)) |
 | `--meaning ollama [MODEL]` | Uses Ollama on this machine (`http://localhost:11434`) with `MODEL`, default `bge-m3`. When Ollama lacks the model it pulls it first: `Pulling bge-m3 with Ollama…`. Sets `meaning_engine = "ollama"`, `meaning_model` and `meaning = true` |

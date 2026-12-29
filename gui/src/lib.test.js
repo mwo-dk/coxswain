@@ -279,17 +279,17 @@ test("a change of the vectors' model is made at once only when it costs nothing"
   let made = 0;
   const said = [];
   const go = () => made++;
-  const show = (why) => said.push(why);
+  const show = (q) => said.push(q.why);
   await vectorsQuestion({}, go, show, async () => null);
   assert.deepEqual([made, said], [1, []]);
-  await vectorsQuestion({ value: "b" }, go, show, async (what, args) => `${what} ${args.value}`);
+  await vectorsQuestion({ meaning_model: "b" }, go, show, async (what, args) => ({ why: `${what} ${args.changes.meaning_model}`, again: true }));
   assert.deepEqual([made, said], [1, ["meaning_change b"]], "asked, not made");
   await assert.rejects(vectorsQuestion({}, go, show, async () => { throw new Error("no"); }));
   assert.equal(made, 1, "not made when the cost could not be asked for");
   // An answer that comes after a newer choice neither saves nor asks.
   let late;
   const older = vectorsQuestion({}, go, show, () => new Promise((done) => (late = done)));
-  await vectorsQuestion({}, go, show, async () => "newer");
+  await vectorsQuestion({}, go, show, async () => ({ why: "newer", again: false }));
   late(null);
   await older;
   assert.deepEqual([made, said.at(-1)], [1, "newer"]);
@@ -302,6 +302,18 @@ test("the setup guide asks before it changes the vectors' model, with search by 
     assert.match(body, /return choose\(/, name);
     assert.doesNotMatch(body, /s\.search_meaning/, name);
   }
+});
+
+test("turning search by meaning on asks where the files' text goes, on every page that can", () => {
+  const read = (name) => readFileSync(new URL(`./${name}.svelte`, import.meta.url), "utf8");
+  const pages = { Settings: read("Settings"), SetupSearch: read("SetupSearch"), Guide: read("Guide") };
+  for (const [name, page] of Object.entries(pages)) {
+    assert.match(page, /vectorsQuestion\(/, name);
+    assert.doesNotMatch(page, /(?:save|set)\(\{ search_text: true(?:, search_meaning| \}\)\})/, name);
+    assert.match(page, /vectorsChange\.again \? "settings\.meaning_change_go" : "common\.apply"/, `${name}: nothing is said to be read again when nothing is`);
+  }
+  assert.match(pages.Settings, /askVectors\(changes, "level"/);
+  assert.match(read("Dialogs"), /if \(!poor\.button \|\| !poor\.ask\) return/, "a better model for the vectors is asked about in Settings");
 });
 
 test("deleting a model in use sends what the page said follows", () => {

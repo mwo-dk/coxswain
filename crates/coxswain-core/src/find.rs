@@ -133,6 +133,8 @@ pub enum Off {
     MeaningOff,
     /// Search by meaning failed: why.
     MeaningError(String),
+    /// The model has other weights than the files were read with: its engine id, how many files.
+    MeaningChanged(String, usize),
     /// Ask needs search by meaning first.
     AskNeedsMeaning,
     /// Ask has no chat model.
@@ -151,6 +153,7 @@ impl Off {
             Off::NotRead(dir) => t!("find.off_not_read", "folder" => dir.display().to_string()),
             Off::MeaningOff => t!("find.off_meaning"),
             Off::MeaningError(why) => t!("settings.meaning_error", "why" => why),
+            Off::MeaningChanged(engine, n) => crate::meaning::changed_text(engine, *n),
             Off::AskNeedsMeaning => t!("find.off_ask_meaning"),
             Off::AskNoModel => t!("find.off_ask_model"),
             Off::AskModel(why) => why.clone(),
@@ -165,6 +168,7 @@ impl Off {
             Off::NotRead(_) => "find.step_read_too",
             Off::TextOff => "find.step_turn_on",
             Off::MeaningError(_) => "find.step_fix",
+            Off::MeaningChanged(..) => "find.step_settings",
             _ => "find.step_set_up",
         })
     }
@@ -491,7 +495,9 @@ pub fn run(
         found.off.push(Off::MeaningOff);
         vec![]
     };
-    if let Some(why) = store
+    if meaning.is_empty() && let Some(crate::store::Held::Changed(_)) = store.held() {
+        found.off.push(Off::MeaningChanged(store.engine_id().unwrap_or_default(), store.meaning_counts().1));
+    } else if let Some(why) = store
         .meaning_error
         .lock()
         .unwrap()
@@ -702,7 +708,7 @@ pub fn rows(
                 Off::NoHelper | Off::TextOff | Off::NotRead(_) => g == GroupId::InFiles,
                 // Words and meaning both wait: said once, where the Find looks.
                 Off::Busy => g == if kind == Kind::About { GroupId::About } else { GroupId::InFiles },
-                Off::MeaningOff | Off::MeaningError(_) => g == GroupId::About,
+                Off::MeaningOff | Off::MeaningError(_) | Off::MeaningChanged(..) => g == GroupId::About,
                 _ => false,
             };
             for off in found.off.iter().filter(|o| mine(o) && shown(o)) {

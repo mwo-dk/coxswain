@@ -134,7 +134,7 @@ app all steps are on one page; the terminal app asks them in order.
    embedding model re-reads the meaning of 3437 files (about 2 hours on this machine)*, with
    **Change and re-read** and **Keep the current model**. For a server on another machine or a
    cloud model it also says where the text of your files is sent, and asks for that alone when
-   nothing has been read yet. With the built-in model:
+   nothing has been read yet (**Apply** and **Cancel** then). With the built-in model:
    **Download the built-in model (465 MB, huggingface.co)**, or **Use the built-in model** once it is there. The
    download shows *Downloading: 42 %*; when it is done, search by meaning and search inside files
    are turned on, the step reads *Search by meaning is on, with the built-in model…*, and step 2's

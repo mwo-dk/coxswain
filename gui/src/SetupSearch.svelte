@@ -73,21 +73,20 @@
   const meaningNow = $derived(s.search_meaning ? (s.meaning_engine === "builtin" ? t("setup.builtin_short") : `${s.meaning_model} · ${ui.cfg.server_url}`) : "");
   let vectorsChange = $state(null);
   // Asked with search by meaning off too: the vectors of an earlier model are kept meanwhile.
-  async function choose(change, go) {
+  async function choose(changes, go = () => set(changes), at = "model") {
     error = "";
     vectorsChange = null;
     try {
-      await vectorsQuestion(change, go, (why) => (vectorsChange = { why, go }));
+      await vectorsQuestion(changes, go, (q) => (vectorsChange = { ...q, go, at }));
     } catch (e) {
       error = String(e);
     }
   }
   function useEmbed() {
-    const changes = { meaning_engine: server.engine, meaning_url: server.url, meaning_model: embed, search_meaning: true, search_text: true };
-    return choose({ name: "meaning_model", value: embed, engine: server.engine, url: server.url }, () => set(changes));
+    return choose({ meaning_engine: server.engine, meaning_url: server.url, meaning_model: embed, search_meaning: true, search_text: true });
   }
   function useBuiltin() {
-    return choose({ name: "meaning_engine", value: "builtin" }, () => {
+    return choose({ meaning_engine: "builtin", search_meaning: true, search_text: true }, () => {
       // The download turns meaning on when it is done; the page hears `config-changed`.
       if (!meaning?.installed) return invoke("meaning_action", { what: "download" }).then(load, (e) => (error = String(e)));
       return set({ meaning_engine: "builtin", search_meaning: true, search_text: true });
@@ -167,7 +166,8 @@
     <section>
       <h3>{t("setup.step_text")} <span class="state" class:ok={s.search_text}>{s.search_text ? t("setup.on") : t("setup.off")}</span></h3>
       <p class="hint">{t("setup.text_hint")}</p>
-      {#if !s.search_text}<button class="primary" onclick={() => set({ search_text: true })}>{t("setup.turn_on")}</button>{:else if index}<p class="hint">{t("setup.text_count", { files: index.texts ?? 0 })}</p>{/if}
+      {#if !s.search_text}<button class="primary" onclick={() => choose({ search_text: true }, undefined, "text")}>{t("setup.turn_on")}</button>{:else if index}<p class="hint">{t("setup.text_count", { files: index.texts ?? 0 })}</p>{/if}
+      {#if vectorsChange?.at === "text"}{@render vectorsAsk()}{/if}
     </section>
 
     <section>
@@ -217,13 +217,7 @@
         {#if meaning?.downloading}<p class="hint">{t("setup.downloading", { percent: pct(meaning.downloading[0], meaning.downloading[1]) })}</p>{/if}
         {#if meaning?.error}<p class="err">{meaning.error}</p>{/if}
       {/if}
-      {#if vectorsChange}
-        <p><strong>{vectorsChange.why}</strong></p>
-        <div class="row">
-          <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t("settings.meaning_change_go")}</button>
-          <button onclick={() => (vectorsChange = null)}>{t("settings.meaning_change_keep")}</button>
-        </div>
-      {/if}
+      {#if vectorsChange?.at === "model"}{@render vectorsAsk()}{/if}
     </section>
 
     <section>
@@ -286,6 +280,14 @@
     </section>
   </div>
 </div>
+
+{#snippet vectorsAsk()}
+  <p role="alert"><strong>{vectorsChange.why}</strong></p>
+  <div class="row">
+    <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t(vectorsChange.again ? "settings.meaning_change_go" : "common.apply")}</button>
+    <button onclick={() => (vectorsChange = null)}>{t(vectorsChange.again ? "settings.meaning_change_keep" : "common.cancel")}</button>
+  </div>
+{/snippet}
 
 <style>
   .setup-search {
