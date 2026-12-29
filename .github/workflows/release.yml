@@ -1045,14 +1045,10 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y rust pkgconf webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
           run: |
             set -e
-            # DuckDB's C++ library goes into the files, and none of its names out of them: 15.1's libc++.so.1 lacks a function that 14.5's headers call, and WebKitGTK loads the system's own (and its SQLite) beside ours (#2016).
-            CXXSTDLIB_STATIC=1 RUSTFLAGS="-C link-arg=-Wl,--exclude-libs,ALL" cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
+            # The header keeps DuckDB's C++ from calling a libc++ function that 14.5 has and 15.1 lacks (#2016); 14.5's libc++.a is not position-independent, so it cannot be linked in instead.
+            CXXFLAGS="-include $PWD/packaging/freebsd/libcxx-19.h" cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out
             cp target/release/coxswain target/release/coxswain-gui out/
-            for b in out/coxswain out/coxswain-gui; do
-              readelf -W -d --dyn-syms "$b" > elf.txt
-              if grep -E 'libc[+][+]|libcxxrt|St3__1' elf.txt; then echo "::error::$b shares the system's C++ library (above)"; exit 1; fi
-            done
             for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
             rm -rf target
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
