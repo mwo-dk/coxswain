@@ -1,0 +1,464 @@
+//! The few EXIF fields Coxswain shows of a photo (JPEG, TIFF and DNG, PNG, WebP, HEIF and AVIF),
+//! found by seeking: only headers and the fields asked for are read, wherever in the file they
+//! are, never as much as the file says there is. `kamadak-exif`'s own reader keeps the whole
+//! EXIF block, however long the file says it is, and every field in it; it says the values here.
+
+use std::io::{Cursor, Read, Seek, SeekFrom};
+
+use exif::{Field, In, Rational, Tag, Value};
+
+/// The most bytes of one field's value: a camera's name, a date, three numbers of a position.
+const VALUE_MOST: usize = 1024;
+/// The most chunks, segments or boxes stepped over to find the EXIF.
+const STEPS: usize = 1 << 18;
+/// The most bytes of a HEIF file's table of contents.
+const META_MOST: u64 = 16 * 1024 * 1024;
+/// The most bytes of a HEIF file's EXIF, as `kamadak-exif` has it.
+const HEIF_EXIF_MOST: u64 = 131_070;
+
+const TIFF_TAGS: &[Tag] = &[Tag::Make, Tag::Model];
+const EXIF_TAGS: &[Tag] = &[Tag::LensModel, Tag::DateTimeOriginal, Tag::ExposureTime, Tag::FNumber, Tag::PhotographicSensitivity, Tag::FocalLength];
+const GPS_TAGS: &[Tag] = &[Tag::GPSLatitudeRef, Tag::GPSLatitude, Tag::GPSLongitudeRef, Tag::GPSLongitude];
+
+/// `n` bytes from `at`, or none when the file ends before.
+fn bytes(r: &mut (impl Read + Seek), at: u64, n: usize) -> Option<Vec<u8>> {
+    r.seek(SeekFrom::Start(at)).ok()?;
+    let mut out = vec![];
+    r.take(n as u64).read_to_end(&mut out).ok()?;
+    (out.len() == n).then_some(out)
+}
+
+fn be16(b: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?))
+}
+
+fn be32(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+}
+
+/// The fields of a photo that are shown.
+pub(crate) fn fields(mut r: impl Read + Seek) -> Option<Vec<Field>> {
+    let head = bytes(&mut r, 0, 12)?;
+    let start = match &head[..] {
+        [b'I', b'I', ..] | [b'M', b'M', ..] => 0,
+        [0xff, 0xd8, ..] => jpeg(&mut r)?,
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => png(&mut r)?,
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P'] => webp(&mut r)?,
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => return tiff(&mut Cursor::new(heif(&mut r)?), 0),
+        _ => return None,
+    };
+    tiff(&mut r, start)
+}
+
+/// Where a JPEG's EXIF starts: a segment before the picture.
+fn jpeg(r: &mut (impl Read + Seek)) -> Option<u64> {
+    let mut at = 2;
+    for _ in 0..STEPS {
+        let h = bytes(r, at, 4)?;
+        match h[1] {
+            // Not at a marker, or one that is filled up.
+            _ if h[0] != 0xff => at += 1,
+            0xff => at += 1,
+            // Markers with nothing after them.
+            0x00 | 0x01 | 0xd0..=0xd7 => at += 2,
+            // The picture, or its end.
+            0xd8 | 0xd9 | 0xda => return None,
+            0xe1 if bytes(r, at + 4, 6).is_some_and(|id| id == b"Exif\0\0") => return Some(at + 10),
+            _ => at += 2 + u64::from(be16(&h, 2)?).max(2),
+        }
+    }
+    None
+}
+
+fn png(r: &mut (impl Read + Seek)) -> Option<u64> {
+    let mut at = 8;
+    for _ in 0..STEPS {
+        let h = bytes(r, at, 8)?;
+        if &h[4..] == b"eXIf" {
+            return Some(at + 8);
+        }
+        at += 12 + u64::from(be32(&h, 0)?);
+    }
+    None
+}
+
+fn webp(r: &mut (impl Read + Seek)) -> Option<u64> {
+    let mut at = 12;
+    for _ in 0..STEPS {
+        let h = bytes(r, at, 8)?;
+        if &h[..4] == b"EXIF" {
+            return Some(at + 8);
+        }
+        let n = u64::from(u32::from_le_bytes(h[4..].try_into().ok()?));
+        at += 8 + n + n % 2;
+    }
+    None
+}
+
+/// The EXIF of a HEIF or AVIF file, put together from its parts.
+fn heif(r: &mut (impl Read + Seek)) -> Option<Vec<u8>> {
+    let end = r.seek(SeekFrom::End(0)).ok()?;
+    let mut at = 0;
+    for _ in 0..STEPS {
+        let h = bytes(r, at, 8)?;
+        let (body, size) = match be32(&h, 0)? {
+            0 => (at + 8, end - at),
+            1 => (at + 16, u64::from_be_bytes(bytes(r, at + 8, 8)?.try_into().ok()?)),
+            n => (at + 8, u64::from(n)),
+        };
+        let next = at.checked_add(size).filter(|n| *n >= body)?;
+        if &h[4..] == b"meta" {
+            let n = next - body;
+            let meta = bytes(r, body, usize::try_from(n).ok().filter(|_| n <= META_MOST)?)?;
+            let mut out = vec![];
+            for (from, len) in heif_parts(&meta, body)? {
+                // No length: to the end of the file.
+                let len = if len == 0 { end.checked_sub(from)? } else { len };
+                if out.len() as u64 + len > HEIF_EXIF_MOST {
+                    return None;
+                }
+                out.extend(bytes(r, from, len as usize)?);
+            }
+            // Before the EXIF, how far on it starts.
+            let skip = 4 + be32(&out, 0)? as usize;
+            return Some(out.get(skip..)?.to_vec());
+        }
+        at = next;
+    }
+    None
+}
+
+/// The boxes in `b`: each one's kind, where its body starts, and the body.
+fn boxes(b: &[u8]) -> impl Iterator<Item = (&[u8], usize, &[u8])> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let size = match be32(b, at)? as usize {
+            0 => b.len() - at,
+            n => n,
+        };
+        let body = b.get(at + 8..at.checked_add(size)?)?;
+        let found = (b.get(at + 4..at + 8)?, at + 8, body);
+        at += size;
+        Some(found)
+    })
+}
+
+/// Where in the file the parts of a HEIF's EXIF are, and how long, from its `meta` box, whose body
+/// starts at `meta_at`.
+fn heif_parts(meta: &[u8], meta_at: u64) -> Option<Vec<(u64, u64)>> {
+    let inner = meta.get(4..)?;
+    let find = |kind: &[u8]| boxes(inner).find(|b| b.0 == kind);
+    let (_, _, items) = find(b"iinf")?;
+    // Version 0 has a count of two bytes, the later ones of four.
+    let id = boxes(items.get(if *items.first()? == 0 { 6 } else { 8 }..)?).filter(|b| b.0 == b"infe").find_map(|(_, _, b)| {
+        let (id, after) = if *b.first()? >= 3 { (be32(b, 4)?, 8) } else { (u32::from(be16(b, 4)?), 6) };
+        (b.get(after + 2..after + 6)? == b"Exif").then_some(id)
+    })?;
+
+    let (_, _, places) = find(b"iloc")?;
+    let version = *places.first()?;
+    let sizes = be16(places, 4)?;
+    let [offset, length, base, index] = [12, 8, 4, 0].map(|by| usize::from(sizes >> by & 0xf));
+    let index = if version == 0 { 0 } else { index };
+    let mut at = 6;
+    let mut number = |n: usize| {
+        let v = places.get(at..at + n)?;
+        at += n;
+        (n <= 8).then(|| v.iter().fold(0u64, |v, b| v << 8 | u64::from(*b)))
+    };
+    let wide = if version < 2 { 2 } else { 4 };
+    for _ in 0..number(wide)? {
+        let this = number(wide)?;
+        let how = if version == 0 { 0 } else { number(2)? & 0xf };
+        let _file = number(2)?;
+        let from = number(base)?;
+        let mut parts = vec![];
+        for _ in 0..number(2)? {
+            number(index)?;
+            let (o, n) = (number(offset)?, number(length)?);
+            if this == u64::from(id) {
+                parts.push((from.checked_add(o)?, n));
+            }
+        }
+        if this != u64::from(id) {
+            continue;
+        }
+        return match how {
+            0 => Some(parts),
+            // In the table of contents itself.
+            1 => {
+                let (_, idat, body) = find(b"idat")?;
+                let within = parts.iter().map(|&(o, n)| {
+                    let n = if n == 0 { (body.len() as u64).checked_sub(o)? } else { n };
+                    o.checked_add(n).filter(|end| *end <= body.len() as u64)?;
+                    Some((meta_at + 4 + idat as u64 + o, n))
+                });
+                within.collect()
+            }
+            _ => None,
+        };
+    }
+    None
+}
+
+/// The fields in the TIFF that starts at `start`, as every photo's EXIF is one.
+fn tiff(r: &mut (impl Read + Seek), start: u64) -> Option<Vec<Field>> {
+    let head = bytes(r, start, 8)?;
+    let little = match &head[..4] {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let mut t = Tiff { r, start, little };
+    let first = t.long(&head[4..]);
+    let (mut out, exif, gps) = t.table(first, TIFF_TAGS)?;
+    for (at, tags) in [(exif, EXIF_TAGS), (gps, GPS_TAGS)] {
+        if let Some((fields, ..)) = at.and_then(|at| t.table(at, tags)) {
+            out.extend(fields);
+        }
+    }
+    Some(out)
+}
+
+struct Tiff<'a, R> {
+    r: &'a mut R,
+    start: u64,
+    little: bool,
+}
+
+impl<R: Read + Seek> Tiff<'_, R> {
+    fn short(&self, b: &[u8]) -> u16 {
+        let b = [b[0], b[1]];
+        if self.little { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) }
+    }
+
+    fn long(&self, b: &[u8]) -> u32 {
+        let b = [b[0], b[1], b[2], b[3]];
+        if self.little { u32::from_le_bytes(b) } else { u32::from_be_bytes(b) }
+    }
+
+    /// The fields of `tags` in the table at `at`, and where the camera's and the position's
+    /// tables are.
+    fn table(&mut self, at: u32, tags: &[Tag]) -> Option<(Vec<Field>, Option<u32>, Option<u32>)> {
+        let at = self.start + u64::from(at);
+        let count = bytes(self.r, at, 2)?;
+        let rows = bytes(self.r, at + 2, usize::from(self.short(&count)) * 12)?;
+        let (mut out, mut exif, mut gps) = (Vec::<Field>::new(), None, None);
+        for row in rows.chunks_exact(12) {
+            let number = self.short(row);
+            if number == Tag::ExifIFDPointer.number() {
+                exif = Some(self.long(&row[8..]));
+            } else if number == Tag::GPSInfoIFDPointer.number() {
+                gps = Some(self.long(&row[8..]));
+            } else if let Some(&tag) = tags.iter().find(|t| t.number() == number)
+                && !out.iter().any(|f| f.tag == tag)
+                && let Some(value) = self.value(row)
+            {
+                out.push(Field { tag, ifd_num: In::PRIMARY, value });
+            }
+        }
+        Some((out, exif, gps))
+    }
+
+    fn value(&mut self, row: &[u8]) -> Option<Value> {
+        let kind = self.short(&row[2..]);
+        let unit = match kind {
+            2 => 1,
+            3 => 2,
+            4 => 4,
+            5 => 8,
+            _ => return None,
+        };
+        let n = (self.long(&row[4..]) as usize).checked_mul(unit).filter(|n| (1..=VALUE_MOST).contains(n))?;
+        let b = if n <= 4 { row[8..8 + n].to_vec() } else { bytes(self.r, self.start + u64::from(self.long(&row[8..])), n)? };
+        Some(match kind {
+            2 => Value::Ascii(b.split(|c| *c == 0).filter(|s| !s.is_empty()).map(<[u8]>::to_vec).collect()),
+            3 => Value::Short(b.chunks_exact(2).map(|b| self.short(b)).collect()),
+            4 => Value::Long(b.chunks_exact(4).map(|b| self.long(b)).collect()),
+            _ => Value::Rational(b.chunks_exact(8).map(|b| Rational { num: self.long(b), denom: self.long(&b[4..]) }).collect()),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// `head`, `gap` zeros, `tail`, as a file; how many bytes of it were read.
+    struct Long<'a> {
+        head: &'a [u8],
+        gap: u64,
+        tail: &'a [u8],
+        at: u64,
+        read: &'a Cell<u64>,
+    }
+
+    impl Read for Long<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let tail_at = self.head.len() as u64 + self.gap;
+            let n = if self.at < self.head.len() as u64 {
+                (&self.head[self.at as usize..]).read(buf)?
+            } else if self.at < tail_at {
+                let n = (buf.len() as u64).min(tail_at - self.at) as usize;
+                buf[..n].fill(0);
+                n
+            } else {
+                self.tail.get((self.at - tail_at) as usize..).unwrap_or_default().read(buf)?
+            };
+            self.at += n as u64;
+            self.read.set(self.read.get() + n as u64);
+            Ok(n)
+        }
+    }
+
+    impl Seek for Long<'_> {
+        fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+            self.at = match to {
+                SeekFrom::Start(n) => n,
+                SeekFrom::Current(n) => self.at.saturating_add_signed(n),
+                SeekFrom::End(n) => (self.head.len() as u64 + self.gap + self.tail.len() as u64).saturating_add_signed(n),
+            };
+            Ok(self.at)
+        }
+    }
+
+    /// The fields found, and how many bytes were read for them.
+    fn shown(head: &[u8], gap: u64, tail: &[u8]) -> (Vec<String>, u64) {
+        let read = Cell::new(0);
+        let f = fields(Long { head, gap, tail, at: 0, read: &read }).unwrap_or_default();
+        (f.iter().map(|f| format!("{} {:?}", f.tag, f.value)).collect(), read.get())
+    }
+
+    /// A photo's EXIF, written by the library, in either byte order.
+    fn tiff_of(little: bool) -> Vec<u8> {
+        let ratio = |v: &[(u32, u32)]| Value::Rational(v.iter().map(|&(num, denom)| Rational { num, denom }).collect());
+        let ascii = |s: &str| Value::Ascii(vec![s.as_bytes().to_vec()]);
+        let all: Vec<Field> = [
+            (Tag::Make, ascii("Canon")),
+            (Tag::Model, ascii("R5")),
+            (Tag::Software, ascii("not shown")),
+            (Tag::DateTimeOriginal, ascii("2026:12:29 09:00:00")),
+            (Tag::ExposureTime, ratio(&[(1, 250)])),
+            (Tag::FNumber, ratio(&[(28, 10)])),
+            (Tag::PhotographicSensitivity, Value::Short(vec![400])),
+            (Tag::FocalLength, ratio(&[(50, 1)])),
+            (Tag::GPSLatitudeRef, ascii("N")),
+            (Tag::GPSLatitude, ratio(&[(55, 1), (40, 1), (30, 1)])),
+        ]
+        .into_iter()
+        .map(|(tag, value)| Field { tag, ifd_num: In::PRIMARY, value })
+        .collect();
+        let mut w = exif::experimental::Writer::new();
+        all.iter().for_each(|f| w.push_field(f));
+        let mut out = Cursor::new(vec![]);
+        w.write(&mut out, little).unwrap();
+        out.into_inner()
+    }
+
+    fn boxed(parts: &[&[u8]]) -> Vec<u8> {
+        let body = parts.concat();
+        [&(body.len() as u32 + 4).to_be_bytes()[..], &body].concat()
+    }
+
+    /// A HEIF file up to its picture; its EXIF is `len` bytes at `at` (`how` 0) or in the table
+    /// of contents itself (`how` 1), where `idat` is.
+    fn heif_file(how: u8, at: u32, len: u32, idat: &[u8]) -> Vec<u8> {
+        let infe = boxed(&[b"infe\x02\0\0\0", b"\0\x01\0\0Exif\0"]);
+        let iinf = boxed(&[b"iinf\0\0\0\0\0\x01", &infe]);
+        let iloc = boxed(&[b"iloc\x01\0\0\0\x44\0\0\x01\0\x01\0", &[how], b"\0\0\0\x01", &at.to_be_bytes(), &len.to_be_bytes()]);
+        [boxed(&[b"ftypmif1\0\0\0\0mif1"]), boxed(&[b"meta\0\0\0\0", &iinf, &iloc, &boxed(&[b"idat", idat])])].concat()
+    }
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    const FAR: u32 = 3 << 30;
+    /// More than any file here takes to be read; far less than what it says it holds.
+    const LITTLE: u64 = 64 * 1024;
+
+    fn webp_head(chunks: u32) -> Vec<u8> {
+        [b"RIFF", &(chunks.wrapping_add(4)).to_le_bytes()[..], b"WEBP"].concat()
+    }
+
+    #[test]
+    fn photo_exif_is_found_in_every_format_wherever_it_is() {
+        for little in [true, false] {
+            let t = tiff_of(little);
+            let n = t.len() as u32;
+            // What the library's own reader finds is what is shown.
+            let want: Vec<String> = {
+                let ex = exif::Reader::new().read_raw(t.clone()).unwrap();
+                [TIFF_TAGS, EXIF_TAGS, GPS_TAGS].concat().iter().filter_map(|tag| ex.get_field(*tag, In::PRIMARY)).map(|f| format!("{} {:?}", f.tag, f.value)).collect()
+            };
+            assert_eq!(want.len(), 9);
+            let check = |kind: &str, head: &[u8], gap: u64, tail: &[u8]| {
+                let (mut got, read) = shown(head, gap, tail);
+                let mut want = want.clone();
+                (got.sort(), want.sort());
+                assert_eq!(got, want, "{kind}");
+                assert!(read < LITTLE, "{kind}: {read} read");
+            };
+            let jpeg = [b"\xff\xd8\xff\xe0\0\x04ab\xff\xff\xe1", &(n as u16 + 8).to_be_bytes()[..], b"Exif\0\0", &t].concat();
+            let png_exif = [&n.to_be_bytes()[..], b"eXIf", &t, b"CRC_"].concat();
+            let webp_exif = [b"EXIF", &n.to_le_bytes()[..], &t].concat();
+            let item = [&[0, 0, 0, 2, b'x', b'x'], &t[..]].concat();
+            let heif_n = heif_file(0, 0, 0, b"").len() as u32;
+            check("tiff", &t, 0, &[]);
+            check("jpeg", &jpeg, 0, &[]);
+            check("png", PNG, 0, &png_exif);
+            check("webp", &webp_head(webp_exif.len() as u32), 0, &webp_exif);
+            check("heif", &heif_file(0, heif_n, item.len() as u32, b""), 0, &item);
+            check("heif to the end", &heif_file(0, heif_n, 0, b""), 0, &item);
+            check("heif in the table", &heif_file(1, 0, item.len() as u32, &item), 0, &[]);
+            // Behind gigabytes of picture.
+            let far = u64::from(FAR);
+            check("far png", &[PNG, &FAR.to_be_bytes(), b"IDAT"].concat(), far + 4, &png_exif);
+            check("far webp", &[&webp_head(FAR + 8 + webp_exif.len() as u32)[..], b"VP8 ", &FAR.to_le_bytes()].concat(), far, &webp_exif);
+            check("far heif", &heif_file(0, heif_n + FAR, item.len() as u32, b""), far, &item);
+        }
+        // A large TIFF with its tables at the end, as scanners write them.
+        let tail = b"\x01\0\x0f\x01\x02\0\x02\0\0\0Oy\0\0\0\0\0\0";
+        let (got, read) = shown(&[b"II*\0", &(FAR + 8).to_le_bytes()[..]].concat(), FAR as u64, tail);
+        assert!(got == ["Make Ascii([\"Oy\"])"] && read < LITTLE, "{got:?}, {read} read");
+    }
+
+    /// What a file says it holds is not taken into memory: counted by the bytes read.
+    #[test]
+    fn photo_exif_that_says_it_is_huge_is_not_read_whole() {
+        let t = tiff_of(true);
+        let after = heif_file(0, 0, 0, b"").len() as u32;
+        let mut long_meta = heif_file(0, after, 0, b"");
+        long_meta[20..24].copy_from_slice(&FAR.to_be_bytes());
+        let row = |tag: u16, kind: u16, n: u32, v: u32| [&tag.to_le_bytes()[..], &kind.to_le_bytes(), &n.to_le_bytes(), &v.to_le_bytes()].concat();
+        // A camera's name of gigabytes of zeros, and thousands of tables, each a row further on.
+        let name = [&b"II*\0\x08\0\0\0\x01\0"[..], &row(0x10f, 2, FAR, 64)].concat();
+        let tables = [&b"II*\0\x08\0\0\0\xff\xff"[..], &(0..65535u32).flat_map(|i| row(0x8769, 4, 1, 10 + i * 12)).collect::<Vec<_>>()].concat();
+        for (kind, head, most) in [
+            ("jpeg with no marker", b"\xff\xd8".to_vec(), 4 * STEPS as u64 + LITTLE),
+            ("png", [PNG, &FAR.to_be_bytes(), b"eXIf", &t].concat(), LITTLE),
+            ("webp", [&webp_head(FAR)[..], b"EXIF", &FAR.to_le_bytes(), &t].concat(), LITTLE),
+            ("heif table", long_meta, LITTLE),
+            ("heif part", heif_file(0, after, FAR, b""), LITTLE),
+            ("heif part to the end", heif_file(0, after, 0, b""), LITTLE),
+            ("name", name, LITTLE),
+            ("tables", tables, 2 * 65536 * 12),
+        ] {
+            let (got, read) = shown(&head, u64::from(FAR), &[]);
+            assert!(read < most, "{kind}: {read} read");
+            assert_eq!(got.is_empty(), !matches!(kind, "png" | "webp"), "{kind}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn photo_exif_cut_anywhere_is_no_fault() {
+        let t = tiff_of(false);
+        let item = [&[0; 4], &t[..]].concat();
+        for whole in [t.clone(), [b"\xff\xd8\xff\xe1\x7f\0Exif\0\0", &t[..]].concat(), heif_file(1, 0, 0, &item)] {
+            for n in 0..whole.len() {
+                let _ = fields(Cursor::new(&whole[..n]));
+                let mut bad = whole.clone();
+                bad[n] ^= 0xff;
+                let _ = fields(Cursor::new(&bad));
+            }
+        }
+    }
+}

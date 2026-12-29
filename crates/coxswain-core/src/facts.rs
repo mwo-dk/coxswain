@@ -138,73 +138,17 @@ fn by_kind(path: &Path) -> Option<Vec<(String, String)>> {
     }
 }
 
-/// The most bytes of a photo kept in memory for its EXIF.
-#[cfg(feature = "media")]
-const EXIF_MOST: u64 = 64 * 1024 * 1024;
-
-/// A photo that ends once `left` bytes of it were kept: the EXIF reader takes a TIFF, and a chunk
-/// or box of the other kinds, as long as the file says it is. What it steps over (a PNG's or a
-/// WebP's picture data, a seek) is not kept and does not count, so EXIF at the end of a large
-/// photo is found.
-#[cfg(feature = "media")]
-struct Kept<R> {
-    from: R,
-    left: u64,
-    /// A JPEG's reader keeps what it steps over too, up to the next marker.
-    steps_count: bool,
-}
-
-#[cfg(feature = "media")]
-impl<R: std::io::BufRead> Read for Kept<R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.from.by_ref().take(self.left).read(buf)?;
-        self.left -= n as u64;
-        Ok(n)
-    }
-}
-
-#[cfg(feature = "media")]
-impl<R: std::io::BufRead> std::io::BufRead for Kept<R> {
-    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        if self.left == 0 { Ok(&[]) } else { self.from.fill_buf() }
-    }
-
-    fn consume(&mut self, n: usize) {
-        self.from.consume(n);
-        if self.steps_count {
-            self.left = self.left.saturating_sub(n as u64);
-        }
-    }
-}
-
-#[cfg(feature = "media")]
-impl<R: std::io::Seek> std::io::Seek for Kept<R> {
-    fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
-        self.from.seek(to)
-    }
-}
-
-/// The EXIF of a photo, at most `EXIF_MOST` bytes of it in memory.
-#[cfg(feature = "media")]
-fn exif_of(mut from: impl std::io::BufRead + std::io::Seek) -> Option<exif::Exif> {
-    let steps_count = from.fill_buf().ok()?.starts_with(b"\xff\xd8");
-    exif::Reader::new().read_from_container(&mut Kept { from, left: EXIF_MOST, steps_count }).ok()
-}
-
 #[cfg(feature = "media")]
 fn exif_facts(path: &Path, bytes: Option<&[u8]>) -> Vec<(String, String)> {
-    let ex = match bytes {
-        Some(bytes) => exif_of(std::io::Cursor::new(bytes)),
+    use exif::Tag;
+    let fields = match bytes {
+        Some(bytes) => crate::photo_exif::fields(std::io::Cursor::new(bytes)),
         // A plain file only: a FIFO named `x.jpg` would park this thread for ever (#1817).
-        None => crate::fs::open_regular(path).ok().and_then(|f| exif_of(std::io::BufReader::new(f))),
+        None => crate::fs::open_regular(path).ok().and_then(crate::photo_exif::fields),
     };
-    ex.map(|ex| exif_lines(&ex)).unwrap_or_default()
-}
-
-#[cfg(feature = "media")]
-fn exif_lines(ex: &exif::Exif) -> Vec<(String, String)> {
-    use exif::{In, Tag};
-    let get = |t: Tag| ex.get_field(t, In::PRIMARY).map(|f| f.display_value().with_unit(ex).to_string().trim_matches('"').to_string());
+    let Some(fields) = fields else { return vec![] };
+    let field = |t: Tag| fields.iter().find(|f| f.tag == t);
+    let get = |t: Tag| field(t).map(|f| f.display_value().with_unit(()).to_string().trim_matches('"').to_string());
     let mut out: Vec<(String, String)> = [
         (t!("facts.camera"), [get(Tag::Make), get(Tag::Model)].into_iter().flatten().collect::<Vec<_>>().join(" ")),
         (t!("facts.lens"), get(Tag::LensModel).unwrap_or_default()),
@@ -219,10 +163,10 @@ fn exif_lines(ex: &exif::Exif) -> Vec<(String, String)> {
         .collect();
     // GPS as decimal degrees, which maps and search boxes accept.
     let deg = |t: Tag, r: Tag| {
-        let v = ex.get_field(t, In::PRIMARY)?;
+        let v = field(t)?;
         let exif::Value::Rational(ref p) = v.value else { return None };
         let d = p.first()?.to_f64() + p.get(1)?.to_f64() / 60.0 + p.get(2)?.to_f64() / 3600.0;
-        let neg = ex.get_field(r, In::PRIMARY).is_some_and(|f| matches!(f.display_value().to_string().as_str(), "S" | "W"));
+        let neg = field(r).is_some_and(|f| matches!(f.display_value().to_string().as_str(), "S" | "W"));
         Some(if neg { -d } else { d })
     };
     if let (Some(lat), Some(lon)) = (deg(Tag::GPSLatitude, Tag::GPSLatitudeRef), deg(Tag::GPSLongitude, Tag::GPSLongitudeRef)) {
@@ -447,131 +391,5 @@ mod tests {
         assert_eq!((g.sheets[0].name.as_str(), &g.sheets[0].cells[..]), ("Fuel", &[(0, 0, "Tank".to_string()), (0, 1, "1840".to_string())][..]));
         assert!(of(&d.join("notes.txt")).is_none());
         std::fs::remove_dir_all(d).unwrap();
-    }
-
-    /// `head`, `gap` zeros, `tail`, as a file; how many bytes of it were read.
-    #[cfg(feature = "media")]
-    struct Long<'a> {
-        head: Vec<u8>,
-        gap: u64,
-        tail: Vec<u8>,
-        at: u64,
-        read: &'a std::cell::Cell<u64>,
-    }
-
-    #[cfg(feature = "media")]
-    impl Read for Long<'_> {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let tail_at = self.head.len() as u64 + self.gap;
-            let n = if self.at < self.head.len() as u64 {
-                (&self.head[self.at as usize..]).read(buf)?
-            } else if self.at < tail_at {
-                let n = (buf.len() as u64).min(tail_at - self.at) as usize;
-                buf[..n].fill(0);
-                n
-            } else {
-                self.tail.get((self.at - tail_at) as usize..).unwrap_or_default().read(buf)?
-            };
-            self.at += n as u64;
-            self.read.set(self.read.get() + n as u64);
-            Ok(n)
-        }
-    }
-
-    #[cfg(feature = "media")]
-    impl std::io::Seek for Long<'_> {
-        fn seek(&mut self, to: std::io::SeekFrom) -> std::io::Result<u64> {
-            self.at = match to {
-                std::io::SeekFrom::Start(n) => n,
-                std::io::SeekFrom::Current(n) => self.at.saturating_add_signed(n),
-                std::io::SeekFrom::End(n) => (self.head.len() as u64 + self.gap + self.tail.len() as u64).saturating_add_signed(n),
-            };
-            Ok(self.at)
-        }
-    }
-
-    /// The camera found in such a file, and how many bytes were read for it.
-    #[cfg(feature = "media")]
-    fn camera(head: &[u8], gap: u64, tail: &[u8]) -> (Option<String>, u64) {
-        let read = std::cell::Cell::new(0);
-        let ex = exif_of(std::io::BufReader::new(Long { head: head.to_vec(), gap, tail: tail.to_vec(), at: 0, read: &read }));
-        (ex.and_then(|ex| exif_lines(&ex).into_iter().next()).map(|(_, v)| v), read.get())
-    }
-
-    /// A HEIF box: its size, then `parts` (its type first).
-    #[cfg(feature = "media")]
-    fn heif_box(parts: &[&[u8]]) -> Vec<u8> {
-        let body = parts.concat();
-        [&(body.len() as u32 + 4).to_be_bytes()[..], &body].concat()
-    }
-
-    /// A HEIF file whose EXIF item is `len` bytes from `at`; `meta` is the size its box claims.
-    #[cfg(feature = "media")]
-    fn heif(at: u32, len: u32, meta: Option<u32>) -> Vec<u8> {
-        let infe = heif_box(&[b"infe\x02\0\0\0", b"\0\x01\0\0Exif\0"]);
-        let iinf = heif_box(&[b"iinf\0\0\0\0\0\x01", &infe]);
-        let iloc = heif_box(&[b"iloc\0\0\0\0", b"\x44\0\0\x01", b"\0\x01\0\0\0\x01", &at.to_be_bytes(), &len.to_be_bytes()]);
-        let mut m = heif_box(&[b"meta\0\0\0\0", &iinf, &iloc]);
-        if let Some(size) = meta {
-            m[..4].copy_from_slice(&size.to_be_bytes());
-        }
-        [heif_box(&[b"ftypmif1\0\0\0\0mif1"]), m].concat()
-    }
-
-    /// The EXIF reader keeps what a file says is EXIF, as long as it says; ours stops it. Counted
-    /// by the bytes read.
-    #[cfg(feature = "media")]
-    #[test]
-    fn a_photo_of_any_kind_gives_its_exif_and_is_not_kept_whole() {
-        let tiff = b"II*\0\x08\0\0\0\x01\0\x0f\x01\x02\0\x06\0\0\0\x1a\0\0\0\0\0\0\0Canon\0".to_vec();
-        let n = tiff.len() as u32;
-        const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
-        let huge = 3 * EXIF_MOST;
-        let past = (EXIF_MOST + 1024 * 1024) as u32;
-        let jpeg = [b"\xff\xd8\xff\xe1", &(n as u16 + 8).to_be_bytes()[..], b"Exif\0\0", &tiff].concat();
-        let png_exif = [&n.to_be_bytes()[..], b"eXIf", &tiff, b"CRC_"].concat();
-        let webp_exif = [b"EXIF", &n.to_le_bytes()[..], &tiff].concat();
-        let webp = |chunks: u32| [b"RIFF", &(chunks + 4).to_le_bytes()[..], b"WEBP"].concat();
-        let item = [&[0; 4], &tiff[..]].concat();
-        let after = heif(0, 0, None).len() as u32;
-
-        let found = Some("Canon".to_string());
-        for (kind, file) in [
-            ("tiff", tiff.clone()),
-            ("jpeg", jpeg),
-            ("png", [PNG, &png_exif].concat()),
-            ("webp", [webp(webp_exif.len() as u32), webp_exif.clone()].concat()),
-            ("heif", [heif(after, item.len() as u32, None), item.clone()].concat()),
-        ] {
-            assert_eq!(camera(&file, 0, &[]).0, found, "{kind}");
-            // From inside an archive, by its bytes.
-            assert_eq!(photo_or_song(Path::new("a.jpg"), Some(&file)).first().map(|(_, v)| v), found.as_ref(), "{kind}");
-        }
-
-        // EXIF behind more picture data than is ever kept.
-        let png = [PNG, &past.to_be_bytes(), b"IDAT"].concat();
-        assert_eq!(camera(&png, past as u64 + 4, &png_exif).0, found);
-        let head = [webp(past + 8 + webp_exif.len() as u32), b"VP8 ".to_vec(), past.to_le_bytes().to_vec()].concat();
-        assert_eq!(camera(&head, past as u64, &webp_exif).0, found);
-        let (got, read) = camera(&heif(after + past, item.len() as u32, None), past as u64, &item);
-        assert!(got == found && read < 1024 * 1024, "{got:?}, {read} read");
-        // Of a huge TIFF, only the start.
-        let (got, read) = camera(&tiff, huge, &[]);
-        assert!(got == found && read <= EXIF_MOST + 65536, "{got:?}, {read} read");
-
-        // EXIF that says it is huge, and a JPEG with no marker after its first.
-        let long = huge as u32;
-        for (kind, head) in [
-            ("jpeg", b"\xff\xd8".to_vec()),
-            ("png", [PNG, &long.to_be_bytes(), b"eXIf", &tiff].concat()),
-            ("webp", [webp(long + 8), b"EXIF".to_vec(), long.to_le_bytes().to_vec(), tiff.clone()].concat()),
-            ("heif box", heif(after, 0, Some(long))),
-            ("heif to the end", heif(after, 0, Some(0))),
-            ("heif extent", heif(after, long, None)),
-            ("heif extent to the end", heif(after, 0, None)),
-        ] {
-            let (got, read) = camera(&head, huge, &[]);
-            assert!(got.is_none() && read <= EXIF_MOST + 65536, "{kind}: {got:?}, {read} read");
-        }
     }
 }

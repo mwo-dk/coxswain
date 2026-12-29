@@ -110,6 +110,8 @@ pub mod pictures;
 pub mod pinned;
 #[cfg(feature = "plugins")]
 pub mod plugins;
+#[cfg(feature = "media")]
+mod photo_exif;
 #[cfg(any(target_os = "illumos", target_os = "solaris"))]
 mod ports;
 pub mod preview;
