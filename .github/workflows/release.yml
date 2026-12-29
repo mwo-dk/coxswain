@@ -26,7 +26,7 @@ name: Release
 #            │                                     (the systems' own workflows and the previews' speed gate, in parallel)
 #            ├─ stage (a rehearsal: the release pull request's changes, checked)
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
-#            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd, unix-* (── macos-sign) ── verify ── publish
+#            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd (── freebsd-start), unix-* (── macos-sign) ── verify ── publish
 #                      └─ crates-pack (the crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
 #                                                (rehearsal) rehearse, freebsd-port ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
@@ -1045,9 +1045,14 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y rust pkgconf webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
           run: |
             set -e
-            cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
+            # DuckDB's C++ library goes into the files, and none of its names out of them: 15.1's libc++.so.1 lacks a function that 14.5's headers call, and WebKitGTK loads the system's own beside it (#2016).
+            CXXSTDLIB_STATIC=1 RUSTFLAGS="-C link-arg=-Wl,--exclude-libs,ALL" cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out
             cp target/release/coxswain target/release/coxswain-gui out/
+            for b in out/coxswain out/coxswain-gui; do
+              readelf -W -d --dyn-syms "$b" > elf.txt
+              if grep -E 'libc[+][+]|libcxxrt|St3__1' elf.txt; then echo "::error::$b shares the system's C++ library (above)"; exit 1; fi
+            done
             for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
             rm -rf target
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1086,6 +1091,51 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 3
+
+  # The files freebsd made, unpacked and started on every FreeBSD they are for, before anything is
+  # published: built on 14.5, those of 3.1.0 and 3.2.0 did not start on 15.1 (#2016). It makes no
+  # file of its own. The same releases as release-check.yml.
+  freebsd-start:
+    name: freebsd-start (${{ matrix.release }})
+    needs: [draft, freebsd]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["14.5", "15.1"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
+          recommends: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files-freebsd
+          path: built
+      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        env:
+          TAG: ${{ needs.draft.outputs.tag }}
+        with:
+          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
+          release: ${{ matrix.release }}
+          usesh: true
+          envs: TAG
+          # Only what install-freebsd.sh installs for the desktop app.
+          prepare: sh packaging/pkg-retry.sh pkg install -y webkit2-gtk_41 gtk3 libsoup3
+          run: |
+            set -e
+            freebsd-version
+            for a in terminal desktop; do tar xzf "built/coxswain-$a-$TAG-x86_64-unknown-freebsd.tar.gz"; done
+            test "$(coxswain-terminal-*/coxswain --version)" = "coxswain ${TAG#v}"
+            coxswain-terminal-*/coxswain --help >/dev/null
+            test "$(coxswain-desktop-*/coxswain-gui --version)" = "coxswain-gui ${TAG#v}"
 
   # NetBSD, OpenBSD and illumos: the terminal app (and on NetBSD and OpenBSD the desktop app, experimental),
   # each built in a virtual machine of that system and packed here (packaging/pack-unix.sh).
@@ -1254,7 +1304,7 @@ jobs:
       desktop-linux-x64, desktop-linux-arm64, desktop-macos-arm64, desktop-macos-x64, desktop-windows-x64, desktop-windows-arm64,
       terminal-x86_64-unknown-linux-musl, terminal-aarch64-unknown-linux-musl, terminal-aarch64-apple-darwin,
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
-      freebsd, unix-netbsd, unix-openbsd, unix-illumos,
+      freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign,
     ]
     runs-on: ubuntu-24.04
@@ -1488,7 +1538,7 @@ jobs:
       desktop-linux-x64, desktop-linux-arm64, desktop-macos-arm64, desktop-macos-x64, desktop-windows-x64, desktop-windows-arm64,
       terminal-x86_64-unknown-linux-musl, terminal-aarch64-unknown-linux-musl, terminal-aarch64-apple-darwin,
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
-      freebsd, unix-netbsd, unix-openbsd, unix-illumos,
+      freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign, verify, crates-pack, rehearse, publish,
       freebsd-port, # a rehearsal's: it builds from the branch deleted here (a release's draft goes only when publish failed, and then it is skipped)
     ]
