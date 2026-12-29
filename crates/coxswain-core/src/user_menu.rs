@@ -256,27 +256,29 @@ fn script_line_in(dir: &Path, script: &Path, file: Option<&Path>, selected: &[Pa
 mod tests {
     use super::*;
 
-    /// Every built-in entry, on every system, runs (#1816).
-    #[cfg(unix)]
+    /// Every built-in entry, on every system, runs at once (#1816, #1871).
     #[test]
     fn the_built_in_entries_run() {
-        for os in ["freebsd", "openbsd", "netbsd", "illumos", "linux", "android", "macos"] {
+        for os in ["freebsd", "openbsd", "netbsd", "illumos", "linux", "android", "macos", "windows"] {
             for u in defaults(os, &|_: &str| true) {
+                assert!(crate::menu_rule::at_once_on(&u.command, os == "windows"), "{os}: {}", u.command);
                 assert!(u.expand(Path::new("/w/d"), Some(Path::new("/w/d/a b")), &[]).is_ok(), "{os}: {}", u.command);
             }
         }
     }
 
-    /// A refused entry stays in the menu, and choosing it says why and names the safe form (#1816).
+    /// An entry that may run a name stays in the menu, and is asked first, with the command
+    /// as it runs (#1871).
     #[cfg(unix)]
     #[test]
-    fn a_refused_entry_is_listed_and_says_why() {
+    fn an_entry_that_may_run_a_name_is_listed_and_asks() {
         let cfg = Config::parse("[[user_menu]]\nkey = \"p\"\nlabel = \"Run it\"\ncommand = \"xargs vim %f\"\n").unwrap();
         let dir = std::env::temp_dir();
         let list = entries(&cfg, &dir, None);
         let entry = list.iter().find(|u| u.label == "Run it").expect("still listed");
-        assert_eq!(entry.expand(&dir, Some(&dir.join("x.py")), &[]).map(|l| l.cmd), Err(crate::t!("usermenu.unsure", "placeholder" => "%f")));
-        assert!(crate::t!("usermenu.unsure", "placeholder" => "%f").contains("./script.sh %f"), "it names the safe form");
+        let line = entry.expand(&dir, Some(&dir.join("x.py")), &[]).unwrap();
+        assert!(line.ask);
+        assert_eq!(line.shown(), "xargs vim ./x.py");
     }
 
     #[cfg(unix)]

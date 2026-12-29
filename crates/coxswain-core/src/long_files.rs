@@ -83,6 +83,13 @@ fn ms_per_passage(cfg: &SearchConfig, measured: usize) -> f64 {
     if measured > 0 {
         return measured as f64;
     }
+    // The tests count the speed tests instead of running one (it loads a model).
+    #[cfg(test)]
+    {
+        BENCHES.with(|b| b.set(b.get() + 1));
+        return 0.0;
+    }
+    #[cfg(not(test))]
     crate::meaning::bench(cfg)
         .map(|(_, took)| took.as_secs_f64() * 1000.0 / crate::meaning::BENCH_PASSAGES as f64)
         .unwrap_or(0.0)
@@ -91,9 +98,15 @@ fn ms_per_passage(cfg: &SearchConfig, measured: usize) -> f64 {
 /// The cost in words: what *Everything* adds (the long files, the room, the time) and what
 /// going back to *Sample* frees; that nothing changes now when no long file is touched.
 pub fn warning(cost: &Cost, cfg: &SearchConfig, measured: usize) -> String {
+    warning_at(cost, cfg, &|| ms_per_passage(cfg, measured))
+}
+
+/// `warning`, with `ms` giving what a passage takes (`ms_per_passage`), asked only when a long
+/// file would get passages.
+fn warning_at(cost: &Cost, cfg: &SearchConfig, ms: &dyn Fn() -> f64) -> String {
     let mut parts = vec![];
     if cost.files > 0 {
-        let secs = cost.passages as f64 * ms_per_passage(cfg, measured) / 1000.0
+        let secs = cost.passages as f64 * ms() / 1000.0
             + cost.read as f64 / READ_SPEED;
         // Vectors are named only when meaning search will make them.
         let key = if cfg.meaning { "long.more" } else { "long.more_read" };
@@ -122,12 +135,22 @@ pub fn change_notice(
     measured: usize,
     cost: impl Fn(&Rule) -> Option<Cost>,
 ) -> Option<String> {
+    change_notice_at(old, new, &|| ms_per_passage(new, measured), &cost)
+}
+
+/// `change_notice`, with `ms` as `warning_at` takes it.
+fn change_notice_at(
+    old: &SearchConfig,
+    new: &SearchConfig,
+    ms: &dyn Fn() -> f64,
+    cost: &dyn Fn(&Rule) -> Option<Cost>,
+) -> Option<String> {
     let rule = Rule::of(new);
     if Rule::of(old) == rule {
         return None;
     }
     Some(match cost(&rule) {
-        Some(c) => warning(&c, new, measured),
+        Some(c) => warning_at(&c, new, ms),
         None => t!("long.unknown"),
     })
 }
@@ -178,14 +201,17 @@ fn with(s: &SearchConfig, changes: &Map<String, Value>) -> SearchConfig {
 }
 
 /// The action menu's *Long files* for the folder `dir`: *Everything here*, *Sample here* and
-/// *Like the folders above*, each with what it would cost (`cost` asks the store), the one in
-/// force marked.
+/// *Like the folders above*, each with what it would cost (`cost` asks the store, of the files
+/// below `dir`), the one in force marked. The speed of the passages is had once for all of
+/// them: with nothing measured, its test runs once, not for each choice.
 pub fn choices(
     s: &SearchConfig,
     dir: &Path,
     measured: usize,
     cost: impl Fn(&Rule) -> Option<Cost>,
 ) -> Vec<Choice> {
+    let speed = std::cell::OnceCell::new();
+    let ms = || *speed.get_or_init(|| ms_per_passage(s, measured));
     let listed = |l: &[PathBuf]| l.iter().any(|d| d == dir);
     let inherit = with(s, &changes_for(s, dir, None));
     let above = if Rule::of(&inherit).whole(dir) {
@@ -204,7 +230,7 @@ pub fn choices(
         let (label, cost) = if current {
             (format!("{label} · {}", t!("ptools.current")), None)
         } else {
-            (label, change_notice(s, &with(s, &changes), measured, &cost))
+            (label, change_notice_at(s, &with(s, &changes), &ms, &cost))
         };
         Choice { label, cost, current, changes }
     })
@@ -212,8 +238,30 @@ pub fn choices(
 }
 
 #[cfg(test)]
+thread_local! {
+    /// The speed tests `ms_per_passage` would have run on this thread.
+    static BENCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With no speed measured, a folder's menu runs the speed test once for its choices, not
+    /// once for each choice that adds passages.
+    #[test]
+    fn long_files_the_speed_test_runs_once_a_menu() {
+        crate::i18n::set_language("en-GB");
+        let s = SearchConfig { meaning: true, ..SearchConfig::default() };
+        let adds = Cost { files: 2, passages: 100, bytes: 1 << 20, ..Cost::default() };
+        BENCHES.with(|b| b.set(0));
+        let picked = choices(&s, Path::new("/a"), 0, |_| Some(adds.clone()));
+        assert_eq!(picked.iter().filter(|c| c.cost.is_some()).count(), 2, "two choices with a cost");
+        assert_eq!(BENCHES.with(|b| b.get()), 1);
+        BENCHES.with(|b| b.set(0));
+        choices(&s, Path::new("/a"), 40, |_| Some(adds.clone()));
+        assert_eq!(BENCHES.with(|b| b.get()), 0, "measured: no test");
+    }
 
     fn rule(everything: bool, whole: &[&str], sample: &[&str]) -> Rule {
         Rule {
