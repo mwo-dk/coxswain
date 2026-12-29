@@ -1760,7 +1760,7 @@
  "feature.first_run.try2": "Opas avautuu paneelien päälle (päätesovelluksessa koko ruudulle): Kaksi paneelia (työpöytäsovelluksessa: Ruudut) · 1/4, siinä näppäimet ja mitä ne tekevät sekä Kirjainten kirjoittaminen -valinta.",
  "feature.first_run.try3": "Siirry eteenpäin Enterillä: Etsi kysyy, kuinka pitkälle sen pitää katsoa, Ulkoasu antaa valita teeman ja kielen (näkymä muuttuu heti) ja Yksityisyys kertoo, mikä voi lähteä koneelta. Backspace palaa askeleen taakse.",
  "feature.first_run.try4": "Paina Esc ohittaaksesi loput: opas sulkeutuu, ja kaikki tekemäsi valinnat ovat jo tiedostossa config.toml. Asetuksissa on samat valinnat myöhemminkin, ja {settings} avaa ne.",
- "feature.folder_sizes.a1": "Sitä mitataan vielä, poistuit kansiosta, mittaus on pois päältä (Asetukset → Toiminta → Mittaa kansioiden koot) tai se on /proc, /sys, /dev tai /run.",
+ "feature.folder_sizes.a1": "Sitä mitataan vielä, poistuit kansiosta, mittaus on pois päältä (Asetukset → Toiminta → Mittaa kansioiden koot) tai se on /proc, /sys, /dev tai /run. Myöskään kansio, joka on toinen levy (liitoskohta), ei näytä kokoa.",
  "feature.folder_sizes.a2": "Coxswainin ulkopuolella tehty muutos syvällä kansiossa, joka ei ole näytöllä, jää huomaamatta enintään viideksi minuutiksi. Valitse Kansioiden koot Komennoista ({menu}) mitataksesi heti uudelleen.",
  "feature.folder_sizes.a3": "du laskee tiedoston viemät levylohkot; Coxswain laskee sen tavut. Harvat tiedostot, pakkaus ja monet pienet tiedostot saavat ne eroamaan.",
  "feature.folder_sizes.q1": "Miksi kansion kokoa ei näytetä?",

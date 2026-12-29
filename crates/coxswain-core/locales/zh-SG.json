@@ -1683,7 +1683,7 @@
  "feature.first_run.try2": "向导在面板上方打开（终端版全屏）：“两个面板（桌面版：窗格） · 1/4”，列出按键及其作用，还有“输入字母”选项。",
  "feature.first_run.try3": "按 Enter 继续：“查找文件”问要找多远，“外观”让你选主题和语言（界面立即改变），“隐私”说明哪些内容可能离开本机。Backspace 返回上一步。",
  "feature.first_run.try4": "按 Esc 跳过其余步骤：向导关闭，你已做的选择都已写入 config.toml。以后也可以在“设置”中更改，按 {settings} 打开。",
- "feature.folder_sizes.a1": "它仍在计算中、你离开了文件夹、计算已关闭（“设置 → 行为 → 计算文件夹大小”），或它是 /proc、/sys、/dev 或 /run。",
+ "feature.folder_sizes.a1": "它仍在计算中、你离开了文件夹、计算已关闭（“设置 → 行为 → 计算文件夹大小”），或它是 /proc、/sys、/dev 或 /run。作为另一个磁盘的文件夹（挂载点）也不显示大小。",
  "feature.folder_sizes.a2": "在 Coxswain 之外、在不在屏幕上的文件夹深处所做的更改，最多五分钟内不会被察觉。在“命令”（{menu}）中选“文件夹大小”可立即重新计算。",
  "feature.folder_sizes.a3": "du 计算文件占用的磁盘块；Coxswain 计算其中的字节。稀疏文件、压缩和大量小文件会让两者不同。",
  "feature.folder_sizes.q1": "为什么没有显示文件夹的大小？",

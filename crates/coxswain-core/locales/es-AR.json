@@ -1808,7 +1808,7 @@
  "feature.first_run.try2": "La guía se abre sobre los paneles (a pantalla completa en la app de terminal): Dos paneles (en la app de escritorio: Paneles) · 1 de 4, con las teclas y lo que hacen, y una opción Escribir letras.",
  "feature.first_run.try3": "Seguí con Enter: Buscar pregunta hasta dónde tiene que mirar, después Apariencia te deja elegir un tema y un idioma (la pantalla cambia al instante), y después Privacidad dice qué puede salir de la máquina. Backspace vuelve un paso.",
  "feature.first_run.try4": "Apretá Esc para saltear el resto: la guía se cierra y todo lo que elegiste ya está en config.toml. Configuración tiene las mismas opciones más adelante, y {settings} la abre.",
- "feature.folder_sizes.a1": "Todavía se está midiendo, saliste de la carpeta, la medición está desactivada (Configuración → Comportamiento → Medir el tamaño de las carpetas), o es /proc, /sys, /dev o /run.",
+ "feature.folder_sizes.a1": "Todavía se está midiendo, saliste de la carpeta, la medición está desactivada (Configuración → Comportamiento → Medir el tamaño de las carpetas), o es /proc, /sys, /dev o /run. Una carpeta que es otro disco (un punto de montaje) tampoco lo muestra.",
  "feature.folder_sizes.a2": "Un cambio hecho fuera de Coxswain en lo profundo de una carpeta que no está en pantalla pasa desapercibido hasta cinco minutos. Elegí Tamaños de carpetas en Comandos ({menu}) para volver a medir ya.",
  "feature.folder_sizes.a3": "du cuenta los bloques de disco que ocupa un archivo; Coxswain cuenta los bytes que contiene. Los archivos dispersos, la compresión y muchos archivos chicos hacen que difieran.",
  "feature.folder_sizes.q1": "¿Por qué no se muestra el tamaño de una carpeta?",

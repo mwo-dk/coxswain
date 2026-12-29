@@ -1760,7 +1760,7 @@
  "feature.first_run.try2": "Gida panelen gainean irekitzen da (pantaila osoan terminal-aplikazioan): Bi panel (mahaigaineko aplikazioan: Panelak) · 1/4, teklekin eta zer egiten duten azalduta, eta Letrak idaztea aukera bat.",
  "feature.first_run.try3": "Jarraitzeko, sakatu Enter: Bilatu-k noraino begiratu behar duen galdetzen du, gero Itxura-k gai bat eta hizkuntza bat aukeratzen uzten du (pantaila berehala aldatzen da), eta Pribatutasuna-k makinatik zer atera daitekeen azaltzen du. Backspace-k urrats bat atzera egiten du.",
  "feature.first_run.try4": "Sakatu Esc gainerakoa saltatzeko: gida itxi egiten da eta egin dituzun aukera guztiak config.toml fitxategian daude jada. Ezarpenak-ek aukera berberak ditu geroago, eta {settings} teklak irekitzen du.",
- "feature.folder_sizes.a1": "Oraindik neurtzen ari da, karpetatik irten zara, neurketa desaktibatuta dago (Ezarpenak → Portaera → Neurtu karpeten tamaina), edo /proc, /sys, /dev edo /run da.",
+ "feature.folder_sizes.a1": "Oraindik neurtzen ari da, karpetatik irten zara, neurketa desaktibatuta dago (Ezarpenak → Portaera → Neurtu karpeten tamaina), edo /proc, /sys, /dev edo /run da. Beste disko bat den karpeta batek (muntatze-puntu batek) ere ez du erakusten.",
  "feature.folder_sizes.a2": "Coxswain-etik kanpo, pantailan ez dagoen karpeta baten barru-barruan egindako aldaketa bat ez da nabaritzen bost minutura arte. Aukeratu Karpeten tamainak Komandoak atalean ({menu}) orain berriro neurtzeko.",
  "feature.folder_sizes.a3": "du-k fitxategi batek hartzen dituen disko-blokeak zenbatzen ditu; Coxswain-ek barruko byteak. Fitxategi sakabanatuek, konpresioak eta fitxategi txiki askok biak desberdin bihurtzen dituzte.",
  "feature.folder_sizes.q1": "Zergatik ez da karpeta baten tamaina erakusten?",

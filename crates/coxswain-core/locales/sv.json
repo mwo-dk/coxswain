@@ -1760,7 +1760,7 @@
  "feature.first_run.try2": "Guiden öppnas över panelerna (i helskärm i terminalappen): Två paneler (i skrivbordsappen: Paneler) · 1 av 4, med tangenterna och vad de gör, och ett val för Skriva bokstäver.",
  "feature.first_run.try3": "Gå vidare med Enter: Hitta frågar hur långt den ska leta, sedan låter Utseende dig välja tema och språk (skärmen ändras direkt) och Integritet säger vad som kan lämna datorn. Backspace går ett steg tillbaka.",
  "feature.first_run.try4": "Tryck Esc för att hoppa över resten: guiden stängs och alla val du gjort finns redan i config.toml. Inställningar har samma val senare, och {settings} öppnar dem.",
- "feature.folder_sizes.a1": "Den mäts fortfarande, du lämnade mappen, mätningen är avstängd (Inställningar → Beteende → Mät mappstorlekar), eller så är det /proc, /sys, /dev eller /run.",
+ "feature.folder_sizes.a1": "Den mäts fortfarande, du lämnade mappen, mätningen är avstängd (Inställningar → Beteende → Mät mappstorlekar), eller så är det /proc, /sys, /dev eller /run. En mapp som är en annan disk (en monteringspunkt) visar inte heller någon.",
  "feature.folder_sizes.a2": "En ändring som görs utanför Coxswain djupt ned i en mapp som inte syns på skärmen märks inte på upp till fem minuter. Välj Mappstorlekar i Kommandon ({menu}) för att mäta igen nu.",
  "feature.folder_sizes.a3": "du räknar de diskblock en fil tar upp; Coxswain räknar byten i den. Glesa filer, komprimering och många små filer gör att de två skiljer sig.",
  "feature.folder_sizes.q1": "Varför visas inte en mapps storlek?",

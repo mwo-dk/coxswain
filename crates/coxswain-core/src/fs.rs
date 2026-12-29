@@ -3876,11 +3876,13 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     }
 }
 
-/// Total bytes and file count under `path`, in parallel. Symlinks are counted, not followed;
-/// unreadable parts, and other apps' data on a Mac (`protected`) below it, are skipped.
+/// Total bytes and file count under `path`, in parallel: what a copy or an archive of it
+/// writes, every name of a file counted and disks mounted below it walked too. Symlinks are
+/// counted, not followed; unreadable parts, and other apps' data on a Mac (`protected`) below
+/// it, are skipped. The size a listing shows is `sizes::walk`.
 pub fn dir_size(path: &Path) -> (u64, u64) {
     // Never stopped, so always measured.
-    crate::sizes::walk(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default()
+    crate::sizes::walk_all(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default()
 }
 
 /// What Properties shows of a file or folder: the basics, and where the system has them, its
@@ -3927,7 +3929,8 @@ pub struct Props {
 pub fn properties(path: &Path) -> io::Result<Props> {
     let lmeta = fs::symlink_metadata(path)?;
     let meta = fs::metadata(path).unwrap_or_else(|_| lmeta.clone());
-    let (size, files) = dir_size(path);
+    // As the listing measures it: on its disk, a file with several names once.
+    let (size, files) = crate::sizes::walk(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default();
     let unreadable = meta
         .is_dir()
         .then(|| fs::read_dir(path).err())

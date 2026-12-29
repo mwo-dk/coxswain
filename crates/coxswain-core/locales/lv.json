@@ -1808,7 +1808,7 @@
  "feature.first_run.try2": "Ceļvedis atveras virs paneļiem (termināļa lietotnē pa visu ekrānu): Divi paneļi (darbvirsmas lietotnē: Rūtis) · 1 no 4, ar taustiņiem un to nozīmi, un izvēle Burtu rakstīšana.",
  "feature.first_run.try3": "Ejiet tālāk ar Enter: Meklēt jautā, cik tālu jāmeklē, tad Izskati ļauj izvēlēties motīvu un valodu (ekrāns mainās uzreiz), tad Privātums pasaka, kas var atstāt datoru. Ar Backspace atgriežaties soli atpakaļ.",
  "feature.first_run.try4": "Nospiediet Esc, lai izlaistu pārējo: ceļvedis aizveras, un visas jūsu izvēles jau ir failā config.toml. Iestatījumos ir tās pašas izvēles vēlāk, un tos atver {settings}.",
- "feature.folder_sizes.a1": "Tā vēl tiek mērīta, jūs pametāt mapi, mērīšana ir izslēgta (Iestatījumi → Darbība → Mērīt mapju lielumus) vai tā ir /proc, /sys, /dev vai /run.",
+ "feature.folder_sizes.a1": "Tā vēl tiek mērīta, jūs pametāt mapi, mērīšana ir izslēgta (Iestatījumi → Darbība → Mērīt mapju lielumus) vai tā ir /proc, /sys, /dev vai /run. Arī mape, kas ir cits disks (montēšanas punkts), lielumu nerāda.",
  "feature.folder_sizes.a2": "Izmaiņa, kas veikta ārpus Coxswain dziļi mapē, kas nav redzama ekrānā, līdz piecām minūtēm paliek nepamanīta. Izvēlieties Mapju lielumi sadaļā Komandas ({menu}), lai mērītu no jauna tūlīt.",
  "feature.folder_sizes.a3": "du skaita diska blokus, ko fails aizņem; Coxswain skaita baitus tajā. Retinātie faili, saspiešana un daudz mazu failu rada atšķirību.",
  "feature.folder_sizes.q1": "Kāpēc mapes lielums netiek rādīts?",

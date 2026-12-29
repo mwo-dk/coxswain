@@ -592,6 +592,18 @@ fn bounds_said(ran: bool, stderr: &str) -> Option<bool> {
 /// The last progress line of every pull under way, by image, for the apps to show.
 static PULLING: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
+/// How many times an image was pulled or removed in this run (`changes`): what was learnt about
+/// the images (`convert`'s thumbnail engines) holds until it moves.
+static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn changes() -> u64 {
+    CHANGES.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub(crate) fn changed() {
+    CHANGES.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
 /// The latest progress line of every pull under way, by image.
 pub fn pulling() -> BTreeMap<String, String> {
     PULLING.lock().unwrap().clone()
@@ -682,6 +694,8 @@ pub fn pull_until(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool) 
         let _ = std::fs::remove_dir_all(t);
     }
     PULLING.lock().unwrap().remove(image);
+    // Even a failed or stopped pull: the runtime may hold the image by now all the same.
+    changed();
     result
 }
 
@@ -1229,6 +1243,7 @@ pub fn remove(rt: &Path, what: &str) -> Result<(), String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
+    changed();
     if out.status.success() {
         return Ok(());
     }

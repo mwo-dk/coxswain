@@ -1856,7 +1856,7 @@
  "feature.first_run.try2": "Przewodnik otwiera się nad panelami (na całym ekranie w aplikacji terminalowej): Dwa panele (w aplikacji okienkowej: Panele) · 1 z 4, z klawiszami i tym, co robią, oraz wyborem Wpisywanie liter.",
  "feature.first_run.try3": "Idź dalej klawiszem Enter: Znajdź pyta, jak daleko ma sięgać, potem Wygląd pozwala wybrać motyw i język (ekran zmienia się od razu), a Prywatność mówi, co może opuścić komputer. Backspace cofa o krok.",
  "feature.first_run.try4": "Naciśnij Esc, aby pominąć resztę: przewodnik się zamyka, a każdy twój wybór jest już w config.toml. Ustawienia mają te same opcje później, a {settings} je otwiera.",
- "feature.folder_sizes.a1": "Wciąż jest mierzony, opuściłeś folder, mierzenie jest wyłączone (Ustawienia → Działanie → Mierz rozmiary folderów) albo to /proc, /sys, /dev lub /run.",
+ "feature.folder_sizes.a1": "Wciąż jest mierzony, opuściłeś folder, mierzenie jest wyłączone (Ustawienia → Działanie → Mierz rozmiary folderów) albo to /proc, /sys, /dev lub /run. Folder, który jest innym dyskiem (punktem montowania), też nie pokazuje rozmiaru.",
  "feature.folder_sizes.a2": "Zmiana dokonana poza Coxswain głęboko w folderze, którego nie ma na ekranie, pozostaje niezauważona do pięciu minut. Wybierz Rozmiary folderów w Poleceniach ({menu}), aby zmierzyć od razu.",
  "feature.folder_sizes.a3": "du liczy bloki dysku zajmowane przez plik; Coxswain liczy bajty w nim. Pliki rzadkie, kompresja i wiele małych plików powodują różnicę.",
  "feature.folder_sizes.q1": "Dlaczego rozmiar folderu nie jest pokazywany?",

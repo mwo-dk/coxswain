@@ -1808,7 +1808,7 @@
  "feature.first_run.try2": "Průvodce se otevře nad panely (v terminálové aplikaci na celou obrazovku): Dva panely (v desktopové aplikaci: Panely) · 1 ze 4, s klávesami a tím, co dělají, a volbou Psaní písmen.",
  "feature.first_run.try3": "Pokračujte klávesou Enter: Najít se zeptá, jak daleko má hledat, pak Vzhled nabídne motiv a jazyk (obrazovka se změní hned) a Soukromí řekne, co smí opustit počítač. Backspace vrací o krok zpět.",
  "feature.first_run.try4": "Stiskněte Esc a zbytek přeskočte: průvodce se zavře a všechno, co jste zvolili, už je v config.toml. Stejné volby má později Nastavení a otevře je {settings}.",
- "feature.folder_sizes.a1": "Ještě se měří, odešli jste ze složky, měření je vypnuté (Nastavení → Chování → Měřit velikosti složek), nebo je to /proc, /sys, /dev či /run.",
+ "feature.folder_sizes.a1": "Ještě se měří, odešli jste ze složky, měření je vypnuté (Nastavení → Chování → Měřit velikosti složek), nebo je to /proc, /sys, /dev či /run. Ani složka, která je jiným diskem (přípojný bod), velikost neukazuje.",
  "feature.folder_sizes.a2": "Změna mimo Coxswain hluboko ve složce, která není na obrazovce, zůstane až pět minut nepovšimnuta. Zvolte Velikosti složek v Příkazech ({menu}) a změřte znovu hned.",
  "feature.folder_sizes.a3": "du počítá diskové bloky, které soubor zabírá; Coxswain počítá bajty v něm. Řídké soubory, komprese a mnoho malých souborů dělají rozdíl.",
  "feature.folder_sizes.q1": "Proč se velikost složky neukazuje?",

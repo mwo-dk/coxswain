@@ -1760,7 +1760,7 @@
  "feature.first_run.try2": "Rettleiaren opnar seg over panela (på heile skjermen i terminalappen): To panel (i skrivebordsappen: Paneler) · 1 av 4, med tastane og kva dei gjer, og eit val for Skrive bokstavar.",
  "feature.first_run.try3": "Gå vidare med Enter: Søk spør kor langt han skal leite, så lèt Utsjånad deg velje tema og språk (skjermen endrar seg med ein gong), og Personvern seier kva som kan forlate maskina. Backspace går eit steg tilbake.",
  "feature.first_run.try4": "Trykk Esc for å hoppe over resten: rettleiaren lukkar seg, og alle val du har gjort står alt i config.toml. Innstillingar har dei same vala seinare, og {settings} opnar dei.",
- "feature.folder_sizes.a1": "Storleiken blir framleis målt, du forlét mappa, måling er slått av (Innstillingar → Åtferd → Mål mappestorleikar), eller det er /proc, /sys, /dev eller /run.",
+ "feature.folder_sizes.a1": "Storleiken blir framleis målt, du forlét mappa, måling er slått av (Innstillingar → Åtferd → Mål mappestorleikar), eller det er /proc, /sys, /dev eller /run. Ei mappe som er ein annan disk (eit monteringspunkt), viser heller ingen.",
  "feature.folder_sizes.a2": "Ei endring gjord utanfor Coxswain, djupt inne i ei mappe som ikkje er på skjermen, blir ikkje oppdaga før etter opptil fem minutt. Vel Mappestorleikar i Kommandoar ({menu}) for å måle på nytt no.",
  "feature.folder_sizes.a3": "Kommandoen du tel diskblokkene ei fil tek opp; Coxswain tel bytane i fila. Glisne filer, komprimering og mange små filer gjer at dei to blir ulike.",
  "feature.folder_sizes.q1": "Kvifor blir ikkje storleiken på ei mappe vist?",

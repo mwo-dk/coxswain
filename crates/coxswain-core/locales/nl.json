@@ -1760,7 +1760,7 @@
  "feature.first_run.try2": "De gids opent boven de panelen (schermvullend in de terminal-app): Twee panelen (in de desktop-app: Panelen) · 1 van 4, met de toetsen en wat ze doen, en een keuze Letters typen.",
  "feature.first_run.try3": "Ga verder met Enter: Zoeken vraagt hoe ver het moet kijken, dan laat Uiterlijk je een thema en een taal kiezen (het scherm verandert meteen), en Privacy zegt wat de computer kan verlaten. Met Backspace ga je een stap terug.",
  "feature.first_run.try4": "Druk op Esc om de rest over te slaan: de gids sluit en elke keuze die je maakte staat al in config.toml. Instellingen heeft dezelfde keuzes later, en {settings} opent ze.",
- "feature.folder_sizes.a1": "Hij wordt nog gemeten, je hebt de map verlaten, meten staat uit (Instellingen → Gedrag → Mapgroottes meten), of het is /proc, /sys, /dev of /run.",
+ "feature.folder_sizes.a1": "Hij wordt nog gemeten, je hebt de map verlaten, meten staat uit (Instellingen → Gedrag → Mapgroottes meten), of het is /proc, /sys, /dev of /run. Een map die een andere schijf is (een koppelpunt) toont er ook geen.",
  "feature.folder_sizes.a2": "Een wijziging buiten Coxswain, diep in een map die niet in beeld is, blijft tot vijf minuten onopgemerkt. Kies Mapgroottes in Opdrachten ({menu}) om nu opnieuw te meten.",
  "feature.folder_sizes.a3": "du telt de schijfblokken die een bestand inneemt; Coxswain telt de bytes erin. Bestanden met gaten, compressie en veel kleine bestanden zorgen voor verschil.",
  "feature.folder_sizes.q1": "Waarom wordt de grootte van een map niet getoond?",

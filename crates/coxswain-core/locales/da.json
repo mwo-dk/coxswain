@@ -1760,7 +1760,7 @@
  "feature.first_run.try2": "Guiden åbner over panelerne (fuld skærm i terminalprogrammet): To paneler (i skrivebordsprogrammet: Paneler) · 1 af 4, med tasterne og hvad de gør, og et valg om Tastede bogstaver.",
  "feature.first_run.try3": "Gå videre med Enter: Find spørger, hvor langt den skal lede, så lader Udseende dig vælge et tema og et sprog (skærmen skifter med det samme), og Privatliv fortæller, hvad der kan forlade maskinen. Backspace går et trin tilbage.",
  "feature.first_run.try4": "Tryk Esc for at springe resten over: guiden lukker, og alle dine valg står allerede i config.toml. Indstillinger har de samme valg senere, og {settings} åbner dem.",
- "feature.folder_sizes.a1": "Den måles stadig, du forlod mappen, måling er slået fra (Indstillinger → Adfærd → Mål mappestørrelser), eller det er /proc, /sys, /dev eller /run.",
+ "feature.folder_sizes.a1": "Den måles stadig, du forlod mappen, måling er slået fra (Indstillinger → Adfærd → Mål mappestørrelser), eller det er /proc, /sys, /dev eller /run. En mappe, der er en anden disk (et monteringspunkt), viser heller ingen.",
  "feature.folder_sizes.a2": "En ændring foretaget uden for Coxswain dybt i en mappe, der ikke er på skærmen, opdages først efter op til fem minutter. Vælg Mappestørrelser i Kommandoer ({menu}) for at måle igen nu.",
  "feature.folder_sizes.a3": "du tæller de diskblokke, en fil optager; Coxswain tæller bytene i den. Sparse-filer, komprimering og mange små filer får de to til at afvige.",
  "feature.folder_sizes.q1": "Hvorfor vises en mappes størrelse ikke?",

@@ -1760,7 +1760,7 @@
  "feature.first_run.try2": "Juhend avaneb paneelide kohal (terminalirakenduses täisekraanil): Kaks paneeli (töölauarakenduses: Paneelid) · 1 / 4, koos klahvide ja nende tähendusega ning valikuga Tähtede tippimine.",
  "feature.first_run.try3": "Liigu edasi klahviga Enter: Otsi küsib, kui kaugelt ta peaks vaatama, siis Välimus laseb valida kujunduse ja keele (ekraan muutub kohe), siis Privaatsus ütleb, mis võib masinast väljuda. Backspace läheb sammu tagasi.",
  "feature.first_run.try4": "Vajuta Esc, et ülejäänu vahele jätta: juhend sulgub ja kõik sinu valikud on juba failis config.toml. Sätted pakuvad samu valikuid hiljem ja {settings} avab need.",
- "feature.folder_sizes.a1": "Seda alles mõõdetakse, lahkusid kaustast, mõõtmine on väljas (Sätted → Käitumine → Mõõda kaustade suurused) või see on /proc, /sys, /dev või /run.",
+ "feature.folder_sizes.a1": "Seda alles mõõdetakse, lahkusid kaustast, mõõtmine on väljas (Sätted → Käitumine → Mõõda kaustade suurused) või see on /proc, /sys, /dev või /run. Ka kaust, mis on teine ketas (haakepunkt), suurust ei näita.",
  "feature.folder_sizes.a2": "Väljaspool Coxswaini tehtud muudatus sügaval kaustas, mis pole ekraanil, jääb kuni viieks minutiks märkamata. Vali loendist Käsud ({menu}) Kaustade suurused, et kohe uuesti mõõta.",
  "feature.folder_sizes.a3": "du loeb kettaplokke, mida fail võtab; Coxswain loeb selles olevaid baite. Hõredad failid, tihendus ja paljud väikesed failid panevad need erinema.",
  "feature.folder_sizes.q1": "Miks kausta suurust ei näidata?",
