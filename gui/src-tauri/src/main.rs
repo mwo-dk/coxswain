@@ -1766,7 +1766,7 @@ async fn meaning_change(name: String, value: String, engine: Option<String>, url
         "meaning_builtin" => new.meaning_builtin = value,
         _ => return Ok(None),
     }
-    tauri::async_runtime::spawn_blocking(move || { let st = index.status(); coxswain_core::meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) }).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || { let st = index.status_now(); coxswain_core::meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) }).await.map_err(|e| e.to_string())
 }
 
 /// What changing what is kept of long files (`long_files`, `long_files_everything`,
