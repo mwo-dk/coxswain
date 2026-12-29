@@ -40,7 +40,7 @@ fn an_answer_goes_through_the_pipe_whole() {
     write(&mut out, &one).unwrap();
     assert_eq!(parse(&out), Some(one));
     assert_eq!(parse(b"no mark"), None);
-    assert_eq!(parse(b"\x1ecoxswain-sql\nwhole\na\tb\n1\n"), None, "a row of another width");
+    assert_eq!(parse(b"\x1ecoxswain-sql\nwhole 0\na\tb\n1\n"), None, "a row of another width");
 }
 
 /// A child that lies (a crafted file that took DuckDB over) gets no more out of the app than an
@@ -48,16 +48,16 @@ fn an_answer_goes_through_the_pipe_whole() {
 #[test]
 fn a_hostile_answer_is_held_to_the_limits() {
     let mark = String::from_utf8(MARK.to_vec()).unwrap();
-    let empty_rows = format!("{mark}whole\nx\n{}", "\n".repeat(MOST_ROWS + 1));
+    let empty_rows = format!("{mark}whole 0\nx\n{}", "\n".repeat(MOST_ROWS + 1));
     assert_eq!(parse(empty_rows.as_bytes()), None, "more than MOST_ROWS rows");
     let width = MOST_CELLS / 1000 + 1;
     let line = vec!["v"; width].join("\t");
-    let wide = format!("{mark}whole\n{line}\n{}", format!("{line}\n").repeat(1000));
+    let wide = format!("{mark}whole 0\n{line}\n{}", format!("{line}\n").repeat(1000));
     assert_eq!(parse(wide.as_bytes()), None, "more than MOST_CELLS cells");
     let at_most = format!("{mark}cut\nx\n{}", "\n".repeat(MOST_ROWS));
     assert_eq!(parse(at_most.as_bytes()).map(|a| a.rows.len()), Some(MOST_ROWS), "MOST_ROWS rows are taken");
     let long = "y".repeat(10 * CELL);
-    let odd = format!("{mark}whole\nna\x1bme\n{long}\n\x07ring\r\n");
+    let odd = format!("{mark}whole 0\nna\x1bme\n{long}\n\x07ring\r\n");
     let a = parse(odd.as_bytes()).unwrap();
     assert_eq!(a.columns, [cell("na\x1bme")]);
     assert_eq!(a.rows, [vec![cell(&long)], vec![cell("\x07ring\r")]]);
@@ -292,7 +292,7 @@ mod with_duckdb {
         let d = dir("raw");
         let p = parquet(&d, "t.parquet", 10);
         let other = parquet(&d, "other.parquet", 10);
-        let db = open(&p, Format::Parquet).unwrap();
+        let (db, _) = open(&p, Format::Parquet).unwrap();
         let at = |name: &str| literal(&d.join(name).to_string_lossy());
         const OFF: &str = "disabled by configuration";
         const LOCKED: &str = "has been locked";
@@ -446,6 +446,9 @@ mod with_duckdb {
             ("# made, by, x\r\na,b\r\n1,2\r\n", 1, vec![["1", "2"]]),
             ("Report 2026\n\na,b\n1,2\n", 1, vec![["1", "2"]]),
             ("\u{feff}Report\ra,b\r1,2\r", 1, vec![["1", "2"]]),
+            ("# File: x, y\n# Date: 1, 2\n\na,b\n1,2\n# a note\n", 2, vec![["1", "2"], ["# a note", ""]]),
+            // A quote left open in the title does not run into the table.
+            ("\"open title\na,b\n1,2\n3,4\n", 1, vec![["1", "2"], ["3", "4"]]),
             // The title's own comma is not the table's separator.
             ("Sales, 2026\na;b\n1,5;2\n", 1, vec![["1,5", "2"]]),
             ("Report\na,b\n\"x\" y,2\n3,4\n", 1, vec![["\"x\" y", "2"], ["3", "4"]]),
@@ -455,6 +458,12 @@ mod with_duckdb {
             let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
             assert_eq!((got.columns, got.above), (vec!["a".to_string(), "b".into()], above), "{text:?}");
             assert_eq!(got.rows, rows, "{text:?}");
+        }
+        // Wider than what stands above it, `#` lines and Excel's own first line among them.
+        for (text, above) in [("# File: x, y\n# Date: 1, 2\n\na,b,c\n1,2,3\n", 2), ("sep=;\na;b;c\n1;2;3\n", 1), ("Key: x\nDate: y\n\na\tb\tc\n1\t2\t3\n", 2)] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT a, b, c FROM data").unwrap();
+            assert_eq!((got.rows, got.above), (vec![vec!["1".to_string(), "2".into(), "3".into()]], above), "{text:?}");
         }
         std::fs::remove_dir_all(d).unwrap();
     }

@@ -267,9 +267,11 @@ Yes, each row of the table. A line between the rows that starts with `#` is a ro
 leave it out in the query, as in `SELECT * FROM data WHERE name NOT LIKE '#%'`.
 
 What stands above the table is left out, so the header names the columns: a title, or comment lines
-that start with `#`. The status line says how many: *lines above the table left out: 2*. A line
-above it counts as a title when it holds one field only, and a `#` line as a row when it has as
-many fields as the table.
+that start with `#`. The status line says how many: *lines above the table left out: 2*. A title
+is a line of one field, or Excel's `sep=;`. A line of two or more fields is a row, so a title with
+the table's separator in it (`Exported: Monday, 4 May` over a table with commas) names the columns
+instead; take the comma out of it, or delete the line. A `#` with text right after it (`#x,2`)
+starts a value when its line has as many fields as the rows.
 
 Where the rows have different numbers of fields, a short row's missing fields are NULL, and a
 column past the header's is `column2`, `column3` and so on. If a row is wider than the header, a
