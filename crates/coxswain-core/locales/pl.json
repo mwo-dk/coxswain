@@ -6178,6 +6178,7 @@
  "sql.stop_tip": "Zatrzymuje trwające zapytanie; Esc robi to samo",
  "sql.running": "Trwa zapytanie… Esc je zatrzymuje",
  "sql.done": "Zapytanie zwróciło wierszy: {rows}; są na karcie SQL",
+ "sql.mixed_ends": "wiersze pliku kończą się zarówno LF, jak i CRLF, więc odczytał go Coxswain, a nie DuckDB",
  "sql.above": "pominięte wiersze nad tabelą: {lines}",
  "sql.cut": "Zapytanie zwróciło więcej wierszy, niż jest zachowywanych: pierwsze {rows} są na karcie SQL",
  "sql.hint": "Naciśnij SQL…, aby uruchomić zapytanie na tym pliku. Plik jest tabelą {table}: SELECT * FROM {table} LIMIT 100. Odpowiedź pojawi się tutaj.",

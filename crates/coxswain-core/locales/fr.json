@@ -6084,6 +6084,7 @@
  "sql.stop_tip": "Arrête la requête en cours ; Échap fait de même",
  "sql.running": "Requête en cours… Échap l'arrête",
  "sql.done": "La requête a donné {rows} lignes : elles sont dans l'onglet SQL",
+ "sql.mixed_ends": "les lignes du fichier se terminent à la fois par LF et par CRLF, c'est donc Coxswain qui l'a lu, pas DuckDB",
  "sql.above": "lignes au-dessus du tableau laissées de côté : {lines}",
  "sql.cut": "La requête a donné plus de lignes qu'il n'en est gardé : les {rows} premières sont dans l'onglet SQL",
  "sql.hint": "Appuyez sur SQL… pour exécuter une requête sur ce fichier. Le fichier est la table {table} : SELECT * FROM {table} LIMIT 100. La réponse s'affiche ici.",

@@ -5990,6 +5990,7 @@
  "sql.stop_tip": "Stopper forespørgslen, der kører; Esc gør det samme",
  "sql.running": "Kører forespørgslen… Esc stopper den",
  "sql.done": "Forespørgslen gav {rows} rækker: de står under fanen SQL",
+ "sql.mixed_ends": "filens linjer slutter både med LF og CRLF, så Coxswain læste den, ikke DuckDB",
  "sql.above": "linjer over tabellen udeladt: {lines}",
  "sql.cut": "Forespørgslen gav flere rækker, end der gemmes: de første {rows} står under fanen SQL",
  "sql.hint": "Tryk på SQL… for at køre en forespørgsel på denne fil. Filen er tabellen {table}: SELECT * FROM {table} LIMIT 100. Svaret vises her.",
