@@ -104,8 +104,8 @@ jobs:
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
-            # The desktop app has no library, so only the core's tests are built; naming it gives DuckDB's
-            # build script the features it has in the programs, else DuckDB is compiled a second time.
+            # The desktop app has no library, so only the core's tests are built; naming it gives the
+            # crates DuckDB's build script uses the programs' features, else DuckDB is compiled a second time.
             cargo test -p coxswain-core -p coxswain-gui -F coxswain-gui/sql --locked --lib sql::
             # The login class's data limit, raised as the release jobs do: ld linking the SQL programs was killed (#1563).
             ulimit -H -d unlimited 2>/dev/null || true
