@@ -801,7 +801,13 @@ fn slot() -> std::sync::MutexGuard<'static, Option<Loaded>> {
     })
 }
 
+/// [`read`], a panic in it caught: the tokenizer, the template and candle all run on what the
+/// model's files say, and the slot is held meanwhile.
 fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
+    crate::chat_hub::caught(|| read(m, device)).unwrap_or_else(|| Err(Fail::Said(could_not_build(m))))
+}
+
+fn read(m: &Model, device: Device) -> Result<Loaded, Fail> {
     let dir = m
         .folder()
         .filter(|_| m.installed())
@@ -850,10 +856,8 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
         content.metadata.insert(key, gguf_file::Value::U32(n.min(most).max(1) as u32));
     }
     // The header's sizes were checked in `read_header`; should candle still panic on a file,
-    // it is refused rather than the app ended.
-    let weights = crate::chat_hub::caught(|| Weights::read(&arch, content, &mut file, &device))
-        .ok_or_else(|| Fail::Said(could_not_build(m)))?
-        .map_err(|e| Fail::Run(e.to_string()))?;
+    // it is refused rather than the app ended (`load`).
+    let weights = Weights::read(&arch, content, &mut file, &device).map_err(|e| Fail::Run(e.to_string()))?;
     let mut ends: Vec<u32> = ["<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|eom_id|>", "<end_of_turn>", "<|end|>", "<|user|>"]
         .iter()
         .filter_map(|t| tokenizer.token_to_id(t))
@@ -888,7 +892,11 @@ pub fn unload() -> bool {
     UNLOAD.store(true, Ordering::SeqCst);
     let mut slot = match LOADED.try_lock() {
         Ok(s) => s,
-        Err(TryLockError::Poisoned(_)) => slot(),
+        // The guard taken out of the error: `slot()` here would wait for it, held by the match.
+        Err(TryLockError::Poisoned(e)) => {
+            LOADED.clear_poison();
+            e.into_inner()
+        }
         Err(TryLockError::WouldBlock) => return false,
     };
     UNLOAD.store(false, Ordering::SeqCst);
@@ -1470,6 +1478,21 @@ mod tests {
         assert_eq!(run("{{ strftime_now('%%') }}").unwrap(), "%");
     }
 
+    /// A panic while the slot was held leaves it poisoned: unloading takes it all the same.
+    #[test]
+    fn unloading_after_a_panic_does_not_wait_for_itself() {
+        let _one = ONE_MODEL.lock().unwrap_or_else(|e| e.into_inner());
+        let panicked = std::thread::spawn(|| {
+            let _slot = LOADED.lock();
+            panic!("a crafted model")
+        });
+        assert!(panicked.join().is_err() && LOADED.is_poisoned());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(unload()));
+        assert_eq!(rx.recv_timeout(crate::test_limit(Duration::from_secs(10))), Ok(true), "it waits for a lock it holds");
+        assert!(!LOADED.is_poisoned());
+    }
+
     /// A named model whose repository has no tokenizer.json loads with the one in its header.
     #[test]
     fn a_named_model_without_a_tokenizer_json_answers_with_its_own() {
@@ -1535,6 +1558,13 @@ mod tests {
         // It loads again for the next question.
         ask(&m, true, false, &[], "what ?", &sources, |_| false).unwrap();
         unload();
+        // A tokenizer file that makes its reader panic (a prefix longer than the token it is
+        // taken from) is refused, and the slot is as good as before.
+        let crafted = r####"{"version":"1.0","added_tokens":[],"model":{"type":"BPE","continuing_subword_prefix":"###","vocab":{"a":0,"b":1,"ab":2},"merges":["a b"]}}"####;
+        std::fs::write(m.folder().unwrap().join("tokenizer.json"), crafted).unwrap();
+        let err = ask(&m, true, false, &[], "what ?", &[], |_| true).unwrap_err();
+        assert!(err.contains("could not build the model"), "{err}");
+        assert!(!LOADED.is_poisoned() && unload());
         std::fs::remove_dir_all(&models).unwrap();
     }
 }
