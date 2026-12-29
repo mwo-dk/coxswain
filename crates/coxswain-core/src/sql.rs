@@ -722,33 +722,38 @@ fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn csv_options(db: &duck::Db, path: &Path, file: &str) -> String {
     const NO_COMMENTS: &str = "comment = ''";
-    let sniff = format!("SELECT CAST(SkipRows AS VARCHAR), CAST(len(Columns) AS VARCHAR) FROM sniff_csv({file}, {NO_COMMENTS})");
-    let (mut skipped, mut width) = (0, 0);
-    let ran = db.prepare_one(&sniff).and_then(|q| {
-        q.run(&mut vec![], |row| {
-            (skipped, width) = (row[0].parse().unwrap_or(0), row[1].parse().unwrap_or(0));
+    // What DuckDB finds with these options: the lines it leaves out, the columns, the separator.
+    let sniff = |options: &str| -> Option<(usize, usize, String)> {
+        let sql = format!("SELECT CAST(SkipRows AS VARCHAR), CAST(len(Columns) AS VARCHAR), Delimiter FROM sniff_csv({file}, {options})");
+        let mut found = None;
+        let q = db.prepare_one(&sql).ok()?;
+        q.run(&mut vec![], |mut row| {
+            found = row.pop().and_then(|d| Some((row[0].parse().ok()?, row[1].parse().ok()?, d)));
             false
         })
-    });
+        .ok()?;
+        found
+    };
     let mut head = vec![];
     let read = std::fs::File::open(path).and_then(|f| f.take(1 << 16).read_to_end(&mut head));
-    if ran.is_err() || read.is_err() {
+    let (Some((skipped, width, mut delim)), Ok(_)) = (sniff(NO_COMMENTS), read) else {
         return NO_COMMENTS.into(); // The view says what is wrong with the file.
-    }
-    let sep = crate::preview::tables::separator(path, &head);
+    };
     let text = head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head);
-    let lines = || text.split(|b| *b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l));
-    let blank = lines().take_while(|l| l.is_empty()).count();
-    let first_has_sep = text.split(|b| matches!(b, b'\r' | b'\n')).next().is_some_and(|l| l.contains(&sep));
-    // Blank lines above the header are no rows.
-    if skipped <= blank && !(width == 1 && first_has_sep) {
-        return NO_COMMENTS.into();
+    let ends = text.iter().take_while(|b| matches!(b, b'\r' | b'\n')).count();
+    let blank = ends - text[..ends].windows(2).filter(|w| w == b"\r\n").count();
+    let sep = crate::preview::tables::separator(path, &head);
+    if width == 1 && text.split(|b| matches!(b, b'\r' | b'\n')).next().is_some_and(|l| l.contains(&sep)) {
+        delim = char::from(sep).to_string();
+    } else if skipped <= blank {
+        return NO_COMMENTS.into(); // Blank lines above the header are no rows.
     }
-    // The first line of a title names no separator: DuckDB finds it then. In parallel DuckDB
-    // refuses padding where a quoted value holds a line end.
-    let delim = if first_has_sep { format!(", delim = {}", literal(&char::from(sep).to_string())) } else { String::new() };
+    // In parallel DuckDB refuses padding where a quoted value holds a line end.
     let header = if blank == 0 { ", header = true" } else { "" };
-    format!("{NO_COMMENTS}{delim}, quote = '\"'{header}, null_padding = true, parallel = false")
+    let all = format!("{NO_COMMENTS}, delim = {}{header}, null_padding = true, parallel = false", literal(&delim));
+    // The preview's quote; where a stray one stands in the way, DuckDB finds its own.
+    let quoted = format!("{all}, quote = '\"'");
+    if sniff(&quoted).is_some() { quoted } else { all }
 }
 
 /// A workbook's sheets as DuckDB tables, in the child.

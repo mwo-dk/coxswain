@@ -266,14 +266,15 @@ is a comment above the header or between the rows: leave it out in the query, as
 `SELECT * FROM data WHERE name NOT LIKE '#%'`.
 
 Where some lines have more fields than those above them (a title over the table, a row with a
-field too many), the first line of the file names the columns, as in the preview, and a short row's
-missing fields are NULL; a column past the header's is `column2`, `column3` and so on. Under a
-title every column is then text: cast it, as in `sum(TRY_CAST(column1 AS DOUBLE))`. DuckDB reads
-such a file on one thread, so a very large one takes longer.
+field too many), the first line of the file names the columns, and a short row's missing fields
+are NULL; a column past the first line's is `column2`, `column3` and so on. Under a title every
+column is then text: cast it, as in `sum(TRY_CAST(column1 AS DOUBLE))`. DuckDB reads such a file on
+one thread, so a very large one takes longer.
 
-What DuckDB still finds out by itself is the separator, the quotes, whether the first line is a
-header (a file of numbers alone has none: its columns are `column0`, `column1` and so on, and its
-first line is a row), and each column's type.
+What DuckDB still finds out by itself, from the first 20,000 rows or so, is the separator, the
+quotes, whether the first line is a header (in a file of numbers alone, every row as wide, it is a
+row, and the columns are `column0`, `column1` and so on), and each column's type. A row with more
+fields than all of those, or a text further down in a column of numbers, is refused with an error.
 
 #### Which files can I query?
 

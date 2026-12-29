@@ -390,7 +390,7 @@ mod with_duckdb {
     #[test]
     fn a_csv_keeps_the_rows_the_preview_shows() {
         let d = dir("rows");
-        let long = format!("a,b\n{}#x,2\n5,6\n", "1,2\n".repeat(30_000));
+        let long = format!("a,b\n{}#x,2\nz,6\n", "k,2\n".repeat(30_000));
         for (name, text) in [
             ("t.csv", "a,b\n#x,2\n1,2\n3,4\n"),
             ("t.csv", "a,b\n1,2\n#x,2\n3,4\n"),
@@ -403,6 +403,8 @@ mod with_duckdb {
             ("t.tsv", "a\tb\n#1\t2\n3\t4\n"),
             ("t.csv", "# made by x\n# on Monday\na,b\n1,2\n"),
             ("t.csv", "Report 2026\na;b\n1;2\n3;4\n"),
+            // The title's own comma is not the table's separator.
+            ("t.csv", "Sales, 2026\na;b\n1,5;2\n"),
             ("t.csv", "a,b\n1,2\n3,4\n5,6,7\n"),
             ("t.csv", "a,b\nx,y\n\"z\nz\",w\nq,\"r,r\",7\n8,9,10\n"),
             ("t.csv", "\u{feff}a,b\n1,2\n3,4,5\n6\n"),
@@ -424,11 +426,14 @@ mod with_duckdb {
             assert_eq!(got.rows, want, "{shown:?}");
             assert_eq!(ask(&p, Format::Csv, "SELECT count(*) FROM data").unwrap().rows, [[want.len().to_string()]], "{shown:?}");
         }
-        // Its guesses that lose nothing stay: types, no header, blank lines above it.
+        // A quote that closes too early stands in no row's way, and is shown.
         let p = d.join("t.csv");
-        for (text, want) in [("a,b\n1,2\n3,4\n", "2 BIGINT"), ("1,2\n3,4\n", "2 BIGINT"), ("\n\r\na,b\n1,2\n", "1 BIGINT")] {
+        std::fs::write(&p, "Report\na,b\n\"x\" y,2\n3,4\n").unwrap();
+        assert_eq!(ask(&p, Format::Csv, "SELECT * FROM data").unwrap().rows, [["a", "b"], ["\"x\" y", "2"], ["3", "4"]]);
+        // Its guesses that lose nothing stay: types, no header, blank lines above it.
+        for (text, rows) in [("a,b\n1,2\n3,4\n", 2), ("1,2\n3,4\n", 2), ("\n\na,b\n1,2\n", 1), ("\r\ra,b\r1,2\r", 1)] {
             std::fs::write(&p, text).unwrap();
-            assert_eq!(ask(&p, Format::Csv, "SELECT count(*) || ' ' || typeof(any_value(#2)) FROM (SELECT * FROM data)".replace("any_value(#2)", "any_value(COLUMNS(c -> c IN ('b', 'column1')))").as_str()).unwrap().rows, [[want]], "{text:?}");
+            assert_eq!(ask(&p, Format::Csv, "SELECT typeof(COLUMNS(*)) FROM data").unwrap().rows, vec![["BIGINT", "BIGINT"]; rows], "{text:?}");
         }
         std::fs::remove_dir_all(d).unwrap();
     }
