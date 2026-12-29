@@ -998,6 +998,7 @@ fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Opt
         Ok(_) => Ok(None),
         Err(own) => {
             let said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
+            let own = t!("ask.gguf_bad", "detail" => own);
             let why: Vec<String> = why.into_iter().chain([t!("ask.hub_own", "why" => own)]).collect();
             Err(format!("{said} ({})", why.join("; ")))
         }
@@ -1676,7 +1677,7 @@ pub(crate) mod tests {
         let (gguf, _) = tiny_model_with("qwen3", CHATML, vec![("tokenizer.ggml.model".into(), Value::String("llama".into()))]);
         let (url, _) = hub(vec![("org/bad-GGUF", "aaaaaaaa11", vec![("bad-Q8_0.gguf", gguf, true)])]);
         let err = download_from(&url, &models, "org/bad-GGUF", "bad-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
-        assert!(err.contains("tokenizer.json") && err.contains("detail: "), "{err}");
+        assert!(err.contains("tokenizer.json") && err.contains("its own: ") && err.contains("detail: "), "{err}");
         let _ = std::fs::remove_dir_all(&models);
     }
 
