@@ -3576,11 +3576,20 @@ mod tests {
         gone.pause_reading(Some(0)).unwrap();
         assert_eq!(gone.read_again(), Err(crate::t!("settings.status.text_no_helper")));
         assert_eq!(gone.by_hand(), Some(0), "still paused");
-        let start = helper(&d, Duration::from_secs(2));
-        let c = Client::with(Some(dir), &config(&d), move |n| if n == 0 { start() });
+        let store = Arc::new(Store::open(&dir.join("search.db")).unwrap());
+        // Held still, so nothing is done with the demand before it is looked at.
+        store.gate.pause(true);
+        let (at, cfg, kept) = (dir.clone(), config(&d), store.clone());
+        std::thread::spawn(move || {
+            let starting = std::fs::File::create(at.join("starting.lock")).unwrap();
+            let names = cfg.clone();
+            serve_in(OURS, &at, crate::test_limit(Duration::from_secs(2)), move || Service::start(&names, None), Some((kept, cfg)), &starting).unwrap()
+        });
+        let c = Client::with(Some(dir), &config(&d), |_| {});
         c.pause_reading(Some(0)).unwrap();
         assert_eq!(c.read_again(), Ok(()));
         assert_eq!(c.by_hand(), None);
+        assert!(store.gate.hurry.load(Ordering::Relaxed), "at full speed, as Read now");
         drop(c);
         let _ = std::fs::remove_dir_all(&d);
     }
