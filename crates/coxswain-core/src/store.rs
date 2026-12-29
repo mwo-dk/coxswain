@@ -235,8 +235,6 @@ pub struct Store {
     engine: Mutex<Option<Arc<crate::meaning::Engine>>>,
     /// Why the last vectors could not be had (a server that did not answer), for Settings.
     pub meaning_error: Mutex<Option<String>>,
-    /// Why the last question had no vector: its own error, never one of the files being read.
-    query_error: Mutex<Option<String>>,
     /// When a question last had the weights asked for again (`server_is_back`).
     back: Mutex<Option<Instant>>,
     /// Why the last scan failed, for Settings and the terminal app: until one succeeds, no
@@ -639,7 +637,6 @@ impl Store {
             meaning: AtomicBool::new(false),
             engine: Mutex::default(),
             meaning_error: Mutex::default(),
-            query_error: Mutex::default(),
             back: Mutex::default(),
             error: Mutex::default(),
             signs: Mutex::default(),
@@ -3158,13 +3155,6 @@ impl Store {
         self.gate.bell.ring();
     }
 
-    /// Why a question found nothing by meaning, when it could not be looked up: its own error, or
-    /// without vectors of the model in use, why there are none.
-    pub(crate) fn query_failed(&self) -> Option<String> {
-        let asked = self.engine_id().is_some_and(|id| self.made_by(&id));
-        if asked { &self.query_error } else { &self.meaning_error }.lock().unwrap().clone()
-    }
-
     /// The server answered a query. When it did not say its weights (it started after the helper),
     /// `watch_weights` asks again now, not in ten minutes; once in that time, as a server may
     /// answer questions and always refuse this.
@@ -3298,19 +3288,28 @@ impl Store {
 
     /// Files with text, quiet, whose passages have no vectors yet, and files that have them.
     pub fn meaning_counts(&self) -> (usize, usize) {
-        let db = self.db.lock().unwrap();
-        let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize;
-        (
-            db.query_row(TO_GO, [self.quiet_since()], |r| r.get::<_, i64>(0))
-                .unwrap_or(0) as usize,
-            count(WITH_VECTORS),
-        )
+        self.meaning_counts_below(None)
     }
 
-    /// How many files have vectors of the model in use, of how many; `None` without a model.
-    pub(crate) fn meaning_made(&self) -> Option<(usize, usize)> {
+    /// `meaning_counts`, below `scope` when given.
+    fn meaning_counts_below(&self, scope: Option<&Path>) -> (usize, usize) {
+        let db = self.db.lock().unwrap();
+        let quiet = self.quiet_since();
+        let count = |r: rusqlite::Result<i64>| r.unwrap_or(0) as usize;
+        match scope.and_then(key).map(|k| below(&k)) {
+            Some((from, to)) => (
+                count(db.query_row(&format!("{TO_GO} AND path > ?2 AND path < ?3"), params![quiet, from, to], |r| r.get(0))),
+                count(db.query_row(&format!("{WITH_VECTORS} AND path > ?1 AND path < ?2"), [from, to], |r| r.get(0))),
+            ),
+            None => (count(db.query_row(TO_GO, [quiet], |r| r.get(0))), count(db.query_row(WITH_VECTORS, [], |r| r.get(0)))),
+        }
+    }
+
+    /// How many files below `scope` have vectors of the model in use, of how many; `None` without
+    /// a model.
+    pub(crate) fn meaning_made(&self, scope: Option<&Path>) -> Option<(usize, usize)> {
         let id = self.engine_id()?;
-        let (left, done) = self.meaning_counts();
+        let (left, done) = self.meaning_counts_below(scope);
         Some((if self.made_by(&id) { done } else { 0 }, left + done))
     }
 
@@ -3501,12 +3500,14 @@ impl Store {
     // ponytail: the sieve keeps the 1000 closest passages of every folder before the scope
     // is applied; a narrow scope can come up short. Sieve per scope if users notice.
     pub fn similar(&self, query: &str, scope: Option<&Path>, max: usize) -> Vec<Hit> {
-        self.similar_with(query, scope, max, true)
+        self.similar_with(query, scope, max, true).unwrap_or_default()
     }
 
-    /// `similar`; without the files of disks that are not plugged in unless `away`.
-    pub fn similar_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> Vec<Hit> {
-        self.closest(query, max, true, away, None, |p| scope.is_none_or(|s| p.starts_with(s)))
+    /// `similar`; without the files of disks that are not plugged in unless `away`. An error says
+    /// why it could not look.
+    pub fn similar_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> Result<Vec<Hit>, String> {
+        let close = self.closest(query, max, true, away, None, |p| scope.is_none_or(|s| p.starts_with(s)))?;
+        let hits = close
             .into_iter()
             .map(|(path, s, n, all)| {
                 let words: Vec<&str> = all[n].text.split_whitespace().collect();
@@ -3523,7 +3524,8 @@ impl Store {
                     ..Hit::default()
                 }
             })
-            .collect()
+            .collect();
+        Ok(hits)
     }
 
     /// What Ask gives the chat model to answer from: excerpts of the files closest to what
@@ -3539,17 +3541,18 @@ impl Store {
         scope: Option<&Path>,
         bytes: usize,
     ) -> Vec<(PathBuf, String, usize)> {
-        self.passages_with(question, scope, bytes, true)
+        self.passages_with(question, scope, bytes, true).unwrap_or_default()
     }
 
-    /// `passages`; without the files of disks that are not plugged in unless `away`.
+    /// `passages`; without the files of disks that are not plugged in unless `away`. An error says
+    /// why it could not look.
     pub fn passages_with(
         &self,
         question: &str,
         scope: Option<&Path>,
         bytes: usize,
         away: bool,
-    ) -> Vec<(PathBuf, String, usize)> {
+    ) -> Result<Vec<(PathBuf, String, usize)>, String> {
         let mut per_file: HashMap<PathBuf, usize> = HashMap::new();
         // Passages near the same as one already taken, of other files (copies, versions of one
         // document), fold into it: the copies take no room, and the file says how many it has.
@@ -3565,7 +3568,7 @@ impl Store {
             let n = per_file.entry(path.to_path_buf()).or_default();
             *n += 1;
             *n <= 4
-        });
+        })?;
         // The files in the order of their best hit, each with its hits, best first.
         let mut files: Vec<(
             PathBuf,
@@ -3633,7 +3636,7 @@ impl Store {
                     .count()
             });
         }
-        out
+        Ok(out)
     }
 
     /// Up to `want` passages near what `query` means, closest first, with their file and
@@ -3648,33 +3651,23 @@ impl Store {
         away: bool,
         mut folded: Option<&mut HashMap<PathBuf, HashSet<PathBuf>>>,
         mut accept: impl FnMut(&Path) -> bool,
-    ) -> Vec<(
-        PathBuf,
-        f32,
-        usize,
-        std::rc::Rc<Vec<crate::meaning::Passage>>,
-    )> {
+    ) -> Result<Vec<(PathBuf, f32, usize, std::rc::Rc<Vec<crate::meaning::Passage>>)>, String> {
         use crate::meaning::{pack, score, signs};
-        let Some(engine) = self.engine() else {
-            return vec![];
-        };
         // Another model's vectors, until `embed` has made them anew or knows the weights are the
-        // same: a question of this one says nothing about them.
-        if !self.made_by(&engine.id()) {
-            return vec![];
-        }
+        // same: a question of this one says nothing about them. Why there are none, if known.
+        let Some(engine) = self.engine().filter(|e| self.made_by(&e.id())) else {
+            return self.meaning_error.lock().unwrap().clone().map_or(Ok(vec![]), Err);
+        };
         // The server answering again takes back what a failed query said.
         let q = match engine.query(query) {
             Ok(q) => {
                 *self.meaning_error.lock().unwrap() = None;
-                *self.query_error.lock().unwrap() = None;
                 self.server_is_back();
                 q
             }
             Err(e) => {
-                *self.query_error.lock().unwrap() = Some(e.clone());
-                *self.meaning_error.lock().unwrap() = Some(e);
-                return vec![];
+                *self.meaning_error.lock().unwrap() = Some(e.clone());
+                return Err(e);
             }
         };
         // The signs sieve out all but the thousand closest; their vectors say how close.
@@ -3688,7 +3681,7 @@ impl Store {
         let db = self.db.lock().unwrap();
         let Ok(mut vec) = db.prepare_cached("SELECT c.vector, f.path FROM chunks c JOIN files f ON f.id = c.file WHERE c.file = ?1 AND c.n = ?2")
         else {
-            return vec![];
+            return Ok(vec![]);
         };
         // A file's path as shown, and as kept (its kind says how it is cut into passages).
         let mut paths: HashMap<i64, Option<(PathBuf, String)>> = HashMap::new();
@@ -3799,7 +3792,7 @@ impl Store {
         }
         let texts: HashMap<i64, std::rc::Rc<Vec<crate::meaning::Passage>>> =
             texts.into_iter().map(|(f, p)| (f, std::rc::Rc::new(p))).collect();
-        out.into_iter().map(|(path, s, n, file)| (path, s, n, texts[&file].clone())).collect()
+        Ok(out.into_iter().map(|(path, s, n, file)| (path, s, n, texts[&file].clone())).collect())
     }
 
     /// Files whose text has every word of `query`; the last word may be the start of one. When
@@ -4126,7 +4119,7 @@ pub(crate) fn roots(cfg: &SearchConfig) -> Vec<PathBuf> {
 /// Files that have their vectors: done (with or without passages), and those kept with the
 /// vectors they had or of a part read (`embedded` 2 or 3) that have some.
 const WITH_VECTORS: &str =
-    "SELECT count(*) FROM files f WHERE embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id))";
+    "SELECT count(*) FROM files f WHERE (embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id)))";
 
 /// Passages that have their vectors, not those of a file still being written (`embed_streamed`).
 const PASSAGES: &str = "SELECT count(*) FROM chunks WHERE file > 0";
@@ -10335,7 +10328,7 @@ mod tests {
         assert_eq!(store.passages("zebra quartz", None, 10_000).into_iter().map(|p| p.0).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         // Away and left out (Find's line off): the same.
         *store.offline.lock().unwrap() = vec![Offline::path(&old)];
-        assert_eq!(store.similar_with("zebra quartz", None, 10, false).into_iter().map(|h| h.path).collect::<Vec<_>>(), [d.join("home/road.txt")]);
+        assert_eq!(store.similar_with("zebra quartz", None, 10, false).unwrap().into_iter().map(|h| h.path).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -10935,7 +10928,8 @@ mod tests {
         let waited = std::cell::Cell::new(false);
         watch_weights(&store, &|| waited.get(), &|_, _| waited.set(true));
         assert!(store.weights.lock().unwrap().is_some() && store.has_vectors(), "asked, and kept");
-        assert_eq!(crate::find::nothing_close(&store), Some(crate::find::Off::MeaningMaking(0, 2)), "why Ask finds nothing");
+        assert_eq!(crate::find::nothing_close(&store, Some(&d), None), Some(crate::find::Off::MeaningMaking(0, 2)), "why Ask finds nothing");
+        assert_eq!(crate::find::nothing_close(&store, Some(&d.join("elsewhere")), None), None, "nothing waits there");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }

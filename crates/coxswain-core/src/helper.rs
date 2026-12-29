@@ -1087,10 +1087,11 @@ fn answer(
                 bytes,
                 away,
             } => {
-                let found = store
-                    .map(|s| s.passages_with(&query, scope.as_deref(), bytes, away))
-                    .unwrap_or_default();
-                let off = store.filter(|_| found.is_empty()).and_then(crate::find::nothing_close);
+                let (found, why) = match store.map(|s| s.passages_with(&query, scope.as_deref(), bytes, away)) {
+                    Some(Err(e)) => (vec![], Some(e)),
+                    found => (found.and_then(Result::ok).unwrap_or_default(), None),
+                };
+                let off = store.filter(|_| found.is_empty()).and_then(|s| crate::find::nothing_close(s, scope.as_deref(), why));
                 Reply::Passages { found, off: off.map(|o| o.for_app(&app_version)) }
             }
             Request::Positions { hash, max } => Reply::Games {

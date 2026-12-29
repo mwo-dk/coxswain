@@ -501,15 +501,11 @@ pub fn run(
     if gone() {
         return found;
     }
-    let meaning = if store.meaning.load(std::sync::atomic::Ordering::Relaxed) {
-        store.similar_with(q, scope, deep, away)
-    } else {
-        vec![]
-    };
+    let (meaning, why) = store.similar_with(q, scope, deep, away).map_or_else(|e| (vec![], Some(e)), |m| (m, None));
     if meaning.is_empty() {
         // Without a model it is off, unless its built-in one cannot be loaded.
         let off = || (!store.meaning.load(std::sync::atomic::Ordering::Relaxed)).then_some(Off::MeaningOff);
-        found.off.extend(meaning_failed(store).or_else(off));
+        found.off.extend(meaning_failed(store, why).or_else(off));
     }
     let commits_found = words
         .hits
@@ -570,10 +566,9 @@ pub fn run(
 }
 
 /// Why search by meaning just found nothing, when it could not look: the model does not answer, or
-/// its weights are others now.
-pub(crate) fn meaning_failed(store: &Store) -> Option<Off> {
+/// its weights are others now; `why` as the question itself was told.
+fn meaning_failed(store: &Store, why: Option<String>) -> Option<Off> {
     let read = || store.meaning_counts().1;
-    let why = store.query_failed();
     match store.vectors_held() {
         Some(crate::store::Held::Changed(_)) => Some(Off::MeaningChanged(store.engine_id().unwrap_or_default(), read())),
         // Known from the store before a new helper has asked the server.
@@ -582,10 +577,11 @@ pub(crate) fn meaning_failed(store: &Store) -> Option<Off> {
     }
 }
 
-/// Why Ask found nothing: search by meaning failed, or not every file has its vectors yet.
-pub(crate) fn nothing_close(store: &Store) -> Option<Off> {
-    meaning_failed(store).or_else(|| {
-        let (done, total) = store.meaning_made()?;
+/// Why Ask found nothing: search by meaning failed (`why`), or not every file below `scope` has
+/// its vectors yet.
+pub(crate) fn nothing_close(store: &Store, scope: Option<&Path>, why: Option<String>) -> Option<Off> {
+    meaning_failed(store, why).or_else(|| {
+        let (done, total) = store.meaning_made(scope)?;
         (done < total).then_some(Off::MeaningMaking(done, total))
     })
 }

@@ -196,10 +196,10 @@ impl Opt {
         crate::i18n::tr(&format!("setting.{}.hint", self.name), &[])
     }
 
-    /// The `[search]` options the helper reads when it starts: a change restarts it. Ask's are
-    /// read by the app itself.
+    /// The options the helper reads when it starts: a change restarts it, and reading goes on
+    /// where it was. The language, as it says what went wrong; not Ask's, read by the app itself.
     pub fn restarts_helper(&self) -> bool {
-        self.path[0] == "search" && !self.name.starts_with("ask_")
+        self.name == "language" || self.path[0] == "search" && !self.name.starts_with("ask_")
     }
 
     /// Optional in config.toml: empty means the key is taken out (the default applies).
@@ -1124,7 +1124,8 @@ pub fn status(
         meaning.note = Some(t!("settings.status.meaning_off"));
         meaning.step = Some(Step::SetUp);
     } else {
-        let by = if s.meaning_engine == "builtin" {
+        let builtin = !matches!(s.meaning_engine.as_str(), "ollama" | "openai");
+        let by = if builtin {
             t!("settings.status.builtin", "where" => st.meaning_runs.as_ref().map(|r| r.text()).unwrap_or_else(|| t!("meaning.on_cpu")))
         } else {
             let model = if s.meaning_model.is_empty() {
@@ -1143,7 +1144,7 @@ pub fn status(
             meaning.step = Some(Step::ReadAgain);
         } else if let Some(why) = &st.meaning_error {
             // The built-in model did not load: what was read is of no use now.
-            if s.meaning_engine == "builtin" && st.meaning_runs.is_none() {
+            if builtin && st.meaning_runs.is_none() {
                 meaning.text = t!("settings.status.not_running");
             }
             meaning.note = Some(cause(why, &url));
