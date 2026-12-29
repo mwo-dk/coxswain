@@ -918,6 +918,7 @@
  "find.hint_ask": "Haz una pregunta, respondida desde tus archivos · Tab: {next}",
  "find.off_ask_meaning": "Hazle una pregunta a tus archivos · primero necesita la búsqueda por significado",
  "find.off_ask_model": "Hazle una pregunta a tus archivos · elige un modelo de chat",
+ "find.off_busy": "Las palabras en archivos no llegaron a tiempo: la lectura en segundo plano todavía está ocupada. Prueba de nuevo en un momento.",
  "find.off_meaning": "Encuentra también archivos sobre tus palabras, en cualquier idioma, aun sin esas palabras.",
  "geo.install_gdal": "Instálalo (gdal.org), o córrelo en un contenedor:",
  "geo.needs_vector": "Este archivo tiene una imagen, no formas: elige GeoPackage, GeoTIFF o PNG.",

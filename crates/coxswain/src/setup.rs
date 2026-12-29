@@ -126,7 +126,7 @@ pub fn run() {
     let mut items: Vec<String> = found.iter().map(describe).collect();
     let builtin_size = meaning::size();
     let now = search();
-    let runs = Client::start(&now).status().meaning_runs.filter(|_| now.meaning && now.meaning_engine == "builtin");
+    let runs = Client::start(&now).status_now().meaning_runs.filter(|_| now.meaning && now.meaning_engine == "builtin");
     items.push(t!("setup.builtin", "size" => format!("{} MB", builtin_size >> 20), "where" => setup::builtin_runs(&now, runs.as_ref())) + &if advice.server.is_none() || found.is_empty() { format!(" [{}]", t!("setup.recommended")) } else { String::new() });
     items.push(t!("setup.other"));
     let default = found.iter().position(|f| Some(&f.url) == best.as_ref()).unwrap_or(found.len());
@@ -159,7 +159,7 @@ pub fn run() {
         let old = search();
         let mut new = old.clone();
         change(&mut new);
-        let st = Client::start(&old).status();
+        let st = Client::start(&old).status_now();
         match meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
             Some(why) => yes(&why),
             None => true,
@@ -347,5 +347,5 @@ pub fn run() {
     println!("{}", t!("setup.sum_ask", "state" => if s.ask_model.is_empty() { t!("setup.off") } else { chat::shown(&s.ask_model) }));
     println!("{}", t!("setup.sum_service", "state" => on(coxswain_core::service::installed())));
     println!("{}: {}", t!("setting.search_background"), labels[modes.iter().position(|(_, b)| *b == coxswain_core::gentle::Background::of(&s)).unwrap_or(0)]);
-    Client::start(&s).restart();
+    Client::start(&s).restart_now();
 }

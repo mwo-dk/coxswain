@@ -2835,6 +2835,7 @@
  "find.off_ask_meaning": "Posez une question à vos fichiers · il faut d’abord la recherche par le sens",
  "find.off_ask_model": "Posez une question à vos fichiers · choisissez un modèle de discussion",
  "find.off_meaning": "Trouvez aussi les fichiers qui parlent de vos mots, dans toutes les langues, même sans ces mots.",
+ "find.off_busy": "Les mots des fichiers ne sont pas arrivés à temps : la lecture en arrière-plan est encore occupée. Réessayez dans un instant.",
  "find.off_no_helper": "Les mots des fichiers ne peuvent pas être cherchés maintenant : la lecture en arrière-plan ne tourne pas.",
  "find.off_not_read": "{folder} ne fait pas partie des dossiers lus, ses mots ne sont donc pas cherchés.",
  "find.off_text": "La recherche peut aussi chercher les mots à l’intérieur de vos fichiers.",

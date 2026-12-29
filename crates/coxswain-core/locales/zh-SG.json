@@ -2708,6 +2708,7 @@
  "find.off_ask_meaning": "向文件提问 · 需先启用语义搜索",
  "find.off_ask_model": "向文件提问 · 请选择聊天模型",
  "find.off_meaning": "也能找出与你的词语相关的文件，不限语言，即使不含那些词。",
+ "find.off_busy": "文件内的文字未能及时返回：后台读取仍在忙碌。请稍后再试。",
  "find.off_no_helper": "目前无法搜索文件内的文字：后台读取未在运行。",
  "find.off_not_read": "{folder} 不在读取的文件夹中，因此不会搜索其中的文字。",
  "find.off_text": "搜索也能查找文件内的文字。",

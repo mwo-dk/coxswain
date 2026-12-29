@@ -3825,6 +3825,9 @@ fn main() {
             }
             if let tauri::RunEvent::Exit = event {
                 if let Some(ctx) = app.try_state::<Ctx>() {
+                    // A restart a Settings change asked for just before quitting still reaches
+                    // the helper.
+                    ctx.index.flush();
                     let _ = job_stop(ctx);
                 }
                 convert::searchable_end();

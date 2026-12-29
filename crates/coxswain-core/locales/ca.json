@@ -2835,6 +2835,7 @@
  "find.off_ask_meaning": "Fes una pregunta als teus fitxers · primer cal la cerca pel significat",
  "find.off_ask_model": "Fes una pregunta als teus fitxers · tria un model de xat",
  "find.off_meaning": "Troba també fitxers sobre les teves paraules, en qualsevol llengua, fins i tot sense les paraules.",
+ "find.off_busy": "Les paraules dels fitxers no han arribat a temps: la lectura en segon pla encara està ocupada. Torneu-ho a provar d'aquí a una estona.",
  "find.off_no_helper": "Ara no es poden cercar paraules als fitxers: la lectura en segon pla no s'executa.",
  "find.off_not_read": "{folder} no és entre les carpetes que es llegeixen, així que no se'n cerquen les paraules.",
  "find.off_text": "La cerca també pot cercar les paraules de dins dels teus fitxers.",

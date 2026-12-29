@@ -2884,6 +2884,7 @@
  "find.off_ask_meaning": "Zadaj pytanie swoim plikom · najpierw potrzebne jest wyszukiwanie według znaczenia",
  "find.off_ask_model": "Zadaj pytanie swoim plikom · wybierz model czatu",
  "find.off_meaning": "Znajduj też pliki o twoich słowach, w każdym języku, nawet bez tych słów.",
+ "find.off_busy": "Słowa w plikach nie dotarły na czas: czytanie w tle jest wciąż zajęte. Spróbuj ponownie za chwilę.",
  "find.off_no_helper": "Nie można teraz szukać słów w plikach: czytanie w tle nie działa.",
  "find.off_not_read": "{folder} nie należy do czytanych folderów, więc jego słowa nie są przeszukiwane.",
  "find.off_text": "Wyszukiwanie może też szukać słów wewnątrz twoich plików.",

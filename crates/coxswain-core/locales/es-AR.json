@@ -2835,6 +2835,7 @@
  "find.off_ask_meaning": "Hacele una pregunta a tus archivos · primero necesita la búsqueda por significado",
  "find.off_ask_model": "Hacele una pregunta a tus archivos · elegí un modelo de chat",
  "find.off_meaning": "Encontrá también archivos sobre tus palabras, en cualquier idioma, aun sin esas palabras.",
+ "find.off_busy": "Las palabras en archivos no llegaron a tiempo: la lectura en segundo plano todavía está ocupada. Probá de nuevo en un momento.",
  "find.off_no_helper": "Ahora no se pueden buscar palabras en archivos: la lectura en segundo plano no está corriendo.",
  "find.off_not_read": "{folder} no está entre las carpetas que se leen, así que sus palabras no se buscan.",
  "find.off_text": "La búsqueda también puede buscar las palabras dentro de tus archivos.",

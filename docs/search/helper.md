@@ -60,6 +60,10 @@ Nothing of its own while it works. Signs of it:
   read** are greyed out.
 - In a process list: the app itself, started as `coxswain --index-helper` (or `coxswain-gui
   --index-helper`).
+- While it starts (after a change in Settings that restarts it, or when one stopped), Find's
+  count line says ` · building index…` and both apps go on drawing; neither waits for it. A
+  helper that holds its lock and is still opening `search.db` or loading its model is waited for
+  up to a minute before an app searches names by itself.
 
 ## How it works
 
@@ -270,6 +274,15 @@ app asked it to*, *another helper runs*, *an update replaced its program*, *an a
 serves or cannot serve, an app that found a newer helper it cannot talk to, and errors, such as a search store that could not be
 opened, each with the time. Nothing about your files, except the whole text of an error an app's
 status line said in short (*Could not open: No permission*), which can name the file it was about.
+
+#### Find said *Words in files did not come in time*. Why?
+
+The helper took the search and had not answered after ten seconds: it was loading a model (an
+embedding server starting, say) or reading a very large store. Find shows the names it found
+at once, and words and meaning are left out of this search. Select **Try again** (or type
+another letter) once the helper has settled. The search is not sent twice: the app closes the
+line, and the helper leaves out the rest of that search (words, then meaning) instead of
+finishing it for nobody.
 
 #### I changed `[search]` by hand. How do I make the helper take it?
 

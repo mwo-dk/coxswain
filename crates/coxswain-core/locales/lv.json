@@ -2835,6 +2835,7 @@
  "find.off_ask_meaning": "Uzdod jautājumu saviem failiem · vispirms vajag meklēšanu pēc nozīmes",
  "find.off_ask_model": "Uzdod jautājumu saviem failiem · izvēlies tērzēšanas modeli",
  "find.off_meaning": "Atrodi arī failus par taviem vārdiem jebkurā valodā, pat bez šiem vārdiem.",
+ "find.off_busy": "Vārdi failos neienāca laikā: lasīšana fonā joprojām ir aizņemta. Mēģiniet vēlreiz pēc brīža.",
  "find.off_no_helper": "Vārdus failos tagad nevar meklēt: lasīšana fonā nedarbojas.",
  "find.off_not_read": "{folder} nav starp lasāmajām mapēm, tāpēc tās vārdi netiek meklēti.",
  "find.off_text": "Meklēšana var meklēt arī vārdus tavos failos.",
