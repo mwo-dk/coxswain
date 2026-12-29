@@ -286,19 +286,16 @@ fn unpacked<R: Read>(
     let mut magic = [0u8; 6];
     r.read_exact(&mut magic)?;
     let r = io::Cursor::new(magic).chain(r);
-    let mut payload: Box<dyn Read> = match magic {
-        [0x1f, 0x8b, ..] => Box::new(flate2::read::MultiGzDecoder::new(r)),
-        [b'B', b'Z', b'h', ..] => Box::new(bzip2::read::MultiBzDecoder::new(r)),
-        [0xfd, b'7', b'z', b'X', b'Z', 0] => crate::archive::xz(r, true),
-        [0x28, 0xb5, 0x2f, 0xfd, ..] => Box::new(crate::tar_index::Zst::new(BufReader::new(r), None)),
+    let mut payload: Box<dyn Read> = match (crate::archive::Pack::sniff(&magic), magic) {
+        (Some(pack), _) => pack.unpack(BufReader::new(r), None),
         // Plain lzma ("lzma alone", RPM before 2010): properties byte 0x5d, as `lzma` writes it
         // by default. Its dictionary is capped, so a header cannot ask for gigabytes.
-        [0x5d, ..] => Box::new(
+        (_, [0x5d, ..]) => Box::new(
             lzma_rust2::LzmaReader::new_mem_limit(r, crate::archive::UNPACK_MEMORY_KB, None)
                 .map_err(crate::archive::too_much_memory)?,
         ),
-        [b'0', b'7', b'0', b'7', ..] => Box::new(r),
-        [0xc7, 0x71, ..] | [0x71, 0xc7, ..] => Box::new(r),
+        (_, [b'0', b'7', b'0', b'7', ..]) => Box::new(r),
+        (_, [0xc7, 0x71, ..] | [0x71, 0xc7, ..]) => Box::new(r),
         _ => return Err(bad("a payload packed in a way Coxswain does not read")),
     };
     cpio(&mut payload, read_past, wanted, f)
@@ -582,6 +579,21 @@ pub(crate) mod tests {
             assert_eq!(names(&got), ["usr/bin", "usr/bin/tool"]);
             assert_eq!(got[1].2, b"#!/bin/sh\n");
         }
+    }
+
+    /// What follows a gzip payload and is no gzip is left alone, as `gzip -d` and a tar.gz do;
+    /// a payload whose check fails is still an error.
+    #[test]
+    fn an_rpm_with_something_after_its_gzip_payload_is_read() {
+        let mut cpio = newc(&[("./usr/bin/tool", b"#!/bin/sh\n")]);
+        // Without its trailer, so the payload is read to its very end.
+        cpio.truncate(cpio.len() - 124);
+        let mut payload = gz(&cpio);
+        let crc = payload.len() - 8;
+        payload.extend_from_slice(&[0; 32]);
+        assert_eq!(names(&read_all(rpm_of(&payload), Format::Rpm).unwrap()), ["usr/bin/tool"]);
+        payload[crc] ^= 1;
+        assert!(read_all(rpm_of(&payload), Format::Rpm).is_err());
     }
 
     #[test]
