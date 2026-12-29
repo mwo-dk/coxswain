@@ -331,7 +331,7 @@ pub fn instead(cfg: &SearchConfig, entry: &Entry) -> Option<Instead> {
             if key.is_some() && key == model_key(&cfg.ask_code_model) {
                 changes.insert("ask_code_model".into(), String::new().into());
                 if cfg.ask_model.is_empty() {
-                    return Some(Instead { changes, before: t!("models.delete_ask_off"), after: t!("models.deleted_ask_off", "model" => model) });
+                    return Some(Instead { changes, before: t!("models.delete_ask_off"), after: t!("models.delete_ask_off") });
                 }
                 if key != model_key(&cfg.ask_model) {
                     let next = crate::chat::shown(&cfg.ask_model);
