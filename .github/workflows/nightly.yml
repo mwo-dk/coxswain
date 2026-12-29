@@ -108,6 +108,11 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     uses: ./.github/workflows/preview-speed.yml
+  preview-check:
+    name: Preview check
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    uses: ./.github/workflows/preview-check.yml
   fuzz:
     name: Fuzz targets
     needs: changed

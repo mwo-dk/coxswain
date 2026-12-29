@@ -11,6 +11,7 @@ WebKit's inspector. Linux only.
     uv run tools/preview-check.py            # every kind
     uv run tools/preview-check.py tex md     # some
     PREVIEW_CHECK_SLOT=7 uv run tools/preview-check.py   # beside another checkout's run
+    uv run tools/preview-check.py --app target/debug/coxswain-gui --at-least 70   # as preview-check.yml
 
 With --terminal, the terminal app's F3 on each kind instead (`TERMINAL`), in a tmux server of its
 own (nothing appears on screen), read from the screen tmux keeps; a preview in blocks is checked
@@ -20,12 +21,14 @@ like any other, by the text it must show:
     uv run tools/preview-check.py --terminal          # every kind
     uv run tools/preview-check.py --terminal md xlsx  # some
 
-A kind that shows nothing fails the run (exit code 1). How long each took is printed; the time a
+A kind that shows nothing fails the run (exit code 1), and so does any error in the page's console.
+A kind whose tool is not installed is skipped, by name; with --at-least N the run fails when fewer
+than N kinds were checked, so that skipping can never grow unseen. How long each took is printed; the time a
 kind is given is only a guard against a hang, at least `HANG` seconds, since a machine busy with
 other work (a build, another run) can take many times as long and still be right.
 """
 
-import asyncio, base64, json, os, random, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request, zipfile, zlib, struct
+import argparse, asyncio, base64, json, os, random, re, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request, zipfile, zlib, struct
 from pathlib import Path
 
 import websockets
@@ -41,6 +44,11 @@ if not SLOT.isdigit() or int(SLOT) > 1000:
     sys.exit(f"PREVIEW_CHECK_SLOT={SLOT}: a whole number from 0 to 1000")
 SLOT = int(SLOT)
 PORT, DISPLAY, INSPECTOR = 8095 + SLOT, f":{15 + SLOT}", 9395 + SLOT
+# What the console says when all is well: WebKit's own PDF viewer about itself, and a page asking
+# for the picture beside it before the documents' viewer has handed it over (`html` waits for it).
+HARMLESS = re.compile(r" webkit-pdfjs-viewer://pdfjs/\S*$|status of 404 \(Not Found\) sealed://localhost/[0-9a-f]+/web/h\.png$")
+# Kinds that cannot be looked at here, and why (`files`).
+SKIPPED = {}
 # Broadway has no screen resolution, which WebKitGTK turns into a negative page size (nothing
 # that needs one, such as a draw.io diagram, is drawn). As in docs/screenshots/cap.py, the app
 # alone is told 96 dpi.
@@ -108,18 +116,19 @@ def files(d):
     (d / "ia.dot").write_text("digraph { Fuel -> Ignition }\n")
     (d / "j.html").write_text('<!doctype html><title>Rocket</title><h1>Rocket page</h1><img src="h.png">')
     # Self-contained pages (#1560): one file each, styles, pictures, data and a script inside (the
-    # script never runs). A report of several MB: a large inline style sheet whose last rule
+    # script never runs). A report of 3 MB (past 4 MB its source is shown, `html_large`): a large inline style sheet whose last rule
     # applies, a large picture as a data: URL, a search box and its data for the script, a long
     # table to its end.
     noise = bytes(random.Random(1560).getrandbits(8) for _ in range(600 * 3 * 400))
     big_png = base64.b64encode(png_bytes(600, 400, noise)).decode()
     filler = "".join(f".unused-{i} {{ color: #{i % 4096:03x}; margin: {i % 9}px }}\n" for i in range(12_000))
-    rows = "".join(f"<tr><td>{i}</td><td>launch_check_{i}</td><td class=ok>passed</td></tr>\n" for i in range(60_000))
-    data = json.dumps([{"id": i, "name": f"launch_check_{i}"} for i in range(20_000)])
+    rows = "".join(f"<tr><td>{i}</td><td>launch_check_{i}</td><td class=ok>passed</td></tr>\n" for i in range(20_000))
+    data = json.dumps([{"id": i, "name": f"launch_check_{i}"} for i in range(10_000)])
     (d / "ja.html").write_text(f"<!doctype html><title>Report</title><style>{filler}td.ok {{ color: rgb(0, 128, 0) }}</style>"
                                f"<script>const DATA = {data}; function search(q) {{ location.hash = q; }}</script>"
                                f'<h1>Launch report</h1><input type=search placeholder="Search" oninput="search(this.value)">'
                                f'<img alt="chart" src="data:image/png;base64,{big_png}"><table>{rows}</table><p id=end>End of report</p>')
+    (d / "jh.html").write_text("<!doctype html><title>Large</title>\n<p>Too large to draw</p>\n" + "<p>Countdown line</p>\n" * 220_000)
     # Wide tables, 14 columns of long words (#1569): their columns keep their words whole.
     cols = range(14)
     (d / "zl.md").write_text("| " + " | ".join(f"Column{j}" for j in cols) + " |\n|" + "---|" * 14 + "\n"
@@ -212,14 +221,23 @@ def files(d):
     # A video no web view plays and a HEIC photo, made by an installed ffmpeg and ImageMagick.
     run = lambda *a: subprocess.run(a, cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     media = {}
-    if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=d=2:s=320x240", "-c:v", "mpeg4", "w.avi"):
+    ffmpeg = shutil.which("ffmpeg")
+    for kind in () if ffmpeg else ("avi", "webm", "wav"):
+        SKIPPED[kind] = "ffmpeg is not installed"
+    if not shutil.which("magick"):
+        SKIPPED["heic"] = "ImageMagick's magick is not installed"
+    if not any(map(shutil.which, ("latexmk", "tectonic", "pdflatex"))):
+        SKIPPED["tex"] = "no latexmk, tectonic or pdflatex is installed"
+    if not shutil.which("gs"):
+        SKIPPED["ps"] = "Ghostscript is not installed"
+    if ffmpeg and run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=d=2:s=320x240", "-c:v", "mpeg4", "w.avi"):
         # ffmpeg's frame of it, installed or in its container.
         media["avi"] = ("w.avi", ".blocks .pic img", "", 30)
     # A video the web view plays, with ffmpeg's frame as its poster; a song with its waveform.
-    if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=d=2:s=320x240", "-pix_fmt", "yuv420p", "wa.webm"):
+    if ffmpeg and run("ffmpeg", "-f", "lavfi", "-i", "testsrc2=d=2:s=320x240", "-pix_fmt", "yuv420p", "wa.webm"):
         # Without GStreamer's good plugins, the line that says so in place of the player.
         media["webm"] = ("wa.webm", ".blocks video[poster], .blocks p.more", "", 30)
-    if shutil.which("ffmpeg") and run("ffmpeg", "-f", "lavfi", "-i", "sine=d=2", "wb.wav"):
+    if ffmpeg and run("ffmpeg", "-f", "lavfi", "-i", "sine=d=2", "wb.wav"):
         media["wav"] = ("wb.wav", ".blocks .pic img", "", 30)
     if shutil.which("magick") and run("magick", "-size", "64x48", "plasma:", "x.heic"):
         media["heic"] = ("x.heic", ".blocks .pic img", "", 30)
@@ -250,6 +268,9 @@ def files(d):
     (d / "zi.pdn").write_text('[White "Anna"]\n[Black "Bram"]\n\n1. 32-28 19-23 *\n\n[White "Cleo"]\n[Black "Dirk"]\n\n1. 31-27 *\n')
     (d / "zj.pgn").write_text('[Game "Chinese Chess"]\n[Red "Hu"]\n[Black "Lin"]\n\n1. h2e2 h9g7 *\n\n[Game "Chinese Chess"]\n[Red "Wang"]\n[Black "Zhao"]\n\n1. b2e2 *\n')
     (d / "zk.csa").write_text("V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n-3334FU\n%TORYO\n/\nV2.2\nN+Kita\nN-Minami\nPI\n+\n+2726FU\n%TORYO\n")
+    for kind in ("avi", "webm", "wav", "heic"):
+        if kind not in media:
+            SKIPPED.setdefault(kind, "its file could not be made")
     return media | {
         "pdn": ("zi.pdn", ".blk.table", "Anna", 10),
         "xiangqi": ("zj.pgn", ".blk.table", "Hu", 10),
@@ -274,10 +295,11 @@ def files(d):
         "png": ("h.png", ".pic img", "", 10),
         "mmd": ("i.mmd", ".docs[data-shown]", "", 20),
         "dot": ("ia.dot", ".docs[data-shown]", "", 20),
-        "html": ("j.html", ".docs[data-shown]", "", 20),
+        "html": ("j.html", ".docs[data-shown]", "", 20, {"steps": [("frame", "[document.querySelector('img').naturalWidth === 8]")]}),
         # Self-contained pages (#1560): the frame fills the preview's body (`fill`), and inside it
         # (`steps` run in the viewer's frame) the page is whole, in its own <html> and <body>.
         "html_report": ("ja.html", ".docs[data-shown]", "", 30, {"fill": 0.8, "steps": [("frame", "scrollTo(0, 1e9), [document.querySelector('img').naturalWidth === 600, getComputedStyle(document.querySelector('td.ok')).color === 'rgb(0, 128, 0)', document.getElementById('end').getBoundingClientRect().bottom <= innerHeight, scrollY > 0]")]}),
+        "html_large": ("jh.html", ".blk.text .line", "Too large to draw", 20),
         "html_shell": ("jb.html", ".docs[data-shown]", "", 20, {"fill": 0.8, "steps": [("frame", "(() => { const m = document.querySelector('body > .app > .main'); m.scrollTop = 1e9; const end = document.getElementById('end').getBoundingClientRect(); return [m.clientHeight >= innerHeight - 1, m.scrollTop > 0, end.top >= 0 && end.bottom <= innerHeight]; })()")]}),
         # On white in a light frame whatever the theme, under a page with no background of its own.
         "html_white": ("j.html", ".docs[data-shown]", "", 20, {"steps": [("page", "[getComputedStyle(document.querySelector('.preview .docs')).backgroundColor === 'rgb(255, 255, 255)', getComputedStyle(document.querySelector('.preview .docs iframe')).colorScheme === 'light']")]}),
@@ -539,7 +561,10 @@ async def evaluate(expr, timeout, steps=()):
                     if inner.get("method") == "Runtime.executionContextCreated":
                         contexts.append(inner["params"]["context"]["id"])
                     if inner.get("method") == "Console.messageAdded" and inner["params"]["message"].get("level") == "error":
-                        errors.append(inner["params"]["message"].get("text"))
+                        said = inner["params"]["message"]
+                        text = " ".join(filter(None, (said.get("text"), said.get("url"))))
+                        if not HARMLESS.search(text):
+                            errors.append(text)
                     if pred(inner):
                         return inner
 
@@ -582,25 +607,33 @@ async def evaluate(expr, timeout, steps=()):
             await until(lambda i: False, 1.5)
         except asyncio.TimeoutError:
             pass
+        # What the page has logged since the kind before comes first: `clear` ends each kind's.
         await send("Console.enable", {})
         await send("Runtime.evaluate", {"expression": f"window.__check = undefined; Promise.resolve({expr}).then(v => window.__check = v, e => window.__check = 'error: ' + e)"})
         end = time.time() + timeout
         while time.time() < end:
             v = (await send("Runtime.evaluate", {"expression": "window.__check", "returnByValue": True}))["result"]["result"]
             if v.get("type") != "undefined":
-                if not steps or not isinstance(v.get("value"), (int, float)):
-                    return v.get("value"), errors
-                return await run_steps(v["value"])
+                got = v.get("value"), errors
+                if steps and isinstance(v.get("value"), (int, float)):
+                    got = await run_steps(v["value"])
+                await send("Console.clearMessages", {})
+                return got
             await asyncio.sleep(0.25)
         return "no answer", errors
 
 
 def main():
-    args = sys.argv[1:]
-    tui = "--terminal" in args
-    args = [a for a in args if a != "--terminal"]
-    if not tui and not APP.exists():
-        sys.exit(f"{APP} is missing: build the release first (see the top of this file)")
+    ap = argparse.ArgumentParser(description="Opens a file of each kind in the real app and fails when a preview shows nothing.")
+    ap.add_argument("kinds", nargs="*", help="these kinds only (default: every kind)")
+    ap.add_argument("--terminal", action="store_true", help="the terminal app's F3 instead of the desktop app")
+    ap.add_argument("--app", type=Path, default=APP, help="the desktop app's program (default: the release build)")
+    ap.add_argument("--at-least", type=int, default=1, metavar="N", help="fail when fewer kinds were checked")
+    ap.add_argument("--stop-after", type=int, default=0, metavar="N", help="stop after so many failures (each waits a minute)")
+    opts = ap.parse_args()
+    args, tui, app_path = opts.kinds, opts.terminal, opts.app.resolve()
+    if not tui and not app_path.exists():
+        sys.exit(f"{app_path} is missing: build it first (see the top of this file)")
     home = Path(tempfile.mkdtemp(prefix="coxswain-preview-check-"))
     d = home / "files"
     d.mkdir()
@@ -615,7 +648,11 @@ def main():
         finally:
             shutil.rmtree(home, ignore_errors=True)
         sys.exit(1 if failed else 0)
-    wanted = args or list(kinds)
+    if unknown := [k for k in args if k not in kinds and k not in SKIPPED]:
+        sys.exit(f"no such kind: {', '.join(unknown)}")
+    wanted = [k for k in args or kinds if k not in SKIPPED]
+    if not wanted:
+        sys.exit(f"nothing to check: {SKIPPED}")
     env = {"HOME": str(home), "USER": "demo", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR", str(home)),
            "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache"), "XDG_DATA_HOME": str(home / ".local/share"),
            "GDK_BACKEND": "broadway", "BROADWAY_DISPLAY": DISPLAY, "WEBKIT_INSPECTOR_HTTP_SERVER": f"127.0.0.1:{INSPECTOR}", "WEBKIT_DISABLE_DMABUF_RENDERER": "1"}
@@ -636,8 +673,8 @@ def main():
     # Its own D-Bus too: nothing reaches the session of whoever runs this. The cursor on the first
     # file; a folder (a Core ML package) would be opened, so the app starts on the folder above it.
     first = d / kinds[wanted[0]][0]
-    app = subprocess.Popen(["dbus-run-session", "--", "env", f"LD_PRELOAD={dpi}", str(APP), str(d if first.is_dir() else first)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    failed = False
+    app = subprocess.Popen(["dbus-run-session", "--", "env", f"LD_PRELOAD={dpi}", str(app_path), str(d if first.is_dir() else first)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    failed, checked = [], 0
     try:
         for _ in range(60):
             try:
@@ -648,6 +685,9 @@ def main():
             time.sleep(1)
         time.sleep(3)
         for kind in wanted:
+            if opts.stop_after and len(failed) >= opts.stop_after:
+                print(f"stopped after {len(failed)} failures; not looked at: {', '.join(wanted[checked:])}")
+                break
             name, ready, text, limit, *more = kinds[kind]
             steps = more[0].get("steps", ()) if more else ()
             limit = max(limit, HANG)
@@ -662,9 +702,20 @@ def main():
                 keeps = more[0].get("keeps") if more else None
                 if keeps and isinstance(ms, (int, float)) and not (d / keeps).exists():
                     ms = f"{keeps} is gone"
+                if errors and isinstance(ms, (int, float)):
+                    ms = "shown, but the page logged errors"
                 ok = isinstance(ms, (int, float))
-                failed |= not ok
-                print(f"{kind:8} {look:6} {f'{ms} ms' if ok else 'FAILED: ' + str(ms)}" + (f"  console: {errors[-3:]}" if errors and not ok else ""))
+                if not ok:
+                    failed.append(kind)
+                checked += look == "first"
+                print(f"{kind:15} {look:6} {f'{ms} ms' if ok else 'FAILED: ' + str(ms)}" + (f"  console: {errors[-3:]}" if errors else ""), flush=True)
+        for kind, why in SKIPPED.items():
+            if not args or kind in args:
+                print(f"{kind:15} skipped: {why}")
+        print(f"{checked} kinds checked, {len(failed)} failed, {sum(not args or k in args for k in SKIPPED)} skipped")
+        if checked < opts.at_least:
+            failed.append("too few")
+            print(f"FAILED: at least {opts.at_least} kinds must be checked")
     finally:
         os.killpg(app.pid, 15)
         broadway.terminate()

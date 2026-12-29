@@ -1,0 +1,88 @@
+name: Preview check
+
+# The desktop app itself opens a file of each kind and must draw it, with no error in its page's
+# console (tools/preview-check.py): no other check draws the page, so a build whose text, table,
+# tree and game previews were all empty was green everywhere (#2080). Linux only, on a display of
+# its own (GTK's Broadway; no browser is needed). Nightly when master changed and in every
+# Release run before the draft (both call it), and on pull requests that change the page or a
+# preview.
+on:
+  workflow_dispatch:
+  workflow_call: # from release.yml (a release or rehearsal; a master push touching the paths below) and nightly.yml
+  pull_request:
+    paths:
+      - "gui/index.html"
+      - "gui/package.json"
+      - "gui/package-lock.json"
+      - "gui/vite*.config.js"
+      - "gui/netron/**"
+      - "gui/public/**"
+      - "gui/sealed/**"
+      - "gui/src/**"
+      - "gui/src-tauri/**"
+      - "crates/coxswain-core/src/preview/**"
+      - "crates/coxswain-core/src/preview*.rs"
+      - "crates/coxswain-core/src/view*.rs"
+      - "tools/preview-check.py"
+      - "tools/preview-check-requirements.txt"
+      - ".github/workflows/preview-check.yml"
+
+permissions:
+  contents: read
+
+# The test job's settings in ci.yml, whose cache this job restores (below): other ones, and
+# nothing in it fits.
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+# A newer push to a pull request cancels its older run. Called from another workflow, the group is
+# that run's own (github.* is the caller's there), so nothing cancels it.
+concurrency:
+  group: preview-check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Every preview is drawn
+    # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    runs-on: ubuntu-24.04 # GitHub's, on master too: a Release run waits for it, and our own runner takes one job at a time
+    timeout-minutes: 40
+    env:
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -Clink-arg=-fuse-ld=lld # as ci.yml's test job, for its cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # libgtk-3-bin: broadwayd. The rest from ffmpeg on: programs some previews are drawn with. A
+      # kind whose program is missing is skipped by name, and --at-least (below) counts.
+      - uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libgtk-3-bin dbus python3-venv ffmpeg gstreamer1.0-plugins-good ghostscript texlive-latex-base
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      # The libraries as ci.yml's test job built them on master, so only our own crates are
+      # compiled here. Never saved.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test
+          save-if: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+      - name: The desktop app
+        run: |
+          (cd gui && npm ci --no-audit --no-fund && npm run build)
+          cargo build --locked -p coxswain-gui
+      # Raise --at-least when a kind is added. Each kind that shows nothing waits a minute, so a
+      # broken page ends the run after ten.
+      - name: Open a file of each kind
+        timeout-minutes: 20
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r tools/preview-check-requirements.txt
+          "$RUNNER_TEMP/venv/bin/python" tools/preview-check.py --app target/debug/coxswain-gui --at-least 70 --stop-after 10

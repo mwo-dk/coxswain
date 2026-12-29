@@ -15,14 +15,15 @@ These rules hold for every contributor and every Claude session in this reposito
   by a newer push while it is still waiting, never once it has started. It
   first decides whether the version has a GitHub release yet. If not, and this push is the one
   that bumped it (later pushes test only), it runs CI and every
-  system's workflow (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix) as parts of that
+  system's workflow (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix), the previews' speed
+  gate and the preview check (`preview-check.yml`) as parts of that
   run; when all pass it makes a draft, builds every platform, checks the draft against the full
   list of files (`packaging/release-assets.sh`; a gap stops the run), publishes (creating the
   `vX.Y.Z` tag; a *preflight* job first checks that `CARGO_REGISTRY_TOKEN` and `TAP_TOKEN` are set and
   accepted, the tap's with write access, without writing, in the rehearsal too, or nothing is
   published) and then updates each channel, retrying passing faults; a channel that still
   fails turns the run red, named. A push without a new version runs only what its pull request
-  ran: CI, and each system whose pull-request `paths` the push touches
+  ran: CI, and each system, the speed gate and the preview check whose pull-request `paths` the push touches
   (`.github/changed-systems.py`). WinGet is not in that run: `winget.yml` files the newest
   release there on Mondays (one pull request per package, our older open ones closed as
   superseded; a package not yet listed has its New-Package pull request moved to the new version
@@ -52,12 +53,13 @@ These rules hold for every contributor and every Claude session in this reposito
   system's workflow runs on it, so a fault no pull request caught shows up the next morning, and
   CI's Mac jobs run on Apple silicon (also when the head is a release: Release runs test macOS on
   Intel, and Nix on Linux only: the nightly's Nix run has the Apple silicon Mac). It also checks that the
-  fuzz targets build (`fuzz.yml`; `fuzz/` is a workspace no other job compiles). Fix a red nightly like a red master.
+  fuzz targets build (`fuzz.yml`; `fuzz/` is a workspace no other job compiles), and opens a file of
+  each kind in the real desktop app (`preview-check.yml`). Fix a red nightly like a red master.
 - **Our own runner takes the Linux test jobs of master, Release runs, the nightly and the rehearsal**
   when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
   `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac,
   Windows and the virtual machines (FreeBSD, NetBSD, OpenBSD, illumos: the host's out-of-memory
-  killer took their qemu) stay on GitHub's runners. Delete the variable
+  killer took their qemu) and the preview check stay on GitHub's runners. Delete the variable
   (`gh variable delete BIG_RUNNER`) and every new job runs on GitHub's runners again; a job
   already waiting for our runner does not move: cancel its run and start it again (a Release
   run in full). It takes one job at a time, at low priority and with a memory cap, so master's
@@ -68,7 +70,7 @@ These rules hold for every contributor and every Claude session in this reposito
   other code, platform code included, is tested on every system by the nightly run and in every
   Release run, the Saturday rehearsal among them; a red nightly is fixed like a red master. The
   *Dependencies* workflow runs on a pull request only when a `Cargo.toml`, `Cargo.lock`,
-  `deny.toml`, `gui/package*.json` or `tools/bom/` changes, and *Fuzz targets* only when `fuzz/` does. A release pull
+  `deny.toml`, `gui/package*.json` or `tools/bom/` changes, *Fuzz targets* only when `fuzz/` does, and *Preview check* only when `gui/` or the preview code does. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
   locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours
@@ -226,7 +228,9 @@ needs it, and into this list.
   (`release.yml`'s own draft, verify, publish and discard scripts against a stand-in `gh`: second
   attempts, an older and a newer run for one version, the signed macOS files); the docs job runs both. For preview changes, build the
   release and run `uv run tools/preview-check.py` (Linux, needs `broadwayd`): it opens a file of
-  each kind in the real app, on a display of its own, and fails when one shows nothing.
+  each kind in the real app, on a display of its own, and fails when one shows nothing or the page
+  logs an error. `preview-check.yml` runs it on such pull requests (by `paths`), nightly and in every
+  Release run, on a debug build; a kind added to the script raises the `--at-least` there.
 - **No clock in a test's proof.** The BSD and illumos VMs are 5-10 times slower than Linux. A
   test proves "quick" by counting the work, by the state the code is in (still looking after a
   turn of the UI loop), or against a plain input timed on the same machine
