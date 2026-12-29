@@ -284,3 +284,25 @@ test("a name that is no text stays marked in every path cut from one that goes t
   assert.ok(!isOdd("/d/a\uFFFDb") && !isOdd(undefined));
   assert.deepEqual(crumbs(`${odd}/in`, "/home/me").map((c) => isOdd(c.path)), [false, false, true, true]);
 });
+
+test("only the newest ask's answer is taken, whatever order they come in", async () => {
+  const { newestOnly } = await pick("newestOnly");
+  const ask = newestOnly();
+  const got = [];
+  const later = () => {
+    let done;
+    const p = new Promise((ok, bad) => (done = { ok, bad }));
+    return [p, done];
+  };
+  const take = (p) => ask(p, (v) => got.push(v), (e) => got.push(`error ${e}`));
+  const [a, aDone] = later();
+  const [b, bDone] = later();
+  const [c, cDone] = later();
+  const all = [take(a), take(b), take(c)];
+  cDone.ok("untrusted");
+  await all[2];
+  aDone.ok("trusted");
+  bDone.bad("late");
+  await Promise.all(all);
+  assert.deepEqual(got, ["untrusted"]);
+});

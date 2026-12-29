@@ -95,6 +95,15 @@ export const watchList = (tabs, extra, more) => [...new Set([...tabs.flatMap((t)
 /** Whether a name from the backend is no text, or a path goes through one (`names.rs`): it is
  *  shown, and every command on it is refused. */
 export const isOdd = (p) => !!p?.includes("\0");
+/** Asks that may overlap: `ask(promise, ok, bad)` hands on the newest one's answer alone, whatever
+ *  order they come in. */
+export const newestOnly = () => {
+  let asks = 0;
+  return (promise, ok, bad) => {
+    const ask = ++asks;
+    return promise.then((v) => ask === asks && ok(v), (e) => ask === asks && bad(e));
+  };
+};
 export const basename = (p) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 export const parent = (p) => {
   const sep = p.includes("\\") && !p.includes("/") ? "\\" : "/";

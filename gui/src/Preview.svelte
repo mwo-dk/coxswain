@@ -684,14 +684,6 @@
     if (tb.dir === noteDir) tb.hasNotes = !!note.trim();
   }
 
-  /** A link in a rendered file: the webview never leaves the app; web links open in the browser. */
-  function linkClick(ev) {
-    const a = ev.target?.closest?.("a[href]");
-    if (!a) return;
-    ev.preventDefault();
-    if (/^(https?|mailto):/i.test(a.href)) invoke("open_path", { path: a.href });
-  }
-
   async function calcSize() {
     // The cursor may have moved on by the time a big folder is measured.
     const [path, p] = [e.path, pane];
@@ -841,8 +833,7 @@
       {@render closer()}
     </header>
 
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "backgammon" || kind === "provenance") && !source && !diffing} class:logs={session && !own && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))} onclick={linkClick} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+    <div class="body" class:flush={(kind === "bom" || kind === "chess" || kind === "go" || kind === "backgammon" || kind === "provenance") && !source && !diffing} class:logs={session && !own && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))} bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       <!-- Coxswain's own index or store: what it holds, not its bytes. -->
       {#if session && !own && !diffing && !blaming && !(source && (kind === "bom" || kind === "provenance"))}
         <!-- Make PDF searchable: offered on every PDF, said why on one without text (a scan). -->
