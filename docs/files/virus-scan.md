@@ -67,7 +67,7 @@ ClamAV's virus database is fetched from ClamAV's server, `database.clamav.net`.
 | First scan | *Pulling docker.io/clamav/clamav-debian:1.5_base@sha256:…* with the runtime's progress | The same |
 | Nothing found | *No viruses found (files scanned: 1204)*; when the update failed, or some files could not be read or were read only in part, a dialog says so too and lists them | The same |
 | Nothing read | Never *No viruses found*: the dialog says *Nothing was scanned, so nothing can be said about viruses*, with why (the files it could not read, or *there are no files in it* for an empty folder or one of links only) | The same |
-| Found | The files marked in the panel (those in it), and the dialog *Found by ClamAV*: a row a file, with its path, what was found and a list *Leave it* / *Bin* / *Quarantine*; under it the database's date, the quarantine folder, and what was not read | The same, as a box: the choice, what was found, the path (from the panel's folder); **N**, **B**, **Q** set the choice |
+| Found | The files marked in the panel (those in it), and the dialog *Found by ClamAV*: a row a file, with its path, what was found and a list *Leave it* / *Bin* / *Quarantine*; under it the quarantine folder, and, when some files were not read or there is more to say, that with the database's date | The same, as a box: the choice, what was found, the path (from the panel's folder); **N**, **B**, **Q** set the choice |
 | Stopped | *Stopped: nothing was changed* | The same |
 | Failed | *The virus scan failed* with ClamAV's last lines; also when ClamAV's answer does not add up (nothing said of a file on the list, or a line about a file that is not on it), never *No viruses found* | The same |
 
