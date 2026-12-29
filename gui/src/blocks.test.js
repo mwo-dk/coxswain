@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, nextHit, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
 import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
@@ -343,4 +343,12 @@ test("the pieces the side to move can pick are marked, not only given a pointer 
   assert.ok(rule, "a board cell marked pickable draws a mark");
   assert.match(rule[1], /box-shadow: inset[^;]*var\(--accent-bg\)/, "a ring in the theme's accent");
   assert.equal(markClasses(1 << 5), "pickable");
+});
+
+test("a search goes to the first hit, line 0 too, then to the next and the one before", () => {
+  assert.equal(nextHit([0, 4, 9], 7, 0), 0);
+  assert.equal(nextHit([0, 4, 9], 0, 1), 4);
+  assert.equal(nextHit([0, 4, 9], 9, 1), undefined);
+  assert.equal(nextHit([0, 4, 9], 4, -1), 0);
+  assert.equal(nextHit([], 0, 0), undefined);
 });

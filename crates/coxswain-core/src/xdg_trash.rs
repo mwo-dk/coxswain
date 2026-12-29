@@ -111,7 +111,7 @@ fn put_at(trash: &Path, top: Option<&Path>, path: &Path, same: fn(&Path, &Path) 
     if !same(trash, &path) {
         return Err(io::Error::new(
             io::ErrorKind::CrossesDevices,
-            "the trash is on another filesystem",
+            crate::t!("undo.no_trash"),
         ));
     }
     let (files, info) = (trash.join("files"), trash.join("info"));
@@ -462,6 +462,7 @@ mod tests {
         fs::write(&f, "x").unwrap();
         let e = put_in(&d.join("Trash"), &f, |_, _| false).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::CrossesDevices);
+        assert_eq!(e.to_string(), crate::t!("undo.no_trash"));
         assert!(f.exists() && !d.join("Trash").exists());
         assert!(same_fs(&d.join("Trash/not/yet"), &f));
     }
