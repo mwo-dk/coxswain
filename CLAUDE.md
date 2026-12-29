@@ -260,8 +260,8 @@ needs it, and into this list.
 - **No legacy.** Dependencies stay current: Rust crates, npm packages, GitHub Actions and bundled
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
   fixed; each source or security review includes this. The *Dependencies* workflow audits every
-  Cargo and npm lock file, those of `fuzz/` and `plugins/` too, and runs when one changes. Old code paths, compatibility shims,
-  deprecated APIs and dead options are removed, not carried along.
+  Cargo and npm lock file we build from, those of `fuzz/` and `plugins/` too, and runs when one
+  changes. Old code paths, compatibility shims, deprecated APIs and dead options are removed, not carried along.
 
 ## Every feature
 

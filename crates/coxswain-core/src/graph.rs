@@ -81,8 +81,8 @@ impl Layout {
     }
 }
 
-/// The row of commit `c` under `lanes`. It is given that commit alone, not the list, so no row's
-/// work can grow with the list.
+/// The row of commit `c` under `lanes`. It is given that commit alone, not the list, so its work
+/// grows with the lanes and the parents only.
 fn row(lanes: &mut Vec<Option<String>>, c: &Commit) -> Row {
     let busy: Vec<bool> = lanes.iter().map(Option::is_some).collect();
     let waits = |l: &Option<String>, h: &str| l.as_deref() == Some(h);
