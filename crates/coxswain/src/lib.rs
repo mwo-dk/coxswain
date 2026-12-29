@@ -7059,9 +7059,10 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         let Some(notice) = notice else { return };
         eprint!("{notice} [y/N] ");
         let mut answer = String::new();
-        let _ = std::io::stdin().read_line(&mut answer);
+        let read = std::io::stdin().read_line(&mut answer);
         if !matches!(answer.trim(), "y" | "Y") {
-            std::process::exit(0);
+            // Nobody to answer (a script): not done, so not a success.
+            std::process::exit(if matches!(read, Ok(0) | Err(_)) { 1 } else { 0 });
         }
     };
     match what {

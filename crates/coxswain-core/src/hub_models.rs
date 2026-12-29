@@ -105,7 +105,7 @@ impl Record {
 
     /// Bytes of all its files.
     pub fn bytes(&self) -> u64 {
-        self.files.iter().map(|f| f.len).sum()
+        self.files.iter().fold(0, |a, f| a.saturating_add(f.len))
     }
 
     /// The first eight characters of its revision: what the settings and the folder carry.
@@ -318,11 +318,13 @@ pub(crate) fn safetensors_values(head: &[u8], file_len: u64) -> Result<(u64, Vec
         if name == "__metadata__" {
             continue;
         }
-        let size = match t["dtype"].as_str() {
-            Some("F32") => 4,
-            Some("F16" | "BF16") => 2,
+        let (size, counted) = match t["dtype"].as_str() {
+            Some("F32") => (4, true),
+            Some("F16" | "BF16") => (2, true),
             // Position ids and the like, which the model does not read.
-            Some("I64" | "I32" | "U8" | "BOOL") => 0,
+            Some("I64") => (8, false),
+            Some("I32") => (4, false),
+            Some("U8" | "BOOL") => (1, false),
             other => return Err(format!("tensor {name} is {}", other.unwrap_or("of no type"))),
         };
         let shape: Vec<u64> = t["shape"].as_array().ok_or("a tensor without a shape")?.iter().map(|d| d.as_u64().unwrap_or(u64::MAX)).collect();
@@ -331,12 +333,12 @@ pub(crate) fn safetensors_values(head: &[u8], file_len: u64) -> Result<(u64, Vec
         }
         let count = shape.iter().try_fold(1u64, |a, &d| a.checked_mul(d)).filter(|c| *c <= 1 << 36).ok_or_else(|| format!("tensor {name}: shape {shape:?}"))?;
         let at = t["data_offsets"].as_array().filter(|a| a.len() == 2).and_then(|a| Some((a[0].as_u64()?, a[1].as_u64()?))).ok_or("a tensor without offsets")?;
-        // Its bytes are its values' when its type is known (the others' are not counted).
-        if at.0 > at.1 || at.1 > data || (size > 0 && at.1 - at.0 != count.saturating_mul(size)) {
+        // Its bytes are its values', also of those not counted: a few ids in gigabytes is no model.
+        if at.0 > at.1 || at.1 > data || at.1 - at.0 != count.saturating_mul(size) {
             return Err(format!("tensor {name} does not fit in the file"));
         }
         ranges.push(at);
-        if size > 0 {
+        if counted {
             values = values.saturating_add(count);
         }
         if name.ends_with("embeddings.word_embeddings.weight") {
@@ -654,8 +656,9 @@ fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted
     // The checks of before the download, on the files kept: a stranger's server may send
     // other bytes the second time, and files left by an earlier try are not trusted.
     if let Err(why) = verify(&dir) {
-        if !finished {
-            let _ = std::fs::remove_dir_all(&dir);
+        // Looked at again: on a disk without locks another download may have finished here.
+        if !finished && !dir.join(chat_hub::RECORD).exists() {
+            remove_unfinished(&dir);
         }
         return Err(io::Error::other(why));
     }
@@ -665,6 +668,18 @@ fn fetch_into(hub: &str, models: &Path, prefix: &str, mut record: Record, wanted
     std::fs::write(&part, serde_json::to_vec_pretty(&record).map_err(io::Error::other)?)?;
     std::fs::rename(part, dir.join(RECORD))?;
     Ok((dir, record))
+}
+
+/// Deletes an unfinished download's folder, its lock file last: gone sooner, another Coxswain
+/// would take a lock of its own there and write files while they are deleted.
+fn remove_unfinished(dir: &Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_name() != LOCK) {
+        let _ = match e.file_type() {
+            Ok(t) if t.is_dir() => std::fs::remove_dir_all(e.path()),
+            _ => std::fs::remove_file(e.path()),
+        };
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// The files of the first revision of `repo` on the Hub: its listing, and the name the Hub
@@ -693,14 +708,24 @@ pub fn download_embedding(repo: &str, newer: bool, p: &Progress) -> io::Result<(
 /// the newest only, so the user is told, and nothing is downloaded.
 pub fn download_embedding_at(repo: &str, revision: &str, p: &Progress) -> io::Result<(PathBuf, Record)> {
     let models = crate::models::folder().ok_or_else(|| io::Error::other("no cache folder"))?;
+    download_embedding_at_from(&crate::meaning::hub(), &models, repo, revision, p)
+}
+
+fn download_embedding_at_from(hub: &str, models: &Path, repo: &str, revision: &str, p: &Progress) -> io::Result<(PathBuf, Record)> {
     let name = Embedding { repo: repo.into(), revision: Some(revision.into()) };
-    if let Some(have) = embedding_in(&models, &name) {
+    if let Some(have) = embedding_in(models, &name) {
         return Ok(have);
     }
-    let hub = crate::meaning::hub();
-    let (newest_revision, _) = newest(&hub, repo)?;
-    same_revision(repo, revision, &newest_revision).map_err(io::Error::other)?;
-    download_embedding_from(&hub, &models, repo, false, p)
+    // That very revision, also when another of the repository is there: the settings name it.
+    let (repo, newest, files) = newest_as(hub, repo)?;
+    same_revision(&repo, revision, &newest).map_err(io::Error::other)?;
+    fetch_embedding(hub, models, &repo, &newest, &files, p)
+}
+
+/// `revision` of `repo`, whose listing is `files`, checked and fetched.
+fn fetch_embedding(hub: &str, models: &Path, repo: &str, revision: &str, files: &[HubFile], p: &Progress) -> io::Result<(PathBuf, Record)> {
+    let Checked { record, wanted, config, values } = check_embedding(hub, repo, revision, files).map_err(io::Error::other)?;
+    fetch_into(hub, models, &embed_prefix(repo), record, &wanted, &|dir| verify_embedding(dir, &config, values), p)
 }
 
 pub(crate) fn download_embedding_from(hub: &str, models: &Path, repo: &str, newer: bool, p: &Progress) -> io::Result<(PathBuf, Record)> {
@@ -720,8 +745,7 @@ pub(crate) fn download_embedding_from(hub: &str, models: &Path, repo: &str, newe
     if let Some(same) = have.iter().find(|(_, r)| r.revision == revision || weights.is_some_and(|w| w.sha256.as_deref() == Some(r.weights().sha256.as_str()) && r.files.iter().all(|f| files.iter().any(|g| g.name == f.name && g.size == f.len)))) {
         return Ok(same.clone());
     }
-    let Checked { record, wanted, config, values } = check_embedding(hub, repo, &revision, &files).map_err(io::Error::other)?;
-    fetch_into(hub, models, &embed_prefix(repo), record, &wanted, &|dir| verify_embedding(dir, &config, values), p)
+    fetch_embedding(hub, models, repo, &revision, &files, p)
 }
 
 /// The revision the settings name is the Hub's newest: another cannot be downloaded again.
@@ -760,7 +784,8 @@ pub(crate) fn embedding_notice_from(hub: &str, models: Option<&Path>, input: &st
         return Ok(None);
     }
     let Checked { wanted, .. } = check_embedding(hub, &repo, &revision, &files)?;
-    let bytes: u64 = wanted.iter().map(|f| f.size).sum();
+    // The sizes are the server's word: too large ones say so, they do not wrap to a small one.
+    let bytes = wanted.iter().fold(0u64, |a, f| a.saturating_add(f.size));
     Ok(Some(t!("models.hub_size", "model" => repo, "size" => crate::settings::human(bytes), "host" => crate::meaning::hub_shown(hub))))
 }
 
@@ -912,6 +937,9 @@ mod tests {
         assert!(safetensors_values(&long, long.len() as u64).is_err());
         let odd = with(&|h| h["embeddings.LayerNorm.bias"]["dtype"] = "F8_E4M3".into());
         assert!(safetensors_values(&odd, odd.len() as u64).is_err());
+        // A tensor the model does not read fills no more of the file than its own values.
+        let ids = with(&|h| h["embeddings.LayerNorm.bias"]["dtype"] = "U8".into());
+        assert!(safetensors_values(&ids, ids.len() as u64).is_err());
     }
 
     #[test]
@@ -941,8 +969,12 @@ mod tests {
         let named = |s: &str| embedding_in(&models, &Embedding::parse(s).unwrap()).map(|(d, _)| d);
         assert_eq!(named("org/tiny-e5@aaaaaaaa"), Some(dir.clone()));
         assert_eq!(named("org/tiny-e5@cccccccc"), Some(dir2.clone()));
-        assert_eq!(named("org/tiny-e5"), Some(dir), "a name without a revision is the oldest, which a newer download never changes");
+        assert_eq!(named("org/tiny-e5"), Some(dir.clone()), "a name without a revision is the oldest, which a newer download never changes");
         assert_eq!(named("org/tiny-e5@dddddddd"), None);
+        // The one the settings name, its folder gone: that one again, not the other there.
+        std::fs::remove_dir_all(&dir2).unwrap();
+        assert_eq!(download_embedding_at_from(&url2, &models, "org/tiny-e5", "cccccccc", &Progress::default()).unwrap().0, dir2);
+        assert!(whole(&dir2).is_some() && whole(&dir).is_some());
         let _ = std::fs::remove_dir_all(&models);
     }
 
