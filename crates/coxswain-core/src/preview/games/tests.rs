@@ -1546,3 +1546,46 @@ fn only_shogi_draughts_and_xiangqi_mark_the_pieces_that_can_move() {
     assert!(pickable("d.pdn", "[White \"A\"]\n[Black \"B\"]\n\n1. 32-28 18-23 *\n") > 0, "draughts");
     assert!(pickable("s.csa", "V2.2\nN+Sente\nN-Gote\nPI\n+\n+7776FU\n") > 0, "shogi");
 }
+
+/// The moves beside a board are searched like any text (#2020).
+#[test]
+fn a_games_move_text_is_searched() {
+    let (_d, p) = Dir::new("one.pgn", "[White \"Ann\"]\n[Black \"Bob\"]\n\n1. Nf3 Nf6 2. Ng1 Ng8 *\n");
+    let mut h = crate::preview::Host::<Session>::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 24), std::time::Instant::now()).unwrap();
+    let limit = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+    while h.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, Block::Grid { .. }))).unwrap() {
+        h.event(Event::Tick, std::time::Instant::now()).unwrap();
+        assert!(std::time::Instant::now() < limit, "the board never came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    // The parts to pick are found by their place in the line: a search does not cut the line.
+    let parts = |h: &mut crate::preview::Host<Session>, rev| {
+        h.fetch(moves::TREE_TEXT, rev, Want::Lines(0..1), std::time::Instant::now(), |a| a.spans.iter().map(|s| a.str(&s.text).to_string()).collect::<Vec<_>>()).unwrap()
+    };
+    let rev = |h: &mut crate::preview::Host<Session>| h.view(|a| a.blocks.iter().find(|b| b.id == moves::TREE_TEXT).unwrap().revision).unwrap();
+    let r = rev(&mut h);
+    let before = parts(&mut h, r);
+    assert!(!crate::preview::host::searched(&mut h).is_empty());
+    let r = rev(&mut h);
+    assert_eq!(parts(&mut h, r), before);
+}
+
+/// A line of the move text without a move (a result after a variation) gets no `Role::Match`:
+/// that is the move shown, which the text follows (#2020).
+#[test]
+fn a_hit_is_not_taken_for_the_move_shown() {
+    let (_d, p) = Dir::new("one.pgn", "[White \"Ann\"]\n[Black \"Bob\"]\n[Result \"1-0\"]\n\n1. e4 e5 (1... c5) 1-0\n");
+    let now = std::time::Instant::now();
+    let mut h = crate::preview::Host::<Session>::open(Files::path(&p), "chess", Offer::terminal("en-GB", 80, 24), now).unwrap();
+    let limit = now + crate::test_limit(std::time::Duration::from_secs(10));
+    while h.view(|a| a.head.busy || !a.blocks.iter().any(|b| matches!(b.block, Block::Grid { .. }))).unwrap() {
+        h.event(Event::Tick, std::time::Instant::now()).unwrap();
+        assert!(std::time::Instant::now() < limit, "the board never came");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    h.event(Event::Query(Some(moves::TREE_TEXT), "1-0"), now).unwrap();
+    let r = h.view(|a| a.blocks.iter().find(|b| b.id == moves::TREE_TEXT).unwrap().revision).unwrap();
+    let roles = h.fetch(moves::TREE_TEXT, r, Want::Lines(0..10), now, |a| a.spans.iter().map(|s| (a.str(&s.text).to_string(), s.role)).collect::<Vec<_>>()).unwrap();
+    assert!(roles.contains(&("1-0".into(), crate::preview::Role::Hit)), "{roles:?}");
+    assert!(!roles.iter().any(|r| r.1 == crate::preview::Role::Match), "{roles:?}");
+}

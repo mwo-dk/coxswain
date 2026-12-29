@@ -5264,6 +5264,7 @@
  "notice.bin_mac": "macOS: Coxswain viser kun papirkurven med fuld diskadgang (Systemindstillinger → Anonymitet & sikkerhed → Fuld diskadgang); uden den åbnes papirkurven i Finder. Filer kan ikke lægges tilbage fra Coxswain, kun slettes endeligt.",
  "notice.bin_flatpak": "I Flatpak ser Coxswain kun sin egen papirkurv, ikke systemets: det, andre apps og Coxswains Slet lægger i papirkurven, vises ikke der.",
  "notice.bin_shadowed": "En rigtig mappe ved navn @bin i din hjemmemappe ({path}) skjuler papirkurven: Papirkurv åbner den mappe i stedet. Omdøb eller flyt den for at se papirkurven igen.",
+ "bin.disk_silent": "Disken {path} svarede ikke i tide (et netværksdrev, hvis server er væk?): ladt være, som det var. Prøv igen, når disken svarer.",
  "notice.bin_silent": "Disken {path} svarede ikke i tide (et netværksdrev, hvis server er væk?): dens papirkurv vises ikke, lægges ikke tilbage fra og tømmes ikke, før den svarer igen.",
  "notice.bin_untrusted": "Papirkurven {path} er ikke kun din: en anden bruger kan have lavet den eller kan ændre den. Dens elementer vises ikke, lægges ikke tilbage og tømmes ikke. Tjek, hvem der ejer den og dens mapper files og info.",
  "notice.plugin_cache": "Kompilerede plugins kan ikke gemmes i {path}: {why}. Indtil det er rettet, kompileres hvert plugin igen, hver gang Coxswain starter, og et stort plugin indlæses ikke.",
