@@ -1029,6 +1029,9 @@ impl Tables {
         match got {
             Ok(a) => {
                 self.status = if a.cut { crate::t!("sql.cut", "rows" => a.rows.len()) } else { crate::t!("sql.done", "rows" => a.rows.len()) };
+                if a.above > 0 {
+                    self.status = format!("{} · {}", self.status, crate::t!("sql.above", "lines" => a.above));
+                }
                 (q.answer, q.error) = (Some(a), None);
             }
             Err(e) => {
@@ -1597,6 +1600,10 @@ mod tests {
         assert_eq!(got(&mut s, rev), [["Aalborg", "220000"], ["Aarhus", "370000"]]);
         s.event(Event::Sort(block, 1, true)).unwrap();
         assert_eq!(got(&mut s, rev + 1)[0][0], "Aarhus", "sorted by people, most first");
+        // A line above the table is left out, and the status line says it.
+        std::fs::write(&p, "# made by x\ncity,people\nAarhus,370000\n").unwrap();
+        ask(&mut s, "SELECT * FROM data");
+        assert_eq!(s.status, format!("{} · {}", crate::t!("sql.done", "rows" => 1), crate::t!("sql.above", "lines" => 1)));
         // A mistake: said in the tab, in the answer's place.
         ask(&mut s, "SELECT nope FROM data");
         assert!(s.sql.as_ref().unwrap().error.as_ref().unwrap().contains("nope"));

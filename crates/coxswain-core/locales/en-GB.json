@@ -5999,6 +5999,7 @@
  "sql.stop_tip": "Stops the query that is running; Esc does the same",
  "sql.running": "Running the query… Esc stops it",
  "sql.done": "The query gave {rows} rows: they are in the SQL tab",
+ "sql.above": "lines above the table left out: {lines}",
  "sql.cut": "The query gave more rows than are kept: the first {rows} are in the SQL tab",
  "sql.hint": "Press SQL… to run a query over this file. The file is the table {table}: SELECT * FROM {table} LIMIT 100. The answer shows here.",
  "sql.stopped": "Query stopped",

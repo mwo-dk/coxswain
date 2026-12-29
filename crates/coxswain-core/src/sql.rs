@@ -146,6 +146,8 @@ pub struct Answer {
     pub rows: Vec<Vec<String>>,
     /// More rows came than [`MOST_ROWS`] or [`MOST_CELLS`] keep.
     pub cut: bool,
+    /// The lines above a CSV's table (a title, comments) that no query sees.
+    pub above: usize,
 }
 
 /// How the apps start a query's child: themselves, with `ARG`. None in a program that has not
@@ -408,11 +410,13 @@ fn parse(out: &[u8]) -> Option<Answer> {
     let at = out.windows(MARK.len()).position(|w| w == MARK)? + MARK.len();
     let text = std::str::from_utf8(&out[at..]).ok()?;
     let mut lines = text.strip_suffix('\n')?.split('\n');
-    let cut = match lines.next()? {
+    let (kept, above) = lines.next()?.split_once(' ')?;
+    let cut = match kept {
         "cut" => true,
         "whole" => false,
         _ => return None,
     };
+    let above = above.parse().ok()?;
     // The child is not trusted: no more columns, rows or cells than it may send, each cell shown
     // as `cell` shows it.
     let columns: Vec<String> = lines.next()?.split('\t').map(cell).collect();
@@ -430,14 +434,14 @@ fn parse(out: &[u8]) -> Option<Answer> {
         }
         rows.push(row);
     }
-    Some(Answer { columns, rows, cut })
+    Some(Answer { columns, rows, cut, above })
 }
 
-/// The answer as the child writes it: `MARK`, `cut` or `whole`, the columns, then a line a row,
-/// tabs between the cells (a cell holds neither).
+/// The answer as the child writes it: `MARK`, `cut` or `whole` and the lines left out above, the
+/// columns, then a line a row, tabs between the cells (a cell holds neither).
 fn write(out: &mut impl Write, a: &Answer) -> std::io::Result<()> {
     out.write_all(MARK)?;
-    writeln!(out, "{}", if a.cut { "cut" } else { "whole" })?;
+    writeln!(out, "{} {}", if a.cut { "cut" } else { "whole" }, a.above)?;
     writeln!(out, "{}", a.columns.join("\t"))?;
     for r in &a.rows {
         writeln!(out, "{}", r.join("\t"))?;
@@ -649,7 +653,7 @@ fn duck_answer(_: &Path, _: Format, _: &str) -> Result<Answer, Refusal> {
 /// be one `SELECT` by DuckDB's parser, then run as [`statement`] makes it.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn duck_answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
-    let db = open(path, format)?;
+    let (db, above) = open(path, format)?;
     if !db.prepare_one(sql)?.is_select() {
         return Err(Refusal::NotSelect);
     }
@@ -662,6 +666,7 @@ fn duck_answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal
     let mut columns = vec![];
     q.run(&mut columns, |row| gather.take(row)).map_err(unwrapped)?;
     gather.answer.columns = columns;
+    gather.answer.above = above;
     Ok(gather.answer)
 }
 
@@ -684,7 +689,7 @@ fn unwrapped(r: Refusal) -> Refusal {
 /// all, its cells are in memory), reaches no network, loads no extension, writes nothing to disk
 /// and cannot change any of that.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
-fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
+fn open(path: &Path, format: Format) -> Result<(duck::Db, usize), String> {
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4));
     let db = duck::Db::open(&[
         ("autoinstall_known_extensions", "false"),
@@ -703,57 +708,114 @@ fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
     for s in ["SET temp_directory = ''".to_string(), allowed, "SET enable_external_access = false".to_string()] {
         db.exec(&s)?;
     }
+    let mut above = 0;
     let view = |read: String| db.exec(&format!("CREATE VIEW {VIEW} AS SELECT * FROM {read}"));
     match format {
         Format::Parquet => view(format!("read_parquet({file})"))?,
-        Format::Csv => view(format!("read_csv({file}, {})", csv_options(&db, path, &file)))?,
+        Format::Csv => {
+            let (options, left_out) = csv_options(&db, path, &file);
+            above = left_out;
+            view(format!("read_csv({file}, {options})"))?
+        }
         Format::Workbook { header } => book::load(&db, path, header)?,
         Format::Sqlite => return Err("DuckDB reads no database".into()),
     }
     db.exec("SET lock_configuration = true")?;
-    Ok(db)
+    Ok((db, above))
 }
 
-/// The `read_csv` options that keep every row. DuckDB finds a CSV's dialect by itself, and two of
-/// its guesses drop rows without a word: that a line starting with `#` is a comment (off here),
-/// and that the lines above the first one as wide as the widest are no part of the table. Where
-/// it leaves such lines out, or finds one column where the first line has more, the file is read
-/// as the preview reads it: the first line names the columns, and a short row's rest is NULL.
+/// The `read_csv` options that leave no row out without a word, and how many lines above the table
+/// they leave out, which the answer says. DuckDB finds a CSV's dialect by itself, and two of its
+/// guesses drop rows: that a line starting with `#` is a comment (off here), and that the lines
+/// above the first one as wide as the widest are no part of the table. Where it leaves lines out,
+/// or finds one column where the file has more, the top is looked at here ([`notes`]): a title or
+/// comments are left out, anything else is a row, short rows filled with NULL.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
-fn csv_options(db: &duck::Db, path: &Path, file: &str) -> String {
+fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     const NO_COMMENTS: &str = "comment = ''";
     // What DuckDB finds with these options: the lines it leaves out, the columns, the separator.
-    let sniff = |options: &str| -> Option<(usize, usize, String)> {
-        let sql = format!("SELECT CAST(SkipRows AS VARCHAR), CAST(len(Columns) AS VARCHAR), Delimiter FROM sniff_csv({file}, {options})");
+    let sniff = |options: &str| -> Option<(usize, usize, u8)> {
+        let sql = format!("SELECT CAST(SkipRows AS VARCHAR), CAST(len(Columns) AS VARCHAR), CAST(ascii(Delimiter) AS VARCHAR) FROM sniff_csv({file}{options})");
         let mut found = None;
         let q = db.prepare_one(&sql).ok()?;
-        q.run(&mut vec![], |mut row| {
-            found = row.pop().and_then(|d| Some((row[0].parse().ok()?, row[1].parse().ok()?, d)));
+        q.run(&mut vec![], |row| {
+            found = (|| Some((row[0].parse().ok()?, row[1].parse().ok()?, row[2].parse().ok()?)))();
             false
         })
         .ok()?;
         found
     };
+    let plain = (NO_COMMENTS.to_string(), 0);
     let mut head = vec![];
     let read = std::fs::File::open(path).and_then(|f| f.take(1 << 16).read_to_end(&mut head));
-    let (Some((skipped, width, mut delim)), Ok(_)) = (sniff(NO_COMMENTS), read) else {
-        return NO_COMMENTS.into(); // The view says what is wrong with the file.
+    let (Some((skipped, width, delim)), Ok(_)) = (sniff(&format!(", {NO_COMMENTS}")), read) else {
+        return plain; // The view says what is wrong with the file.
     };
-    let text = head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head);
-    let ends = text.iter().take_while(|b| matches!(b, b'\r' | b'\n')).count();
-    let blank = ends - text[..ends].windows(2).filter(|w| w == b"\r\n").count();
-    let sep = crate::preview::tables::separator(path, &head);
-    if width == 1 && text.split(|b| matches!(b, b'\r' | b'\n')).next().is_some_and(|l| l.contains(&sep)) {
-        delim = char::from(sep).to_string();
-    } else if skipped <= blank {
-        return NO_COMMENTS.into(); // Blank lines above the header are no rows.
+    let lines = lines(head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head));
+    let blank = lines.iter().take_while(|l| l.is_empty()).count();
+    if width > 1 && skipped <= blank {
+        return plain; // Blank lines above the header are no rows.
     }
-    // In parallel DuckDB refuses padding where a quoted value holds a line end.
-    let header = if blank == 0 { ", header = true" } else { "" };
-    let all = format!("{NO_COMMENTS}, delim = {}{header}, null_padding = true, parallel = false", literal(&delim));
-    // The preview's quote; where a stray one stands in the way, DuckDB finds its own.
-    let quoted = format!("{all}, quote = '\"'");
-    if sniff(&quoted).is_some() { quoted } else { all }
+    let sep = crate::preview::tables::separator(path, &head);
+    // The table's separator and width, best known where `#` lines are left aside.
+    let (sep, width) = match sniff("") {
+        Some((_, w, d)) if w > 1 => (d, w),
+        _ if width > 1 => (delim, width),
+        _ if lines[0].contains(&sep) => (sep, fields(lines[0], sep)),
+        _ => return plain,
+    };
+    let top = notes(&lines, sep, width);
+    let above = lines[..top].iter().filter(|l| !l.is_empty()).count();
+    let all = format!("{NO_COMMENTS}, delim = {}", literal(&char::from(sep).to_string()));
+    let under = format!("{all}, skip = {top}");
+    if sniff(&format!(", {under}")).is_some_and(|(s, w, _)| w > 1 && s == top) {
+        return (under, above);
+    }
+    // In parallel DuckDB refuses padding where a quoted value holds a line end. The quote is the
+    // preview's; where a stray one stands in the way, DuckDB finds its own. Told to skip, DuckDB
+    // takes no row wider than the first: then the top is read too, its first line the names.
+    let pad = "null_padding = true, parallel = false";
+    let (header, quote) = (", header = true", ", quote = '\"'");
+    let whole = format!("{all}, {pad}{}", if blank == 0 { header } else { "" });
+    let under = format!("{under}, {pad}{header}");
+    let mut tries = vec![(format!("{whole}{quote}"), 0)];
+    if above > 0 {
+        tries.splice(..0, [(format!("{under}{quote}"), above), (under, above)]);
+    }
+    tries.into_iter().find(|t| sniff(&format!(", {}", t.0)).is_some_and(|f| f.1 > 1)).unwrap_or((whole, 0))
+}
+
+/// The lines of `text`, without their ends (LF, CRLF or CR).
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn lines(text: &[u8]) -> Vec<&[u8]> {
+    let mut at = 0;
+    let mut out = vec![];
+    while let Some(n) = text[at..].iter().position(|b| matches!(b, b'\r' | b'\n')) {
+        out.push(&text[at..at + n]);
+        at += n + if text[at + n..].starts_with(b"\r\n") { 2 } else { 1 };
+    }
+    out.push(&text[at..]);
+    out
+}
+
+/// How many fields the preview's reader finds in a line.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn fields(mut line: &[u8], sep: u8) -> usize {
+    let mut cells = vec![];
+    let _ = crate::preview::tables::record(&mut line, sep, Some(&mut cells), None);
+    cells.len()
+}
+
+/// The lines at the top that are a title or comments over a table `width` wide: blank, of one
+/// field, or starting with `#`. A `#` line as wide as the table or as the line after it is a row.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn notes(lines: &[&[u8]], sep: u8, width: usize) -> usize {
+    let row = |at: usize| {
+        let n = fields(lines[at], sep);
+        n > 1 && (!lines[at].starts_with(b"#") || n == width || lines.get(at + 1).is_some_and(|l| fields(l, sep) == n))
+    };
+    // None found: no table in what is read of the file.
+    (0..lines.len()).find(|&at| row(at)).unwrap_or(0)
 }
 
 /// A workbook's sheets as DuckDB tables, in the child.

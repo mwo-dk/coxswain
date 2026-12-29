@@ -163,6 +163,8 @@ with both, and relies on the settings above alone.
 - The status line: *The query gave 7 rows: they are in the SQL tab*. An answer of more than
   100,000 rows, more than two million cells or more than 64 MB of text keeps the first ones and
   says so: *The query gave more rows than are kept*. Add a `LIMIT` or a `WHERE` to see the rest.
+  For a CSV with a title or comments above its table it goes on: *lines above the table left out:
+  2* ([why](#does-a-query-over-a-csv-see-every-row-of-the-file)).
 
 ## What it needs
 
@@ -261,15 +263,18 @@ of it changes and no file is made beside it.
 
 #### Does a query over a CSV see every row of the file?
 
-Yes, the rows the preview shows. A line that starts with `#` is a row like any other, also when it
-is a comment above the header or between the rows: leave it out in the query, as in
-`SELECT * FROM data WHERE name NOT LIKE '#%'`.
+Yes, each row of the table. A line between the rows that starts with `#` is a row like any other:
+leave it out in the query, as in `SELECT * FROM data WHERE name NOT LIKE '#%'`.
 
-Where some lines have more fields than those above them (a title over the table, a row with a
-field too many), the first line of the file names the columns, and a short row's missing fields
-are NULL; a column past the first line's is `column2`, `column3` and so on. Under a title every
-column is then text: cast it, as in `sum(TRY_CAST(column1 AS DOUBLE))`. DuckDB reads such a file on
-one thread, so a very large one takes longer.
+What stands above the table is left out, so the header names the columns: a title, or comment lines
+that start with `#`. The status line says how many: *lines above the table left out: 2*. A line
+above it counts as a title when it holds one field only, and a `#` line as a row when it has as
+many fields as the table.
+
+Where the rows have different numbers of fields, a short row's missing fields are NULL, and a
+column past the header's is `column2`, `column3` and so on. If a row is wider than the header, a
+title above it cannot be left out: it names the columns, and the header is the first row. DuckDB
+reads such files on one thread, so a very large one takes longer.
 
 What DuckDB still finds out by itself, from the first 20,000 rows or so, is the separator, the
 quotes, whether the first line is a header (in a file of numbers alone, every row as wide, it is a
