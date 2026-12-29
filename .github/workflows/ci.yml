@@ -660,6 +660,42 @@ jobs:
       - if: needs.changes.outputs.code == 'false'
         run: cargo test -p coxswain-core --locked --lib features
 
+  # The BSDs build with the Rust their packages give, which can be older than stable, and pull
+  # requests do not run them: both apps and their tests are type-checked for OpenBSD and NetBSD,
+  # each with its Rust (named in tools/msrv-check.py), so newer Rust in our code fails here and
+  # not in the release (3.3.0's first run). A type check only: the systems' own workflows still
+  # link and run the tests, and check against their C libraries.
+  packaged-rust:
+    name: The BSDs' Rust
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.mac_only != 'true'
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # GTK's libraries are found by pkg-config, Linux's standing in for the BSDs'.
+      - name: Linux libraries for the desktop app
+        uses: ./.github/actions/apt-install
+        timeout-minutes: 10
+        with:
+          packages: libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: packaged-rust-${{ hashFiles('tools/msrv-check.py') }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Type check with each system's Rust
+        run: |
+          # The page is not built here: an empty folder is enough for the desktop app to compile.
+          mkdir -p gui/dist
+          python3 tools/msrv-check.py --code
+          # Not worth room in the cache: the standard library is checked anew in each run, and
+          # everything for the BSDs after it. The build scripts and macros (target/debug) stay.
+          rm -rf target/x86_64-*bsd
+
   # A packager can leave modules out (a feature each of both apps and coxswain-core): the build
   # with every module left out, and with each module alone, has to compile; each module then
   # reports itself as not built, and the web build leaves every module's libraries and views out
@@ -1024,13 +1060,14 @@ jobs:
   # the docs are current.
   result:
     name: CI result
-    needs: [changes, test, modules, plugins, docs]
+    needs: [changes, test, packaged-rust, modules, plugins, docs]
     if: always()
     runs-on: ubuntu-24.04 # seconds: not worth a slot of our own runner
     steps:
       - env:
           CHANGES: ${{ needs.changes.result }}
           TEST: ${{ needs.test.result }}
+          PACKAGED_RUST: ${{ needs.packaged-rust.result }}
           MODULES: ${{ needs.modules.result }}
           PLUGINS: ${{ needs.plugins.result }}
           DOCS: ${{ needs.docs.result }}
@@ -1040,6 +1077,6 @@ jobs:
         run: |
           # macOS may be left out only on a pull request; master and every Release run test it.
           if [ "$EVENT" != pull_request ] && [ "$MAC" != true ]; then echo "::error::macOS was left out of a run that is no pull request"; exit 1; fi
-          echo "changes: $CHANGES, test: $TEST, modules: $MODULES, plugins: $PLUGINS, docs: $DOCS"
+          echo "changes: $CHANGES, test: $TEST, packaged-rust: $PACKAGED_RUST, modules: $MODULES, plugins: $PLUGINS, docs: $DOCS"
           # The nightly's Apple silicon call (`mac_only`) runs no docs job.
-          [ "$CHANGES" = success ] && { [ "$DOCS" = success ] || { [ "$DOCS" = skipped ] && [ "$MAC_ONLY" = true ]; }; } && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; } && { [ "$PLUGINS" = success ] || [ "$PLUGINS" = skipped ]; }
+          [ "$CHANGES" = success ] && { [ "$DOCS" = success ] || { [ "$DOCS" = skipped ] && [ "$MAC_ONLY" = true ]; }; } && { [ "$TEST" = success ] || [ "$TEST" = skipped ]; } && { [ "$PACKAGED_RUST" = success ] || [ "$PACKAGED_RUST" = skipped ]; } && { [ "$MODULES" = success ] || [ "$MODULES" = skipped ]; } && { [ "$PLUGINS" = success ] || [ "$PLUGINS" = skipped ]; }
