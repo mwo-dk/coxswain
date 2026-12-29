@@ -507,6 +507,8 @@ pub enum MenuRun {
     CopyLine(String),
     /// Settings written (*Long files* for a folder), the helper restarted for them.
     Save(serde_json::Map<String, serde_json::Value>, String),
+    /// Background reading paused, or with `None` gone on with.
+    PauseReading(Option<coxswain_core::gentle::pause::For>),
     /// Settings, open at a section.
     SettingsAt(&'static str),
     /// Compare folders' menu (Ctrl+F2 while one is on).
@@ -2262,6 +2264,7 @@ impl App {
                 None => self.status = Some(t!("sums.no_list")),
             },
             Action::Transcribe => self.transcribe(),
+            Action::PauseReading => self.pause_menu(None),
             Action::AdocPdf => self.export_menu(true),
             Action::DrawioExport => self.export_menu(false),
             // A terminal has no web engine to run a page in: said plainly (#1565).
@@ -4116,6 +4119,30 @@ impl App {
         self.poll_work();
     }
 
+    /// *Pause background reading*: for how long, or going on when it is paused; `back` is what the
+    /// menu was opened on.
+    pub(crate) fn pause_menu(&mut self, back: Option<Box<Dialog>>) {
+        use coxswain_core::gentle::pause::{self, For};
+        let paused = self.index.status().by_hand;
+        let resume = paused.map(|_| (t!("reading.resume"), None));
+        let items = resume
+            .into_iter()
+            .chain(For::ALL.map(|f| (f.label(), Some(f))))
+            .enumerate()
+            .map(|(i, (label, f))| MenuItem { key: (i + 1).to_string(), label, run: MenuRun::PauseReading(f), group: None })
+            .collect();
+        let title = paused.map_or_else(|| self.action_label(Action::PauseReading), pause::text);
+        self.dialog = Some(Dialog::Menu { title, filter: String::new(), items, cursor: 0, direct: true, feature: "idle_reading", back });
+    }
+
+    pub(crate) fn pause_reading(&mut self, how: Option<coxswain_core::gentle::pause::For>) {
+        let until = how.map(|f| f.until());
+        self.status = Some(match self.index.pause_reading(until) {
+            Ok(()) => until.map_or_else(|| t!("reading.goes_on"), coxswain_core::gentle::pause::text),
+            Err(e) => e.to_string(),
+        });
+    }
+
     /// Split the file under the cursor: the size of the parts from a menu, or typed.
     fn split_menu(&mut self) {
         if let Some(w) = &self.work {
@@ -5792,6 +5819,11 @@ impl App {
                         let dst = self.panel().dir.clone();
                         self.transfer(if *mv { Transfer::Move } else { Transfer::Copy }, src.clone(), dst, None, None);
                     }
+                    Some(MenuRun::PauseReading(f)) => {
+                        let f = *f;
+                        self.pause_reading(f);
+                        self.dialog = back.map(|b| *b);
+                    }
                     Some(MenuRun::Split(file, Some(size))) => self.split_start(file.clone(), *size),
                     Some(MenuRun::Split(file, None)) => self.input(&self.action_label(Action::SplitFile), t!("split.size_label"), "250M".into(), Prompt::SplitSize(file.clone())),
                     Some(MenuRun::Join(first, replace)) => self.join_start(first.clone(), *replace),
@@ -6766,6 +6798,9 @@ const USAGE: &str = "coxswain [LEFT] [RIGHT]      a folder, or a file to open it
   --setup-search  set up search inside files, by meaning and Ask, step by step: finds the model
                   servers on this machine and what suits it
   --index-service on|off   start the search helper with your session, or stop doing so
+  --reading pause [2h|90m|tomorrow]  the search helper reads nothing for that long, or until
+                           --reading resume; for a benchmark, say
+  --reading                whether background reading is paused, and until when
   --meaning on|off|delete  search by meaning: download the model and turn it on, turn it off,
                            or turn it off and delete the model
   --meaning ollama [MODEL] meaning read by Ollama here (bge-m3 unless named; pulled if missing)
@@ -6851,6 +6886,24 @@ fn index_service(on: Option<&str>) {
         std::process::exit(1)
     }
     Client::start(&Config::load_search()).restart_now();
+}
+
+/// `--reading [pause [TIME]|resume]`: background reading paused by hand, or gone on with. No helper
+/// is started for it: one that starts finds the pause.
+fn reading(rest: &[String]) {
+    use coxswain_core::gentle::pause::{self, For};
+    let until = match rest.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => return println!("{}", pause::now().map_or_else(|| t!("reading.goes_on"), pause::text)),
+        ["resume"] => None,
+        ["pause"] => Some(For::Resumed.until()),
+        ["pause", "tomorrow"] => Some(For::Tomorrow.until()),
+        ["pause", time] if pause::after(time).is_some() => pause::after(time),
+        _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--reading", "values" => "pause, pause 2h, pause 90m, pause tomorrow, resume"), 2),
+    };
+    if let Err(e) = pause::set(until) {
+        fail(e, 1)
+    }
+    println!("{}", until.map_or_else(|| t!("reading.goes_on"), pause::text));
 }
 
 /// A command line option that could not be done: why, and the exit code.
@@ -7240,6 +7293,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("--hints", &["reset"]),
     ("--whats-new", &["all"]),
     ("--index-service", &["on", "off"]),
+    ("--reading", &["pause", "resume"]),
     ("--setup-search", &[]),
     ("--meaning", &["on", "off", "delete", "ollama", "server", "builtin", "cpu", "auto", "ask", "bench"]),
     ("--models", &["delete", "update"]),
@@ -7517,6 +7571,7 @@ pub fn main() {
         }
         Some("--whats-new") => return whats_new(args.get(1).map(String::as_str) == Some("all")),
         Some("--index-service") => return index_service(args.get(1).map(String::as_str)),
+        Some("--reading") => return reading(&args[1..]),
         Some("--setup-search") => return setup::run(),
         Some("--meaning") => return meaning(args.get(1).map(String::as_str), &args[2.min(args.len())..]),
         Some("--models") => return models(&args[1..]),

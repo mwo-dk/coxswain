@@ -804,8 +804,12 @@ pub fn footer(status: &crate::helper::Status) -> String {
     if status.pending > 0 {
         s += &t!("search.reading", "n" => status.pending);
     }
-    if status.paused {
+    if status.by_hand.is_some() {
+        s += &format!(" · {}", t!("find.by_hand"));
+    } else if status.paused {
         s += &format!(" · {}", t!("find.paused"));
+    } else if status.idle_wait && status.pending + status.meaning_pending > 0 {
+        s += &format!(" · {}", t!("find.idle_wait"));
     }
     if status.meaning
         && status.meaning_renewing > 0

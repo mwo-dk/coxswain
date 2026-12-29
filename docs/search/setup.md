@@ -288,7 +288,9 @@ Coxswain reads your files and makes their vectors only while an app runs, and fo
 after. With **Start with my session**, the [search helper](helper.md) starts when you log in,
 so the store follows your files between launches and the first pass is done while no window is
 open. It uses a little processor time when files change and pauses on battery
-([Battery](battery.md)). No administrator rights are needed.
+([Battery](battery.md)). The same step asks when what has piled up is read: *Only when the machine is idle*
+(chosen for you), *Gently, all the time* or *Full speed*
+([Reading when the machine is idle](idle-reading.md)). No administrator rights are needed.
 
 | System | What is registered | Check that it runs | Turn it off |
 |---|---|---|---|
