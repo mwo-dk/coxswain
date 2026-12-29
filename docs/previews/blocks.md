@@ -164,6 +164,9 @@ in the desktop app only, and a web view (Netron, draw.io) is desktop only too. T
 texts and F1's entry are the same, but for **P** (the pager), which needs a terminal: the
 desktop app's F1 does not list it.
 
+In both apps a control character, or a mark that turns a line's reading direction round, shows as
+`�`, so no text in a file can pass for another; the marks Persian and Hebrew need stay.
+
 In the desktop app the preview stays in the preview pane:
 
 - **Click** into the preview, or press **Shift+F3** (*Keys to the preview*, in **F9** too), to
