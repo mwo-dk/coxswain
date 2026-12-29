@@ -16,7 +16,8 @@ fn line() -> String {
     s.trim().to_string()
 }
 
-fn yes(question: &str) -> bool {
+/// A question with `[y/N]`: only a yes is one.
+pub(crate) fn yes(question: &str) -> bool {
     print!("{question} [y/N] ");
     let _ = std::io::stdout().flush();
     matches!(line().as_str(), "y" | "Y" | "j" | "J")

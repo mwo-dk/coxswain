@@ -3123,6 +3123,7 @@
  "menu.title": "რა ვუყოთ: {what}",
  "models.confirm": "{model} გამოიყენება. მაინც წავშალო?",
  "models.confirm_again": "კიდევ ერთხელ დააწკაპუნეთ {model}-ის წასაშლელად",
+ "models.confirm_chat": "წავშალო ყველა ჩაშენებული ჩატის მოდელი?",
  "models.confirm_tui": "Enter შლის, Esc ტოვებს",
  "models.delete_ask_now": "ამის შემდეგ შეკითხვა {next}-ს იყენებს.",
  "models.delete_ask_off": "ამის შემდეგ შეკითხვა გამორთულია, სანამ სხვა მოდელს არ აირჩევთ.",

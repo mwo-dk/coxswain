@@ -3136,6 +3136,7 @@
  "menu.title": "Wat te doen met {what}",
  "models.confirm": "{model} is in gebruik. Toch verwijderen?",
  "models.confirm_again": "Klik nogmaals om {model} te verwijderen",
+ "models.confirm_chat": "Alle ingebouwde chatmodellen verwijderen?",
  "models.confirm_tui": "Enter verwijdert het, Esc houdt het",
  "models.delete_ask_now": "Vragen gebruikt daarna {next}.",
  "models.delete_ask_off": "Vragen staat daarna uit tot je een ander model kiest.",

@@ -3186,6 +3186,7 @@
  "menu.title": "Ko darīt: {what}",
  "models.confirm": "{model} tiek izmantots. Tomēr dzēst?",
  "models.confirm_again": "Noklikšķiniet vēlreiz, lai dzēstu {model}",
+ "models.confirm_chat": "Dzēst visus iebūvētos tērzēšanas modeļus?",
  "models.confirm_tui": "Enter to dzēš, Esc to patur",
  "models.delete_ask_now": "Pēc tam Jautāt izmanto {next}.",
  "models.delete_ask_off": "Pēc tam Jautāt ir izslēgts, līdz izvēlēsieties citu modeli.",

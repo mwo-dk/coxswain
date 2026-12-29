@@ -7118,9 +7118,11 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let status = Client::start(&saved).status_now();
             println!("{}", meaning::bench_report(&cfg, Some(&status)).unwrap_or_else(|e| fail(e)));
         }
+        // As `--models delete` has it: what follows is said first when it is in use.
         Some("delete") => {
-            Config::save_value(&["search", "meaning"], false.into()).unwrap_or_else(|e| fail(e));
-            meaning::remove_for(&Config::load_search()).unwrap_or_else(|e| fail(e.to_string()));
+            let folder = meaning::folder_for(&Config::load_search());
+            let id = folder.as_deref().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            return models(&["delete".to_string(), id]);
         }
         // Ask: a built-in chat model, or one on the server (Ollama on this machine when the
         // vectors are built in).
@@ -7131,12 +7133,20 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             }
             // The built-in chat models go from the disk, and Ask with them if it used one.
             if model == "delete" {
-                if coxswain_core::chat::of(&Config::load().map(|c| c.search.ask_model).unwrap_or_default()).is_some() {
-                    save("ask_model", "");
+                let cfg = Config::load_search();
+                let instead = coxswain_core::models::instead_of_chat(&cfg);
+                if let Some(i) = &instead {
+                    if !setup::yes(&format!("{} {}", t!("models.confirm_chat"), i.before)) {
+                        return;
+                    }
+                    coxswain_core::settings::save(&i.changes).unwrap_or_else(|e| fail(e));
                 }
-                let helper = Client::start(&Config::load_search());
+                let helper = Client::start(&cfg);
                 for m in coxswain_core::chat::MODELS.iter().cloned().chain(coxswain_core::chat::named()) {
                     m.remove(&helper).unwrap_or_else(|e| fail(e.to_string()));
+                }
+                if instead.is_some() {
+                    helper.restart_now();
                 }
                 return;
             }
@@ -7319,14 +7329,8 @@ fn models(rest: &[String]) {
         (Some("delete"), Some(name)) => {
             let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
             // What follows is said before anything is deleted or saved.
-            if let Some(why) = e.ask_first("") {
-                print!("{why} [y/N] ");
-                let _ = std::io::stdout().flush();
-                let mut answer = String::new();
-                let _ = std::io::stdin().read_line(&mut answer);
-                if !matches!(answer.trim(), "y" | "Y" | "j" | "J") {
-                    return;
-                }
+            if e.ask_first("").is_some_and(|why| !setup::yes(&why)) {
+                return;
             }
             let instead = models::instead(&cfg.search, e);
             if let Some(i) = &instead {

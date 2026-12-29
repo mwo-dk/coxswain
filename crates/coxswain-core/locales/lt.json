@@ -3186,6 +3186,7 @@
  "menu.title": "Ką daryti: {what}",
  "models.confirm": "{model} naudojamas. Vis tiek šalinti?",
  "models.confirm_again": "Spustelėkite dar kartą, kad pašalintumėte {model}",
+ "models.confirm_chat": "Šalinti visus įtaisytus pokalbių modelius?",
  "models.confirm_tui": "Enter jį pašalina, Esc palieka",
  "models.delete_ask_now": "Tada Klausti naudoja {next}.",
  "models.delete_ask_off": "Tada Klausti išjungta, kol pasirinksite kitą modelį.",

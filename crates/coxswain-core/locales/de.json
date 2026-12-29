@@ -3136,6 +3136,7 @@
  "menu.title": "Aktionen für {what}",
  "models.confirm": "{model} ist in Gebrauch. Trotzdem löschen?",
  "models.confirm_again": "Klicken Sie erneut, um {model} zu löschen",
+ "models.confirm_chat": "Alle eingebauten Chatmodelle löschen?",
  "models.confirm_tui": "Enter löscht es, Esc behält es",
  "models.delete_ask_now": "Fragen verwendet dann {next}.",
  "models.delete_ask_off": "Fragen ist dann aus, bis Sie ein anderes Modell wählen.",

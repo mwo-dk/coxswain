@@ -158,6 +158,19 @@ pub fn leaves_to(s: &SearchConfig, name: &str) -> Option<String> {
     ollama_remote(&url, model, name != "meaning_url")
 }
 
+/// `leaves_to` in a sentence, for a question asked before it is so: what of the user's is sent
+/// where. None when nothing leaves this machine, or the server has no name yet.
+pub fn leaves_said(s: &SearchConfig, name: &str) -> Option<String> {
+    let host = leaves_to(s, name).filter(|h| !h.is_empty())?;
+    let maybe = host == t!("settings.ollama_maybe");
+    Some(match (name == "meaning_url", maybe) {
+        (true, true) => t!("settings.meaning_remote_maybe"),
+        (true, false) => t!("settings.meaning_remote", "host" => host),
+        (false, true) => t!("settings.ask_remote_maybe"),
+        (false, false) => t!("settings.ask_remote", "host" => host),
+    })
+}
+
 /// `costs` as they show for the option `name` with these settings: `Leaves` only when `name`
 /// sends to a server that is not this machine.
 pub fn badges(costs: &[Cost], name: &str, s: &SearchConfig) -> Vec<Badge> {

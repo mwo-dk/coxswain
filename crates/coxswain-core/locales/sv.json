@@ -3136,6 +3136,7 @@
  "menu.title": "Vad ska göras med {what}",
  "models.confirm": "{model} används. Radera den ändå?",
  "models.confirm_again": "Klicka igen för att radera {model}",
+ "models.confirm_chat": "Radera alla inbyggda chattmodeller?",
  "models.confirm_tui": "Enter raderar den, Esc behåller den",
  "models.delete_ask_now": "Fråga använder sedan {next}.",
  "models.delete_ask_off": "Fråga är sedan avstängd tills du väljer en annan modell.",

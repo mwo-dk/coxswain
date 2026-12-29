@@ -3186,6 +3186,7 @@
  "menu.title": "Qué hacer con {what}",
  "models.confirm": "{model} está en uso. ¿Eliminarlo igual?",
  "models.confirm_again": "Hacé clic de nuevo para eliminar {model}",
+ "models.confirm_chat": "¿Eliminar todos los modelos de chat incluidos?",
  "models.confirm_tui": "Enter lo elimina, Esc lo conserva",
  "models.delete_ask_now": "Después Preguntar usa {next}.",
  "models.delete_ask_off": "Después Preguntar queda desactivado hasta que elijas otro modelo.",

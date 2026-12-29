@@ -1692,7 +1692,7 @@ async fn hub_files(repo: String) -> Res<Vec<(String, u64)>> {
 }
 
 /// "download" the built-in chat model `model`, then make it Ask's (the page hears
-/// `config-changed`); "cancel" the download; "remove" it, and turn Ask off if it was Ask's.
+/// `config-changed`); "cancel" the download (`models_action` deletes it).
 #[tauri::command]
 async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     use std::sync::atomic::Ordering;
@@ -1728,13 +1728,7 @@ async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: ta
                 p.cancel.store(true, Ordering::Relaxed);
             }
         }
-        _ => {
-            if ctx.cfg().search.ask_model == model {
-                use_it(&app, "")?;
-            }
-            let index = ctx.index.clone();
-            blocking(move || m.remove(&index).map_err(|e| e.to_string())).await?;
-        }
+        _ => return Err(format!("no such action: {what}")),
     }
     Ok(())
 }
@@ -1751,8 +1745,9 @@ async fn meaning_models(engine: String, url: String, chat: Option<bool>, ctx: ta
     tauri::async_runtime::spawn_blocking(move || list(engine == "openai", &url, key.as_deref())).await.map_err(|e| e.to_string())?
 }
 
-/// What changing the vectors' engine or model to `value` costs, said before it is saved: the
-/// files whose meaning is read again and about how long that takes, or None when the vectors stay.
+/// What changing the vectors' engine, model or server to `value` means, said before it is saved:
+/// the files whose meaning is read again and about how long that takes, and where the files' text
+/// is sent when that leaves this machine; None when neither changes.
 #[tauri::command]
 async fn meaning_change(name: String, value: String, engine: Option<String>, url: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
     let (old, index) = (ctx.cfg().search.clone(), ctx.index.clone());
@@ -1764,6 +1759,7 @@ async fn meaning_change(name: String, value: String, engine: Option<String>, url
     match name.as_str() {
         "meaning_engine" => new.meaning_engine = value,
         "meaning_model" => new.meaning_model = value,
+        "meaning_url" => new.meaning_url = value,
         "meaning_builtin" => new.meaning_builtin = value,
         _ => return Ok(None),
     }
@@ -1940,8 +1936,8 @@ async fn meaning_named(repo: String, ctx: tauri::State<'_, Ctx>) -> Res<String> 
 
 /// "download": fetch the model, then turn search by meaning on with it, and search inside files
 /// (the page hears `config-changed`); "cancel" the download;
-/// "off": turn it off; "remove": turn it off and delete the model. The helper starts again
-/// with the new setting.
+/// "off": turn it off (`models_action` deletes the model). The helper starts again with the
+/// new setting.
 #[tauri::command]
 async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     use std::sync::atomic::Ordering;
@@ -1987,10 +1983,7 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
             return Ok(());
         }
         "off" => set(false)?,
-        _ => {
-            set(false)?;
-            coxswain_core::meaning::remove_for(&ctx.cfg().search).map_err(|e| e.to_string())?;
-        }
+        _ => return Err(format!("no such action: {what}")),
     }
     let index = ctx.index.clone();
     tauri::async_runtime::spawn_blocking(move || index.restart()).await.map_err(|e| e.to_string())

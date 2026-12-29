@@ -3086,6 +3086,7 @@
  "menu.title": "{what}에 할 일",
  "models.confirm": "{model}은(는) 사용 중입니다. 그래도 삭제할까요?",
  "models.confirm_again": "한 번 더 클릭하면 {model}을(를) 삭제합니다",
+ "models.confirm_chat": "내장 채팅 모델을 모두 삭제할까요?",
  "models.confirm_tui": "Enter는 삭제, Esc는 유지",
  "models.delete_ask_now": "그러면 질문하기는 {next}을(를) 씁니다.",
  "models.delete_ask_off": "그러면 다른 모델을 고를 때까지 질문하기는 꺼집니다.",

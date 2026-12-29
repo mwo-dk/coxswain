@@ -334,14 +334,7 @@ pub fn instead(cfg: &SearchConfig, entry: &Entry) -> Option<Instead> {
                     return Some(Instead { changes, before: t!("models.delete_ask_off"), after: t!("models.delete_ask_off") });
                 }
                 if key != model_key(&cfg.ask_model) {
-                    let next = crate::chat::shown(&cfg.ask_model);
-                    let mut before = t!("models.delete_code_now", "next" => next);
-                    // Ask's own may leave this machine, which the code did not so far: said, and
-                    // where it ends (an Ollama here sends a cloud model's on to ollama.com).
-                    if let Some(host) = crate::settings::leaves_to(cfg, "ask_model").filter(|h| !h.is_empty()) {
-                        let maybe = host == t!("settings.ollama_maybe");
-                        before = format!("{before} {}", if maybe { t!("settings.ask_remote_maybe") } else { t!("settings.ask_remote", "host" => host) });
-                    }
+                    let before = code_goes(cfg);
                     return Some(Instead { changes, after: before.clone(), before });
                 }
             }
@@ -375,6 +368,35 @@ pub fn instead(cfg: &SearchConfig, entry: &Entry) -> Option<Instead> {
         For::Leftover => return None,
     };
     Some(Instead { changes, before, after })
+}
+
+/// Where questions about code go without a model of their own: to Ask's, and which server gets
+/// them when that one leaves this machine, which the code did not so far.
+fn code_goes(cfg: &SearchConfig) -> String {
+    let now = t!("models.delete_code_now", "next" => crate::chat::shown(&cfg.ask_model));
+    match crate::settings::leaves_said(cfg, "ask_model") {
+        Some(sent) => format!("{now} {sent}"),
+        None => now,
+    }
+}
+
+/// What deleting every built-in chat model does to the settings, when Ask or its questions about
+/// code use one: no other built-in one is left to take over.
+pub fn instead_of_chat(cfg: &SearchConfig) -> Option<Instead> {
+    let built_in = |m: &str| !m.is_empty() && crate::chat::of(m).is_some();
+    let (ask, code) = (built_in(&cfg.ask_model), built_in(&cfg.ask_code_model));
+    if !ask && !code {
+        return None;
+    }
+    let mut changes = serde_json::Map::new();
+    if ask {
+        changes.insert("ask_model".into(), String::new().into());
+    }
+    if code {
+        changes.insert("ask_code_model".into(), String::new().into());
+    }
+    let before = if ask || cfg.ask_model.is_empty() { t!("models.delete_ask_off") } else { code_goes(cfg) };
+    Some(Instead { changes, after: before.clone(), before })
 }
 
 /// The entry `name` names: its folder's name, its model's id or `ask_model`, or its name.
@@ -634,5 +656,19 @@ mod tests {
         let Instead { changes, before, .. } = instead(&cfg, &meaning).unwrap();
         assert_eq!(serde_json::Value::from(changes), serde_json::json!({ "search_meaning": false }), "off, and no other model put in its place");
         assert_eq!(before, t!("models.delete_meaning_off"));
+    }
+
+    /// All built-in chat models deleted: Ask is off, or the code goes to Ask's own on a server,
+    /// which is said, and no setting names a model that is gone.
+    #[test]
+    fn deleting_every_chat_model_says_what_follows() {
+        let cfg = |ask: &str, code: &str| SearchConfig { ask_model: ask.into(), ask_code_model: code.into(), ask_url: "http://box:8080/v1".into(), ask_engine: "openai".into(), ..SearchConfig::default() };
+        let (a, b) = (crate::chat::MODELS[0].key(), crate::chat::MODELS[1].key());
+        assert!(instead_of_chat(&cfg("", "")).is_none() && instead_of_chat(&cfg("m", "n")).is_none(), "none in use");
+        let both = instead_of_chat(&cfg(&a, &b)).unwrap();
+        assert_eq!((both.before, serde_json::Value::from(both.changes)), (t!("models.delete_ask_off"), serde_json::json!({ "ask_model": "", "ask_code_model": "" })));
+        let code = instead_of_chat(&cfg("m", &b)).unwrap();
+        assert_eq!(serde_json::Value::from(code.changes), serde_json::json!({ "ask_code_model": "" }));
+        assert!(code.before.contains("box:8080"), "{}", code.before);
     }
 }

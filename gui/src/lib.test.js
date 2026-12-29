@@ -308,7 +308,11 @@ test("deleting a model in use sends what the page said follows", () => {
   const page = readFileSync(new URL("./Settings.svelte", import.meta.url), "utf8");
   // The command refuses to delete it otherwise (`Entry::ask_first`).
   const calls = page.match(/invoke\("models_action", \{[^}]*\}/g);
-  assert.equal(calls.length, 2);
-  for (const c of calls) assert.match(c, /said: (e\.instead|d\.cost)/);
+  assert.equal(calls.length, 3);
+  for (const c of calls) assert.match(c, /said: (e\.instead|d\.cost|shown\?\.instead)/);
+  // Delete the model under Meaning: the first click shows what follows.
+  assert.match(page, /if \(e\?\.instead && !shown\) return/);
+  assert.match(page, /\{#if meaningGoes\}<p role="alert">.*meaningGoes\.instead/);
+  assert.doesNotMatch(page, /set\("meaning_url"/, "another server is asked about too: the files' text goes there");
   assert.match(page, /\{#if deleting === e\.id\}<p role="alert">.*e\.instead/, "and shows it before the second click");
 });

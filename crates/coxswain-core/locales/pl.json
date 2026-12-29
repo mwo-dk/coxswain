@@ -3236,6 +3236,7 @@
  "menu.title": "Co zrobić z: {what}",
  "models.confirm": "{model} jest w użyciu. Usunąć go mimo to?",
  "models.confirm_again": "Kliknij ponownie, aby usunąć {model}",
+ "models.confirm_chat": "Usunąć wszystkie wbudowane modele czatu?",
  "models.confirm_tui": "Enter go usuwa, Esc go zostawia",
  "models.delete_ask_now": "Zapytaj używa potem {next}.",
  "models.delete_ask_off": "Zapytaj jest potem wyłączone, dopóki nie wybierzesz innego modelu.",

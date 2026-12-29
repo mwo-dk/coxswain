@@ -3136,6 +3136,7 @@
  "menu.title": "Zer egin: {what}",
  "models.confirm": "{model} erabiltzen ari da. Ezabatu hala ere?",
  "models.confirm_again": "Egin klik berriro {model} ezabatzeko",
+ "models.confirm_chat": "Ezabatu txat-eredu integratu guztiak?",
  "models.confirm_tui": "Enter-ek ezabatzen du, Esc-ek gordetzen du",
  "models.delete_ask_now": "Ondoren Galdetu-k {next} erabiltzen du.",
  "models.delete_ask_off": "Ondoren Galdetu desaktibatuta dago beste eredu bat aukeratu arte.",

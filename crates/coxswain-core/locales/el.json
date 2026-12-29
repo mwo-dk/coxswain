@@ -3136,6 +3136,7 @@
  "menu.title": "Τι να γίνει με {what}",
  "models.confirm": "Το {model} είναι σε χρήση. Να διαγραφεί παρ' όλα αυτά;",
  "models.confirm_again": "Κάντε ξανά κλικ για διαγραφή του {model}",
+ "models.confirm_chat": "Να διαγραφούν όλα τα ενσωματωμένα μοντέλα συνομιλίας;",
  "models.confirm_tui": "Το Enter το διαγράφει, το Esc το κρατά",
  "models.delete_ask_now": "Έπειτα η Ερώτηση χρησιμοποιεί το {next}.",
  "models.delete_ask_off": "Έπειτα η Ερώτηση είναι ανενεργή ώσπου να επιλέξετε άλλο μοντέλο.",

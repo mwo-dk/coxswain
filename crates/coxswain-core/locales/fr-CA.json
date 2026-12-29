@@ -929,6 +929,7 @@
  "manual.translate_maybe_tip": "Peut envoyer cette page à ollama.com pour la traduire; demande d’abord",
  "manual.translate_tip": "Traduit cette page avec {model} sur cette machine; rien ne la quitte",
  "models.confirm": "{model} est utilisé. Le supprimer quand même?",
+ "models.confirm_chat": "Supprimer tous les modèles de conversation intégrés?",
  "models.updated": "Une version plus récente de {model} est téléchargée et utilisée; l’ancienne reste sous Modèles intégrés jusqu’à ce que vous la supprimiez.",
  "notice.bin_mac": "macOS : Coxswain ne liste la corbeille qu’avec l’accès complet au disque (Réglages Système → Confidentialité et sécurité → Accès complet au disque); sans lui, la corbeille s’ouvre dans le Finder. Coxswain ne peut pas remettre les fichiers en place, seulement les supprimer définitivement.",
  "notice.bin_silent": "Le disque {path} n'a pas répondu à temps (un partage réseau dont le serveur a disparu?) : sa corbeille n'est ni affichée, ni restaurée, ni vidée tant qu'il ne répond pas de nouveau.",

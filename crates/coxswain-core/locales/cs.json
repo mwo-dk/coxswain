@@ -3186,6 +3186,7 @@
  "menu.title": "Co udělat: {what}",
  "models.confirm": "{model} se používá. Přesto ho odstranit?",
  "models.confirm_again": "Klikněte znovu a {model} se odstraní",
+ "models.confirm_chat": "Odstranit všechny vestavěné chatovací modely?",
  "models.confirm_tui": "Enter ho odstraní, Esc ho ponechá",
  "models.delete_ask_now": "Dotaz pak používá {next}.",
  "models.delete_ask_off": "Dotaz je pak vypnutý, dokud nezvolíte jiný model.",

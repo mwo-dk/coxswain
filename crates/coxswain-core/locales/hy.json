@@ -3123,6 +3123,7 @@
  "menu.title": "Ի՞նչ անել՝ {what}",
  "models.confirm": "{model}-ն օգտագործվում է։ Միևնույն է ջնջե՞լ։",
  "models.confirm_again": "Սեղմեք կրկին՝ {model}-ը ջնջելու համար",
+ "models.confirm_chat": "Ջնջե՞լ բոլոր ներկառուցված զրուցային մոդելները։",
  "models.confirm_tui": "Enter-ը ջնջում է, Esc-ը պահում",
  "models.delete_ask_now": "Դրանից հետո «Հարցնել»-ն օգտագործում է {next}-ը։",
  "models.delete_ask_off": "Դրանից հետո «Հարցնել»-ն անջատված է, մինչև այլ մոդել ընտրեք։",

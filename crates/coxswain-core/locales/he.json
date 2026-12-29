@@ -3186,6 +3186,7 @@
  "menu.title": "מה לעשות עם {what}",
  "models.confirm": "‏{model} בשימוש. למחוק בכל זאת?",
  "models.confirm_again": "לחצו שוב כדי למחוק את {model}",
+ "models.confirm_chat": "למחוק את כל מודלי הצ'אט המובנים?",
  "models.confirm_tui": "Enter מוחק, Esc משאיר",
  "models.delete_ask_now": "לאחר מכן שאלה משתמשת ב-{next}.",
  "models.delete_ask_off": "לאחר מכן שאלה כבויה עד שתבחרו מודל אחר.",

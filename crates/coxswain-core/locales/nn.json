@@ -3136,6 +3136,7 @@
  "menu.title": "Kva skal gjerast med {what}",
  "models.confirm": "{model} er i bruk. Vil du slette han likevel?",
  "models.confirm_again": "Klikk igjen for å slette {model}",
+ "models.confirm_chat": "Vil du slette alle dei innebygde chatmodellane?",
  "models.confirm_tui": "Enter slettar han, Esc beheld han",
  "models.delete_ask_now": "Spør brukar deretter {next}.",
  "models.delete_ask_off": "Spør er deretter av til du vel ein annan modell.",

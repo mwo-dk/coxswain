@@ -3236,6 +3236,7 @@
  "menu.title": "Що зробити: {what}",
  "models.confirm": "{model} використовується. Усе одно видалити?",
  "models.confirm_again": "Натисніть ще раз, щоб видалити {model}",
+ "models.confirm_chat": "Видалити всі вбудовані чат-моделі?",
  "models.confirm_tui": "Enter видаляє її, Esc залишає",
  "models.delete_ask_now": "Після цього Запитання використовує {next}.",
  "models.delete_ask_off": "Після цього Запитання вимкнено, доки ви не виберете іншу модель.",

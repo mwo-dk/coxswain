@@ -2991,6 +2991,11 @@ impl Store {
             .filter(|_| self.meaning.load(Ordering::Relaxed))
     }
 
+    /// Whether the vectors in the store are those of the model `id`.
+    fn made_by(&self, id: &str) -> bool {
+        crate::meaning::same_model(&meta_value(&self.db.lock().unwrap(), "meaning_model").unwrap_or_default(), id)
+    }
+
     /// The vectors in the store were made by another model: they go, and every file gets new
     /// ones, since vectors of two models cannot be compared.
     /// The same model written another way (`bge-m3`, `bge-m3:latest`), or the same weights under
@@ -3403,6 +3408,11 @@ impl Store {
         let Some(engine) = self.engine() else {
             return vec![];
         };
+        // Another model's vectors, until `embed` has made them anew or knows the weights are the
+        // same: a question of this one says nothing about them.
+        if !self.made_by(&engine.id()) {
+            return vec![];
+        }
         // The server answering again takes back what a failed query said.
         let q = match engine.query(query) {
             Ok(q) => {
@@ -5098,7 +5108,22 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
     let Some(engine) = store.engine() else {
         return Ok(false);
     };
-    store.model_is(&engine.id(), engine.digest().as_deref())?;
+    let digest = match engine.digest() {
+        Ok(d) => d,
+        // Another name, perhaps the same weights: while the server does not say, the vectors
+        // neither go nor count as this model's (`similar_with`); the next scan asks again.
+        Err(e) if !store.made_by(&engine.id()) && store.passage_count() > 0 => {
+            store.note_error(None, &e);
+            *store.meaning_error.lock().unwrap() = Some(e);
+            return Ok(false);
+        }
+        Err(_) => None,
+    };
+    if !store.made_by(&engine.id()) {
+        // It may have waited above for this answer.
+        *store.meaning_error.lock().unwrap() = None;
+    }
+    store.model_is(&engine.id(), digest.as_deref())?;
     // `one_model` kept the old vectors to be found meanwhile; those of another width (another
     // model's) would leave the signs without the model's own: they go once its width is known.
     if store.renew_model.load(Ordering::Relaxed)
@@ -5796,6 +5821,8 @@ pub struct Kept {
     pub passages: usize,
     /// The model they were made with, as `meaning::config_id` names it.
     pub model: String,
+    /// The digest of its weights, when its server gave one.
+    pub digest: Option<String>,
 }
 
 /// The vectors in the store at `path`, read without writing anything and without a helper: what
@@ -5816,7 +5843,8 @@ pub fn vectors_kept(path: &Path) -> Option<Kept> {
         }
         // The model first: its vectors may go while they are counted, never come.
         let model = meta_value(&db, "meaning_model").unwrap_or_default();
-        Ok(Kept { files: count(WITH_VECTORS)?, passages: count(PASSAGES)?, model })
+        let digest = meta_value(&db, "meaning_digest");
+        Ok(Kept { files: count(WITH_VECTORS)?, passages: count(PASSAGES)?, model, digest })
     };
     read().ok()
 }
@@ -9096,6 +9124,11 @@ mod tests {
     /// An embedding server that answers like Ollama (`/api/embed`), or like the OpenAI API
     /// (`/v1/embeddings`), with a vector of letter counts per text.
     fn fake_embed_server() -> String {
+        fake_ollama_server(Arc::new(Mutex::new(Some("{}".into()))))
+    }
+
+    /// The same, with what it answers to `/api/tags`: none is an error of its own (HTTP 503).
+    fn fake_ollama_server(tags: Arc<Mutex<Option<String>>>) -> String {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -9104,6 +9137,7 @@ mod tests {
         // the old loop read it again and again, and answered no request after it.
         std::thread::spawn(move || {
             for mut c in listener.incoming().flatten() {
+                let tags = tags.clone();
                 std::thread::spawn(move || {
                     let (mut got, mut buf) = (Vec::new(), [0u8; 65536]);
                     loop {
@@ -9133,6 +9167,11 @@ mod tests {
                         }
                     }
                     let text = String::from_utf8_lossy(&got);
+                    if text.starts_with("GET /api/tags ") {
+                        let (status, body) = tags.lock().unwrap().clone().map_or(("503 Service Unavailable", String::new()), |b| ("200 OK", b));
+                        let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                        return;
+                    }
                     let v: serde_json::Value =
                         serde_json::from_str(text.split_once("\r\n\r\n").map_or("", |x| x.1))
                             .unwrap_or_default();
@@ -9197,7 +9236,7 @@ mod tests {
                  INSERT INTO meta(key, value) VALUES ('meaning_model', 'ollama:m');",
             )
             .unwrap();
-        assert_eq!(vectors_kept(&path), Some(Kept { files: 2, passages: 3, model: "ollama:m".into() }), "with no helper and nothing open");
+        assert_eq!(vectors_kept(&path), Some(Kept { files: 2, passages: 3, model: "ollama:m".into(), digest: None }), "with no helper and nothing open");
         for f in ["search.db-wal", "search.db-shm"] {
             let _ = std::fs::remove_file(d.join(f));
         }
@@ -9703,6 +9742,64 @@ mod tests {
             (1, 0),
             "back from a model without a digest: its vectors go"
         );
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// The same weights under another name, and a server that does not say so: the vectors neither
+    /// go nor count as the new name's. Once it answers they stay, or go when it is another model.
+    #[test]
+    fn a_server_that_does_not_answer_is_never_the_same_model() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-unanswered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        let says = |other: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"1"}},{{"name":"renamed:latest","digest":"1"}},{{"name":"other:latest","digest":"{other}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("2")));
+        let cfg = |model: &str, url: &str| SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: url.into(),
+            meaning_model: model.into(),
+            ..SearchConfig::default()
+        };
+        let url = fake_ollama_server(tags.clone());
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.hurry.store(true, Ordering::Relaxed);
+        store.quiet.store(0, Ordering::Relaxed);
+        let go = |model: &str| {
+            let cfg = cfg(model, &url);
+            store.set_engine(crate::meaning::Engine::from_config(&cfg));
+            scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
+            let down = store.meaning_error.lock().unwrap().is_some();
+            (store.meaning_counts().1, down, store.similar("zebra quartz", None, 10).len())
+        };
+        let kept = || vectors_kept(&d.join("search.db")).unwrap();
+        assert_eq!(go("fake"), (1, false, 1));
+        assert_eq!((kept().model.as_str(), kept().digest.as_deref()), ("ollama:fake:latest", Some("1")));
+        for model in ["renamed", "other"] {
+            *tags.lock().unwrap() = None;
+            assert_eq!(go(model), (1, true, 0), "{model}: kept, and not searched as its own");
+            assert_eq!(kept().model, "ollama:fake:latest");
+        }
+        let made = |s: &Store| s.db.lock().unwrap().query_row("SELECT max(rowid) FROM chunks", [], |r| r.get::<_, i64>(0)).unwrap();
+        let before = made(&store);
+        *tags.lock().unwrap() = says("2");
+        assert_eq!(go("renamed"), (1, false, 1));
+        assert_eq!((made(&store), kept().model.as_str()), (before, "ollama:renamed:latest"), "it answers: the same weights, nothing made again");
+        assert_eq!(go("other"), (1, false, 1));
+        assert_eq!(kept().digest.as_deref(), Some("2"), "another model: made again");
+        // The question before the change says the same: nothing for the same weights, asked for
+        // another model and while the server does not answer.
+        let asks = |model: &str| crate::meaning::change_notice(&cfg("other", &url), &cfg(model, &url), Some(kept())).is_some();
+        assert!(asks("renamed"));
+        *tags.lock().unwrap() = says("1");
+        assert!(asks("fake"), "the list now gives both names one digest; the vectors were made with another");
+        *tags.lock().unwrap() = says("2").map(|t| t.replace(r#""1""#, r#""2""#));
+        assert!(!asks("renamed"));
+        *tags.lock().unwrap() = None;
+        assert!(asks("renamed"), "no answer: asked");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }

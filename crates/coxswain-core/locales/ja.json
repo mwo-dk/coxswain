@@ -3086,6 +3086,7 @@
  "menu.title": "{what} をどうするか",
  "models.confirm": "{model} は使用中です。それでも削除しますか？",
  "models.confirm_again": "もう一度クリックすると {model} を削除します",
+ "models.confirm_chat": "内蔵チャットモデルをすべて削除しますか？",
  "models.confirm_tui": "Enter で削除、Esc でそのまま",
  "models.delete_ask_now": "その後、質問は {next} を使います。",
  "models.delete_ask_off": "その後、別のモデルを選ぶまで質問はオフになります。",

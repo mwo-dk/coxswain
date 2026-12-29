@@ -3123,6 +3123,7 @@
  "menu.title": "با {what} چه کنیم",
  "models.confirm": "{model} در حال استفاده است. باز هم حذف شود؟",
  "models.confirm_again": "برای حذف {model} دوباره کلیک کنید",
+ "models.confirm_chat": "همهٔ مدل‌های گفت‌وگوی داخلی حذف شوند؟",
  "models.confirm_tui": "Enter حذفش می‌کند، Esc نگهش می‌دارد",
  "models.delete_ask_now": "پس از آن پرسش از {next} استفاده می‌کند.",
  "models.delete_ask_off": "پس از آن پرسش خاموش است تا مدل دیگری انتخاب کنید.",

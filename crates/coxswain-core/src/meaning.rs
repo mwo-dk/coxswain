@@ -172,11 +172,6 @@ pub fn download_for(cfg: &crate::config::SearchConfig, p: &Progress) -> io::Resu
     }
 }
 
-/// Delete the model `cfg` names.
-pub fn remove_for(cfg: &crate::config::SearchConfig) -> io::Result<()> {
-    folder_for(cfg).map_or(Ok(()), |f| crate::models::remove_dir(&f))
-}
-
 /// A download under way: bytes done of all, and a way to stop it.
 #[derive(Default)]
 pub struct Progress {
@@ -509,11 +504,6 @@ impl Read for Cancellable<'_> {
         self.at += n;
         Ok(n)
     }
-}
-
-/// Delete the model.
-pub fn remove() -> io::Result<()> {
-    folder().map_or(Ok(()), |f| crate::models::remove_dir(&f))
 }
 
 /// Passages per pass on the GPU: one pass over many is what makes it quick there. On the CPU
@@ -1028,11 +1018,12 @@ impl Engine {
     }
 
     /// The digest of the model's weights, when the server says (Ollama's `/api/tags`): the same
-    /// weights under another name keep their vectors.
-    pub fn digest(&self) -> Option<String> {
+    /// weights under another name keep their vectors. An error when it did not answer, which
+    /// says nothing about the model.
+    pub fn digest(&self) -> Result<Option<String>, String> {
         match self {
             Engine::Server(s) if !s.openai => s.digest(),
-            _ => None,
+            _ => Ok(None),
         }
     }
 
@@ -1214,13 +1205,29 @@ pub fn config_id(cfg: &crate::config::SearchConfig) -> String {
     }
 }
 
-/// What a change of the vectors' model costs, for the user to confirm before it is saved:
+/// What a change of the vectors' model or server means, for the user to confirm before it is
+/// saved: what is read again (`reread_notice`), and where the text of the files is sent when that
+/// leaves this machine, also when nothing is read again but it goes elsewhere than before.
+pub fn change_notice(
+    old: &crate::config::SearchConfig,
+    new: &crate::config::SearchConfig,
+    kept: Option<crate::store::Kept>,
+) -> Option<String> {
+    let again = reread_notice(old, new, kept);
+    let sent = crate::settings::leaves_said(new, "meaning_url")
+        .filter(|s| again.is_some() || crate::settings::leaves_said(old, "meaning_url").as_ref() != Some(s));
+    match (again, sent) {
+        (Some(a), Some(s)) => Some(format!("{a} {s}")),
+        (a, s) => a.or(s),
+    }
+}
+
 /// None when the vectors stay (the same model, or the same weights under another name; the model
 /// they were made with, chosen again) or there are none; else how many files are read again, and about how long that takes here:
 /// the time the new model takes for one passage, times the passages the store has. `kept` is what
 /// the store has (`store::vectors_kept`); None, a count that is not
 /// known, asks without a number: it never skips the question.
-pub fn change_notice(
+fn reread_notice(
     old: &crate::config::SearchConfig,
     new: &crate::config::SearchConfig,
     kept: Option<crate::store::Kept>,
@@ -1229,17 +1236,19 @@ pub fn change_notice(
     if kept.as_ref().is_some_and(|k| k.files == 0 || same_model(&k.model, &id)) || same_model(&config_id(old), &id) {
         return None;
     }
-    let digest = |cfg| Engine::from_config(cfg).and_then(|e| e.digest());
-    if matches!((digest(old), digest(new)), (Some(a), Some(b)) if a == b) {
-        return None;
-    }
-    let Some(crate::store::Kept { files: done, passages, .. }) = kept else {
+    let Some(crate::store::Kept { files: done, passages, digest, .. }) = kept else {
         return Some(crate::t!("search.meaning_change_unknown"));
     };
+    let engine = Engine::from_config(new);
+    // As the store has it when the change is made (`Store::model_is`): the weights the vectors
+    // were made with, by name; a server that does not answer is never the same model.
+    if digest.is_some() && engine.as_ref().and_then(|e| e.digest().ok().flatten()) == digest {
+        return None;
+    }
     const SAMPLE: usize = 8;
     let sample: Vec<String> = (0..SAMPLE).map(|i| format!("Passage {i} of a long file: the budget, the launch plan and the notes from the meeting, written out in plain words. ").repeat(WORDS / 20)).collect();
     let start = std::time::Instant::now();
-    match Engine::from_config(new).map(|e| e.passages(&sample)) {
+    match engine.map(|e| e.passages(&sample)) {
         Some(Ok(_)) => {
             let secs = start.elapsed().as_secs_f64() / SAMPLE as f64 * passages.max(done) as f64;
             Some(crate::t!("search.meaning_change", "n" => done, "time" => about(secs)))
@@ -1249,23 +1258,19 @@ pub fn change_notice(
 }
 
 impl Server {
-    /// The digest Ollama's list gives the model.
-    fn digest(&self) -> Option<String> {
-        let mut res = self
-            .agent()
-            .get(&format!("{}/api/tags", self.url))
-            .call()
-            .ok()?;
-        let v: serde_json::Value =
-            serde_json::from_str(&res.body_mut().read_to_string().ok()?).ok()?;
+    /// The digest Ollama's list gives the model; none when the list does not name it, or the
+    /// server has no such list.
+    fn digest(&self) -> Result<Option<String>, String> {
+        let down = |e: &dyn std::fmt::Display| format!("{}: {e}", shown(&self.url));
+        let mut res = self.agent().get(&format!("{}/api/tags", self.url)).call().map_err(|e| down(&e))?;
+        if res.status().is_server_error() {
+            return Err(down(&res.status()));
+        }
+        let body = res.body_mut().read_to_string().map_err(|e| down(&e))?;
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
         let id = server_id(false, &self.model);
-        v["models"].as_array()?.iter().find(|m| {
-            m["name"]
-                .as_str()
-                .is_some_and(|n| server_id(false, n) == id)
-        })?["digest"]
-            .as_str()
-            .map(String::from)
+        let named = |m: &&serde_json::Value| m["name"].as_str().is_some_and(|n| server_id(false, n) == id);
+        Ok(v["models"].as_array().and_then(|l| l.iter().find(named)).and_then(|m| m["digest"].as_str()).map(String::from))
     }
 
     fn new(cfg: &crate::config::SearchConfig) -> Server {
@@ -3094,7 +3099,7 @@ mod tests {
 
     /// Vectors of a model no test names.
     fn kept(files: usize, passages: usize) -> Option<crate::store::Kept> {
-        Some(crate::store::Kept { files, passages, model: "another".into() })
+        Some(crate::store::Kept { files, passages, model: "another".into(), digest: None })
     }
 
     /// A model named from Hugging Face is its repository and revision, whatever else is
@@ -3183,6 +3188,30 @@ mod tests {
         let said = change_notice(&old, &other, kept(3437, 3437)).unwrap();
         assert!(said.contains("3437") && said.contains("about"), "{said}");
         assert!(server.join().unwrap().starts_with("POST /embeddings"));
+    }
+
+    /// The question says when the files' text leaves this machine and where to: with what is read
+    /// again, and alone when only the server changes; an Ollama here sends a cloud model's on.
+    #[test]
+    fn a_change_of_model_says_where_the_text_goes() {
+        let here = "http://127.0.0.1:9/leaves-test";
+        crate::settings::note_ollama_tags(here, crate::settings::Tags::Models(vec![("own:latest".into(), None), ("mine:latest".into(), Some("https://ollama.com:443".into()))]));
+        let on = |engine: &str, url: &str, model: &str| crate::config::SearchConfig { meaning_engine: engine.into(), meaning_url: url.into(), meaning_model: model.into(), ..Default::default() };
+        let built_in = crate::config::SearchConfig::default();
+        let sent = |host: &str| crate::t!("settings.meaning_remote", "host" => host);
+        let away = on("openai", "http://box:8080/v1", "m");
+        let unknown = crate::t!("search.meaning_change_unknown");
+        assert_eq!(change_notice(&built_in, &away, None), Some(format!("{unknown} {}", sent("box:8080"))));
+        assert_eq!(change_notice(&built_in, &away, kept(0, 0)), Some(sent("box:8080")), "nothing read yet: still said");
+        assert_eq!(change_notice(&away, &on("openai", "http://other/v1", "m"), kept(3, 3)), Some(sent("other")), "only the server changes");
+        assert_eq!(change_notice(&away, &away, kept(3, 3)), None, "it goes there already");
+        assert_eq!(change_notice(&away, &built_in, None), Some(unknown.clone()), "back here: nothing leaves");
+        assert_eq!(change_notice(&built_in, &on("ollama", here, "own"), None), Some(unknown.clone()), "a model of its own stays here");
+        let cloud = change_notice(&built_in, &on("ollama", here, "mine"), None).unwrap();
+        assert!(cloud.starts_with(&unknown) && cloud.contains("ollama.com") && !cloud.contains("127.0.0.1"), "{cloud}");
+        let nowhere = "http://127.0.0.1:9/leaves-unknown";
+        crate::settings::note_ollama_tags(nowhere, crate::settings::Tags::Unknown);
+        assert_eq!(change_notice(&built_in, &on("ollama", nowhere, "x"), kept(0, 0)), Some(crate::t!("settings.meaning_remote_maybe")), "it does not say");
     }
 
     /// An OpenAI server does not say what a model can do: it is tried with a one-word

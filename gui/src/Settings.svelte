@@ -339,6 +339,24 @@
     loadMeaning();
     loadIndex();
   }
+  // Delete the model, under the switch: as in Built-in models, a second click when it is in use,
+  // with what follows shown before it.
+  let meaningGoes = $state(null);
+  async function meaningDelete() {
+    error = "";
+    const shown = meaningGoes;
+    meaningGoes = null;
+    try {
+      const e = (await invoke("models_list")).find((m) => m.folder === meaning.folder);
+      if (e?.instead && !shown) return void (meaningGoes = e);
+      if (e) await invoke("models_action", { what: "delete", id: e.id, said: shown?.instead });
+    } catch (e) {
+      error = String(e);
+    }
+    loadMeaning();
+    loadIndex();
+    if (models_) loadModels();
+  }
   // A model server makes the vectors instead: its models are listed.
   const server = $derived(s.meaning_engine === "builtin" ? null : s.meaning_engine);
   const wanted = $derived(s.meaning_model || "bge-m3");
@@ -524,7 +542,7 @@
     const keep = () => { if (el) el.value = s[name]; };
     vectorsKeep = { el, keep };
     try {
-      await vectorsQuestion({ name, value }, go, (why) => (vectorsChange = { why, go, keep }));
+      await vectorsQuestion({ name, value }, go, (why) => (vectorsChange = { why, go, keep, server: name === "meaning_url" }));
     } catch (e) {
       keep();
       error = String(e);
@@ -1079,8 +1097,9 @@
                   {:else}
                     <button class="primary" onclick={() => (s.search_text ? meaningAction("download") : save({ search_text: true }).then(() => meaningAction("download")))}>{t("settings.meaning_download", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>
                   {/if}
-                  {#if !server && meaning?.installed}<button onclick={() => meaningAction("remove")}>{t("settings.meaning_remove")}</button>{/if}
+                  {#if !server && meaning?.installed}<button onclick={meaningDelete} onblur={() => (meaningGoes = null)}>{meaningGoes ? t("models.confirm_again", { model: meaningGoes.name }) : t("settings.meaning_remove")}</button>{/if}
                 </div>
+                {#if meaningGoes}<p role="alert"><strong>{t("models.confirm", { model: meaningGoes.name })} {meaningGoes.instead}</strong></p>{/if}
                 {#if !server && meaning?.folder && meaning?.installed}<p class="hint"><span class="mono">{meaning.folder}</span> <button class="link" onclick={() => showInPanel(meaning.folder, false)}>{t("settings.show_in_panel")}</button></p>{/if}
               {/if}
             {/snippet}
@@ -1114,7 +1133,7 @@
             {/if}
             {#if server}
               {#snippet url()}
-                <input id="in-meaning_url" value={s.meaning_url} spellcheck="false" placeholder={server === "ollama" ? "http://localhost:11434" : "http://localhost:8000/api/v1"} onchange={(e) => set("meaning_url", e.currentTarget.value.trim())} />
+                <input id="in-meaning_url" value={s.meaning_url} spellcheck="false" placeholder={server === "ollama" ? "http://localhost:11434" : "http://localhost:8000/api/v1"} onchange={(e) => setVectors(e.currentTarget, "meaning_url", e.currentTarget.value.trim())} />
                 <p class="hint">{models.ok ? t("settings.meaning_server_ok") : models.error}{#if ui.cfg.meaning_leaves}<br /><strong>{t(ui.cfg.meaning_leaves === t("settings.ollama_maybe") ? "settings.meaning_remote_maybe" : "settings.meaning_remote", { host: ui.cfg.meaning_leaves })}</strong>{/if}</p>
               {/snippet}
               {@render field("meaning_url", url)}
@@ -1133,8 +1152,8 @@
             {#if vectorsChange}
               <p><strong>{vectorsChange.why}</strong></p>
               <div class="buttons">
-                <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t("settings.meaning_change_go")}</button>
-                <button onclick={() => { vectorsChange.keep(); vectorsChange = null; }}>{t("settings.meaning_change_keep")}</button>
+                <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t(vectorsChange.server ? "common.apply" : "settings.meaning_change_go")}</button>
+                <button onclick={() => { vectorsChange.keep(); vectorsChange = null; }}>{t(vectorsChange.server ? "common.cancel" : "settings.meaning_change_keep")}</button>
               </div>
             {/if}
             {#each poorOf("meaning") as p (p.text)}

@@ -3136,6 +3136,7 @@
  "menu.title": "What to do with {what}",
  "models.confirm": "{model} is in use. Delete it anyway?",
  "models.confirm_again": "Click again to delete {model}",
+ "models.confirm_chat": "Delete every built-in chat model?",
  "models.confirm_tui": "Enter deletes it, Esc keeps it",
  "models.delete_ask_now": "Ask then uses {next}.",
  "models.delete_ask_off": "Ask is then off until you choose another model.",

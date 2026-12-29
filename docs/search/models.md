@@ -71,7 +71,9 @@ question it reads. A chat model is let go by itself five minutes after its last 
 ## Deleting the model in use
 
 You are asked first, and the question says what follows. Until you say yes, nothing is deleted and
-no setting changes. The desktop app shows it under the model, and in *Disk use* on its row. A
+no setting changes. The desktop app shows it under the model, in *Disk use* on its row, and under
+*Meaning* below **Delete the model**. `coxswain --meaning delete` (the embedding model) and
+`coxswain --meaning ask delete` (every built-in chat model) ask the same way. A
 server's model never takes over by itself, since it would be sent the text of your files; you
 choose one in Settings:
 

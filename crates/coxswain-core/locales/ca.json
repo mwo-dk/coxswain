@@ -3186,6 +3186,7 @@
  "menu.title": "Què cal fer amb {what}",
  "models.confirm": "{model} és en ús. El voleu suprimir igualment?",
  "models.confirm_again": "Torneu a fer clic per suprimir {model}",
+ "models.confirm_chat": "Voleu suprimir tots els models de xat integrats?",
  "models.confirm_tui": "Enter el suprimeix, Esc el conserva",
  "models.delete_ask_now": "Després Pregunta fa servir {next}.",
  "models.delete_ask_off": "Després Pregunta queda desactivat fins que trieu un altre model.",

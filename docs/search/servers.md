@@ -70,9 +70,16 @@ themselves. The *Server* field is the base URL: Coxswain adds `/api/embed` for O
   helper has not answered yet or does not run, and when search by meaning is off but vectors of an
   earlier model are kept. A store that cannot be read is asked about without a number: *…re-reads
   the meaning of all files read for it so far. How many there are cannot be said now.* With no
-  vectors stored, or going back to the model they were made with, nothing is asked: nothing is read
-  again. The same model written another way (`bge-m3` and `bge-m3:latest`), or the same weights
-  under another name on Ollama, is no change: the vectors stay.
+  vectors stored, or going back to the model they were made with, nothing is read again. The same
+  model written another way (`bge-m3` and `bge-m3:latest`), or the same weights under another name
+  on Ollama, is no change: the vectors stay. A server that does not answer is not taken for the same
+  model: you are asked, and if it stops answering after that, the vectors are kept and not searched
+  until it says.
+- **Where the text goes is said before it is saved.** When the new model or address is on another
+  machine, or is a cloud model that Ollama here sends on, the question adds *The text of your files,
+  with their names and folders, is sent to … to be read for meaning.*, with the host's name
+  (`ollama.com` for a cloud model). It is asked for that alone too: with nothing read yet, and when
+  only *Server* changes (**Apply** and **Cancel** then).
 - **A server that does not answer** pauses search by meaning: Settings (*Meaning has stopped: …*), the terminal app's
   Find and a [notice](../panels/notices.md) (*Search by meaning cannot read what files are about: …*) show
   the error, the files

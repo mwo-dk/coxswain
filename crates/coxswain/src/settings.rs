@@ -1690,7 +1690,8 @@ impl App {
         // model timed), what is kept of long files, the changes of commits (git counts them in
         // every repository). Each may take a while, so on a thread.
         let (old, now) = (&self.cfg.search, &new.search);
-        let model = coxswain_core::meaning::config_id(old) != coxswain_core::meaning::config_id(now);
+        // Another server for the same model asks too, when the files' text is then sent elsewhere.
+        let model = coxswain_core::meaning::config_id(old) != coxswain_core::meaning::config_id(now) || old.meaning_url != now.meaning_url;
         if model
             || coxswain_core::long_files::Rule::of(old) != coxswain_core::long_files::Rule::of(now)
             || (old.history, old.commit_changes, &old.commit_changes_in) != (now.history, now.commit_changes, &now.commit_changes_in)
@@ -1884,8 +1885,9 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
     let red = base.fg(Color::Red);
     let mut text: Vec<Span> = vec![];
     match &s.mode {
-        // A change of what is kept of long files, or of the vectors' model.
-        Mode::Confirm(why, changes) if changes.keys().any(|k| k.starts_with("long_files") || k.starts_with("search_commit_changes")) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("common.apply"), t!("common.cancel")), red)),
+        // A change of what is kept of long files, or of the vectors' model or server (another
+        // server alone reads nothing again).
+        Mode::Confirm(why, changes) if changes.keys().any(|k| k.starts_with("long_files") || k.starts_with("search_commit_changes")) || changes.keys().all(|k| k == "meaning_url") => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("common.apply"), t!("common.cancel")), red)),
         Mode::Costing(..) => text.push(Span::styled(format!("{} Esc: {}", t!("changes.costing"), t!("common.cancel")), red)),
         Mode::Confirm(why, _) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("settings.meaning_change_go"), t!("settings.meaning_change_keep")), red)),
         Mode::ConfirmDelete(_, why) => text.push(Span::styled(format!("{why} {}", t!("models.confirm_tui")), red)),
@@ -2633,6 +2635,24 @@ mod tests {
         std::fs::write(d.join("cache/search.db"), "something is there, but it cannot be read".repeat(40)).unwrap();
         assert_eq!(worked_out(), Some(t!("search.meaning_change_unknown")));
         assert_eq!(app.cfg.search.meaning_engine, "builtin", "not saved unasked");
+        // The same model on another machine's server: asked, as the files' text is sent there.
+        app.cfg.search.meaning_engine = "openai".into();
+        let mut s = Settings::open(&app, "meaning_url");
+        s.path = Some(d.join("config.toml"));
+        std::fs::write(d.join("config.toml"), "[search]\nmeaning_engine = \"openai\"\n").unwrap();
+        app.settings_change(Box::new(s), Map::from_iter([("meaning_url".to_string(), Value::from("http://box:8080/v1"))]));
+        let t = std::time::Instant::now();
+        let why = loop {
+            let Some(Dialog::Settings(s)) = app.dialog.as_mut() else { panic!("settings closed") };
+            assert!(s.poll().is_none(), "saved unasked");
+            if let Mode::Confirm(why, _) = &s.mode {
+                break why.clone();
+            }
+            assert!(t.elapsed() < coxswain_core::test_limit(std::time::Duration::from_secs(20)), "never worked out");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(why, t!("settings.meaning_remote", "host" => "box:8080"));
+        assert_eq!(app.cfg.search.meaning_url, "");
         // The thread gone without an answer asks too.
         let changes = Map::from_iter([("meaning_model".to_string(), Value::from("m"))]);
         assert_eq!(cost_unknown(&changes), t!("search.meaning_change_unknown"));

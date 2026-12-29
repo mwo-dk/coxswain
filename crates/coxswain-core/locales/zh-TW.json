@@ -3086,6 +3086,7 @@
  "menu.title": "要對 {what} 做什麼",
  "models.confirm": "{model} 正在使用中。仍要刪除嗎？",
  "models.confirm_again": "再按一次即刪除 {model}",
+ "models.confirm_chat": "刪除所有內建聊天模型？",
  "models.confirm_tui": "Enter 刪除，Esc 保留",
  "models.delete_ask_now": "之後提問使用 {next}。",
  "models.delete_ask_off": "之後在你另選模型前，提問會關閉。",

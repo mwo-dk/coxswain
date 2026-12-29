@@ -3136,6 +3136,7 @@
  "menu.title": "Mitä tehdään: {what}",
  "models.confirm": "{model} on käytössä. Poistetaanko silti?",
  "models.confirm_again": "Poista {model} napsauttamalla uudelleen",
+ "models.confirm_chat": "Poistetaanko kaikki sisäänrakennetut keskustelumallit?",
  "models.confirm_tui": "Enter poistaa sen, Esc säilyttää sen",
  "models.delete_ask_now": "Kysy käyttää sen jälkeen mallia {next}.",
  "models.delete_ask_off": "Kysy on sen jälkeen pois päältä, kunnes valitset toisen mallin.",

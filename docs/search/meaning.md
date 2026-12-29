@@ -43,7 +43,8 @@ It needs *Words inside files*: choosing the level or the button turns them on to
    `about:` first: `about: brændstof`.
 
 **Turn it off:** *Turn off* in Settings (or `coxswain --meaning off`) stops it and keeps the model.
-**Delete the model** (or `coxswain --meaning delete`) turns it off and deletes the model.
+**Delete the model** (or `coxswain --meaning delete`) turns it off and deletes the model, once you
+have said yes to what follows ([Deleting the model in use](models.md#deleting-the-model-in-use)).
 `coxswain --meaning` alone prints `on` or `off`, and with the built-in model a second line with
 where it runs: `Built-in model · on the GPU (Metal)`.
 
