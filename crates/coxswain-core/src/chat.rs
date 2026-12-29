@@ -527,8 +527,8 @@ impl Model {
         }
     }
 
-    /// Delete the model, a named one's every version; it is let go of first, here and in the
-    /// helper.
+    /// Delete the model, a named one's every version; it is let go of first in the helper, the
+    /// one place it runs.
     pub fn remove(&self, helper: &crate::helper::Client) -> io::Result<()> {
         helper.unload();
         match &self.source {
@@ -825,7 +825,7 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
     // The tokenizer and the template first: what is wrong with them is said before the weights
     // are read, which takes long.
     let tokenizer = if tokenizer.is_empty() {
-        crate::gguf_tokenizer::build(&content).map_err(|why| Fail::Said(crate::t!("ask.hub_unreadable", "file" => gguf.as_str(), "why" => why)))?
+        crate::gguf_tokenizer::build(&content).map_err(|why| Fail::Said(crate::chat_hub::Unsafe::Bad(why).said(&gguf)))?
     } else {
         tokenizers::Tokenizer::from_file(dir.join(tokenizer)).map_err(|e| Fail::Said(e.to_string()))?
     };

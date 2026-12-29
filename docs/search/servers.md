@@ -66,8 +66,25 @@ themselves. The *Server* field is the base URL: Coxswain adds `/api/embed` for O
   re-reads the meaning of 3437 files (about 2 hours on this machine).*, with **Change and
   re-read** and **Keep the current model**; `coxswain --meaning ollama|server|builtin` prints the
   same and asks *Go on? [y/N]*. The time comes from the new model making the vectors of one long
-  file. The same model written another way (`bge-m3` and `bge-m3:latest`), or the same weights
-  under another name on Ollama, is no change: the vectors stay.
+  file. The files are counted in the search store itself, so the question comes when the search
+  helper has not answered yet or does not run, and when search by meaning is off but vectors of an
+  earlier model are kept. A store that cannot be read is asked about without a number: *…re-reads
+  the meaning of all files read for it so far. How many there are cannot be said now.* With no
+  vectors stored, or going back to the model they were made with, nothing is read again. The same
+  model written another way (`bge-m3` and `bge-m3:latest`), or the same weights under another name
+  on Ollama, is no change: the vectors stay. A server that does not answer is not taken for the same
+  model: you are asked, and if it stops answering after that, the vectors are kept and not searched
+  until it says, or until you choose **Read every file again**.
+- **Other weights under the same name** (the model pulled again, or a server elsewhere with its own
+  copy) are never mixed with the old ones, and nothing is read again unless you say so: [The model
+  changed under its name. What now?](#the-model-changed-under-its-name-what-now)
+- **Where the text goes is said before it is saved.** When the new model or address is on another
+  machine, or is a cloud model that Ollama here sends on, the question adds *The text of your files,
+  with their names and folders, is sent to … to be read for meaning.*, with the host's name
+  (`ollama.com` for a cloud model). It is asked for that alone too: with nothing read yet, when
+  only *Server* changes, and when you turn search by meaning on with such a server already set, in
+  Settings, in both guides and with `coxswain --meaning on`. The buttons are then **Apply** and
+  **Cancel**, since nothing is read again.
 - **A server that does not answer** pauses search by meaning: Settings (*Meaning has stopped: …*), the terminal app's
   Find and a [notice](../panels/notices.md) (*Search by meaning cannot read what files are about: …*) show
   the error, the files
@@ -157,6 +174,43 @@ Vectors of two models cannot be compared. The store remembers which model made t
 changes every file gets new ones. You are asked first, with the number of files and about how long it takes.
 Picking `bge-m3:latest` from the list for `bge-m3` is not a switch: Ollama's missing tag counts as
 `:latest`, and Ollama's digest of the weights is compared too.
+
+#### The model changed under its name. What now?
+
+`ollama pull` can bring other weights under the name you have, and another server's `bge-m3` need
+not be yours. Vectors of the two cannot be compared, so a search with the new weights would find the
+wrong files among the old vectors. Coxswain asks Ollama for the digest of the weights at each pass
+and every ten minutes, also while reading is paused or waits for an idle machine. An Ollama that
+started after Coxswain is asked with the first search it answers; when you have just changed to
+another server, within ten minutes, and to another model name, at the next pass. When it is another than the one
+your files were read with:
+
+- the vectors are kept as they are, but not searched, and no new ones are made. Search by words goes
+  on, and nothing is read again by itself;
+- you are told once, in a [notice](../panels/notices.md), and for as long as it lasts on the
+  *Meaning* line in *Settings → Finding files*, under *About this* in Find and by
+  `coxswain --meaning`: *The model bge-m3 is no longer the one your files were read with: …*, with
+  how many files were read;
+- **Read every file again** on the *Meaning* line (in the terminal app **Enter** on it), or
+  `coxswain --meaning again`, makes the vectors with the new weights, at once and at full
+  speed, on battery too. It ends a [pause by hand](idle-reading.md#pause-it-by-hand). Do it now or
+  later. When no search helper answers, it says that background reading is not running, and a pause
+  stays;
+- when the server has the old weights again, or you go back to the server that has them, the
+  vectors are searched again and nothing is made anew.
+
+![Settings, Finding files, in the desktop app: the Meaning line says in red that the model bge-m3 is no longer the one the files were read with, beside the button Read every file again](../screenshots/search-model-changed.png)
+
+A server with the OpenAI API gives no digest, so there a model that changed under its name is not
+noticed: after changing it yourself, use *Delete what was read* in Settings, which has every file read again.
+
+#### My server refuses to say which weights it has. Do I wait for ever?
+
+No. After a change to another model name or another server, Coxswain compares the weights through Ollama's list
+(`/api/tags`), and a proxy may refuse that with HTTP 401 or 403 while the model itself works. What
+was read is then kept and not searched, and the *Meaning* line says that the server does not say
+whether this is the model your files were read with. **Read every file again** (or `coxswain
+--meaning again`) goes on without the comparison: every file is read again with the new model.
 
 #### Why were all my files' vectors made again with an Ollama model?
 

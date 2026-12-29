@@ -5,7 +5,7 @@
   // config.toml at once, as in Settings.
   import { onDestroy } from "svelte";
   import { ui, withChanges, setTheme, themeName } from "./app.svelte.js";
-  import { invoke } from "./lib.js";
+  import { invoke, vectorsQuestion } from "./lib.js";
   import { t, setLanguage } from "./i18n.svelte.js";
 
   const m = $derived(ui.modal);
@@ -52,7 +52,15 @@
       ui.modal = { kind: "setup", back: { kind: "guide", step: 1 } };
       return;
     }
-    await save(changes);
+    const go = () => save(changes);
+    vectorsChange = null;
+    await vectorsQuestion(changes, go, (q) => (vectorsChange = { ...q, go })).catch((e) => ((error = String(e)), keepLevel()));
+  }
+  // The files' text would be sent to a server: asked first, the level kept until yes.
+  let vectorsChange = $state(null);
+  function keepLevel() {
+    vectorsChange = null;
+    for (const el of document.querySelectorAll(".guide input[name=level]")) el.checked = el.value === ui.cfg.level;
   }
 
   // Step 3: whether a Nerd Font is there (asked once).
@@ -94,11 +102,18 @@
       <div class="levels" role="radiogroup">
         {#each ui.cfg.levels as [id] (id)}
           <label class:on={ui.cfg.level === id}>
-            <input type="radio" name="level" checked={ui.cfg.level === id} onchange={() => level(id)} />
+            <input type="radio" name="level" value={id} checked={ui.cfg.level === id} onchange={() => level(id)} />
             <span><b>{t(`settings.level.${id}`)}</b><br /><small class="hint">{t(`settings.level.${id}.hint`)}</small></span>
           </label>
         {/each}
       </div>
+      {#if vectorsChange}
+        <p role="alert"><strong>{vectorsChange.why}</strong></p>
+        <p>
+          <button class="primary" onclick={() => { vectorsChange.go(); vectorsChange = null; }}>{t(vectorsChange.again ? "settings.meaning_change_go" : "common.apply")}</button>
+          <button onclick={keepLevel}>{t(vectorsChange.again ? "settings.meaning_change_keep" : "common.cancel")}</button>
+        </p>
+      {/if}
       <p class="hint">{t("guide.find_setup")}</p>
     {:else if kind === 3}
       <p class="lead">{t("guide.looks_intro")}</p>

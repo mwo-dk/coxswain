@@ -211,7 +211,8 @@ anywhere: it is read on this machine, as the rest.
   file's path.
 - **How much was read**, over the sources, dim: *12 excerpts from 10 files, about 2600 words*.
   A question about code says so first: *Code question: 9 excerpts from 6 files, about 2000 words*
-  ([A question about code](ask-code.md#a-question-about-code)).
+  ([A question about code](ask-code.md#a-question-about-code)). When only the folder's overview
+  answers, because the files could not be searched, the reason follows on the same line.
 - **The sources** are a numbered list under each answer: the file's name and its folder, and
   for a source that stands for near copies, dim after it, *and 3 similar files*
   ([Near copies, once](#how-much-it-reads)). The cursor marks the one **Enter** goes to. A
@@ -219,7 +220,11 @@ anywhere: it is read on this machine, as the rest.
   it says *Plug in BACKUP1 to open this file* until the disk is back
   ([Removable disks](removable-disks.md#opening-a-file-of-a-disk-that-is-away)).
 - **Errors** show in red under the question: the server's own message, such as *model "qwen3:8b"
-  not found*, or *Nothing in your files is close to the question.*
+  not found*, or *Nothing in your files is close to the question.* When the files could not be
+  looked at, it says why instead: the search helper does not run, the embedding model does not
+  answer, or [its weights are others now](servers.md#the-model-changed-under-its-name-what-now).
+  While files are still being read for search by meaning, it says how many of them can be searched
+  so far.
 - **The footer**: *Enter ask, or go to the source · ↑↓ sources · F4 edit · Esc back to the list*
   (the terminal app adds *F3 view*). Once there is an answer it begins with
   *Ctrl+C Copy*, and with *↑↓ links, after the sources* when the answer has links.

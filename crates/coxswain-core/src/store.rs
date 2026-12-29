@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -197,9 +197,9 @@ pub struct Store {
     hidden_ids: Mutex<Option<HiddenIds>>,
     /// Reading waits for the mains.
     pub paused: AtomicBool,
-    /// A wait for the mains under way that found work waiting when it began (`backlog`): till
-    /// the mains is back, or the next scan, only the battery is looked at again.
-    mains_wait: AtomicBool,
+    /// The turns, a second each, of a wait for the mains or an idle machine under way; 0 when
+    /// what waits is to be asked now (`backlog`).
+    wait_turns: AtomicU32,
     /// Whether the backlog gives way to the machine's other programs (`gentle`); a store no
     /// helper keeps never does.
     pub gate: Arc<crate::gentle::Gate>,
@@ -207,6 +207,13 @@ pub struct Store {
     pub idle_wait: AtomicBool,
     /// What the watcher saw is being read (`follow`), by one thread at a time.
     following: AtomicBool,
+    /// When the server was last asked for the weights behind the model's name, and what it said
+    /// (`Err`: nothing); `None` until then, and with another engine.
+    weights: Mutex<Option<(Instant, Result<Option<String>, ()>)>>,
+    /// Whether the vectors are held changed (`watch_weights`): what the backlog is, is asked anew.
+    look_again: AtomicBool,
+    /// One at a time says whose the vectors are (`settle_as`, `read_again`).
+    settling: Mutex<()>,
     /// The watcher's changes, while `keep_current` runs.
     changes: Mutex<Option<Arc<Changes>>>,
     /// Files wait to be read that `follow` left to the backlog.
@@ -228,6 +235,8 @@ pub struct Store {
     engine: Mutex<Option<Arc<crate::meaning::Engine>>>,
     /// Why the last vectors could not be had (a server that did not answer), for Settings.
     pub meaning_error: Mutex<Option<String>>,
+    /// When a question last had the weights asked for again (`server_is_back`).
+    back: Mutex<Option<Instant>>,
     /// Why the last scan failed, for Settings and the terminal app: until one succeeds, no
     /// file further on is read and none gets its vectors.
     pub error: Mutex<Option<String>>,
@@ -611,7 +620,7 @@ impl Store {
             away_kept: Mutex::default(),
             hidden_ids: Mutex::default(),
             paused: AtomicBool::new(false),
-            mains_wait: AtomicBool::new(false),
+            wait_turns: AtomicU32::new(0),
             gate: Arc::default(),
             idle_wait: AtomicBool::new(false),
             following: AtomicBool::new(false),
@@ -620,11 +629,15 @@ impl Store {
             left_unread: AtomicBool::new(false),
             rescan: AtomicBool::new(false),
             interrupted: AtomicBool::new(false),
+            weights: Mutex::default(),
+            look_again: AtomicBool::new(false),
+            settling: Mutex::default(),
             waits_since: AtomicU64::new(u64::MAX),
             configured: Mutex::default(),
             meaning: AtomicBool::new(false),
             engine: Mutex::default(),
             meaning_error: Mutex::default(),
+            back: Mutex::default(),
             error: Mutex::default(),
             signs: Mutex::default(),
             later: Mutex::default(),
@@ -715,6 +728,7 @@ impl Store {
     pub fn clear(&self) -> rusqlite::Result<()> {
         *self.walked.lock().unwrap() = None;
         self.cleared.store(true, Ordering::SeqCst);
+        self.gate.bell.ring();
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
         // The commits each repository had read go too, or a HEAD that has not moved would bring
@@ -809,8 +823,12 @@ impl Store {
 
     /// Holds on for as long as it is paused by hand.
     fn while_by_hand(&self, stop: &AtomicBool) {
-        while self.gate.by_hand() && !stop.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(500));
+        loop {
+            let heard = self.gate.bell.heard();
+            if !self.gate.by_hand() || stop.load(Ordering::Relaxed) {
+                return;
+            }
+            self.gate.bell.wait(heard, NAP);
         }
     }
 
@@ -819,13 +837,15 @@ impl Store {
     /// Never with the store's lock held.
     fn take_turn(&self, stop: &dyn Fn() -> bool) {
         let still = || self.gate.holds_still() && !FOLLOWS.get();
+        let mut heard = self.gate.bell.heard();
         self.follow(stop);
         while (self.held() || still()) && !stop() && !self.cleared.load(Ordering::Relaxed) {
             self.idle_wait.store(self.held(), Ordering::Relaxed);
             if self.held() && !self.gate.by_hand() {
                 report(self, self.waits(true));
             }
-            std::thread::sleep(Duration::from_millis(500));
+            self.gate.bell.wait(heard, NAP);
+            heard = self.gate.bell.heard();
             self.follow(stop);
         }
         if !FOLLOWS.get() {
@@ -3130,6 +3150,24 @@ impl Store {
     pub fn set_engine(&self, engine: Option<crate::meaning::Engine>) {
         self.meaning.store(engine.is_some(), Ordering::Relaxed);
         *self.engine.lock().unwrap() = engine.map(Arc::new);
+        *self.weights.lock().unwrap() = None;
+        *self.back.lock().unwrap() = None;
+        self.gate.bell.ring();
+    }
+
+    /// The server answered a query. When it did not say its weights (it started after the helper),
+    /// `watch_weights` asks again now, not in ten minutes; once in that time, as a server may
+    /// answer questions and always refuse this.
+    fn server_is_back(&self) {
+        let mut back = self.back.lock().unwrap();
+        if back.is_some_and(|at| at.elapsed() < WEIGHTS_AGAIN) {
+            return;
+        }
+        let failed = self.weights.lock().unwrap().take_if(|(_, said)| said.is_err());
+        if failed.is_some() {
+            *back = Some(Instant::now());
+            self.gate.bell.ring();
+        }
     }
 
     /// Which model makes the vectors, when search by meaning is on.
@@ -3151,6 +3189,45 @@ impl Store {
             .filter(|_| self.meaning.load(Ordering::Relaxed))
     }
 
+    /// Whether the vectors in the store are those of the model `id`: its name, and as far as its
+    /// server has said, its weights (`meaning_other`: other ones, or empty while it does not say).
+    fn made_by(&self, id: &str) -> bool {
+        let db = self.db.lock().unwrap();
+        crate::meaning::same_model(&meta_value(&db, "meaning_model").unwrap_or_default(), id) && meta_value(&db, "meaning_other").is_none()
+    }
+
+    fn has_vectors(&self) -> bool {
+        self.db.lock().unwrap().query_row("SELECT 1 FROM chunks LIMIT 1", [], |_| Ok(())).is_ok()
+    }
+
+    /// Why the vectors are kept but neither searched nor added to, until the user has every file
+    /// read again (`read_again`) or the server says they are the model's after all.
+    pub fn vectors_held(&self) -> Option<Held> {
+        let id = self.engine_id()?;
+        if self.made_by(&id) || !self.has_vectors() {
+            return None;
+        }
+        let (model, other) = {
+            let db = self.db.lock().unwrap();
+            (meta_value(&db, "meaning_model").unwrap_or_default(), meta_value(&db, "meaning_other"))
+        };
+        match other? {
+            d if d.is_empty() => Some(Held::Unsaid),
+            d => crate::meaning::same_model(&model, &id).then_some(Held::Changed(d)),
+        }
+    }
+
+    /// The user has every file read again with the model in use, whatever its server says of its
+    /// weights. Nothing when the vectors are not `vectors_held`.
+    pub fn read_again(&self) -> rusqlite::Result<()> {
+        let _one = self.settling.lock().unwrap();
+        let Some(id) = self.engine_id().filter(|_| self.vectors_held().is_some()) else { return Ok(()) };
+        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN ('meaning_model', 'meaning_digest', 'meaning_server')", [])?;
+        self.model_is(&id, None)?;
+        *self.meaning_error.lock().unwrap() = None;
+        Ok(())
+    }
+
     /// The vectors in the store were made by another model: they go, and every file gets new
     /// ones, since vectors of two models cannot be compared.
     /// The same model written another way (`bge-m3`, `bge-m3:latest`), or the same weights under
@@ -3167,6 +3244,7 @@ impl Store {
             self.commit_signs(|| Ok(()), SignsChange::Reset)?;
             done?;
         }
+        db.execute("DELETE FROM meta WHERE key = 'meaning_other'", [])?;
         db.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_model', ?1)",
             [id],
@@ -3210,13 +3288,29 @@ impl Store {
 
     /// Files with text, quiet, whose passages have no vectors yet, and files that have them.
     pub fn meaning_counts(&self) -> (usize, usize) {
+        self.meaning_counts_below(None)
+    }
+
+    /// `meaning_counts`, below `scope` when given.
+    fn meaning_counts_below(&self, scope: Option<&Path>) -> (usize, usize) {
         let db = self.db.lock().unwrap();
-        let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize;
-        (
-            db.query_row(TO_GO, [self.quiet_since()], |r| r.get::<_, i64>(0))
-                .unwrap_or(0) as usize,
-            count(WITH_VECTORS),
-        )
+        let quiet = self.quiet_since();
+        let count = |r: rusqlite::Result<i64>| r.unwrap_or(0) as usize;
+        match scope.and_then(key).map(|k| below(&k)) {
+            Some((from, to)) => (
+                count(db.query_row(&format!("{TO_GO} AND path > ?2 AND path < ?3"), params![quiet, from, to], |r| r.get(0))),
+                count(db.query_row(&format!("{WITH_VECTORS} AND path > ?1 AND path < ?2"), [from, to], |r| r.get(0))),
+            ),
+            None => (count(db.query_row(TO_GO, [quiet], |r| r.get(0))), count(db.query_row(WITH_VECTORS, [], |r| r.get(0)))),
+        }
+    }
+
+    /// How many files below `scope` have vectors of the model in use, of how many; `None` without
+    /// a model.
+    pub(crate) fn meaning_made(&self, scope: Option<&Path>) -> Option<(usize, usize)> {
+        let id = self.engine_id()?;
+        let (left, done) = self.meaning_counts_below(scope);
+        Some((if self.made_by(&id) { done } else { 0 }, left + done))
     }
 
     /// Files with text still to get their vectors that changed within `quiet`.
@@ -3233,7 +3327,7 @@ impl Store {
         self.db
             .lock()
             .unwrap()
-            .query_row("SELECT count(*) FROM chunks WHERE file > 0", [], |r| r.get::<_, i64>(0))
+            .query_row(PASSAGES, [], |r| r.get::<_, i64>(0))
             .unwrap_or(0) as usize
     }
 
@@ -3406,12 +3500,14 @@ impl Store {
     // ponytail: the sieve keeps the 1000 closest passages of every folder before the scope
     // is applied; a narrow scope can come up short. Sieve per scope if users notice.
     pub fn similar(&self, query: &str, scope: Option<&Path>, max: usize) -> Vec<Hit> {
-        self.similar_with(query, scope, max, true)
+        self.similar_with(query, scope, max, true).unwrap_or_default()
     }
 
-    /// `similar`; without the files of disks that are not plugged in unless `away`.
-    pub fn similar_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> Vec<Hit> {
-        self.closest(query, max, true, away, None, |p| scope.is_none_or(|s| p.starts_with(s)))
+    /// `similar`; without the files of disks that are not plugged in unless `away`. An error says
+    /// why it could not look.
+    pub fn similar_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> Result<Vec<Hit>, String> {
+        let close = self.closest(query, max, true, away, None, |p| scope.is_none_or(|s| p.starts_with(s)))?;
+        let hits = close
             .into_iter()
             .map(|(path, s, n, all)| {
                 let words: Vec<&str> = all[n].text.split_whitespace().collect();
@@ -3428,7 +3524,8 @@ impl Store {
                     ..Hit::default()
                 }
             })
-            .collect()
+            .collect();
+        Ok(hits)
     }
 
     /// What Ask gives the chat model to answer from: excerpts of the files closest to what
@@ -3444,17 +3541,18 @@ impl Store {
         scope: Option<&Path>,
         bytes: usize,
     ) -> Vec<(PathBuf, String, usize)> {
-        self.passages_with(question, scope, bytes, true)
+        self.passages_with(question, scope, bytes, true).unwrap_or_default()
     }
 
-    /// `passages`; without the files of disks that are not plugged in unless `away`.
+    /// `passages`; without the files of disks that are not plugged in unless `away`. An error says
+    /// why it could not look.
     pub fn passages_with(
         &self,
         question: &str,
         scope: Option<&Path>,
         bytes: usize,
         away: bool,
-    ) -> Vec<(PathBuf, String, usize)> {
+    ) -> Result<Vec<(PathBuf, String, usize)>, String> {
         let mut per_file: HashMap<PathBuf, usize> = HashMap::new();
         // Passages near the same as one already taken, of other files (copies, versions of one
         // document), fold into it: the copies take no room, and the file says how many it has.
@@ -3470,7 +3568,7 @@ impl Store {
             let n = per_file.entry(path.to_path_buf()).or_default();
             *n += 1;
             *n <= 4
-        });
+        })?;
         // The files in the order of their best hit, each with its hits, best first.
         let mut files: Vec<(
             PathBuf,
@@ -3538,7 +3636,7 @@ impl Store {
                     .count()
             });
         }
-        out
+        Ok(out)
     }
 
     /// Up to `want` passages near what `query` means, closest first, with their file and
@@ -3553,25 +3651,23 @@ impl Store {
         away: bool,
         mut folded: Option<&mut HashMap<PathBuf, HashSet<PathBuf>>>,
         mut accept: impl FnMut(&Path) -> bool,
-    ) -> Vec<(
-        PathBuf,
-        f32,
-        usize,
-        std::rc::Rc<Vec<crate::meaning::Passage>>,
-    )> {
+    ) -> Result<Vec<(PathBuf, f32, usize, std::rc::Rc<Vec<crate::meaning::Passage>>)>, String> {
         use crate::meaning::{pack, score, signs};
-        let Some(engine) = self.engine() else {
-            return vec![];
+        // Another model's vectors, until `embed` has made them anew or knows the weights are the
+        // same: a question of this one says nothing about them. Why there are none, if known.
+        let Some(engine) = self.engine().filter(|e| self.made_by(&e.id())) else {
+            return self.meaning_error.lock().unwrap().clone().map_or(Ok(vec![]), Err);
         };
         // The server answering again takes back what a failed query said.
         let q = match engine.query(query) {
             Ok(q) => {
                 *self.meaning_error.lock().unwrap() = None;
+                self.server_is_back();
                 q
             }
             Err(e) => {
-                *self.meaning_error.lock().unwrap() = Some(e);
-                return vec![];
+                *self.meaning_error.lock().unwrap() = Some(e.clone());
+                return Err(e);
             }
         };
         // The signs sieve out all but the thousand closest; their vectors say how close.
@@ -3585,7 +3681,7 @@ impl Store {
         let db = self.db.lock().unwrap();
         let Ok(mut vec) = db.prepare_cached("SELECT c.vector, f.path FROM chunks c JOIN files f ON f.id = c.file WHERE c.file = ?1 AND c.n = ?2")
         else {
-            return vec![];
+            return Ok(vec![]);
         };
         // A file's path as shown, and as kept (its kind says how it is cut into passages).
         let mut paths: HashMap<i64, Option<(PathBuf, String)>> = HashMap::new();
@@ -3696,7 +3792,7 @@ impl Store {
         }
         let texts: HashMap<i64, std::rc::Rc<Vec<crate::meaning::Passage>>> =
             texts.into_iter().map(|(f, p)| (f, std::rc::Rc::new(p))).collect();
-        out.into_iter().map(|(path, s, n, file)| (path, s, n, texts[&file].clone())).collect()
+        Ok(out.into_iter().map(|(path, s, n, file)| (path, s, n, texts[&file].clone())).collect())
     }
 
     /// Files whose text has every word of `query`; the last word may be the start of one. When
@@ -4023,7 +4119,10 @@ pub(crate) fn roots(cfg: &SearchConfig) -> Vec<PathBuf> {
 /// Files that have their vectors: done (with or without passages), and those kept with the
 /// vectors they had or of a part read (`embedded` 2 or 3) that have some.
 const WITH_VECTORS: &str =
-    "SELECT count(*) FROM files f WHERE embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id))";
+    "SELECT count(*) FROM files f WHERE (embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id)))";
+
+/// Passages that have their vectors, not those of a file still being written (`embed_streamed`).
+const PASSAGES: &str = "SELECT count(*) FROM chunks WHERE file > 0";
 
 /// What a scan that does not know what plugins read leaves unread (`Store::plugin_left`): files
 /// of an ending a plugin reader had; with a reader told by first bytes, the files Coxswain shows
@@ -4578,12 +4677,17 @@ fn scan_for(
 ) -> rusqlite::Result<bool> {
     let began = now();
     // What waits for the mains is asked again after the scan, which may have changed it.
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     // Every plugin gets files again in this scan, whatever failed in the last (#1288).
     #[cfg(feature = "plugins")]
     let plugin_readers = crate::plugins::run::scan_started(cfg);
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
+    // Another model, or other weights under its name: known before the walk, also on battery, as
+    // nothing is found by meaning until the one is and wrong things until the other is.
+    if let Some(engine) = store.engine() {
+        settle_model(store, &engine)?;
+    }
     let (roots, offline) = place(store, cfg)?;
     // Known as away from a helper's start, the disks mounted inside the roots too (as the last
     // walk left them): their hits are marked from the first search, not after the walk.
@@ -4832,24 +4936,29 @@ fn scan_for(
     backlog(store, stop, slice)
 }
 
+/// After how many turns of a wait, a second each, what waits is asked again.
+const WAIT_ASKS: u32 = 60;
+
 /// Hashes, then vectors, for no longer than `slice` when given, so what the watcher saw is
 /// followed in between (a saved file found by its words within a minute, not after hours of
 /// vectors). `true` when there is more to do.
 fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlite::Result<bool> {
     // On battery the work waits for the mains here, a second at a time, the watcher followed;
-    // with none left the backlog is done, not paused. Whether there is any is asked once, when
-    // the wait begins: after that only the battery is looked at, and searches never wait on
-    // the store's lock for it.
+    // with none left the backlog is done, not paused. Whether there is any is asked when the
+    // wait begins and once a minute, for it may go without the watcher (a disk taken out): in
+    // between only the battery is looked at, so searches hardly ever wait on the store's lock.
     // It waits for the machine to be idle the same way.
     let battery = !store.gate.hurry.load(Ordering::Relaxed) && crate::machine::on_battery();
     if slice.is_some() && (battery || store.held()) {
-        if !store.mains_wait.load(Ordering::Relaxed) {
+        let turn = store.wait_turns.fetch_add(1, Ordering::Relaxed);
+        if turn == 0 || turn % WAIT_ASKS == 0 && !store.gate.by_hand() {
             if !has_backlog(store, stop)? {
+                store.wait_turns.store(0, Ordering::Relaxed);
                 store.paused.store(false, Ordering::Relaxed);
                 store.idle_wait.store(false, Ordering::Relaxed);
+                store.waits(false)?;
                 return Ok(false);
             }
-            store.mains_wait.store(true, Ordering::Relaxed);
             if !battery && !store.gate.by_hand() {
                 store.waits(true)?;
             }
@@ -4859,7 +4968,7 @@ fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlit
         std::thread::sleep(Duration::from_secs(1));
         return Ok(true);
     }
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     store.paused.store(false, Ordering::Relaxed);
     store.idle_wait.store(false, Ordering::Relaxed);
     store.waits(false)?;
@@ -4910,13 +5019,14 @@ fn hash_by_turns(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> ru
     done
 }
 
-/// Whether there are files to hash, or (with search by meaning on) to give their vectors.
+/// Whether there are files to hash, or (with search by meaning on) to give their vectors, which
+/// wait for the user and not for the machine while those there are `Store::vectors_held`.
 /// A file that cannot be hashed now is no work waiting: dated within the last second or in the
 /// future, left in the cloud since the last scan (opening it could download it), or not to be
 /// opened. A scan has those tried again, also on battery.
 /// Also `true` when stopped before that is known.
 fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
-    if store.engine().is_some() && store.to_embed()? {
+    if store.engine().is_some() && store.to_embed()? && store.vectors_held().is_none() {
         return Ok(true);
     }
     while !stop.load(Ordering::Relaxed) {
@@ -5339,6 +5449,108 @@ const LONG_MARGIN: usize = 64 << 10;
 /// takes away is little: the line breaks between paragraphs, the spaces after cells.
 const DOCUMENT_MARGIN: usize = crate::extract::MAX_TEXT / 4;
 
+/// The vectors in the store made this engine's, or gone (`Store::model_is`); false while they are
+/// `Store::vectors_held`: its server does not say whether they are its, or says the weights are others.
+fn settle_model(store: &Store, engine: &crate::meaning::Engine) -> rusqlite::Result<bool> {
+    let said = ask_weights(store, engine);
+    settle_as(store, engine, said)
+}
+
+/// The digest of the model's weights, asked of its server and noted (`Store::weights`).
+fn ask_weights(store: &Store, engine: &crate::meaning::Engine) -> Result<Option<String>, String> {
+    let said = engine.digest();
+    *store.weights.lock().unwrap() = Some((Instant::now(), said.clone().map_err(drop)));
+    said
+}
+
+/// How often the server is asked for the weights while no scan does.
+const WEIGHTS_AGAIN: Duration = Duration::from_secs(600);
+
+/// Until `over`, the weights behind the model's name are asked for every ten minutes in which
+/// nothing else did. It reads no file, so neither a pause by hand nor a busy machine holds it:
+/// other weights would be searched with the wrong vectors until the next scan, a day later at
+/// worst. The store is left alone while the server says what it said before, and with another
+/// name, whose vectors go: that is the scan's, which a pause holds. In between it sleeps in
+/// `wait`: the gate's bell, which `over` and another engine ring.
+fn watch_weights(store: &Store, over: &dyn Fn() -> bool, wait: &dyn Fn(u64, Duration)) {
+    // The scan that begins now asks for both.
+    std::thread::sleep(Duration::from_millis(200));
+    loop {
+        let heard = store.gate.bell.heard();
+        if over() {
+            return;
+        }
+        let before = store.weights.lock().unwrap().clone();
+        let left = before.as_ref().map_or(Duration::ZERO, |(at, _)| WEIGHTS_AGAIN.saturating_sub(at.elapsed()));
+        if !left.is_zero() {
+            wait(heard, left);
+            continue;
+        }
+        let Some(engine) = store.engine() else {
+            wait(heard, WEIGHTS_AGAIN);
+            continue;
+        };
+        let said = ask_weights(store, &engine);
+        if before.is_some_and(|(_, b)| b == said.clone().map_err(drop)) {
+            continue;
+        }
+        let made_with = meta_value(&store.db.lock().unwrap(), "meaning_model").unwrap_or_default();
+        if !crate::meaning::same_model(&made_with, &engine.id()) {
+            continue;
+        }
+        let held = store.vectors_held().is_some();
+        report(store, settle_as(store, &engine, said).map(drop));
+        if held != store.vectors_held().is_some() {
+            store.look_again.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
+        }
+    }
+}
+
+/// `settle_model` with what the server `said`.
+fn settle_as(store: &Store, engine: &crate::meaning::Engine, said: Result<Option<String>, String>) -> rusqlite::Result<bool> {
+    let _one = store.settling.lock().unwrap();
+    let (digest, unsaid) = match said {
+        Ok(d) => (d, None),
+        Err(e) => (None, Some(e)),
+    };
+    if store.has_vectors() {
+        let meta = |key: &str| meta_value(&store.db.lock().unwrap(), key);
+        let same = crate::meaning::same_model(&meta("meaning_model").unwrap_or_default(), &engine.id());
+        let (made, other) = (meta("meaning_digest"), meta("meaning_other"));
+        let moved = meta("meaning_server").is_some_and(|s| Some(s.as_str()) != engine.url());
+        let hold = match (&digest, &unsaid) {
+            // The same name with other weights (pulled again, or another server's): nothing is made
+            // again unasked, and the vectors of the two are never mixed. Without a file whose
+            // vectors are done, all are being made again already (`one_model`).
+            (Some(d), _) if same && made.as_ref().is_some_and(|m| m != d) && store.meaning_counts().1 > 0 => Some(d.as_str()),
+            // No word of the weights now: what was said before stands.
+            (None, _) if same && other.as_ref().is_some_and(|o| !o.is_empty()) => other.as_deref(),
+            // Another name or another server, perhaps the same weights: while it does not say, the
+            // vectors neither go nor count as this model's (`similar_with`); the next scan asks again.
+            (None, _) if (!same && unsaid.is_some()) || (same && made.is_some() && moved) => Some(""),
+            _ => None,
+        };
+        if let Some(other) = hold {
+            store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_other', ?1)", [other])?;
+            if let Some(e) = unsaid {
+                store.note_error(None, &e);
+                *store.meaning_error.lock().unwrap() = Some(e);
+            }
+            return Ok(false);
+        }
+    }
+    if !store.made_by(&engine.id()) {
+        // It may have waited above for this answer.
+        *store.meaning_error.lock().unwrap() = None;
+    }
+    if let (Some(_), Some(url)) = (&digest, engine.url()) {
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_server', ?1)", [url])?;
+    }
+    store.model_is(&engine.id(), digest.as_deref())?;
+    Ok(true)
+}
+
 /// Give the passages of files with text their vectors, when search by meaning is on: a few
 /// files at a time, resting as long as the work took, never on battery unless *Index now*.
 /// `true` when stopped at `until` with files still to go.
@@ -5348,7 +5560,9 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
     let Some(engine) = store.engine() else {
         return Ok(false);
     };
-    store.model_is(&engine.id(), engine.digest().as_deref())?;
+    if !settle_model(store, &engine)? {
+        return Ok(false);
+    }
     // `one_model` kept the old vectors to be found meanwhile; those of another width (another
     // model's) would leave the signs without the model's own: they go once its width is known.
     if store.renew_model.load(Ordering::Relaxed)
@@ -6132,6 +6346,52 @@ pub fn repositories(path: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// Why the vectors in a store are kept and not searched (`Store::vectors_held`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    /// The model of that name has other weights now: their digest.
+    Changed(String),
+    /// Another name, or another server, which does not say whether the weights are the same.
+    Unsaid,
+}
+
+/// The vectors a store keeps, for `meaning::change_notice`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    /// Files that have them.
+    pub files: usize,
+    pub passages: usize,
+    /// The model they were made with, as `meaning::config_id` names it.
+    pub model: String,
+    /// The digest of its weights, when its server gave one.
+    pub digest: Option<String>,
+}
+
+/// The vectors in the store at `path`, read without writing anything and without a helper: what
+/// a change of model makes again. None when the store is there and cannot be read.
+pub fn vectors_kept(path: &Path) -> Option<Kept> {
+    match std::fs::metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Kept::default()),
+        Err(_) => return None,
+        Ok(_) => {}
+    }
+    let read = || -> rusqlite::Result<Kept> {
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        db.busy_timeout(Duration::from_secs(10))?;
+        let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).map(|n| n as usize);
+        // A store just made, or from before search by meaning, has no such column.
+        if count("SELECT count(*) FROM pragma_table_info('files') WHERE name = 'embedded'")? == 0 {
+            return Ok(Kept::default());
+        }
+        // The model first: its vectors may go while they are counted, never come.
+        let model = meta_value(&db, "meaning_model").unwrap_or_default();
+        let digest = meta_value(&db, "meaning_digest");
+        Ok(Kept { files: count(WITH_VECTORS)?, passages: count(PASSAGES)?, model, digest })
+    };
+    read().ok()
+}
+
 /// Bytes of the text of commits' changes the store at `path` keeps (`commit_changes`), read
 /// without writing anything.
 pub fn changes_bytes(path: &Path) -> u64 {
@@ -6350,6 +6610,7 @@ pub fn refresh(
         // tells which, and its rows stay till then.
         if !root.is_dir() {
             store.rescan.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
             continue;
         }
         // The topmost folder left out on the way down, this one included if it is a folder.
@@ -6414,7 +6675,7 @@ pub fn refresh(
         cfg.archives.then_some(&roots[..]),
     )?;
     // What waits for the mains may have come or gone with it: asked again.
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     walked_now(store, began);
     read_changed(store, cfg, stop, changed)
 }
@@ -6464,7 +6725,7 @@ pub fn measure(
         false,
         cfg.archives.then(|| roots(cfg)).as_deref(),
     )?;
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     walked_now(store, began);
     read_changed(store, cfg, stop, found.changed)
 }
@@ -6509,24 +6770,28 @@ pub fn keep_current(
             let (kept, ended) = (&kept, &ended);
             s.spawn(move || {
                 while !stop.load(Ordering::Relaxed) && !ended.load(Ordering::Relaxed) {
-                    match changes.recv_timeout(Duration::from_millis(200)) {
+                    match changes.recv_timeout(NAP) {
                         Ok(mut paths) => {
                             // Only paths under the folders walked (where `refresh` looks): the
                             // name index sends those of the whole machine.
                             if let Some((roots, _)) = store.walked.lock().unwrap().as_ref() {
                                 paths.retain(|p| roots.iter().any(|r| p.starts_with(r)));
                             }
-                            wait_for(&kept.waiting, paths, &kept.over)
+                            if !paths.is_empty() {
+                                wait_for(&kept.waiting, paths, &kept.over);
+                                store.gate.bell.ring();
+                            }
                         }
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         // Nothing more comes; the stop is still to be passed on.
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(200)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(NAP),
                     }
                 }
                 // What the watcher saw is no longer read either, once told to stop.
                 kept.stop.store(stop.load(Ordering::Relaxed), Ordering::Relaxed);
             });
         }
+        s.spawn(|| watch_weights(store, &|| ended.load(Ordering::Relaxed), &|heard, most| store.gate.bell.wait(heard, most)));
         // A panic in the loop shows at once, in the helper's log and as the store's error,
         // instead of when the helper stops (#1039). The store is no longer kept current; the
         // helper goes on answering, unless the panic came while it held the store.
@@ -6534,6 +6799,7 @@ pub fn keep_current(
             keep_current_loop(store, cfg, stop, &kept)
         }));
         ended.store(true, Ordering::Relaxed);
+        store.gate.bell.ring();
         *store.changes.lock().unwrap() = None;
         if let Err(panic) = run {
             let why = panic
@@ -6556,6 +6822,10 @@ pub fn keep_current(
 #[cfg(test)]
 static PANIC_IN_LOOP: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
+/// How long the store's threads wait, with nothing to do, for what rings no bell: the stop, the
+/// mains, the machine idle again.
+const NAP: Duration = Duration::from_secs(2);
+
 /// `keep_current`'s loop, with the watcher's changes in `kept`.
 fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept: &Changes) {
     let halt = || stop.load(Ordering::Relaxed);
@@ -6576,7 +6846,7 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
             let mut seen = kept.seen.lock().unwrap();
             (std::mem::take(&mut seen.now), std::mem::take(&mut seen.later))
         };
-        let asked = store.gate.hurry.load(Ordering::Relaxed);
+        let (demand, asked) = (store.gate.demand(), store.gate.hurry.load(Ordering::Relaxed));
         let scanned = scan_for(store, cfg, stop, Some(SLICE));
         if store.interrupted.load(Ordering::Relaxed) {
             // It did not get that far.
@@ -6589,7 +6859,7 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
         // Index now is done with once the backlog is, whether the scan worked or not: a
         // failing one is not run again at once, over and over. Asked for while it ran, it is.
         if asked && !more && !store.interrupted.load(Ordering::Relaxed) {
-            store.gate.hurry.store(false, Ordering::Relaxed);
+            store.gate.served(demand);
         }
         if scanned.is_ok() {
             *store.error.lock().unwrap() = None;
@@ -6597,6 +6867,8 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
         store.warm_signs();
         report(store, scanned.map(|_| ()));
         let mut rest = Instant::now();
+        // What rang before is in the conditions below.
+        let mut heard = store.gate.bell.heard();
         // Again ten minutes after the hashes and vectors are done, or at Index now; not while
         // they go on (Index now only takes the rests from them then), nor while the machine is
         // busy: it reads every folder.
@@ -6611,8 +6883,13 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
             && !stop.load(Ordering::Relaxed)
             && (!kept.over.load(Ordering::Relaxed) || store.held())
         {
-            std::thread::sleep(Duration::from_millis(200));
+            store.gate.bell.wait(heard, if more { Duration::from_millis(200) } else { NAP });
+            heard = store.gate.bell.heard();
             store.follow(&halt);
+            if store.look_again.swap(false, Ordering::Relaxed) {
+                store.wait_turns.store(0, Ordering::Relaxed);
+                more = true;
+            }
             // What was too much to read with the watcher's changes.
             if store.left_unread.load(Ordering::Relaxed) {
                 if store.held() {
@@ -6892,6 +7169,33 @@ mod tests {
             .collect();
         store.put_hashes(&hashed).unwrap();
         assert!(!has_backlog(&store, &AtomicBool::new(false)).unwrap());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Work that goes while it waits for the mains, or for an idle machine, is not said to wait
+    /// any more: asked again after a minute's turns, no scan needed.
+    #[test]
+    fn a_wait_ends_when_the_backlog_is_gone() {
+        let d = std::env::temp_dir().join(format!("coxswain-wait-ends-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        for name in ["a", "b"] {
+            std::fs::write(d.join(name), "words").unwrap();
+            store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, 5, 1, 1)", [key(&d.join(name)).unwrap()]).unwrap();
+        }
+        store.gate.set(true);
+        let turn = || backlog(&store, &go, Some(SLICE)).unwrap();
+        assert!(turn(), "waits");
+        std::fs::remove_file(d.join("a")).unwrap();
+        std::fs::remove_file(d.join("b")).unwrap();
+        assert!(turn(), "not asked at every turn");
+        assert!(store.idle_wait.load(Ordering::Relaxed) || store.paused.load(Ordering::Relaxed));
+        assert!(store.waits_since.load(Ordering::Relaxed) > 0 || store.paused.load(Ordering::Relaxed));
+        store.wait_turns.store(WAIT_ASKS, Ordering::Relaxed);
+        assert!(!turn(), "none left");
+        assert!(!store.idle_wait.load(Ordering::Relaxed) && !store.paused.load(Ordering::Relaxed));
+        assert_eq!(store.waits_since.load(Ordering::Relaxed), 0);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -9475,6 +9779,11 @@ mod tests {
     /// An embedding server that answers like Ollama (`/api/embed`), or like the OpenAI API
     /// (`/v1/embeddings`), with a vector of letter counts per text.
     fn fake_embed_server() -> String {
+        fake_ollama_server(Arc::new(Mutex::new(Some("{}".into()))))
+    }
+
+    /// The same, with what it answers to `/api/tags`: none is an error of its own (HTTP 503).
+    fn fake_ollama_server(tags: Arc<Mutex<Option<String>>>) -> String {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -9483,6 +9792,7 @@ mod tests {
         // the old loop read it again and again, and answered no request after it.
         std::thread::spawn(move || {
             for mut c in listener.incoming().flatten() {
+                let tags = tags.clone();
                 std::thread::spawn(move || {
                     let (mut got, mut buf) = (Vec::new(), [0u8; 65536]);
                     loop {
@@ -9512,6 +9822,11 @@ mod tests {
                         }
                     }
                     let text = String::from_utf8_lossy(&got);
+                    if text.starts_with("GET /api/tags ") {
+                        let (status, body) = tags.lock().unwrap().clone().map_or(("503 Service Unavailable", String::new()), |b| ("200 OK", b));
+                        let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                        return;
+                    }
                     let v: serde_json::Value =
                         serde_json::from_str(text.split_once("\r\n\r\n").map_or("", |x| x.1))
                             .unwrap_or_default();
@@ -9551,6 +9866,38 @@ mod tests {
             }
         });
         url
+    }
+
+    /// What a change of model makes again is counted without a helper: none where there is no
+    /// store or it never had vectors, and not known (never none) where it cannot be read.
+    #[test]
+    fn vectors_kept_are_counted_or_not_known() {
+        let d = std::env::temp_dir().join(format!("coxswain-vectors-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("search.db");
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "no store");
+        assert!(!path.exists(), "none made by looking");
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE files(id INTEGER PRIMARY KEY)").unwrap();
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "from before search by meaning");
+        std::fs::remove_file(&path).unwrap();
+        drop(Store::open(&path).unwrap());
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "no vectors");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO files(id, path, size, modified, embedded) VALUES (1, 'a', 1, 1, 1), (2, 'b', 1, 1, 1), (3, 'c', 1, 1, NULL);
+                 INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (1, 1, x'00'), (2, 0, x'00'), (-3, 0, x'00');
+                 INSERT INTO meta(key, value) VALUES ('meaning_model', 'ollama:m');",
+            )
+            .unwrap();
+        assert_eq!(vectors_kept(&path), Some(Kept { files: 2, passages: 3, model: "ollama:m".into(), digest: None }), "with no helper and nothing open");
+        for f in ["search.db-wal", "search.db-shm"] {
+            let _ = std::fs::remove_file(d.join(f));
+        }
+        std::fs::write(&path, "not a database, but something is there".repeat(40)).unwrap();
+        assert_eq!(vectors_kept(&path), None, "not known");
+        let _ = std::fs::remove_dir_all(d);
     }
 
     /// While other programs keep the machine busy a file just saved is read all the same, and the
@@ -9874,6 +10221,9 @@ mod tests {
         store.quiet.store(0, Ordering::Relaxed);
         scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
         assert_eq!(store.meaning_counts(), (0, 149), "all but the refused one");
+        let kept = vectors_kept(&d.join("search.db")).unwrap();
+        assert!(crate::meaning::same_model(&kept.model, &crate::meaning::config_id(&cfg)), "{kept:?}");
+        assert_eq!((kept.files, kept.passages), (149, store.passage_count()), "counted beside the helper that writes");
         // Each file's vectors are the ones it gets alone, in its passages' order.
         let engine = store.engine().unwrap();
         let rows: Vec<(i64, String, String, Option<i64>)> = {
@@ -9978,7 +10328,7 @@ mod tests {
         assert_eq!(store.passages("zebra quartz", None, 10_000).into_iter().map(|p| p.0).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         // Away and left out (Find's line off): the same.
         *store.offline.lock().unwrap() = vec![Offline::path(&old)];
-        assert_eq!(store.similar_with("zebra quartz", None, 10, false).into_iter().map(|h| h.path).collect::<Vec<_>>(), [d.join("home/road.txt")]);
+        assert_eq!(store.similar_with("zebra quartz", None, 10, false).unwrap().into_iter().map(|h| h.path).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -10340,6 +10690,328 @@ mod tests {
         );
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// The same weights under another name, and a server that does not say so: the vectors neither
+    /// go nor count as the new name's. Once it answers they stay, or go when it is another model.
+    #[test]
+    fn a_server_that_does_not_answer_is_never_the_same_model() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-unanswered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        let says = |other: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"1"}},{{"name":"renamed:latest","digest":"1"}},{{"name":"other:latest","digest":"{other}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("2")));
+        let cfg = |model: &str, url: &str| SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: url.into(),
+            meaning_model: model.into(),
+            ..SearchConfig::default()
+        };
+        let url = fake_ollama_server(tags.clone());
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.gate.hurry.store(true, Ordering::Relaxed);
+        store.quiet.store(0, Ordering::Relaxed);
+        let go = |model: &str| {
+            let cfg = cfg(model, &url);
+            store.set_engine(crate::meaning::Engine::from_config(&cfg));
+            scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
+            let down = store.meaning_error.lock().unwrap().is_some();
+            (store.meaning_counts().1, down, store.similar("zebra quartz", None, 10).len())
+        };
+        let kept = || vectors_kept(&d.join("search.db")).unwrap();
+        assert_eq!(go("fake"), (1, false, 1));
+        assert_eq!((kept().model.as_str(), kept().digest.as_deref()), ("ollama:fake:latest", Some("1")));
+        for model in ["renamed", "other"] {
+            *tags.lock().unwrap() = None;
+            assert_eq!(go(model), (1, true, 0), "{model}: kept, and not searched as its own");
+            assert_eq!(kept().model, "ollama:fake:latest");
+        }
+        // Nor does an answer that is no list say anything.
+        for odd in ["<html>", ""] {
+            *tags.lock().unwrap() = Some(odd.into());
+            assert_eq!(go("renamed"), (1, true, 0), "{odd:?}");
+        }
+        let made = |s: &Store| s.db.lock().unwrap().query_row("SELECT max(rowid) FROM chunks", [], |r| r.get::<_, i64>(0)).unwrap();
+        let before = made(&store);
+        *tags.lock().unwrap() = says("2");
+        assert_eq!(go("renamed"), (1, false, 1));
+        assert_eq!((made(&store), kept().model.as_str()), (before, "ollama:renamed:latest"), "it answers: the same weights, nothing made again");
+        assert_eq!(go("other"), (1, false, 1));
+        assert_eq!(kept().digest.as_deref(), Some("2"), "another model: made again");
+        // The question before the change says the same: nothing for the same weights, asked for
+        // another model and while the server does not answer.
+        let asks = |model: &str| crate::meaning::change_notice(&cfg("other", &url), &cfg(model, &url), Some(kept())).is_some();
+        assert!(asks("renamed"));
+        *tags.lock().unwrap() = says("1");
+        assert!(asks("fake"), "the list now gives both names one digest; the vectors were made with another");
+        *tags.lock().unwrap() = says("2").map(|t| t.replace(r#""1""#, r#""2""#));
+        assert!(!asks("renamed"));
+        *tags.lock().unwrap() = None;
+        assert!(asks("renamed"), "no answer: asked");
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Other weights under the same name (the model pulled again, another server's): the vectors
+    /// are kept, not searched, none is added, until the server has the old weights again or the
+    /// user has every file read again. The same yes is the way out when the server never says.
+    /// Known at the scan's start, so on battery too, where nothing is embedded.
+    #[test]
+    fn other_weights_under_the_same_name_wait_for_the_user() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-same-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        let says = |digest: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"{digest}"}},{{"name":"renamed:latest","digest":"{digest}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("1")));
+        let url = fake_ollama_server(tags.clone());
+        let cfg = |model: &str| SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: url.clone(),
+            meaning_model: model.into(),
+            ..SearchConfig::default()
+        };
+        let open = |model: &str| {
+            let store = Store::open(&d.join("search.db")).unwrap();
+            store.gate.hurry.store(true, Ordering::Relaxed);
+            store.quiet.store(0, Ordering::Relaxed);
+            store.set_engine(crate::meaning::Engine::from_config(&cfg(model)));
+            store
+        };
+        // `began`: the scan's start alone, as far as one on battery comes with the vectors.
+        let go = |store: &Store, model: &str, began: bool| {
+            scan(store, &cfg(model), &AtomicBool::new(began)).unwrap();
+            (store.meaning_counts(), store.similar("zebra quartz", None, 10).len(), store.vectors_held())
+        };
+        let digest = || vectors_kept(&d.join("search.db")).unwrap().digest;
+        let changed = || Some(Held::Changed("2".into()));
+        let store = open("fake");
+        assert_eq!(go(&store, "fake", false), ((0, 1), 1, None));
+        *tags.lock().unwrap() = says("2");
+        std::fs::write(d.join("home/b.txt"), "quartz zebra ".repeat(20)).unwrap();
+        assert_eq!(go(&store, "fake", true).1, 0, "known before anything is read");
+        assert_eq!(go(&store, "fake", false), ((1, 1), 0, changed()), "kept, not searched, none added");
+        assert_eq!(digest().as_deref(), Some("1"));
+        drop(store);
+        // So it stays in a new helper, before it has asked the server and when that is down.
+        let store = open("fake");
+        assert_eq!((store.similar("zebra quartz", None, 10).len(), store.vectors_held()), (0, changed()));
+        *tags.lock().unwrap() = None;
+        assert_eq!(go(&store, "fake", false), ((1, 1), 0, changed()));
+        // The old weights are back: as if nothing had been.
+        *tags.lock().unwrap() = says("1");
+        assert_eq!(go(&store, "fake", false), ((0, 2), 2, None));
+        // A yes with nothing held does nothing; with other weights everything is made with them.
+        store.read_again().unwrap();
+        assert_eq!(store.meaning_counts(), (0, 2));
+        *tags.lock().unwrap() = says("2");
+        assert_eq!(go(&store, "fake", false), ((0, 2), 0, changed()));
+        store.read_again().unwrap();
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((2, 0), None));
+        assert_eq!(go(&store, "fake", false), ((0, 2), 2, None));
+        assert_eq!(digest().as_deref(), Some("2"));
+        // Another name, and a server that never says: held until the yes, then made without it.
+        *tags.lock().unwrap() = None;
+        store.set_engine(crate::meaning::Engine::from_config(&cfg("renamed")));
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 0, Some(Held::Unsaid)));
+        store.read_again().unwrap();
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None));
+        assert_eq!(digest(), None);
+        // It says at last: these weights are the ones the vectors were made with.
+        *tags.lock().unwrap() = says("3");
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None));
+        assert_eq!(digest().as_deref(), Some("3"));
+        // The same name on another server that never says: held too, also in a new helper before
+        // its first scan, until back at the first server or the yes.
+        let elsewhere = SearchConfig { meaning_url: fake_ollama_server(Arc::default()), ..cfg("renamed") };
+        store.set_engine(crate::meaning::Engine::from_config(&elsewhere));
+        scan(&store, &elsewhere, &AtomicBool::new(false)).unwrap();
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((0, 2), Some(Held::Unsaid)));
+        // Nor does a list that does not name the model say anything.
+        let unlisted = SearchConfig { meaning_url: fake_ollama_server(Arc::new(Mutex::new(Some(r#"{"models":[]}"#.into())))), ..cfg("renamed") };
+        store.set_engine(crate::meaning::Engine::from_config(&unlisted));
+        scan(&store, &unlisted, &AtomicBool::new(false)).unwrap();
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((0, 2), Some(Held::Unsaid)));
+        drop(store);
+        let store = open("renamed");
+        assert_eq!(store.vectors_held(), Some(Held::Unsaid));
+        *tags.lock().unwrap() = None;
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None), "the first server, not answering now, is still the one they were made with");
+        *tags.lock().unwrap() = says("3");
+        // Vectors that are all being made again already wait for nobody.
+        store.db.lock().unwrap().execute_batch("UPDATE files SET embedded = NULL; UPDATE meta SET value = 'stale' WHERE key = 'meaning_digest'").unwrap();
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None));
+        // Another model is taken at the scan's start, on battery too: found by it at once, as its
+        // weights are the same.
+        store.set_engine(crate::meaning::Engine::from_config(&cfg("fake")));
+        assert_eq!(go(&store, "fake", true), ((0, 2), 2, None));
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Other weights are noticed while reading is paused by hand and while it waits for an idle
+    /// machine, with nothing read for it; and the files without vectors, which then wait for the
+    /// user, are not said to wait for the machine.
+    #[test]
+    fn other_weights_are_noticed_while_reading_waits() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-weights-wait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        // Of two sizes, so there is nothing to hash.
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        std::fs::write(d.join("home/b.txt"), "quartz zebra ".repeat(30)).unwrap();
+        let says = |digest: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"{digest}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("1")));
+        let cfg = SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: fake_ollama_server(tags.clone()),
+            meaning_model: "fake".into(),
+            ..SearchConfig::default()
+        };
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.quiet.store(0, Ordering::Relaxed);
+        store.set_engine(crate::meaning::Engine::from_config(&cfg));
+        scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(store.meaning_counts(), (0, 2));
+        store.db.lock().unwrap().execute_batch("UPDATE files SET embedded = NULL WHERE path LIKE '%b.txt'").unwrap();
+        let limit = crate::test_limit(Duration::from_secs(30));
+        let until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now() + limit;
+            while !f() {
+                assert!(Instant::now() < t, "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let go = AtomicBool::new(false);
+        // The server is asked again now, as after ten minutes.
+        let again = || {
+            *store.weights.lock().unwrap() = None;
+            store.gate.bell.ring();
+        };
+        store.gate.pause(true);
+        *tags.lock().unwrap() = says("2");
+        again();
+        std::thread::scope(|s| {
+            s.spawn(|| keep_current(&store, &cfg, &go, None));
+            struct End<'a>(&'a AtomicBool);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Relaxed);
+                }
+            }
+            let _end = End(&go);
+            until("noticed while paused by hand", &|| store.vectors_held() == Some(Held::Changed("2".into())));
+            // The old weights are back: the file without vectors waits for the machine again.
+            *tags.lock().unwrap() = says("1");
+            again();
+            until("the old weights", &|| store.vectors_held().is_none());
+            store.gate.set(true);
+            store.gate.pause(false);
+            until("it waits for an idle machine", &|| store.idle_wait.load(Ordering::Relaxed));
+            // Other weights: it waits for the user, which *Read now* would not end.
+            *tags.lock().unwrap() = says("2");
+            again();
+            until("noticed on a busy machine", &|| store.vectors_held() == Some(Held::Changed("2".into())));
+            until("nothing waits for the machine", &|| !store.idle_wait.load(Ordering::Relaxed));
+            assert_eq!(store.meaning_counts(), (1, 1), "nothing was made meanwhile");
+        });
+        // Another name: its vectors go with the scan, which a pause by hand holds, never with this.
+        let named = SearchConfig { meaning_model: "another".into(), ..cfg.clone() };
+        store.set_engine(crate::meaning::Engine::from_config(&named));
+        let waited = std::cell::Cell::new(false);
+        watch_weights(&store, &|| waited.get(), &|_, _| waited.set(true));
+        assert!(store.weights.lock().unwrap().is_some() && store.has_vectors(), "asked, and kept");
+        assert_eq!(crate::find::nothing_close(&store, Some(&d), None), Some(crate::find::Off::MeaningMaking(0, 2)), "why Ask finds nothing");
+        assert_eq!(crate::find::nothing_close(&store, Some(&d.join("elsewhere")), None), None, "nothing waits there");
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// The weights are looked at every ten minutes and no more often, also with no model and with
+    /// a server that said nothing; another model and the end are noticed at once.
+    #[test]
+    fn the_weights_are_not_looked_at_again_and_again() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-weights-sleep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        // The waits asked for, none of them waited; over after three.
+        let waits = |store: &Store| {
+            let waits = Mutex::new(vec![]);
+            watch_weights(store, &|| waits.lock().unwrap().len() == 3, &|_, most| waits.lock().unwrap().push(most));
+            waits.into_inner().unwrap()
+        };
+        assert_eq!(waits(&store), [WEIGHTS_AGAIN; 3], "without a model");
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let cfg = SearchConfig { meaning: true, meaning_engine: "ollama".into(), meaning_url: format!("http://{nobody}"), meaning_model: "fake".into(), ..SearchConfig::default() };
+        store.set_engine(crate::meaning::Engine::from_config(&cfg));
+        let after = waits(&store);
+        assert!(matches!(*store.weights.lock().unwrap(), Some((_, Err(())))), "asked once, and nothing said");
+        assert!(after.iter().all(|w| *w > WEIGHTS_AGAIN / 2), "{after:?}");
+        // Asleep for ten minutes: only the bell ends the wait within the test.
+        store.set_engine(None);
+        let over = AtomicBool::new(false);
+        let (asleep, sleeps) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let asleep = asleep;
+                watch_weights(&store, &|| over.load(Ordering::Relaxed), &|heard, most| {
+                    if most == WEIGHTS_AGAIN {
+                        asleep.send(()).unwrap();
+                    }
+                    store.gate.bell.wait(heard, most);
+                });
+            });
+            let limit = crate::test_limit(Duration::from_secs(30));
+            sleeps.recv_timeout(limit).unwrap();
+            store.set_engine(crate::meaning::Engine::from_config(&cfg));
+            let t = Instant::now() + limit;
+            while store.weights.lock().unwrap().is_none() {
+                assert!(Instant::now() < t, "another model is not noticed");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            store.set_engine(None);
+            sleeps.recv_timeout(limit).unwrap();
+            over.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
+        });
+        // A server that came after the first question is asked again with the next query it answers.
+        let (heard, said) = (store.gate.bell.heard(), || store.weights.lock().unwrap().is_some());
+        *store.weights.lock().unwrap() = Some((Instant::now(), Ok(None)));
+        store.server_is_back();
+        assert!(said() && store.gate.bell.heard() == heard, "it has said");
+        *store.weights.lock().unwrap() = Some((Instant::now(), Err(())));
+        store.server_is_back();
+        assert!(!said() && store.gate.bell.heard() > heard, "asked again");
+        // It refuses that and answers questions: not asked with each of them.
+        *store.weights.lock().unwrap() = Some((Instant::now(), Err(())));
+        store.server_is_back();
+        assert!(said(), "once in ten minutes");
+        // What the store's loop waits for rings too.
+        let rings = |f: &dyn Fn()| {
+            let before = store.gate.bell.heard();
+            f();
+            store.gate.bell.heard() > before
+        };
+        assert!(rings(&|| store.gate.read_now()) && rings(&|| store.gate.pause(true)) && rings(&|| store.gate.set(true)));
+        assert!(rings(&|| store.clear().unwrap()) && !rings(&|| store.gate.pause(true)), "only when it changes");
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// An app older than the helper gets a reason it can read, else it drops the whole answer.
+    #[test]
+    fn an_older_app_is_told_of_changed_weights_in_words() {
+        let off = crate::find::Off::MeaningChanged("ollama:m".into(), 3);
+        assert_eq!(off.clone().for_app("1.0.0"), crate::find::Off::MeaningError(off.text()));
+        assert_eq!(off.clone().for_app(crate::update::VERSION), off);
     }
 
     /// A store from before #963 was fixed: an Ollama model with its digest may hold another
