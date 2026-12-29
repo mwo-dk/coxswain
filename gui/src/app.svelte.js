@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, parent, applyTheme, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
+import { invoke, size, basename, isOdd, parent, applyTheme, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -250,6 +250,8 @@ export async function mark(t, op) {
 }
 
 /** Entries of the tab's listing (`tabs::tab_pick`): "marked", "dirs" or "all", never `..`. */
+/** Why nothing is done with the file shown as `name` (`isOdd`). */
+export const oddName = (name) => `${name.replaceAll("\0", "")}: ${tr("err.odd_path")}`;
 export const pick = (t, which) => invoke("tab_pick", { tab: t.id, which });
 
 /** A new tab in pane `p` at its tab's folder and view, made the active one. */
@@ -1212,6 +1214,7 @@ export function gitMenu(tb = tab()) {
 
 /** Tab `tb` shows `path`: a folder opened, a file in its folder with the cursor on it. */
 export async function showInTab(tb, path, isDir = false) {
+  if (isOdd(path)) return void (ui.status = oddName(path));
   await cd(tb, isDir ? path : parent(path));
   if (isDir) return;
   const i = await invoke("tab_find", { tab: tb.id, name: path }).catch(() => null);
@@ -1221,6 +1224,7 @@ export async function showInTab(tb, path, isDir = false) {
 /** Tab `t` to `dir`, the cursor on `focus` (a name) when given. */
 export async function cd(t, dir, history = true, focus) {
   if (!dir || dir === t.dir) return;
+  if (isOdd(dir)) return void (ui.status = oddName(dir));
   const from = t.dir;
   const prevCursor = t.cursor;
   t.cursor = 0;
@@ -1281,7 +1285,7 @@ export async function measureFolders(t, paths) {
       if (t.dir !== dir) return;
       if (r) [t.sizes[up], t.counts[up]] = r;
     }
-    const todo = paths ?? (await pick(t, "dirs")).map((e) => e.path).filter((p) => t.sizes[p] === undefined);
+    const todo = paths ?? (await pick(t, "dirs")).map((e) => e.path).filter((p) => !isOdd(p) && t.sizes[p] === undefined);
     for (const p of todo) {
       if (t.dir !== dir) return;
       // The automatic run is this tab's own: a new one stops it, and recent sizes are reused.

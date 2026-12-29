@@ -4372,7 +4372,7 @@
  "usermenu.run": "Palaist",
  "usermenu.enlarge": "Enter vēl neko neizpilda: palieliniet logu, lai redzētu visu komandu.",
  "usermenu.unfollowed": "{placeholder} atrodas vietā, kur Coxswain nevar zināt, kā čaula to lasa ('…' iekšpusē, aiz \\, here-dokumentā vai neaizvērtās pēdiņās), tāpēc šis ieraksts netiek palaists. Nododiet nosaukumu programmai kā argumentu (vim %f).",
- "usermenu.bad_name": "Nav palaists: kāds nosaukums šeit nav derīgs teksts (UTF-8), tāpēc Coxswain to nevar nodot tādu, kāds tas ir.",
+ "usermenu.bad_name": "Nav palaists: kāds nosaukums šeit nav derīgs teksts, tāpēc Coxswain to nevar nodot tādu, kāds tas ir.",
  "usermenu.scripts_folder": "Atvērt skriptu mapi",
  "usermenu.sha256": "Faila SHA-256",
  "usermenu.terminal": "Atvērt termināli šeit",

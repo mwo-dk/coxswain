@@ -1,8 +1,8 @@
 <script>
   import { untrack, onDestroy } from "svelte";
-  import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech } from "./app.svelte.js";
+  import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech, oddName } from "./app.svelte.js";
   import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
-  import { invoke, convertFileSrc, basename, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
+  import { invoke, convertFileSrc, basename, isOdd, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import PluginPage from "./PluginPage.svelte";
@@ -132,6 +132,8 @@
   /** Files only in the cloud the user asked to download here. Until then nothing reads one:
    *  every preview, fact and diff would download it. */
   let fetched = $state([]);
+  /** A name that is no text: no command gets at the file, so nothing of it is read. */
+  const odd = $derived(!!raw && isOdd(raw.name));
   const online = $derived(!!raw?.online && !raw.is_dir && !fetched.includes(raw.path));
   /** A JSON (Lines) or XML file whose first bytes turned out to be a BOM's or provenance's: { path, kind }. */
   let sniffed = $state({ path: "", kind: "" });
@@ -159,7 +161,7 @@
   });
   /** The kind whatever modules are off, and the kind shown: `text` when its module is off. */
   const kindAny = $derived(
-    output ? "output" : online ? "online" : direct && lockedAt === raw.path ? "locked" : inside && e === raw && !direct && !chessInside ? "in-archive" : e && sniffed.path === e.path ? sniffed.kind : geoSource ? "text" : storeModel(e) ? "model" : kindByName(e),
+    output ? "output" : odd ? "odd" : online ? "online" : direct && lockedAt === raw.path ? "locked" : inside && e === raw && !direct && !chessInside ? "in-archive" : e && sniffed.path === e.path ? sniffed.kind : geoSource ? "text" : storeModel(e) ? "model" : kindByName(e),
   );
   // Read so that a change of `[modules] off` shows at once (`setModulesOff` follows it).
   const kind = $derived((ui.cfg?.settings?.modules_off, moduleOff(kindAny) ? "text" : kindAny));
@@ -172,7 +174,7 @@
   let bodyH = $state(0);
   /** The file the door is asked about: by its path, so a refresh that hands over a new entry
    *  for the same file keeps its session. */
-  const doorPath = $derived(e && (!e.is_dir || kindAny === "netron") ? e.path : "");
+  const doorPath = $derived(e && !odd && (!e.is_dir || kindAny === "netron") ? e.path : "");
   /** A Find hit's game, taken from `ui.chessAt` until its session is asked for: not reactive, so
    *  the run of the effect that clearing `ui.chessAt` starts still opens at it. */
   let pendingAt = null;
@@ -853,7 +855,9 @@
         <!-- The sessions leave a file's facts (EXIF, tags, an image's config) to the app here. -->
         {#if facts.length && kind !== "netron"}<dl class="facts extra">{#each facts as [k, v], i (i)}<dt>{k}</dt><dd>{v}</dd>{/each}</dl>{/if}
       {:else}
-      {#if kind === "online"}
+      {#if kind === "odd"}
+        <p class="more">{oddName(e.name)}</p>
+      {:else if kind === "online"}
         <p class="more">{"\u{f0c2}"} <b>{t("preview.online")}</b> {t("preview.online_hint", { key: ui.cfg.actions.open?.[1] ?? "Enter" })}</p>
         <button class="render" onclick={() => { const path = raw.path; invoke("cloud_fetch", { path }).then(() => fetched.push(path)); }}>{t("preview.online_download")}</button>
       {:else if kind === "locked"}
@@ -1013,7 +1017,7 @@
     </div>
 
     <!-- Notes belong to folders on disk: none inside an archive, a history or cloud storage. -->
-    {#if !pane.archive && !pane.history && !pane.storage}
+    {#if !odd && !pane.archive && !pane.history && !pane.storage}
     <section class="notes">
       <label for="notes">{"\u{f249}"} {notesDir === pane.dir ? t("preview.notes_here") : t("preview.notes_for", { name: e.name })}</label>
       <textarea id="notes" dir="auto" bind:this={noteArea} bind:value={note} onblur={saveNote} placeholder={t("preview.notes_placeholder")}></textarea>

@@ -4294,7 +4294,7 @@
  "usermenu.run": "Kjør",
  "usermenu.enlarge": "Enter kjører ikke noe ennå: gjør vinduet større for å se hele kommandoen.",
  "usermenu.unfollowed": "{placeholder} står der Coxswain ikke kan vite hvordan skallet leser det (inne i '…', etter \\, i et here-dokument eller i anførselstegn som ikke lukkes), så denne oppføringen kjøres ikke. Gi navnet til et program som argument (vim %f).",
- "usermenu.bad_name": "Ikke kjørt: et navn her er ikke gyldig tekst (UTF-8), så Coxswain kan ikke gi det videre som det er.",
+ "usermenu.bad_name": "Ikke kjørt: et navn her er ikke gyldig tekst, så Coxswain kan ikke gi det videre som det er.",
  "usermenu.scripts_folder": "Åpne skriptmappen",
  "usermenu.sha256": "SHA-256 av filen",
  "usermenu.terminal": "Åpne en terminal her",

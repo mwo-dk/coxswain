@@ -246,6 +246,12 @@ In the desktop app, put the cursor on the file inside the commit and pick **Diff
 of the preview pane: that commit's change to that file. For the whole commit, use the user
 menu's *git log* (**F2**, `l`) or a command such as `git show a1b2c3d`.
 
+#### Do files whose names are not valid text come out with a folder?
+
+Yes, on Linux, the BSDs and illumos: a folder copied out of a commit gets them under their very
+names. The list of the commit's files leaves them out, as they would show as another file. macOS
+and Windows cannot hold such names: there the copy is refused and says so.
+
 #### How do I browse the whole repository as it was?
 
 Press **Ctrl+G** on `..` at the top of the repository, then **Enter** on a commit.

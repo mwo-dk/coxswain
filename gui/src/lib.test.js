@@ -272,3 +272,14 @@ test("ageStyle: the accent fading with age, letters readable on every chip, a th
       assert.ok(contrast(bgOf(css), fgOf(css)) >= 4.5, css);
     }
 });
+
+test("a name that is no text stays marked in every path cut from one that goes through it", async () => {
+  const { isOdd, parent, crumbs, basename } = await pick("isOdd", "basename", "parent", "crumbs");
+  const odd = "/d/a\uFFFDb\0";
+  assert.equal(parent(`${odd}/in/x.txt`), `${odd}/in`);
+  assert.equal(parent(`${odd}/in`), odd);
+  assert.ok(isOdd(parent(`${odd}/in`)) && isOdd(basename(odd)));
+  assert.equal(parent(odd), "/d", "the folder it is in is the very one");
+  assert.ok(!isOdd("/d/a\uFFFDb") && !isOdd(undefined));
+  assert.deepEqual(crumbs(`${odd}/in`, "/home/me").map((c) => isOdd(c.path)), [false, false, true, true]);
+});

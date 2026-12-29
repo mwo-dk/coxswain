@@ -128,15 +128,15 @@ impl Panel {
         let (mut p, file) = Panel::unlisted(dir);
         p.load(show_hidden);
         if let Some(name) = file {
-            p.select_name(&name);
+            p.select(&name);
         }
         p
     }
 
-    /// A panel not listed yet (`App::load` lists it), and the name to put the cursor on: a
+    /// A panel not listed yet (`App::load` lists it), and the file to put the cursor on: a
     /// file opens its folder with the cursor on it.
-    fn unlisted(dir: PathBuf) -> (Panel, Option<String>) {
-        let file = dir.is_file().then(|| dir.file_name().map(|n| n.to_string_lossy().into_owned())).flatten();
+    fn unlisted(dir: PathBuf) -> (Panel, Option<PathBuf>) {
+        let file = (dir.is_file() && dir.file_name().is_some()).then(|| dir.clone());
         let dir = if file.is_some() { dir.parent().map_or(dir.clone(), Path::to_path_buf) } else { dir };
         (Panel::blank(dir), file)
     }
@@ -173,7 +173,7 @@ impl Panel {
 
     /// Re-read the directory, keeping the cursor on the same name.
     fn load(&mut self, show_hidden: bool) {
-        let keep = self.current().map(|e| e.name.clone());
+        let keep = self.current_path();
         // Walk up until something is listable (the directory may have been deleted). Why the
         // folder asked for was not is kept: a locked 7z asks for its password by it.
         let mut why = None;
@@ -201,7 +201,7 @@ impl Panel {
     }
 
     /// Sort what was just listed, keep the marks still there and put the cursor on `keep`.
-    fn fill(&mut self, keep: Option<String>) {
+    fn fill(&mut self, keep: Option<PathBuf>) {
         self._hold = coxswain_core::archive::hold(&self.dir);
         // Differences only: what is the same on both sides is left out.
         if let Some(c) = self.cmp.as_ref().filter(|c| c.diff_only) {
@@ -222,7 +222,7 @@ impl Panel {
         self.recount_marks();
         self.cursor = self.cursor.min(self.entries.len().saturating_sub(1));
         if let Some(n) = keep {
-            self.select_name(&n);
+            self.select(&n);
         }
     }
 
@@ -230,10 +230,10 @@ impl Panel {
     /// on a big folder takes longer than the sort.
     fn resort(&mut self) {
         self.resort_due = None;
-        let keep = self.current().map(|e| e.name.clone());
+        let keep = self.current_path();
         bfs::sort_in(&self.dir, &mut self.entries, self.sort, self.reverse, &self.sizes);
         if let Some(n) = keep {
-            self.select_name(&n);
+            self.select(&n);
         }
     }
 
@@ -285,8 +285,8 @@ impl Panel {
         self.marked_bytes = self.entries.iter().filter(|e| self.is_marked(e)).map(|e| self.bytes(e)).sum();
     }
 
-    /// Show `dir`, not listed yet: returns the name to put the cursor on once it is.
-    fn enter(&mut self, dir: PathBuf) -> Option<String> {
+    /// Show `dir`, not listed yet: returns the entry to put the cursor on once it is.
+    fn enter(&mut self, dir: PathBuf) -> Option<PathBuf> {
         let from = std::mem::replace(&mut self.dir, dir);
         self.clear_marks();
         self.sizes.clear();
@@ -299,14 +299,31 @@ impl Panel {
         self.package = None;
         self.facts = None;
         // Coming up out of a directory (or a history): the cursor on it, as NC does.
-        from.strip_prefix(&self.dir).ok().and_then(|r| r.components().next()).map(|n| n.as_os_str().to_string_lossy().into_owned())
+        from.strip_prefix(&self.dir).ok().and_then(|r| r.components().next()).map(|n| self.dir.join(n))
     }
 
-    fn select_name(&mut self, name: &str) {
-        // A commit's or a branch's folder is named by its commit id, listed by its subject.
-        if let Some(i) = self.entries.iter().position(|e| e.name == name).or_else(|| self.entries.iter().position(|e| e.path_in(&self.dir).file_name().is_some_and(|n| n == name))) {
-            self.cursor = i;
-        }
+    /// The cursor on the entry whose path is `path`, byte for byte: never on one that is only
+    /// shown the same (`a\xffb` and `a\u{fffd}b`, #2000; two commits with one subject), which the
+    /// next key would act on. Not there: the cursor stays where it is.
+    fn select(&mut self, path: &Path) {
+        // Most entries hold no path (`list_lean`): theirs is the folder's with their name.
+        let here = path.strip_prefix(&self.dir).ok().map(Path::as_os_str);
+        let by_name = |e: &Entry| here.is_some_and(|n| *n == *e.name);
+        let branches = self.lists_branches();
+        let at = self.entries.iter().position(|e| !e.is_parent() && if e.path.as_os_str().is_empty() { by_name(e) } else { e.path == path || (branches && by_name(e)) });
+        self.cursor = at.unwrap_or(self.cursor);
+    }
+
+    /// What `select` finds the entry under the cursor by; none on `..`, which comes first.
+    fn current_path(&self) -> Option<PathBuf> {
+        let e = self.entries.get(self.cursor).filter(|e| !e.is_parent())?;
+        Some(if self.lists_branches() { self.dir.join(&e.name) } else { e.path_in(&self.dir).into_owned() })
+    }
+
+    /// The panel lists branches. Those on one commit have paths that depend on their order
+    /// (`branches::entries`), which a new branch changes: the cursor stays by the name.
+    fn lists_branches(&self) -> bool {
+        self.dir.parent().is_some_and(|p| history::path_of(p, history::View::Branches) == self.dir)
     }
 
     /// The entry under the cursor, with its path (the listing holds most without, `list_lean`).
@@ -1002,10 +1019,10 @@ pub struct App {
     /// What Ctrl+Z undoes, the newest last.
     undo: coxswain_core::undo::History,
     /// Folders listed on a thread: a history's commits (git can take seconds), and a folder
-    /// not read within `list_wait` (a million files take seconds too). The folder, the name
+    /// not read within `list_wait` (a million files take seconds too). The folder, the entry
     /// to put the cursor on, the listing.
-    list_tx: mpsc::Sender<(PathBuf, Option<String>, std::io::Result<Vec<Entry>>)>,
-    list_rx: mpsc::Receiver<(PathBuf, Option<String>, std::io::Result<Vec<Entry>>)>,
+    list_tx: mpsc::Sender<(PathBuf, Option<PathBuf>, std::io::Result<Vec<Entry>>)>,
+    list_rx: mpsc::Receiver<(PathBuf, Option<PathBuf>, std::io::Result<Vec<Entry>>)>,
     /// How long a key waits for a folder to be listed before the panel shows it as being read
     /// and the keys go on.
     list_wait: Duration,
@@ -1072,8 +1089,8 @@ struct Job {
     src: Vec<PathBuf>,
     dst: PathBuf,
     password: Option<String>,
-    /// The panel and the name to put its cursor on when done.
-    select: Option<(usize, String)>,
+    /// The panel and the entry to put its cursor on when done.
+    select: Option<(usize, PathBuf)>,
     /// What the status line says meanwhile.
     line: String,
     rx: mpsc::Receiver<JobMsg>,
@@ -1622,7 +1639,7 @@ impl App {
     /// List a panel's folder again, the cursor on `select` (or where it is). A history's
     /// commits come from git, which can take seconds on a big repository: on a thread, the
     /// status line saying so meanwhile.
-    fn load(&mut self, side: usize, select: Option<String>) {
+    fn load(&mut self, side: usize, select: Option<PathBuf>) {
         self.hint_stale = true;
         let h = self.show_hidden;
         let p = &mut self.panels[side];
@@ -1630,7 +1647,7 @@ impl App {
         if coxswain_core::bin::is_bin(&p.dir) {
             p.place = None;
         }
-        let keep = select.or_else(|| p.current().map(|e| e.name.clone()));
+        let keep = select.or_else(|| p.current_path());
         let (dir, tx) = (p.dir.clone(), self.list_tx.clone());
         // The keys wait no longer than `list_wait` for a folder on disk: one of a million files
         // is said to be read meanwhile, and measured once it is listed.
@@ -1655,7 +1672,7 @@ impl App {
                     let p = &mut self.panels[side];
                     p.load(h);
                     if let Some(n) = keep {
-                        p.select_name(&n);
+                        p.select(&n);
                     }
                     // Whole on the status line, as a listing from the thread says it: the
                     // panel's info line cuts it to the panel's width.
@@ -1679,7 +1696,7 @@ impl App {
 
     /// A listing from the thread, for the panels still showing its folder. One that failed
     /// walks up, as `Panel::load` does, and the status line says why.
-    fn listed(&mut self, dir: PathBuf, keep: Option<String>, mut r: std::io::Result<Vec<Entry>>) {
+    fn listed(&mut self, dir: PathBuf, keep: Option<PathBuf>, mut r: std::io::Result<Vec<Entry>>) {
         self.hint_stale = true;
         // The last panel showing the folder takes the listing itself: a copy of a folder of
         // millions is as large again.
@@ -1742,7 +1759,7 @@ impl App {
     /// sizes read afresh (what changed while it was hidden is not in its own), and, when `save`,
     /// the tabs saved: a change to which tabs there are or their order. Only showing another
     /// writes nothing until the app quits, so stepping through tabs never waits for state.json.
-    fn tab_shown(&mut self, side: usize, select: Option<String>, save: bool) {
+    fn tab_shown(&mut self, side: usize, select: Option<PathBuf>, save: bool) {
         self.panels[side].sizes.clear();
         self.load(side, select);
         self.refresh_git(&[side]);
@@ -1774,7 +1791,7 @@ impl App {
         }
         match a {
             Action::NewTab => {
-                let (dir, name) = (self.panels[side].dir.clone(), self.panels[side].current().map(|e| e.name));
+                let (dir, name) = (self.panels[side].dir.clone(), self.panels[side].current_path());
                 self.park(side);
                 self.tabs[side].open(Some(Panel::blank(dir)));
                 self.unpark(side);
@@ -2101,7 +2118,8 @@ impl App {
     /// cursor's name to start from, or the one the program gave.
     fn pick_save_name(&mut self) {
         let Some(req) = &self.pick else { return };
-        let on_file = self.panel().current().filter(|e| !e.is_dir && !e.is_parent()).map(|e| e.name.clone());
+        // (Not from a name that is no text: the one it is shown as is another file's.)
+        let on_file = self.panel().current().filter(|e| !e.is_dir && !e.is_parent()).filter(|e| e.path.file_name().is_none_or(|n| n.to_str().is_some())).map(|e| e.name);
         let name = on_file.or_else(|| req.save.clone()).unwrap_or_default();
         let folder = self.panel().dir.to_string_lossy().into_owned();
         self.input(&t!("pick.save_title"), t!("pick.save_label", "folder" => folder), name, Prompt::SaveAs);
@@ -2382,6 +2400,10 @@ impl App {
             Action::CommandLine => self.cmd_open = true,
             Action::CopyPath => {
                 if let Some(e) = self.panel().current().filter(|e| !e.is_parent()) {
+                    // The line is text: what it would name is another file.
+                    if e.path.file_name().is_some_and(|n| n.to_str().is_none()) {
+                        return self.status = Some(t!("err.odd_path"));
+                    }
                     // For the shell that runs the line: fish quotes otherwise.
                     let q = config::quote_for(&std::env::var("SHELL").unwrap_or_default(), &e.name);
                     if !self.cmdline.is_empty() && !self.cmdline.ends_with(' ') {
@@ -3349,7 +3371,9 @@ impl App {
         let dir = self.panel().dir.clone();
         if e.is_exec {
             let mut line = Line::default();
-            line.cmd = if cfg!(windows) { line.word(&e.name) } else { format!("./{}", line.word(&e.name)) };
+            // By its own name: the shown one may be another's (a name that is no valid text).
+            let name = line.word(e.path.file_name().unwrap_or(e.name.as_ref()));
+            line.cmd = if cfg!(windows) { name } else { format!("./{name}") };
             self.run = Some(Run::Shell { line, typed: false, dir, wait: true });
             return;
         }
@@ -4637,7 +4661,7 @@ impl App {
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
         let mut line = Line::default();
-        line.cmd = format!("{prog} {}", line.word(&file.to_string_lossy()));
+        line.cmd = format!("{prog} {}", line.word(file));
         self.run = Some(Run::Shell { line, typed: false, dir, wait: false });
     }
 
@@ -4779,13 +4803,13 @@ impl App {
     /// Copy, move or extract `src` to `dst`, delete `src`, or make the folder `src`, on a
     /// thread: keys keep working, and the status line says which item it is on. Then the
     /// cursor goes on `select`.
-    fn transfer(&mut self, op: Transfer, src: Vec<PathBuf>, dst: PathBuf, password: Option<String>, select: Option<String>) {
+    fn transfer(&mut self, op: Transfer, src: Vec<PathBuf>, dst: PathBuf, password: Option<String>, select: Option<PathBuf>) {
         self.start(Some(op), src, dst, password, select);
     }
 
     /// Run a file operation (`None`: pack `src` into `dst`) on its thread. One at a time: while
     /// one runs, another is not started and the status line says why.
-    fn start(&mut self, op: Option<Transfer>, src: Vec<PathBuf>, dst: PathBuf, password: Option<String>, select: Option<String>) {
+    fn start(&mut self, op: Option<Transfer>, src: Vec<PathBuf>, dst: PathBuf, password: Option<String>, select: Option<PathBuf>) {
         if let Some(j) = &self.job {
             return self.status = Some(j.shown());
         }
@@ -4873,8 +4897,8 @@ impl App {
             }
             // The cursor goes on what came back, where its folder is shown.
             for side in 0..2 {
-                if let Some(name) = u.back.iter().find(|p| p.parent() == Some(self.panels[side].dir.as_path())).and_then(|p| p.file_name()) {
-                    self.panels[side].select_name(&name.to_string_lossy());
+                if let Some(p) = u.back.iter().find(|p| p.parent() == Some(self.panels[side].dir.as_path())) {
+                    self.panels[side].select(p);
                 }
             }
             return;
@@ -4953,7 +4977,7 @@ impl App {
             });
         }
         if let Some((side, n)) = select {
-            self.panels[side].select_name(&n);
+            self.panels[side].select(&n);
         }
         // A game database unpacked beside its archive: opened there.
         if let Some(open) = self.open_after.take().filter(|o| whole && op == Transfer::Copy && o.parent() == Some(dst.as_path())) {
@@ -5024,12 +5048,12 @@ impl App {
                 let name = src.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let Some(value) = coxswain_core::rename::typed(&name, &value) else { return };
                 let dst = resolve(&base, &value);
-                let one = (dst.parent() == Some(base.as_path())).then(|| dst.file_name().unwrap_or_default().to_string_lossy().into_owned());
+                let one = (dst.parent() == Some(base.as_path())).then(|| dst.clone());
                 self.transfer(Transfer::Rename, vec![src], dst, None, one);
             }
             Prompt::Move(src) => {
                 let dst = resolve(&base, &value);
-                let one = (src.len() == 1 && dst.parent() == Some(base.as_path())).then(|| dst.file_name().unwrap_or_default().to_string_lossy().into_owned());
+                let one = (src.len() == 1 && dst.parent() == Some(base.as_path())).then(|| dst.clone());
                 self.transfer(Transfer::Move, src, dst, None, one);
             }
             Prompt::Pack(src) => {
@@ -5061,7 +5085,7 @@ impl App {
             Prompt::Mkdir if value.trim().is_empty() => {}
             Prompt::Mkdir => {
                 let d = resolve(&base, &value);
-                let first = d.strip_prefix(&base).ok().and_then(|r| r.components().next()).map(|c| c.as_os_str().to_string_lossy().into_owned());
+                let first = d.strip_prefix(&base).ok().and_then(|r| r.components().next()).map(|c| base.join(c));
                 self.transfer(Transfer::Mkdir, vec![d], PathBuf::new(), None, first);
             }
             Prompt::Goto(side) => {
@@ -5249,9 +5273,9 @@ impl App {
 
     /// To a file's folder, the cursor on it.
     fn reveal(&mut self, path: &Path) {
-        if let (Some(dir), Some(name)) = (path.parent(), path.file_name()) {
+        if let (Some(dir), Some(_)) = (path.parent(), path.file_name()) {
             self.cd(self.active, dir.to_path_buf());
-            self.panel_mut().select_name(&name.to_string_lossy());
+            self.panel_mut().select(path);
         }
     }
 
@@ -7694,7 +7718,7 @@ mod tests {
         assert!(!draw(&mut app).contains(" 1 a "), "no tab line with one tab");
         assert!(app.tab_hits[0].is_none());
         // Cursor on `2`, marked, sorted by size; then a new tab.
-        app.panels[0].select_name("2");
+        app.panels[0].select(&d.join("a").join("2"));
         let i = app.panels[0].cursor;
         app.panels[0].toggle_mark(i);
         app.panels[0].sort_by(SortKey::Size);
@@ -8276,6 +8300,187 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// A file whose name is no valid text is run, viewed and edited as itself, never as the one
+    /// it is shown as; the command line, which is text, does not take it (#2000).
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_name_that_is_no_text_never_reaches_a_look_alike() {
+        use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+        let d = std::env::temp_dir().join(format!("coxswain-test-look-alike-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (bad, alike) = (d.join(std::ffi::OsStr::from_bytes(b"a\xffb")), d.join("a\u{fffd}b"));
+        let ran = |app: &mut App| {
+            let Some(Run::Shell { line, dir, .. }) = app.run.take() else { panic!("nothing to run: {:?}", app.status) };
+            assert!(line.command().current_dir(dir).status().unwrap().success());
+        };
+        let start = |mode| {
+            for (p, says) in [(&bad, "bad"), (&alike, "alike")] {
+                std::fs::write(p, format!("#!/bin/sh\ntouch ran-{says}\n")).unwrap();
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+            let mut app = app(d.clone(), d.clone());
+            (app.cfg.editor, app.cfg.viewer) = (Some("rm".into()), Some("rm".into()));
+            app.panels[0].cursor = app.panels[0].entries.iter().position(|e| e.path_in(&d) == bad.as_path()).unwrap();
+            app
+        };
+        for act in ["view", "edit", "edit_at", "source"] {
+            let mut app = start(0o644);
+            match act {
+                "view" => app.view_or_edit(Action::View, &bad),
+                "edit" => app.view_or_edit(Action::Edit, &bad),
+                "edit_at" => app.edit_at(&bad, 3),
+                _ => app.source(&bad, Dialog::Message { title: String::new(), text: String::new() }),
+            }
+            ran(&mut app);
+            assert!(!bad.exists() && alike.exists(), "{act}");
+        }
+        let mut app = start(0o755);
+        app.open();
+        ran(&mut app);
+        assert!(d.join("ran-bad").exists() && !d.join("ran-alike").exists());
+        app.act(Action::CopyPath);
+        assert_eq!((app.cmdline.as_str(), app.status.as_deref()), ("", Some(&t!("err.odd_path")[..])));
+        // In a folder with such a name, only the file's own name counts: the line runs there.
+        let sub = d.join(std::ffi::OsStr::from_bytes(b"d\xff"));
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("x.txt"), "").unwrap();
+        let mut app = self::app(sub.clone(), sub);
+        app.panels[0].cursor = app.panels[0].entries.iter().position(|e| e.name == "x.txt").unwrap();
+        app.act(Action::CopyPath);
+        assert_eq!(app.cmdline, "x.txt ");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Wherever the cursor is put back it goes on the very entry, never on one that reads the
+    /// same: the next F8 would take the other file (#2000).
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn the_cursor_never_comes_back_on_a_look_alike() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let _one = TABS.lock().unwrap_or_else(|e| e.into_inner());
+        let d = std::env::temp_dir().join(format!("coxswain-test-cursor-alike-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        // Both ways round: whichever is listed first, one of the two would be taken for the other.
+        let pair = [d.join(OsStr::from_bytes(b"a\xffb")), d.join("a\u{fffd}b")];
+        let dirs = [d.join(OsStr::from_bytes(b"d\xff")), d.join("d\u{fffd}")];
+        for (i, one) in pair.iter().enumerate() {
+            let other = &pair[1 - i];
+            for p in &dirs {
+                std::fs::create_dir_all(p).unwrap();
+                std::fs::write(p.join("in"), "x").unwrap();
+            }
+            for p in &pair {
+                std::fs::write(p, "x").unwrap();
+            }
+            let mut app = App::new(Config::default(), d.clone(), d.clone()).unwrap();
+            listed(&mut app);
+            let at = |app: &App| app.panel().current().unwrap().path;
+            let put = |app: &mut App| {
+                let p = &mut app.panels[0];
+                p.cursor = p.entries.iter().position(|e| e.path_in(&d) == one.as_path()).unwrap();
+            };
+            put(&mut app);
+            app.reload();
+            listed(&mut app);
+            assert_eq!(&at(&app), one, "read again");
+            app.panels[0].sort_by(SortKey::Size);
+            app.panels[0].resort();
+            assert_eq!(&at(&app), one, "sorted");
+            app.act(Action::NewTab);
+            listed(&mut app);
+            assert_eq!(&at(&app), one, "a new tab");
+            app.act(Action::PrevTab);
+            listed(&mut app);
+            assert_eq!(&at(&app), one, "back in the first");
+            // Up out of a folder; a hit; a file the app is started on.
+            app.cd(0, dirs[i].clone());
+            listed(&mut app);
+            app.cd(0, d.clone());
+            listed(&mut app);
+            assert_eq!(at(&app), dirs[i], "up out of a folder");
+            app.reveal(one);
+            assert_eq!(&at(&app), one, "a hit");
+            assert_eq!(&Panel::new(one.clone(), false).current().unwrap().path, one, "started on it");
+            // What an operation names.
+            app.load(0, Some(one.clone()));
+            listed(&mut app);
+            assert_eq!(&at(&app), one, "named by an operation");
+            // Renamed away and undone: the cursor on what came back.
+            let ended = |app: &mut App| {
+                let t = Instant::now();
+                while app.job.is_some() {
+                    assert!(t.elapsed() < coxswain_core::test_limit(Duration::from_secs(10)), "the job never ended");
+                    std::thread::sleep(Duration::from_millis(5));
+                    app.poll_job();
+                }
+                listed(app);
+            };
+            app.submit(Prompt::Rename(one.clone()), "z".into());
+            ended(&mut app);
+            assert_eq!(at(&app), d.join("z"), "the new name: {:?}", app.status);
+            app.undo_last();
+            ended(&mut app);
+            assert_eq!(&at(&app), one, "undone: {:?}", app.status);
+            // Gone: the cursor goes on no look-alike for its name's sake.
+            app.panels[0].cursor = 0;
+            std::fs::remove_file(one).unwrap();
+            app.load(0, Some(one.clone()));
+            listed(&mut app);
+            assert!(app.panels[0].entries.iter().any(|e| e.path_in(&d) == other.as_path()) && &at(&app) != other, "gone");
+        }
+        // `--save` starts from no name that is another file's.
+        std::fs::write(&pair[0], "x").unwrap();
+        let mut app = App::new(Config::default(), pair[0].clone(), d.clone()).unwrap();
+        listed(&mut app);
+        assert_eq!(app.panel().current().unwrap().path, pair[0]);
+        app.pick = Some(coxswain_core::pick::Request { save: Some("new.txt".into()), ..Default::default() });
+        app.pick_save_name();
+        assert!(matches!(&app.dialog, Some(Dialog::Input { value, .. }) if value == "new.txt"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Where the names shown are not the paths' last parts (snapshots, a package's files, commits
+    /// with one subject), or two paths end alike, the cursor stays on its own entry too.
+    #[test]
+    fn the_cursor_stays_among_entries_with_one_name() {
+        let row = |name: &str, path: &str| Entry { name: name.into(), path: path.into(), ..Default::default() };
+        let mut p = Panel::blank("/w/list".into());
+        for rows in [
+            vec![row("new", "/t/.zfs/snapshot/new/docs"), row("old", "/t/.zfs/snapshot/old/docs")],
+            vec![row("/usr/a/Makefile", "/usr/a/Makefile"), row("/usr/b/Makefile", "/usr/b/Makefile")],
+            vec![row("wip", "/w/list/11"), row("wip", "/w/list/22")],
+        ] {
+            p.entries = [row("..", "/usr/b/Makefile")].into_iter().chain(rows).collect();
+            for i in 1..3 {
+                p.cursor = i;
+                let keep = p.current_path().unwrap();
+                p.cursor = 0;
+                p.select(&keep);
+                assert_eq!(p.cursor, i, "{keep:?}");
+            }
+        }
+    }
+
+    /// Two branches on one commit swap their paths when another comes between them: the cursor
+    /// stays on its branch by the name, and comes back on it out of its files.
+    #[test]
+    fn the_cursor_stays_on_its_branch() {
+        let list = history::path_of(Path::new("/w/repo"), history::View::Branches);
+        let row = |name: &str, id: &str| Entry { name: name.into(), path: list.join(id), ..Default::default() };
+        let mut p = Panel::blank(list.clone());
+        p.entries = vec![row("fix/z", "abcdef")];
+        let keep = p.current_path().unwrap();
+        p.entries = vec![row("fix/a", "abcdef"), row("fix/z", "abcdef0")];
+        p.select(&keep);
+        assert_eq!(p.current().unwrap().name, "fix/z");
+        p.cursor = 0;
+        p.select(&list.join("abcdef0"));
+        assert_eq!(p.current().unwrap().name, "fix/z");
+    }
+
     /// A user-menu entry that asks runs only once its whole command has been on screen: on a
     /// screen too small for it, Enter runs nothing and says why (#1871).
     #[test]
@@ -8284,7 +8489,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let mut app = app(d.clone(), d.clone());
-        let line = Line { cmd: "xargs vim \"${COXSWAIN_1}\"".into(), env: vec![("COXSWAIN_1".into(), format!("{}tail", "x".repeat(300)))], ask: true };
+        let line = Line { cmd: "xargs vim \"${COXSWAIN_1}\"".into(), env: vec![("COXSWAIN_1".into(), format!("{}tail", "x".repeat(300)).into())], ask: true };
         let text = format!("{}\n\n{}", t!("usermenu.ask"), coxswain_core::menu_rule::shown(&line));
         app.dialog = Some(Dialog::RunUser { title: "T".into(), text, line, dir: d.clone(), wait: false, fits: false });
         let draw = |app: &mut App, h| {
@@ -8575,7 +8780,7 @@ mod tests {
         std::fs::create_dir_all(d.join("other")).unwrap();
         std::fs::write(d.join("a.txt"), "a").unwrap();
         let mut app = app(d.clone(), d.join("other"));
-        app.panels[0].select_name("a.txt");
+        app.panels[0].select(&d.join("a.txt"));
         // Shift+F10 opens it, its title naming the file, under headings.
         app.on_key(KeyEvent::new(CK::F(10), KeyModifiers::SHIFT));
         let Some(Dialog::Menu { title, items, .. }) = &app.dialog else { panic!("no menu") };
@@ -8615,7 +8820,7 @@ mod tests {
         std::fs::create_dir_all(d.join("other")).unwrap();
         std::fs::write(d.join("a.txt"), "").unwrap();
         let mut app = app(d.clone(), d.join("other"));
-        app.panels[0].select_name("a.txt");
+        app.panels[0].select(&d.join("a.txt"));
         app.follow_disk();
         std::fs::write(d.join("b.txt"), "").unwrap();
         let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));

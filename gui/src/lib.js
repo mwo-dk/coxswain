@@ -92,6 +92,9 @@ export const without = (list, i) => list.filter((_, j) => j !== i);
 /** The folders to watch: each tab's own, the columns view's other columns, `extra(t)` (a
  *  repository's), then `more`; each once. */
 export const watchList = (tabs, extra, more) => [...new Set([...tabs.flatMap((t) => [t.dir, ...t.columns, ...extra(t)]), ...more].filter(Boolean))];
+/** Whether a name from the backend is no text, or a path goes through one (`names.rs`): it is
+ *  shown, and every command on it is refused. */
+export const isOdd = (p) => !!p?.includes("\0");
 export const basename = (p) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 export const parent = (p) => {
   const sep = p.includes("\\") && !p.includes("/") ? "\\" : "/";

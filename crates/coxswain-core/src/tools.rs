@@ -153,8 +153,9 @@ pub fn user_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Line {
     pub cmd: String,
-    /// On Windows, the values the line names as `%COXSWAIN_n%`.
-    pub env: Vec<(String, String)>,
+    /// The values the line reads by name, as `"${COXSWAIN_n}"` or `%COXSWAIN_n%`: file names
+    /// as the system has them, not always valid text.
+    pub env: Vec<(String, OsString)>,
     /// An F2 entry that may read a file's name as code (`menu_rule`): asked first, with the
     /// line as `shown` gives it.
     pub ask: bool,
@@ -293,33 +294,35 @@ impl Line {
     /// variable instead, which cmd.exe replaces with `s` as it is: it would expand a `%PATH%`
     /// in `s` even inside quotes, but never what a variable holds. (A `"`, which no Windows
     /// file name has, keeps `quote`'s doubling: a variable holding one would end the quotes.)
-    pub fn word(&mut self, s: &str) -> String {
+    /// A name that is no valid text is a variable on every system: as text it would be another.
+    pub fn word(&mut self, s: impl AsRef<std::ffi::OsStr>) -> String {
+        let Some(s) = s.as_ref().to_str() else { return self.held(s.as_ref()) };
         let q = crate::config::quote(s);
         // (cmd.exe reads `a,b` as two words, and a `2` before a `>` as a descriptor.)
         let raw = q == s && !s.contains(',') && !s.bytes().all(|b| b.is_ascii_digit());
         if cfg!(windows) && !raw && !s.contains('"') {
-            let name = format!("COXSWAIN_{}", self.env.len());
-            let w = format!("\"%{name}%\"");
-            self.env.push((name, s.into()));
-            w
+            self.held(s.as_ref())
         } else {
             q
         }
     }
 
     /// `s` as a word of a template the user wrote (F2's entries): on Unix a variable the line
-    /// sets before it (`COXSWAIN_n='…'`), read as `"${COXSWAIN_n}"`, so whatever quotes, `$(…)`
+    /// sets before it (from an argument, `command`), read as `"${COXSWAIN_n}"`, so whatever quotes, `$(…)`
     /// or comments the template has around it, sh only ever expands the value, never reads it
     /// as code. On Windows `word`.
-    pub fn var(&mut self, s: &str) -> String {
-        if cfg!(windows) {
-            return self.word(s);
-        }
+    pub fn var(&mut self, s: impl AsRef<std::ffi::OsStr>) -> String {
         // Always a variable, even for a plain name: next to the template's text a raw `2` in
         // `sort %f>out` would be a file descriptor, and `$%f` a variable.
+        if cfg!(windows) { self.word(s) } else { self.held(s.as_ref()) }
+    }
+
+    /// `s`, byte for byte, as a variable of the line.
+    fn held(&mut self, s: &std::ffi::OsStr) -> String {
         let name = format!("COXSWAIN_{}", self.env.len());
-        self.env.push((name.clone(), s.into()));
-        format!("\"${{{name}}}\"")
+        let w = if cfg!(windows) { format!("\"%{name}%\"") } else { format!("\"${{{name}}}\"") };
+        self.env.push((name, s.into()));
+        w
     }
 
     /// The line as it reads with its values in, for showing. In one pass over the line: a
@@ -329,19 +332,29 @@ impl Line {
     }
 
     /// `shown`, with the line's own text put through `text` and each value (quoted) through
-    /// `value`.
+    /// `value`. A byte that is no valid text is shown as `\xff`, not put through `value`.
     pub fn shown_by(&self, text: impl Fn(&str) -> String, value: impl Fn(&str) -> String) -> String {
+        let said = |v: &std::ffi::OsStr, quote: &dyn Fn(&str) -> String| -> String {
+            v.as_encoded_bytes().utf8_chunks().map(|c| value(&quote(c.valid())) + &c.invalid().iter().map(|b| format!("\\x{b:02x}")).collect::<String>()).collect()
+        };
+        let quoted = |v: &std::ffi::OsStr| match v.to_str() {
+            Some(v) => value(&crate::config::quote(v)),
+            None => format!("'{}'", said(v, &|s| s.replace('\'', "'\\''"))),
+        };
         let pairs: Vec<(String, String)> = self
             .env
             .iter()
-            .flat_map(|(k, v)| [(format!("\"${{{k}}}\""), crate::config::quote(v)), (format!("${{{k}}}"), v.clone()), (format!("%{k}%"), v.clone())])
+            .flat_map(|(k, v)| {
+                let plain = said(v, &str::to_string);
+                [(format!("\"${{{k}}}\""), quoted(v)), (format!("${{{k}}}"), plain.clone()), (format!("%{k}%"), plain)]
+            })
             .collect();
         let (mut out, mut own, mut rest) = (String::new(), String::new(), self.cmd.as_str());
         'scan: while let Some(c) = rest.chars().next() {
             for (from, to) in &pairs {
                 if let Some(r) = rest.strip_prefix(from.as_str()) {
                     out += &text(&std::mem::take(&mut own));
-                    out += &value(to);
+                    out += to;
                     rest = r;
                     continue 'scan;
                 }
@@ -373,11 +386,17 @@ impl Line {
         }
         #[cfg(not(windows))]
         {
-            // `var`'s values, set by the line itself: an environment would not reach a host
-            // program through flatpak-spawn.
-            let set: String = self.env.iter().map(|(k, v)| format!("{k}={}\n", crate::config::quote(v))).collect();
+            // The values are arguments, which sh hands on byte for byte and never reads as code;
+            // the line takes them and drops them. (An environment would not reach a host
+            // program through flatpak-spawn.)
             let mut c = user_command("sh");
-            c.arg("-c").arg(set + &self.cmd);
+            if self.env.is_empty() {
+                c.arg("-c").arg(&self.cmd);
+                return c;
+            }
+            let set: String = self.env.iter().enumerate().map(|(i, (k, _))| format!("{k}=${{{}}}\n", i + 1)).collect();
+            c.arg("-c").arg(format!("{set}shift {}\n{}", self.env.len(), self.cmd)).arg("sh");
+            c.args(self.env.iter().map(|(_, v)| v));
             c
         }
     }
