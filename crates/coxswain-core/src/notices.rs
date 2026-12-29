@@ -322,6 +322,10 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     if let Some(p) = crate::bin::UNTRUSTED.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         all.push(Notice::new(format!("bin-untrusted:{}", p.display()), t!("notice.bin_untrusted", "path" => p.display()), None));
     }
+    // The bin in the home is a link that is not followed: why, in the words F8 says it.
+    if let Some(why) = crate::bin::AWAY.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        all.push(Notice::new(format!("bin-away:{why}"), why, None));
+    }
     // A far disk (NFS, SMB, FUSE) that did not answer the last listing in time: its bin is left
     // out, not waited for. Named, so nothing is hidden.
     // Each silence its own notice (when its look began), so a share that is gone again next
@@ -391,6 +395,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             t!("notice.meaning")
         };
         all.push(Notice::new("meaning", text, Some("search_meaning")));
+    }
+    // Waiting for an idle machine for a day, with much to read: said once, as it may never come.
+    let behind = status.pending + status.meaning_pending;
+    if behind >= 1000 && status.idle_wait && status.waits_since.is_some_and(|t| t > 0 && crate::store::now().saturating_sub(t) >= 86_400) {
+        all.push(Notice::new("idle-backlog", t!("notice.idle_backlog", "n" => crate::settings::count(behind)), Some("search_background")));
     }
     // The built-in model on a Mac's GPU, or on its CPU when the GPU could not be used: said once.
     let runs = status.meaning_runs.as_ref().filter(|_| status.meaning);
@@ -918,6 +927,9 @@ mod tests {
             pending: 0,
             bytes: 0,
             paused: false,
+            idle_wait: false,
+            by_hand: None,
+            waits_since: None,
             roots: vec![],
             gone: vec![],
             tools: vec![("tesseract".into(), false)],

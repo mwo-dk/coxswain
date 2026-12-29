@@ -174,6 +174,13 @@ was opened. A file that was deleted meanwhile asks the same, and **o** makes it 
 another program make one of that name in that very moment, it stays, the save says *… exists*, and
 your text stays in the editor to save again.
 
+#### Why does a save on Windows say "Access is denied" or that another program uses the file?
+
+Another program (a virus scanner, a sync client, an app showing the file) holds it open and lets
+nobody replace it. Coxswain tries again for one or two tenths of a second, mostly long enough for
+a scanner, then says *Not saved: …* with the system's own words. The file on the disk is as it
+was, and your text stays in the editor: save again once the other program is done.
+
 #### Does saving change the file's encoding or line endings?
 
 No. UTF-8 (with or without its byte order mark), UTF-16 and Windows-1252 are written back as

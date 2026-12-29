@@ -99,13 +99,8 @@ pub fn postscript(path: &Path, max: u64) -> Option<String> {
 pub(crate) fn languages(tesseract: &Path) -> &'static str {
     static LANGS: OnceLock<String> = OnceLock::new();
     LANGS.get_or_init(|| {
-        let out = tools::output(
-            tesseract,
-            &[OsStr::new("--list-langs")],
-            Duration::from_secs(10),
-            64 * 1024,
-        )
-        .unwrap_or_default();
+        let ask = || tools::output(tesseract, &[OsStr::new("--list-langs")], Duration::from_secs(10), 64 * 1024);
+        let out = crate::gentle::aside(ask).unwrap_or_default();
         let installed: Vec<String> = String::from_utf8_lossy(&out)
             .lines()
             .skip(1)

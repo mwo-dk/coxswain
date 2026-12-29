@@ -6,7 +6,7 @@ The index lives in a helper process that every window and terminal app shares: o
 memory, one scan of the disk, one `search.db`. It starts with the first app and leaves ten minutes
 after the last, or it can start with your session so it reads while no window is open.
 
-![Settings at Finding files with Details → Background reading open: Start with my session, Read now, the path /home/demo/.cache/coxswain/search.db with Show in panel, and Delete what was read (520 KB)](../screenshots/search-helper-session.png)
+![Settings at Finding files with Details → Background reading open: Background reading set to Only when the machine is idle, Start with my session, Read now and Pause…, the path /home/demo/.cache/coxswain/search.db with Show in panel, and Delete what was read (212 KB)](../screenshots/search-helper-session.png)
 
 ## Contents
 
@@ -45,6 +45,8 @@ This registers the helper with the system:
 It then starts at login and stays, so the backlog is read before any window is opened. Unticking
 it (or `off`) removes the registration and stops the running one; the helper goes back to
 starting with the first app and leaving ten minutes after the last.
+
+When it reads what has piled up, and pausing it: [Reading when the machine is idle](idle-reading.md).
 
 ## What you see
 
@@ -288,4 +290,4 @@ Make any change in Settings, or close every window and wait ten minutes; with th
 `coxswain --index-service off` then `on`.
 
 ---
-[← Previous: Built-in models](models.md) · [Next: Battery →](battery.md)
+[← Previous: Built-in models](models.md) · [Next: Reading when the machine is idle →](idle-reading.md)

@@ -243,7 +243,7 @@ fn perf_store_archive_member_change() {
     };
     let store = Store::open(&db).unwrap();
     store
-        .hurry
+        .gate.hurry
         .store(true, std::sync::atomic::Ordering::Relaxed);
     let go = AtomicBool::new(false);
     let t = Instant::now();
@@ -375,7 +375,7 @@ fn perf_meaning_closest() {
     // Files written just now get their vectors at once.
     store.quiet.store(0, std::sync::atomic::Ordering::Relaxed);
     store
-        .hurry
+        .gate.hurry
         .store(true, std::sync::atomic::Ordering::Relaxed);
     let go = AtomicBool::new(false);
     let t = Instant::now();

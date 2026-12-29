@@ -245,7 +245,7 @@ impl Action {
             // The panel's tabs, on `..` too, once it has more than one.
             CloseTab | NextTab | PrevTab | MoveTabLeft | MoveTabRight | MoveTabOther => n == 0 && s.tabs > 1,
             // What Coxswain can do, and Settings, from any menu.
-            Features | Settings => true,
+            Features | Settings | PauseReading => true,
             // Where letters jump to names, the command line is a key away.
             CommandLine => s.jump,
             _ => false,

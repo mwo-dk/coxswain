@@ -12,7 +12,7 @@
   import { onDestroy, tick } from "svelte";
   import { ui, reloadAll, keyOf, lineHistory } from "./app.svelte.js";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { invoke, basename, parent } from "./lib.js";
+  import { invoke, basename, inTurn, parent } from "./lib.js";
   import { t, tn } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
 
@@ -288,7 +288,11 @@
 
   // ------------------------------------------------------------ saving and closing
 
-  async function save(force = false) {
+  // One save at a time, each with the text as it is when its turn comes: two close together
+  // land in order, and the second has the first one's stamp.
+  const save = inTurn(saveNow);
+
+  async function saveNow(force = false) {
     try {
       const text = area.value;
       m.doc.stamp = await invoke("edit_save", { path: m.path, text, encoding: m.doc.encoding, crlf: m.doc.crlf, stamp: force ? null : m.doc.stamp });
@@ -362,7 +366,7 @@
       return true;
     }
     if (!m.doc) return false;
-    if (k === "Ctrl+s" || k === "F2") return save(), true;
+    if (k === "Ctrl+s" || k === "F2") return e?.repeat || save(), true;
     if (act === "quit") return tryClose(), true;
     if (act === "blame") return toggleBlame(), true;
     if (act === "line_history") return trace(), true;
