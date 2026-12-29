@@ -1913,9 +1913,22 @@ pub(crate) fn look(m: &fs::Metadata) -> Look {
 /// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. Stop
 /// is not looked at in between.
 pub(crate) fn while_held<T>(tries: u32, rename: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
-    let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
-    again_while(held, tries, std::time::Duration::from_millis(20), rename)
+    again_while(is_held, tries, HELD_PAUSE, rename)
+}
+
+const HELD_PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Whether another program may hold what was to be moved or replaced: ERROR_ACCESS_DENIED and
+/// ERROR_SHARING_VIOLATION on Windows.
+fn is_held(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
+}
+
+/// `tmp` renamed over the file `to`, tried again as `while_held` does for `SHORT`: not over a
+/// read-only file, which nobody lets go of, and not once Stop is pressed.
+pub(crate) fn replace_held(tmp: &Path, to: &Path) -> io::Result<()> {
+    let may_pass = |e: &io::Error| is_held(e) && !crate::stop::asked() && !fs::metadata(to).is_ok_and(|m| m.permissions().readonly());
+    again_while(may_pass, SHORT, HELD_PAUSE, || fs::rename(tmp, to)).or_else(|e| if is_held(&e) { crate::stop::check().and(Err(e)) } else { Err(e) })
 }
 
 /// `f`, tried again up to `tries` times, `pause` between them, while its error is one `held` takes.
@@ -6628,6 +6641,44 @@ mod tests {
         assert_eq!(tried(4, io::ErrorKind::PermissionDenied), (4, Ok(())));
         assert_eq!(tried(99, io::ErrorKind::PermissionDenied), (10, Err(io::ErrorKind::PermissionDenied)));
         assert_eq!(tried(4, io::ErrorKind::AlreadyExists), (1, Err(io::ErrorKind::AlreadyExists)));
+    }
+
+    /// Replacing a file waits for a program that reads it, but for nothing that no wait mends: a
+    /// read-only file, or Stop.
+    #[cfg(windows)]
+    #[test]
+    fn replacing_a_file_waits_only_for_what_passes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = Scratch::named("replace-held");
+        let (tmp, to) = (d.join("tmp"), d.join("to"));
+        let write = || (fs::write(&tmp, "new").unwrap(), fs::write(&to, "old").unwrap());
+        let open = || fs::OpenOptions::new().read(true).share_mode(1).open(&to).unwrap();
+        write();
+        let held = open();
+        super::ON_HELD.set(Some(Box::new(move || drop(held))));
+        super::replace_held(&tmp, &to).unwrap();
+        assert!(super::ON_HELD.take().is_none(), "it waited");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "new");
+        // Read-only: whether Windows takes it or not, at once.
+        write();
+        let read_only = |on: bool| {
+            let mut p = fs::metadata(&to).unwrap().permissions();
+            p.set_readonly(on);
+            fs::set_permissions(&to, p).unwrap();
+        };
+        read_only(true);
+        super::ON_HELD.set(Some(Box::new(|| ())));
+        let _ = super::replace_held(&tmp, &to);
+        assert!(super::ON_HELD.take().is_some(), "no wait for a read-only file");
+        read_only(false);
+        write();
+        let held = open();
+        super::ON_HELD.set(Some(Box::new(|| ())));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let e = crate::stop::during(&stop, || super::replace_held(&tmp, &to)).unwrap_err();
+        assert!(super::ON_HELD.take().is_some(), "no wait after Stop");
+        assert!(crate::stop::is(&e), "{e:?}");
+        drop(held);
     }
 
     /// A folder just written, one of its files still read by another program (a virus scanner):

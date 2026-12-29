@@ -12,7 +12,8 @@
 use std::borrow::Cow;
 use std::io;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
 use candle_core::quantized::gguf_file;
@@ -530,7 +531,7 @@ impl Model {
     /// Delete the model, a named one's every version; it is let go of first in the helper, the
     /// one place it runs.
     pub fn remove(&self, helper: &crate::helper::Client) -> io::Result<()> {
-        helper.unload();
+        helper.unload_for_delete();
         match &self.source {
             Source::Suggested(_) => self.folder().map_or(Ok(()), |f| crate::models::remove_dir(&f)),
             Source::Named { repo, file, .. } => {
@@ -878,10 +879,22 @@ fn device(cpu_only: bool) -> Device {
     }
 }
 
-/// Free the model's memory now.
-pub fn unload() {
-    *slot() = None;
+/// Asked for while the model answers: it goes once the answer is done.
+static UNLOAD: AtomicBool = AtomicBool::new(false);
+
+/// Free the model's memory now; `false` when it answers (or loads) now, and goes after that.
+pub fn unload() -> bool {
+    // Before the slot is tried: whoever holds it looks at this once it let go (`run`).
+    UNLOAD.store(true, Ordering::SeqCst);
+    let mut slot = match LOADED.try_lock() {
+        Ok(s) => s,
+        Err(TryLockError::Poisoned(_)) => slot(),
+        Err(TryLockError::WouldBlock) => return false,
+    };
+    UNLOAD.store(false, Ordering::SeqCst);
+    *slot = None;
     held(None);
+    true
 }
 
 /// Ask the built-in model `m`: `question` answered from `sources` (numbered in their order)
@@ -916,12 +929,29 @@ pub fn instruct(m: &Model, cpu_only: bool, system: &str, user: &str, piece: impl
 fn run(
     m: &Model,
     cpu_only: bool,
+    piece: impl FnMut(&str) -> bool,
+    work: impl Fn(&mut Loaded, &mut dyn FnMut(&str) -> bool) -> Result<(), Fail>,
+) -> Result<(), String> {
+    let done = run_loaded(m, cpu_only, piece, work);
+    if UNLOAD.load(Ordering::SeqCst) {
+        unload();
+    }
+    done
+}
+
+fn run_loaded(
+    m: &Model,
+    cpu_only: bool,
     mut piece: impl FnMut(&str) -> bool,
     work: impl Fn(&mut Loaded, &mut dyn FnMut(&str) -> bool) -> Result<(), Fail>,
 ) -> Result<(), String> {
     let mut slot = slot();
     if slot.as_ref().is_none_or(|l| l.id != m.id) {
         let first = slot.is_none();
+        if first {
+            // Asked for a model already gone (twice, say): not this one, which is loaded anew.
+            UNLOAD.store(false, Ordering::SeqCst);
+        }
         *slot = None;
         held(None);
         if !piece("") {
@@ -1007,7 +1037,7 @@ fn let_go() {
     loop {
         std::thread::sleep(Duration::from_secs(30));
         let mut slot = slot();
-        if slot.as_ref().is_none_or(|l| l.used.elapsed() > IDLE) {
+        if UNLOAD.swap(false, Ordering::SeqCst) || slot.as_ref().is_none_or(|l| l.used.elapsed() > IDLE) {
             *slot = None;
             held(None);
             return;
@@ -1455,11 +1485,14 @@ mod tests {
         let mut pieces = 0;
         ask(&m, true, false, &[], "what is the rocket called ?", &[], |_| {
             pieces += 1;
+            // Asked for meanwhile: not waited for, and done after the answer.
+            assert!(!unload());
             pieces < 20
         })
         .unwrap();
         assert!(pieces > 1, "it wrote");
-        unload();
+        assert_eq!(loaded(), None);
+        assert!(unload(), "nothing answers now");
         let _ = std::fs::remove_dir_all(&models);
     }
 

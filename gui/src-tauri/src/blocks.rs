@@ -185,16 +185,12 @@ impl Out<'_, '_> {
     }
 
     fn text(&self, t: &Text<'_>) -> String {
-        self.text_at_most(t, p::LONGEST)
-    }
-    /// A text cut to `most` bytes, within the budget.
-    fn text_at_most(&self, t: &Text<'_>, most: usize) -> String {
         // `Arena::str` slices `made`; a range out of it is a wrong view, drawn empty.
         let s = match t {
             Text::Borrowed(s) => s,
             Text::Made(r) => self.a.made.get(r.start as usize..r.end as usize).unwrap_or_default(),
         };
-        shown(self.budget.text(s, most))
+        shown(&self.budget.text(s, p::LONGEST))
     }
     fn texted(&self, i: u32) -> String {
         self.a.texts.get(i as usize).map(|t| self.text(t)).unwrap_or_default()
@@ -211,10 +207,10 @@ impl Out<'_, '_> {
                 let mut o = json!({ "t": self.text(&s.text), "r": role(s.role) });
                 // A link longer than a link may be is left out, not cut.
                 if let Some(l) = s.link.as_ref().filter(|l| self.a.str(l).len() <= p::LONGEST_LINK) {
-                    let l = self.text_at_most(l, p::LONGEST_LINK);
-                    // Past the budget a link comes empty: none, not a link to nowhere.
-                    if !l.is_empty() {
-                        o["l"] = l.into();
+                    // Past the budget none, not a link to nowhere.
+                    let l = self.a.str(l);
+                    if !l.is_empty() && self.budget.take(l.len()) {
+                        o["l"] = shown(l).into();
                     }
                 }
                 o
@@ -1342,7 +1338,7 @@ mod tests {
         let sent = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.chunk().to_string().len();
         assert!(sent <= 200 * (p::LONGEST + 64), "{sent} bytes sent for 200 MB of lines");
         assert!(sent >= 200 * p::LONGEST, "each line its first 64 KiB");
-        // More lines than the budget holds: the rest come empty.
+        // More lines than the budget holds: of the rest only the mark of the cut comes.
         let mut a: Arena<'_> = Arena::default();
         for _ in 0..1000 {
             a.line([p::Span { text: long.as_str().into(), ..Default::default() }]);
@@ -1350,6 +1346,7 @@ mod tests {
         a.got = p::Got::Lines;
         let sent = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.chunk().to_string().len();
         assert!(sent <= p::BUDGET + 1000 * 64, "{sent} bytes sent, the budget {}", p::BUDGET);
+        assert_eq!(p::Budget::new().text(&long, p::LONGEST).strip_suffix('…').map(str::len), Some(p::LONGEST), "a cut is said");
     }
 
     #[test]

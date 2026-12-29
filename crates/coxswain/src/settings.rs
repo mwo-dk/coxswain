@@ -1160,8 +1160,8 @@ impl App {
                         s.said = Some(match (&e.loaded, e.what) {
                             (Some(_), coxswain_core::models::For::Meaning) => (t!("models.stays_loaded"), false),
                             (Some(_), _) => {
-                                self.index.unload();
-                                (t!("models.unloaded", "model" => e.name.as_str()), false)
+                                let now = self.index.unload();
+                                (coxswain_core::models::unloaded_text(&e.name, now), false)
                             }
                             (None, _) => (t!("models.not_loaded"), false),
                         });
