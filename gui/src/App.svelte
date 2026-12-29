@@ -902,7 +902,8 @@
     if (ui.modal || ui.status || ui.cmd || ui.quick !== null) return;
     const s = subject();
     const cursor = subjectCursor();
-    const key = JSON.stringify([s, cursor]);
+    // The backend counts a disk image by this setting, so the hint is asked again when it changes.
+    const key = JSON.stringify([s, cursor, ui.cfg.settings.disk_images]);
     if (key === hintFor) return;
     hintFor = key;
     // The subject the hint on show was picked for, as the backend counted it.
