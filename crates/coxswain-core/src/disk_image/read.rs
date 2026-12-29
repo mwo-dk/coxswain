@@ -827,7 +827,7 @@ pub(crate) fn copy_tree(image: &Path, inner: &str, entries: &[Entry], to: &Path)
                 crate::t!("err.not_in_the_archive", "name" => inner),
             ));
         }
-        crate::fs::rename_new(&from, to)
+        crate::fs::while_held(1, || crate::fs::rename_new(&from, to))
     })();
     let _ = std::fs::remove_dir_all(&stage);
     r

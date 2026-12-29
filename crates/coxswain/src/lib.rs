@@ -6398,6 +6398,8 @@ impl App {
                 }
             }
         }
+        #[cfg(feature = "plugins")]
+        self.plugin_poll();
         if let Some(Dialog::Settings(s)) = &mut self.dialog
             && let Some(changes) = s.poll()
             && let Some(Dialog::Settings(s)) = self.dialog.take()

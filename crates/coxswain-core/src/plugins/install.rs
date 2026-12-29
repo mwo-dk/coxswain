@@ -798,11 +798,16 @@ fn aside(root: &Path, id: &str) -> PathBuf {
     root.join(format!(".old-{id}"))
 }
 
+/// `from`, a plugin's folder, renamed to `to`: one just written may still be read by a virus scanner.
+fn renamed(from: &Path, to: &Path) -> std::io::Result<()> {
+    crate::fs::while_held(2, || fs::rename(from, to))
+}
+
 /// A replace stopped halfway: the old copy whose place is empty is put back. Under the lock.
 fn mend(root: &Path, id: &str) -> Result<(), String> {
     let (old, dest) = (aside(root, id), root.join(id));
     if fs::symlink_metadata(&dest).is_err() && fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
-        fs::rename(&old, &dest).map_err(io(&dest))?;
+        renamed(&old, &dest).map_err(io(&dest))?;
     }
     Ok(())
 }
@@ -866,20 +871,20 @@ fn place(root: &Path, p: &Package, replace: bool, before: impl FnOnce(Option<&Ma
             let _ = remove_own(&new);
             return Err(e);
         }
-        if let Err(e) = fs::rename(&dest, &old) {
+        if let Err(e) = renamed(&dest, &old) {
             let _ = remove_own(&new);
             return Err(io(&dest)(e));
         }
-        if let Err(e) = fs::rename(&new, &dest) {
+        if let Err(e) = renamed(&new, &dest) {
             let _ = remove_own(&new);
-            return Err(match fs::rename(&old, &dest) {
+            return Err(match renamed(&old, &dest) {
                 Ok(()) => io(&dest)(e),
                 // The old copy is kept where the next install puts it back.
                 Err(_) => io(&old)(e),
             });
         }
         let _ = remove_own(&old);
-    } else if let Err(e) = fs::rename(&new, &dest) {
+    } else if let Err(e) = renamed(&new, &dest) {
         let _ = remove_own(&new);
         return Err(io(&dest)(e));
     }

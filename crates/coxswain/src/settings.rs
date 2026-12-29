@@ -215,6 +215,9 @@ pub enum Mode {
     /// Plugins: the package typed being read and loaded on a thread.
     #[cfg(feature = "plugins")]
     PluginReading(mpsc::Receiver<crate::settings_plugins::Read>),
+    /// Plugins: the package shown being installed on a thread: where it was put, or why not.
+    #[cfg(feature = "plugins")]
+    PluginInstalling(mpsc::Receiver<Result<PathBuf, String>>),
 }
 
 /// `Mode::ConfirmClear` of *Clear everything that can be built again*.
@@ -1414,7 +1417,7 @@ impl App {
                 return self.plugin_whole(s, text);
             }
             #[cfg(feature = "plugins")]
-            m @ (Mode::PluginPath(_) | Mode::PluginReading(_) | Mode::PluginShown(..) | Mode::PluginRemove(_) | Mode::PluginTrust(_)) => s = self.plugin_mode_key(s, m, key, ch),
+            m @ (Mode::PluginPath(_) | Mode::PluginReading(_) | Mode::PluginInstalling(_) | Mode::PluginShown(..) | Mode::PluginRemove(_) | Mode::PluginTrust(_)) => s = self.plugin_mode_key(s, m, key, ch),
         }
         self.dialog = Some(Dialog::Settings(s));
     }
@@ -1889,7 +1892,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             }
         }
         #[cfg(feature = "plugins")]
-        Mode::PluginShown(..) | Mode::PluginRemove(_) | Mode::PluginTrust(_) | Mode::PluginReading(_) => text.push(Span::styled(crate::settings_plugins::explain_mode(s).unwrap_or_default(), red)),
+        Mode::PluginShown(..) | Mode::PluginRemove(_) | Mode::PluginTrust(_) | Mode::PluginReading(_) | Mode::PluginInstalling(_) => text.push(Span::styled(crate::settings_plugins::explain_mode(s).unwrap_or_default(), red)),
         #[cfg(feature = "plugins")]
         Mode::PluginPath(_) => text.push(Span::raw(crate::settings_plugins::explain_mode(s).unwrap_or_default())),
         _ => match rows.get(s.cursor) {
@@ -3165,6 +3168,17 @@ mod tests {
             assert!(matches!(settings(app).mode, Mode::PluginShown(..)), "{:?}", settings(app).said);
         };
         let show = |app: &mut App| show_at(app, &pkg);
+        // Installed on a thread, waited for with every key held.
+        let install = |app: &mut App| {
+            key(app, KeyCode::F(2));
+            let until = std::time::Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(30));
+            while matches!(settings(app).mode, Mode::PluginInstalling(_)) {
+                assert!(std::time::Instant::now() < until, "the plugin was never installed");
+                key(app, KeyCode::Esc);
+                app.plugin_poll();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
         show(&mut app);
         assert!(!installed(), "shown, not installed");
         key(&mut app, KeyCode::Esc);
@@ -3173,7 +3187,7 @@ mod tests {
         // One Enter too many: Enter starts it, so it does not confirm it too (#1512).
         key(&mut app, KeyCode::Enter);
         assert!(!installed() && matches!(settings(&app).mode, Mode::PluginShown(..)), "Enter installs nothing");
-        key(&mut app, KeyCode::F(2));
+        install(&mut app);
         assert!(installed(), "{:?}", settings(&app).said);
         // A type's choice: none, Coxswain, the plugin, none again.
         let smp = |app: &App| {
@@ -3192,7 +3206,7 @@ mod tests {
         assert_eq!(smp(&app).as_deref(), Some("sample/smp"));
         // Replaced by the same again: nothing has changed, the choice stays.
         show(&mut app);
-        key(&mut app, KeyCode::F(2));
+        install(&mut app);
         assert_eq!(smp(&app).as_deref(), Some("sample/smp"));
         // By one of another publisher (#1509): said, with what it was, and the choice goes.
         let other = d.join("other");
@@ -3207,7 +3221,7 @@ mod tests {
         let at = |l: &str| lines.iter().position(|x| x == l).unwrap_or_else(|| panic!("{l} in {lines:#?}"));
         assert_eq!(at(&t!("plugin.was", "old" => "Coxswain")), 4, "under the publisher, after the question, name and id");
         at(&t!("plugin.choices_go"));
-        key(&mut app, KeyCode::F(2));
+        install(&mut app);
         assert_eq!(smp(&app), None, "the choice went");
         assert!(!std::fs::read_to_string(d.join("config.toml")).unwrap().contains("sample/smp"));
         go(&mut app, &|r| matches!(r, Row::Plugin(_)));
