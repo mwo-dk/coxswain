@@ -1,0 +1,1 @@
+| **A stuck podman or docker no longer holds up search for good.** Tika asks the container tool with time limits: whether its server runs and removing it take 15 seconds at most, starting it 5 minutes, and a start that runs out of time stops new starts for 10 minutes. | [What you see](search/tika.md#what-you-see) |

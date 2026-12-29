@@ -393,19 +393,7 @@ pub fn scan(cfg: &PreviewConfig, targets: &[PathBuf], stop: &AtomicBool, mut sai
     let who = who(rt, &rt_path)?;
     let db = db_dir().ok_or_else(|| t!("err.no_cache_folder"))?;
     std::fs::create_dir_all(&db).map_err(|e| format!("{}: {e}", db.display()))?;
-    if crate::tools::image_size(&rt_path, &image).is_none() {
-        // Stop ends the pull too: it runs on a scoped thread that watches `stop`.
-        std::thread::scope(|scope| {
-            let puller = scope.spawn(|| crate::images::pulls::in_job(&rt_path, &image, stop));
-            while !puller.is_finished() {
-                if let Some(line) = crate::images::pulling().get(image.as_str()) {
-                    said(Said::Pulling(line));
-                }
-                std::thread::sleep(Duration::from_millis(300));
-            }
-            puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
-        })?;
-    }
+    crate::images::pull_with_progress(&rt_path, &image, stop, |line| said(Said::Pulling(line)))?;
     let bounds = crate::images::bounds_work(&rt_path, &image);
     let scratch = Scratch::new()?;
     let mut report = Report::default();

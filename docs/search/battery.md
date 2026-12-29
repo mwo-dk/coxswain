@@ -71,8 +71,8 @@ Until the backlog is done. After that, new files wait for the mains again.
 
 #### Does a file it cannot read keep it paused?
 
-No. Whether anything waits is asked when the pause begins (and again
-after a change the watcher followed), and after that only whether the mains is back. A file
+No. Whether anything waits is asked when the pause begins, once a minute after that, and
+after a change the watcher followed; in between only whether the mains is back. A file
 dated in the future, or one that cannot be opened to make its hash, does not count: with
 nothing else to do, the *Paused while the machine runs on its battery.* line goes away. It is
 tried again with the next scan once the mains is back.

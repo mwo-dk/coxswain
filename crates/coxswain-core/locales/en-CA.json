@@ -114,7 +114,7 @@
  "changes.cost": "Reading the changes of {commits} commits in {repos} repositories adds about {size} to search.db and takes about {secs} s in the background. Nothing leaves the machine.",
  "changes.off": "The changes of the commits of {repos} repositories are taken out of search.db, and the room is given back.",
  "changes.cost_unknown": "The changes of commits are read at the next scan of the repositories; Disk use then shows their size.",
- "changes.costing": "Working out what the changes of commits cost…",
+ "changes.costing": "Working out what this change costs…",
  "changes.reading": "Reading the changes of {n} commits…",
  "changes.freed": "Changes of commits taken out at {at}: {size} freed",
  "disk.changes.name": "search.db: changes of commits",

@@ -247,19 +247,7 @@ fn make(how: &How, path: &Path, want: Want, out: &Path, stop: &AtomicBool, timeo
             Ok(())
         }
         How::Container { path: rt, image, .. } => {
-            if crate::tools::image_size(rt, image).is_none() {
-                // Stop ends the pull too: it runs on a scoped thread that watches `stop`.
-                std::thread::scope(|scope| {
-                    let puller = scope.spawn(|| crate::images::pulls::in_job(rt, image, stop));
-                    while !puller.is_finished() {
-                        if let Some(line) = crate::images::pulling().get(image.as_str()) {
-                            said(Said::Pulling(line));
-                        }
-                        std::thread::sleep(Duration::from_millis(300));
-                    }
-                    puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
-                })?;
-            }
+            crate::images::pull_with_progress(rt, image, stop, |line| said(Said::Pulling(line)))?;
             let name = crate::images::name("calibre");
             let mut c = crate::tools::command(rt);
             c.args(run_args(&name, image, &script(ending, want), crate::images::bounds_work(rt, image)));

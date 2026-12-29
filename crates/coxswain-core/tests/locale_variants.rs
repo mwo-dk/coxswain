@@ -123,7 +123,7 @@ escribís=escribes hacés=haces mirás=miras movés=mueves olvidás=olvidas paus
 preferís=prefieres querés=quieres restaurás=restauras salís=sales tenés=tienes tocás=tocas volvés=vuelves
 abrilo=ábrelo achicalo=achícalo activala=actívala activalo=actívalo agregala=agrégala agregalo=agrégalo
 apretalo=presiónalo arrastralo=arrástralo arreglalo=arréglalo asignalas=asígnalas asignale=asígnale bajalo=bájalo
-borralo=bórralo buscala=búscala cambiala=cámbiala cambiale=cámbiale cambialo=cámbialo cerrala=ciérrala
+borralo=bórralo buscala=búscala cambiala=cámbiala cambiale=cámbiale cambialo=cámbialo cerrala=ciérrala cerralo=ciérralo
 comparalo=compáralo conectalo=conéctalo convertilo=conviértelo copialo=cópialo copialos=cópialos correlo=córrelo
 dejalo=déjalo descargalo=descárgalo destildalo=desmárcalo ejecutala=ejecútala ejecutalo=ejecútalo elegila=elígela
 eliminalo=elimínalo eliminalos=elimínalos ensanchalo=ensánchalo escribila=escríbela etiquetalos=etiquétalos
