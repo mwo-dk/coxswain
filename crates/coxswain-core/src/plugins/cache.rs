@@ -719,8 +719,7 @@ pub(super) fn run_child(
     let mut child = c.spawn().map_err(cannot)?;
     let pid = child.id();
     let (Some(mut stdin), Some(mut stderr)) = (child.stdin.take(), child.stderr.take()) else {
-        let _ = child.kill();
-        let _ = child.wait();
+        crate::tools::end(&mut child, false);
         return Err(Error::Again("the compiler cannot be started".into()));
     };
     let wasm = wasm.to_vec();
@@ -752,7 +751,7 @@ pub(super) fn run_child(
                 std::thread::sleep(Duration::from_millis(20))
             }
             _ => {
-                let _ = child.kill();
+                crate::tools::end(&mut child, false);
                 // Stopped for its footprint, which a child that has just ended no longer has: one
                 // that ended by itself first keeps its own status.
                 let got = child.wait().ok();

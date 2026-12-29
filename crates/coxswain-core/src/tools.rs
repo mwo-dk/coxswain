@@ -1066,8 +1066,11 @@ pub fn kill_tree(child: &mut Child) {
 /// in a hundred sent at once), and a wait would then last as long as the program. There the group
 /// is killed a few times more before `child` is reaped, for what it had just started: after that
 /// its id may be another's.
+/// How every program is ended for good, also those `Run` does not run: a `wait` after it answers
+/// at once with how the program ended. `leads` only for one in a group of its own that is not
+/// reaped yet.
 // shortcut: on NetBSD what it started is missed when its start takes longer than those 30 ms.
-fn end(child: &mut Child, leads: bool) {
+pub(crate) fn end(child: &mut Child, leads: bool) {
     let mut again = if leads && cfg!(target_os = "netbsd") { 5 } else { 0 };
     let mut nap = Duration::from_millis(1);
     loop {
@@ -1407,6 +1410,9 @@ mod tests {
                 let mut c = command("sh");
                 c.args(["-c", "exec sleep 3600"]);
                 kill_tree(&mut own_group(&mut c).spawn().unwrap());
+                let mut alone = c.spawn().unwrap();
+                end(&mut alone, false);
+                assert!(!alone.wait().unwrap().success(), "how it ended is still known");
             }
             let _ = tx.send(());
         });
