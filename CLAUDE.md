@@ -51,7 +51,8 @@ These rules hold for every contributor and every Claude session in this reposito
   nightly run that passed (and its head is not a release, which tested everything), every
   system's workflow runs on it, so a fault no pull request caught shows up the next morning, and
   CI's Mac jobs run on Apple silicon (also when the head is a release: Release runs test macOS on
-  Intel, and Nix on Linux only: the nightly's Nix run has the Apple silicon Mac). Fix a red nightly like a red master.
+  Intel, and Nix on Linux only: the nightly's Nix run has the Apple silicon Mac). It also checks that the
+  fuzz targets build (`fuzz.yml`; `fuzz/` is a workspace no other job compiles). Fix a red nightly like a red master.
 - **Our own runner takes the Linux test jobs of master, Release runs, the nightly and the rehearsal**
   when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
   `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac,
