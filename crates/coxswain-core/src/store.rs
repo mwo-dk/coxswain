@@ -210,6 +210,8 @@ pub struct Store {
     /// When the server was last asked for the weights behind the model's name, and what it said
     /// (`Err`: nothing); `None` until then, and with another engine.
     weights: Mutex<Option<(Instant, Result<Option<String>, ()>)>>,
+    /// Whether the vectors are held changed (`watch_weights`): what the backlog is, is asked anew.
+    look_again: AtomicBool,
     /// One at a time says whose the vectors are (`settle_as`, `read_again`).
     settling: Mutex<()>,
     /// The watcher's changes, while `keep_current` runs.
@@ -626,6 +628,7 @@ impl Store {
             rescan: AtomicBool::new(false),
             interrupted: AtomicBool::new(false),
             weights: Mutex::default(),
+            look_again: AtomicBool::new(false),
             settling: Mutex::default(),
             waits_since: AtomicU64::new(u64::MAX),
             configured: Mutex::default(),
@@ -5421,7 +5424,8 @@ const WEIGHTS_AGAIN: Duration = Duration::from_secs(600);
 /// Until `over`, the weights behind the model's name are asked for every ten minutes in which
 /// nothing else did. It reads no file, so neither a pause by hand nor a busy machine holds it:
 /// other weights would be searched with the wrong vectors until the next scan, a day later at
-/// worst. The store is left alone while the server says what it said before.
+/// worst. The store is left alone while the server says what it said before, and with another
+/// name, whose vectors go: that is the scan's, which a pause holds.
 fn watch_weights(store: &Store, over: &dyn Fn() -> bool) {
     while !over() {
         // First, so the scan that begins at once asks for both.
@@ -5435,12 +5439,14 @@ fn watch_weights(store: &Store, over: &dyn Fn() -> bool) {
         if before.is_some_and(|(_, b)| b == said.clone().map_err(drop)) {
             continue;
         }
+        let made_with = meta_value(&store.db.lock().unwrap(), "meaning_model").unwrap_or_default();
+        if !crate::meaning::same_model(&made_with, &engine.id()) {
+            continue;
+        }
         let held = store.vectors_held().is_some();
         report(store, settle_as(store, &engine, said).map(drop));
         if held != store.vectors_held().is_some() {
-            // Files without vectors are backlog again, or no longer: looked at anew.
-            store.mains_wait.store(false, Ordering::Relaxed);
-            store.left_unread.fetch_or(held, Ordering::Relaxed);
+            store.look_again.store(true, Ordering::Relaxed);
         }
     }
 }
@@ -6812,6 +6818,10 @@ fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept:
         {
             std::thread::sleep(Duration::from_millis(200));
             store.follow(&halt);
+            if store.look_again.swap(false, Ordering::Relaxed) {
+                store.mains_wait.store(false, Ordering::Relaxed);
+                more = true;
+            }
             // What was too much to read with the watcher's changes.
             if store.left_unread.load(Ordering::Relaxed) {
                 if store.held() {

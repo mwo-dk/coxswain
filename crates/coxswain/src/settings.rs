@@ -238,8 +238,9 @@ pub struct Settings {
     trial_rx: Option<mpsc::Receiver<Result<Duration, String>>>,
     trial: Option<(String, bool)>,
     /// The speed test of search by meaning: its report on its way.
-    /// What a step done in the background says at its end: the model's speed, files read again.
-    said_rx: Option<mpsc::Receiver<Result<String, String>>>,
+    bench_rx: Option<mpsc::Receiver<Result<String, String>>>,
+    /// Whether a helper took *Read every file again*.
+    again_rx: Option<mpsc::Receiver<Result<String, String>>>,
     /// Read when Settings opens: they ask the system.
     service: bool,
     notices: Vec<Notice>,
@@ -306,7 +307,8 @@ impl Settings {
             said: None,
             trial_rx: None,
             trial: None,
-            said_rx: None,
+            bench_rx: None,
+            again_rx: None,
             service: coxswain_core::service::installed(),
             notices: coxswain_core::notices::all(&app.cfg, &app.index.status(), &st, true),
             news: news(&st),
@@ -458,12 +460,14 @@ impl Settings {
                 Err(e) => (e, true),
             });
         }
-        if let Some(r) = self.said_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.said_rx = None;
-            self.said = Some(match r {
-                Ok(text) => (text, false),
-                Err(e) => (e, true),
-            });
+        for rx in [&mut self.bench_rx, &mut self.again_rx] {
+            if let Some(r) = rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+                *rx = None;
+                self.said = Some(match r {
+                    Ok(text) => (text, false),
+                    Err(e) => (e, true),
+                });
+            }
         }
         None
     }
@@ -1524,11 +1528,11 @@ impl App {
                 Some(Step::Resume) => self.index.transcribe_pause(false, false),
                 Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),
                 Some(Step::RetryNow) => self.index.retry_pulls(),
-                Some(Step::ReadAgain) if s.said_rx.is_none() => {
+                Some(Step::ReadAgain) if s.again_rx.is_none() => {
                     let (tx, rx) = mpsc::channel();
                     let index = self.index.clone();
                     std::thread::spawn(move || tx.send(index.read_again().map(|()| t!("tui.meaning_again"))));
-                    s.said_rx = Some(rx);
+                    s.again_rx = Some(rx);
                     s.said = Some((t!("common.loading"), false));
                 }
                 Some(Step::SetUp) => self.setup_guide(),
@@ -1539,11 +1543,11 @@ impl App {
                     s.trial_rx = Some(rx);
                     s.trial = Some((t!("common.loading"), false));
                 }
-                Some(Step::Bench) if s.said_rx.is_none() => {
+                Some(Step::Bench) if s.bench_rx.is_none() => {
                     let (tx, rx) = mpsc::channel();
                     let (cfg, status) = (self.cfg.search.clone(), self.index.status());
                     std::thread::spawn(move || tx.send(coxswain_core::meaning::bench_report(&cfg, Some(&status))));
-                    s.said_rx = Some(rx);
+                    s.bench_rx = Some(rx);
                     s.said = Some((t!("common.loading"), false));
                 }
                 _ => {}
