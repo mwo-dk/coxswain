@@ -2058,6 +2058,27 @@ fn n_whose_hits_come_at_the_end_of_a_poll_is_not_lost() {
     assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
 }
 
+/// A search whose hits come after the frame still goes to the first one (#2017).
+#[test]
+fn a_search_goes_to_a_first_hit_that_comes_late() {
+    let host: Host<Demo> = Host::open(Files::default(), "text", Offer::terminal("en-GB", 80, 12), Instant::now()).unwrap();
+    let (go, gate) = std::sync::mpsc::channel();
+    let mut v = Viewer::new(Box::new(Worker::new(Box::new(Slow { host, gate, slow_hits: true, slow_bytes: false, slow_tiles: false, asked: Default::default() }))), "rocket.demo".into(), None);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    settle(&mut v);
+    screen(&mut v, 80, 12);
+    for k in [ch('/'), ch('b'), key(KeyCode::Enter)] {
+        v.key(k, None);
+    }
+    assert!(v.busy(), "the query is still on its way");
+    // The word for the query, then for its hits.
+    go.send(()).unwrap();
+    go.send(()).unwrap();
+    settle(&mut v);
+    assert_eq!(v.states[&1].cursor, 5, "gone to when they came");
+}
+
 /// Enter on a tree's node whose answer comes after the frame still opens it, once the session
 /// says it does nothing with it.
 #[test]

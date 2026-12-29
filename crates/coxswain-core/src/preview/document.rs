@@ -105,7 +105,12 @@ impl Text {
     }
 }
 
-/// Where `query` (lower case, not empty) is in `line`, case aside, as byte ranges of `line`.
+/// Lower case a character at a time, as `matches` takes a line: a final Σ too.
+fn lower(s: &str) -> String {
+    s.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// Where `query` ([`lower`], not empty) is in `line`, case aside, as byte ranges of `line`.
 fn matches(line: &str, query: &str) -> Vec<std::ops::Range<usize>> {
     // Each byte of the lower-cased line, and the character of `line` it came from.
     let (mut low, mut from) = (String::with_capacity(line.len()), Vec::with_capacity(line.len()));
@@ -387,8 +392,8 @@ impl Preview for Document {
     fn event(&mut self, event: Event<'_>) -> Result<Next, Error> {
         match event {
             Event::Message(m) | Event::Heard(m) => self.message(m),
-            Event::Query(_, q) if self.terminal && q.to_lowercase() != self.query => {
-                self.query = q.to_lowercase();
+            Event::Query(_, q) if self.terminal && lower(q) != self.query => {
+                self.query = lower(q);
                 self.revision = self.revision.wrapping_add(1);
                 Ok(Next::View)
             }
@@ -587,13 +592,15 @@ mod tests {
     fn a_query_marks_what_matches_and_gives_its_lines() {
         let d = folder("md-query");
         let md = d.join("a.md");
-        std::fs::write(&md, "one\n\nA **Ze**bra, İzebra\n").unwrap();
+        std::fs::write(&md, "one\n\nA **Ze**bra, İzebra\n\nΟΔΟΣ\n").unwrap();
         let mut h = Host::<Session>::open(Files::path(&md), "markdown", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
         assert_eq!(h.event(Event::Query(Some(RENDERED), "ZEBRA"), Instant::now()).unwrap(), Next::View);
         assert_eq!(h.fetch(RENDERED, 1, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [2]);
         assert_eq!(h.fetch(SOURCE, 1, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [2], "İzebra");
         let got = h.fetch(RENDERED, 1, Want::Lines(2..3), Instant::now(), |a| a.spans.iter().filter(|s| s.role == Role::Match).map(|s| a.str(&s.text).to_string()).collect::<Vec<_>>()).unwrap();
         assert_eq!(got, ["Ze", "bra", "zebra"]);
+        h.event(Event::Query(Some(RENDERED), "ΟΔΟΣ"), Instant::now()).unwrap();
+        assert_eq!(h.fetch(RENDERED, 2, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [4]);
         std::fs::remove_dir_all(d).unwrap();
     }
 }

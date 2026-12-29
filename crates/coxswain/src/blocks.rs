@@ -1301,7 +1301,7 @@ impl Viewer {
                             s.top = 0;
                         }
                         // A text goes to what was searched for; a table's query filters.
-                        let text = self.view.blocks.iter().any(|p| p.id == block && matches!(p.block, B::Text { .. }));
+                        let text = self.placed(block).is_some_and(|(_, p)| matches!(p.block, B::Text { .. }));
                         self.search_wanted = Some(block).filter(|_| text && !value.is_empty());
                         self.to_first_hit();
                     }
@@ -1736,9 +1736,14 @@ impl Viewer {
             return;
         }
         let Some(id) = self.search_wanted.take() else { return };
-        let Some(rev) = self.view.blocks.iter().find(|p| p.id == id).map(|p| p.revision) else { return };
-        // A session that does not search says nothing.
-        let Ok(c) = self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) else { return };
+        let Some(rev) = self.placed(id).map(|(_, p)| p.revision) else { return };
+        let c = match self.driver.fetch(id, rev, Want::Hits(0..pv::MAX_HITS), now()) {
+            Ok(c) => c,
+            // Still on its way: asked again when it has come.
+            Err(Error::Stopped) if self.driver.waiting() => return self.search_wanted = Some(id),
+            // A session that does not search says nothing.
+            Err(_) => return,
+        };
         let s = self.state(id, rev);
         if let Some(&h) = c.hits.first() {
             s.cursor = h;
