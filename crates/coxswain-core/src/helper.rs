@@ -1055,7 +1055,6 @@ fn answer(
             }
             Request::ReadAgain => {
                 store.map(Store::read_again).transpose().map_err(io::Error::other)?;
-                store.inspect(|s| s.hurry.store(true, Ordering::Relaxed));
                 *counted.lock().unwrap() = None;
                 Reply::Done
             }
@@ -1512,6 +1511,7 @@ impl Client {
     /// (`Status::meaning_held`). Not from the screen's thread.
     pub fn read_again(&self) {
         self.ask(&Request::ReadAgain);
+        self.index_now();
         self.ask_anew();
     }
 
@@ -1704,15 +1704,15 @@ impl Client {
         let asked = self.ask_on(line, &Request::Status, dial);
         // As a restart sent or asked for meanwhile left it (`restarted`).
         let known = self.status.lock().unwrap().clone().or(before);
-        let now = match asked {
-            Asked::Reply(Reply::Status(s)) => s,
+        let now = match (asked, known) {
+            (Asked::Reply(Reply::Status(s)), _) => s,
             // A helper that is there but did not answer in time: the status from before.
-            _ if self.reachable.load(Ordering::Relaxed) && let Some((_, known)) = known => {
+            (_, Some((_, known))) if self.reachable.load(Ordering::Relaxed) => {
                 // Kept as asked now, so the next frames do not ask (and connect) again at once.
                 *self.status.lock().unwrap() = Some((Instant::now(), known.clone()));
                 return known;
             }
-            _ => Status {
+            (_, known) => Status {
                 state: self.fallback().map_or(State::Building, |own| own.state()),
                 len: self.fallback().map_or(0, |own| own.len()),
                 outdated: self.outdated.get().cloned(),
