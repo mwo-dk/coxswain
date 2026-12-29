@@ -1310,7 +1310,7 @@ fn memory_case() {
                 ..Default::default()
             };
             let store = Store::open(&db).unwrap();
-            store.hurry.store(true, std::sync::atomic::Ordering::Relaxed);
+            store.gate.hurry.store(true, std::sync::atomic::Ordering::Relaxed);
             store::scan(&store, &cfg, &std::sync::atomic::AtomicBool::new(false)).unwrap();
             let r = format!("{} texts", store.texts());
             drop(store);

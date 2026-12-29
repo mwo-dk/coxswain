@@ -94,10 +94,11 @@ fn image_size_within(rt: &Path, image: &str, limit: Duration) -> Option<u64> {
 pub const ASK_RUNTIME: Duration = Duration::from_secs(15);
 
 /// `capture` of a program that is not the file this thread reads: its time limit is not noted
-/// as that file taking too long (`took_too_long`), and what was noted before stays.
+/// as that file taking too long (`took_too_long`), and what was noted before stays. Nor is it
+/// ended when the search helper's backlog gives way (`gentle::aside`).
 pub fn capture_aside(c: Command, timeout: Duration, max: u64) -> std::io::Result<std::process::Output> {
     let before = took_too_long();
-    let out = capture(c, timeout, max);
+    let out = crate::gentle::aside(|| capture(c, timeout, max));
     let _ = took_too_long();
     if before {
         note_too_long();
@@ -1064,14 +1065,6 @@ pub(crate) fn with_path(before: &str, path: &Path) -> std::ffi::OsString {
 /// `child` and everything it started, ended, and reaped. On Unix the group is killed only when
 /// `child` leads it, which is a group `own_group` made; on Windows `taskkill /T` ends its tree.
 pub fn kill_tree(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        // Not reaped yet, so the pid is still this child's and its group ours.
-        let pid = child.id() as libc::pid_t;
-        if unsafe { libc::getpgid(pid) } == pid {
-            unsafe { libc::kill(-pid, libc::SIGKILL) };
-        }
-    }
     #[cfg(windows)]
     let _ = command("taskkill")
         .args(["/T", "/F", "/PID", &child.id().to_string()])
@@ -1079,8 +1072,37 @@ pub fn kill_tree(child: &mut Child) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    let _ = child.kill();
-    let _ = child.wait();
+    #[cfg(unix)]
+    // SAFETY: takes a plain number; not reaped yet, so the pid is still this child's.
+    let leads = unsafe { libc::getpgid(child.id() as libc::pid_t) } == child.id() as libc::pid_t;
+    #[cfg(not(unix))]
+    let leads = false;
+    end(child, leads);
+}
+
+/// `child`, not reaped yet, ended and reaped, with its group when it `leads` one (Unix). Killed
+/// again till it is gone: NetBSD loses a SIGKILL that comes while a program is being started (one
+/// in a hundred sent at once), and a wait would then last as long as the program. There the group
+/// is killed a few times more before `child` is reaped, for what it had just started: after that
+/// its id may be another's.
+// shortcut: on NetBSD what it started is missed when its start takes longer than those 30 ms.
+fn end(child: &mut Child, leads: bool) {
+    let mut again = if leads && cfg!(target_os = "netbsd") { 5 } else { 0 };
+    let mut nap = Duration::from_millis(1);
+    loop {
+        #[cfg(unix)]
+        if leads {
+            // SAFETY: a signal to the group the child leads; its id is taken until it is reaped.
+            unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+        }
+        let _ = child.kill();
+        if again == 0 && !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        again = again.max(1) - 1;
+        std::thread::sleep(nap);
+        nap = (nap * 2).min(Duration::from_millis(100));
+    }
 }
 
 thread_local! {
@@ -1271,8 +1293,7 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
         }
     }
     if ended.is_none() {
-        let _ = child.kill();
-        let _ = child.wait();
+        end(&mut child, false);
     }
     over.store(true, Ordering::SeqCst);
     // The readers take what is waiting and stop, never waiting on a pipe a program it started
@@ -1373,6 +1394,44 @@ pub fn low(program: &std::path::Path) -> Command {
 mod tests {
     use super::*;
 
+    /// A program that works for the backlog ends as soon as the machine is wanted, long before its
+    /// time limit, and is not taken for one that ran too long; one a user waits for goes on.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_for_the_backlog_gives_way() {
+        let gate = std::sync::Arc::new(crate::gentle::Gate::default());
+        gate.set(true);
+        let mut c = command("sh");
+        c.args(["-c", "sleep 3600"]);
+        let e = crate::gentle::backlog(&gate, || capture(c, Duration::from_secs(3600), 10)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::Interrupted);
+        assert!(crate::gentle::was_cut_short() && !took_too_long());
+        // What ends its container meanwhile is not ended itself.
+        let mut c = command("sh");
+        c.args(["-c", "sleep 0.2; echo gone"]);
+        let out = crate::gentle::backlog(&gate, || capture_aside(c, Duration::from_secs(3600), 10)).unwrap();
+        assert!(out.stdout == b"gone\n" && !crate::gentle::was_cut_short());
+        let mut c = command("sh");
+        c.args(["-c", "echo done"]);
+        assert_eq!(capture(c, Duration::from_secs(3600), 10).unwrap().stdout, b"done\n");
+    }
+
+    /// Programs ended as they start are gone at once, however early the kill comes.
+    #[cfg(unix)]
+    #[test]
+    fn programs_killed_as_they_start_are_ended() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..200 {
+                let mut c = command("sh");
+                c.args(["-c", "exec sleep 3600"]);
+                kill_tree(&mut own_group(&mut c).spawn().unwrap());
+            }
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(crate::test_limit(Duration::from_secs(30))).expect("ended");
+    }
+
     /// A command that prints without end costs the cap's worth of bytes, not the app's memory,
     /// and is ended there (#1796).
     #[cfg(unix)]
@@ -1446,12 +1505,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_stuck_runtime_is_not_waited_for_for_ever() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-stuck-rt-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let (rt, started) = (d.join("podman"), d.join("started"));
-        std::fs::write(&rt, format!("#!/bin/sh\ntouch '{}'\nexec sleep 600\n", started.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\ntouch '{}'\nexec sleep 600\n", started.display()));
         let (tx, rx) = std::sync::mpsc::channel();
         let asked = rt.clone();
         std::thread::spawn(move || tx.send(image_size_within(&asked, "x", Duration::from_secs(1))).unwrap());

@@ -1315,6 +1315,8 @@ async fn get_note(dir: PathBuf, app: tauri::AppHandle) -> Res<String> {
 /// How the search helper is doing, for Settings.
 #[derive(Serialize)]
 struct IndexStatus {
+    /// *Paused until …*, while reading is paused by hand.
+    by_hand_text: Option<String>,
     #[serde(flatten)]
     status: coxswain_core::helper::Status,
     /// Where the store is kept.
@@ -1336,7 +1338,8 @@ async fn index_status(ctx: tauri::State<'_, Ctx>) -> Res<IndexStatus> {
         let status = index.status();
         let outbound = coxswain_core::settings::outbound_now(&cfg, &status);
         let meaning_runs_text = status.meaning_runs.as_ref().map(|r| coxswain_core::t!("settings.meaning_runs", "where" => r.text()));
-        IndexStatus { status, path: coxswain_core::store::Store::path(), shared: index.shared(), service: coxswain_core::service::installed(), meaning_runs_text, outbound }
+        let by_hand_text = status.by_hand.map(coxswain_core::gentle::pause::text);
+        IndexStatus { by_hand_text, status, path: coxswain_core::store::Store::path(), shared: index.shared(), service: coxswain_core::service::installed(), meaning_runs_text, outbound }
     })
     .await
     .map_err(|e| e.to_string())
@@ -1984,18 +1987,26 @@ async fn index_service(on: bool, ctx: tauri::State<'_, Ctx>) -> Res<()> {
 /// with the settings as they are now.
 #[tauri::command]
 async fn index_action(what: String, ctx: tauri::State<'_, Ctx>) -> Res<()> {
+    use coxswain_core::gentle::pause::For;
     let index = ctx.index.clone();
-    tauri::async_runtime::spawn_blocking(move || match what.as_str() {
+    tauri::async_runtime::spawn_blocking(move || {
+        match what.as_str() {
         "now" => index.index_now(),
         "forget" => index.forget(),
+        "resume_reading" => return index.pause_reading(None).map_err(|e| e.to_string()),
+        "pause_hour" => return index.pause_reading(Some(For::Hour.until())).map_err(|e| e.to_string()),
+        "pause_tomorrow" => return index.pause_reading(Some(For::Tomorrow.until())).map_err(|e| e.to_string()),
+        "pause_resumed" => return index.pause_reading(Some(For::Resumed.until())).map_err(|e| e.to_string()),
         "pause" => index.transcribe_pause(true, false),
         "resume" => index.transcribe_pause(false, false),
         "stop_transcribing" => index.transcribe_pause(false, true),
         "retry_pulls" => index.retry_pulls(),
         _ => index.restart(),
+        }
+        Ok(())
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
 /// *Transcribe speech*'s question: the recordings among `paths` (folders gone through), and
@@ -4048,6 +4059,23 @@ mod mac_menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name that is no valid text never reaches the page as its look-alike's path, which the
+    /// page would hand back for a command (#2000): the entry keeps its own, which JSON refuses.
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_broken_name_is_never_the_page_s_look_alike() {
+        let d = std::env::temp_dir().join(format!("coxswain-gui-odd-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb")), "").unwrap();
+        let (entries, _) = bfs::list_lean(&d, true).unwrap();
+        let (_, items) = to_page(&d, entries, |_| None, None);
+        let odd = items.iter().find(|i| i.entry.name.starts_with('a')).unwrap();
+        assert!(odd.entry.path.to_str().is_none(), "left out, the page would join the shown name");
+        assert!(serde_json::to_string(odd).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     /// The app's tests keep their config, state and caches in a home of their own in the
     /// temporary folder (`coxswain-core`'s `test-home`), never the developer's own.

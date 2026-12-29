@@ -547,3 +547,13 @@ export function fkeyAction(act, pick, refused) {
  *  rule both apps follow): `{ href, host }`, where `href` is both what is shown and what opens, or
  *  null when the link must not open. */
 export const webLink = (l) => invoke("web_link", { link: l }).then((r) => (r ? { href: r[0], host: r[1] } : null));
+
+/** `f`, each call started once the one before it has ended, failed or not. */
+export function inTurn(f) {
+  let last = Promise.resolve();
+  return (...args) => {
+    const done = last.then(() => f(...args));
+    last = done.catch(() => {});
+    return done;
+  };
+}

@@ -188,7 +188,7 @@ fn meaning_eval() {
     // Files written just now get their vectors at once.
     store.quiet.store(0, std::sync::atomic::Ordering::Relaxed);
     assert!(store.meaning.load(Ordering::Relaxed), "no engine: {engine}");
-    store.hurry.store(true, Ordering::Relaxed);
+    store.gate.hurry.store(true, Ordering::Relaxed);
     let t = Instant::now();
     store::scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
     let secs = t.elapsed().as_secs_f64();
