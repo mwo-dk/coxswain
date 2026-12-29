@@ -176,6 +176,25 @@ pub fn read_only(dir: &Path) -> Option<&'static str> {
     }
 }
 
+/// Whether `paths`, as the window system handed them over at a drop on the desktop app, are the
+/// files dropped, else why not. It hands a name that is no text over with its odd bytes as
+/// `U+FFFD`, which may be the name of another file: refused when a file beside it reads so.
+pub fn sure(paths: &[PathBuf]) -> Result<(), String> {
+    let changed = |p: &Path| {
+        p.ancestors().filter_map(|a| Some((a.parent()?, a.file_name()?.to_str()?))).any(|(dir, name)| {
+            name.contains('\u{FFFD}')
+                && fs::read_dir(dir).map_or(true, |rd| rd.flatten().any(|e| {
+                    let n = e.file_name();
+                    n.to_str().is_none() && n.to_string_lossy() == name
+                }))
+        })
+    };
+    match paths.iter().find(|p| changed(p)) {
+        Some(p) => Err(crate::images::odd(p)),
+        None => Ok(()),
+    }
+}
+
 /// The files a terminal typed in for a drop, or pasted: one or more absolute paths that exist,
 /// each as the terminal writes it (`'quoted'`, `"quoted"`, with `\ ` before a space, or a
 /// `file://` URI), apart by spaces or lines. Anything else is no drop.
@@ -246,6 +265,30 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// The desktop app is handed a dropped `a\xffb` as `a\u{FFFD}b`: refused where that may be
+    /// another file, in the name and in a folder on the way.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_drop_that_may_be_a_look_alike_is_refused() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = scratch("drop-odd");
+        let (odd, like) = (std::ffi::OsStr::from_bytes(b"a\xffb"), "a\u{FFFD}b");
+        fs::write(d.join(like), "like").unwrap();
+        fs::write(d.join("plain"), "").unwrap();
+        assert_eq!(sure(&[d.join("plain"), d.join(like)]), Ok(()), "a file really called so");
+        fs::write(d.join(odd), "odd").unwrap();
+        let handed = PathBuf::from(d.join(odd).to_string_lossy().into_owned());
+        assert_eq!(fs::read(&handed).unwrap(), b"like", "what a copy would take");
+        assert!(sure(&[d.join("plain"), handed]).unwrap_err().contains(like));
+        fs::create_dir(d.join("in")).unwrap();
+        for n in [odd, std::ffi::OsStr::new(like)] {
+            fs::create_dir_all(d.join("in").join(n)).unwrap();
+            fs::write(d.join("in").join(n).join("f"), "").unwrap();
+        }
+        assert!(sure(&[d.join("in").join(like).join("f")]).is_err());
+        fs::remove_dir_all(&d).unwrap();
     }
 
     /// A Latin-1 file name in a dropped link is kept as its bytes, not refused.
