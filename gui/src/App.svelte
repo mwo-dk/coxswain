@@ -3,7 +3,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { listen } from "@tauri-apps/api/event";
-  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, moveTab, moveTabOther, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, subjectCursor, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual } from "./app.svelte.js";
+  import { ui, withChanges, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, moveTab, moveTabOther, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, subjectCursor, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual } from "./app.svelte.js";
   import { failure } from "./errors.js";
   import { invoke, textWindowIn, watchList, keyString, basename, parent, quote, isArchive, diskName, packFormat, LOCKED, inside, keyOwner, fkeyAction, setModulesOff, moduleOff } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
@@ -851,7 +851,7 @@
     suggest_translation: () => invoke("suggest_translation", { language: ui.cfg.language }).catch((err) => (ui.status = String(err))),
     disk_images: async () => {
       try {
-        ui.cfg = await invoke("save_settings", { changes: { disk_images: true } });
+        ui.cfg = withChanges(await invoke("save_settings", { changes: { disk_images: true } }));
         ui.status = t("disk_image.turned_on");
       } catch (err) {
         ui.status = String(err);

@@ -585,8 +585,9 @@ pub enum Dialog {
     /// open it there (`archive::beside`).
     Beside { title: String, text: String, beside: Box<coxswain_core::archive::Beside> },
     /// Restore, delete for good or empty the bin: `paths` (none to empty it), asked first;
-    /// `free_name`: a restore whose place is taken comes back beside it.
-    Bin { title: String, text: String, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool },
+    /// `free_name`: a restore whose place is taken comes back beside it; `asked`: the bins the
+    /// question counted, the only ones it acts on.
+    Bin { title: String, text: String, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked },
     /// Switch to the branch `entry` of the list of branches `dir`.
     Switch { title: String, text: String, dir: PathBuf, entry: String },
     /// Run the F2 entry `line` in `dir`, which may give a file's name to a program that reads
@@ -4727,19 +4728,19 @@ impl App {
         if op != Op::Empty && paths.is_empty() {
             return;
         }
-        let Some(text) = coxswain_core::bin::question(op, &paths) else { return self.status = Some(t!("bin.empty")) };
+        let Some((text, asked)) = coxswain_core::bin::question(op, &paths) else { return self.status = Some(t!("bin.empty")) };
         let title = Action::from_bin(op).label();
-        self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name: false });
+        self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name: false, asked });
     }
 
     // ponytail: on the UI thread; a bin of many gigabytes deletes for seconds. On a job thread if
     // that is felt.
-    fn bin_run(&mut self, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool) {
+    fn bin_run(&mut self, op: coxswain_core::bin::Op, paths: Vec<PathBuf>, free_name: bool, asked: coxswain_core::bin::Asked) {
         use coxswain_core::bin::Op;
         let r = match op {
-            Op::Restore => coxswain_core::bin::restore(&paths, free_name),
-            Op::Delete => coxswain_core::bin::delete(&paths),
-            Op::Empty => coxswain_core::bin::empty(),
+            Op::Restore => coxswain_core::bin::restore(&paths, free_name, &asked),
+            Op::Delete => coxswain_core::bin::delete(&paths, &asked),
+            Op::Empty => coxswain_core::bin::empty(&asked),
         };
         self.status = Some(match op {
             Op::Restore => t!("bin.restored", "what" => coxswain_core::tn!("items", r.done)),
@@ -4751,7 +4752,7 @@ impl App {
             self.dialog = Some(failure(t!("bin.failed"), &r.failed.join("\n")));
         } else if !r.taken.is_empty() {
             let what = if r.taken.len() == 1 { r.taken[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { coxswain_core::tn!("items", r.taken.len()) };
-            self.dialog = Some(Dialog::Bin { title: Action::BinRestore.label(), text: t!("bin.taken", "what" => what), op: Op::Restore, paths: r.taken, free_name: true });
+            self.dialog = Some(Dialog::Bin { title: Action::BinRestore.label(), text: t!("bin.taken", "what" => what), op: Op::Restore, paths: r.taken, free_name: true, asked });
         }
     }
 
@@ -5262,6 +5263,7 @@ impl App {
                 self.index.restart();
                 self.search_now();
             }
+            Off::Busy => self.search_now(),
             Off::NotRead(dir) => match find::save_read_too(&self.cfg.search, &dir) {
                 Ok(cfg) => {
                     self.cfg.search = cfg.search;
@@ -5380,10 +5382,10 @@ impl App {
                     self.dialog = Some(Dialog::Input { title, label, value, prompt });
                 }
             },
-            Dialog::Bin { title, text, op, paths, free_name } => match (key.code, ch) {
-                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.bin_run(op, paths, free_name),
+            Dialog::Bin { title, text, op, paths, free_name, asked } => match (key.code, ch) {
+                (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => self.bin_run(op, paths, free_name, asked),
                 _ if esc || matches!(ch, Some('n' | 'N')) => {}
-                _ => self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name }),
+                _ => self.dialog = Some(Dialog::Bin { title, text, op, paths, free_name, asked }),
             },
             Dialog::Overwrite { title, text, path } => match (key.code, ch) {
                 (KeyCode::Enter, _) | (_, Some('y' | 'Y')) => {
@@ -6828,7 +6830,7 @@ fn index_service(on: Option<&str>) {
         eprintln!("coxswain: {e}");
         std::process::exit(1)
     }
-    Client::start(&Config::load_search()).restart();
+    Client::start(&Config::load_search()).restart_now();
 }
 
 /// A command line option that could not be done: why, and the exit code.
@@ -7180,13 +7182,13 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             let on = search.meaning && (search.meaning_engine != "builtin" || meaning::installed_for(&search));
             println!("{}", if on { "on" } else { "off" });
             // The built-in model: on the GPU (Metal) or on the CPU, and why.
-            if let Some(runs) = Client::start(&search).status().meaning_runs.filter(|_| on) {
+            if let Some(runs) = Client::start(&search).status_now().meaning_runs.filter(|_| on) {
                 println!("{}", t!("settings.meaning_runs", "where" => runs.text()));
             }
             return;
         }
     }
-    Client::start(&Config::load_search()).restart();
+    Client::start(&Config::load_search()).restart_now();
 }
 
 /// The GGUF files of the Hugging Face repository `repo` the built-in models can take, listed
@@ -7333,14 +7335,14 @@ fn models(rest: &[String]) {
             println!("{}", t!("models.deleted", "model" => e.name.as_str(), "size" => human(e.bytes)));
             if let Some((_, said)) = instead {
                 println!("{said}");
-                client.restart();
+                client.restart_now();
             }
         }
         (Some("update"), Some(name)) => {
             let Some(e) = models::find(&entries, name) else { fail(t!("models.no_such", "name" => name), 1) };
             let said = download(&|p| models::update(e, p)).unwrap_or_else(|err| fail(err, 1));
             println!("{said}");
-            client.restart();
+            client.restart_now();
         }
         _ => fail(t!("cli.unknown_value", "value" => rest.join(" "), "option" => "--models", "values" => "delete NAME, delete unused, update NAME"), 2),
     }
@@ -7569,6 +7571,8 @@ pub fn main() {
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
     let _ = execute!(std::io::stdout(), ratatui::crossterm::event::DisableMouseCapture);
     ratatui::restore();
+    // A restart a Settings change asked for just before quitting still reaches the helper.
+    app.index.flush();
     coxswain_core::archive::clean_up();
     coxswain_core::spill::at_exit();
     if let Err(e) = res {

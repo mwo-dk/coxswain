@@ -1013,6 +1013,7 @@
  "dupes.choose_folder": "kies een map…",
  "dupes.clear_marks": "Markeringen wissen",
  "dupes.close": "Sluiten (Esc)",
+ "dupes.confirm_check": "Elke kopie wordt eerst helemaal gelezen en vergeleken met een kopie die blijft. Een die afwijkt, blijft staan.",
  "dupes.confirm_ok": "Naar prullenbak",
  "dupes.confirm_text": {
   "one": "{n} kopie ({size}) naar de prullenbak verplaatsen? Van elk bestand blijft minstens één kopie over.",
@@ -1023,6 +1024,7 @@
   "one": "{n} kopie",
   "other": "{n} kopieën"
  },
+ "dupes.differs": "Niet (meer) gelijk aan de kopie die blijft.",
  "dupes.each": "{size} per stuk",
  "dupes.each_files": {
   "one": "{size} per stuk, {n} bestand",
@@ -1040,10 +1042,13 @@
   "one": "{n} identieke map",
   "other": "{n} identieke mappen"
  },
+ "dupes.in_bin": "Naar de prullenbak verplaatst, maar de kopie die blijft was daarna niet ongewijzigd te vinden: zet deze terug uit de prullenbak. {why}",
  "dupes.keep_newest": "Alles behalve de nieuwste markeren",
  "dupes.keep_oldest": "Alles behalve de oudste markeren",
  "dupes.keep_one": "Elke groep houdt minstens één kopie.",
  "dupes.keep_under": "Alles behalve die onder deze map markeren",
+ "dupes.kept_unsure": "De kopie die blijft, {path}: {why}",
+ "dupes.left": "Laten staan: {n}",
  "dupes.look_in": "Zoeken in",
  "dupes.mark_tip": "Markeren om naar de prullenbak te verplaatsen",
  "dupes.marked": {
@@ -1064,6 +1069,7 @@
   "one": "{phase} · {done} van {total} · {n} bestand gevonden · {size} gelezen",
   "other": "{phase} · {done} van {total} · {n} bestanden gevonden · {size} gelezen"
  },
+ "dupes.same_file": "Hetzelfde bestand als de kopie die blijft, via een ander pad: geen tweede kopie.",
  "dupes.scan": "Scannen",
  "dupes.scan_again": "Opnieuw scannen",
  "dupes.scanned": {
@@ -2780,6 +2786,7 @@
  "find.off_ask_meaning": "Stel je bestanden een vraag · eerst is zoeken op betekenis nodig",
  "find.off_ask_model": "Stel je bestanden een vraag · kies een chatmodel",
  "find.off_meaning": "Vind ook bestanden over je woorden, in elke taal, zelfs zonder die woorden.",
+ "find.off_busy": "Woorden in bestanden kwamen niet op tijd: het lezen op de achtergrond is nog bezig. Probeer het zo meteen opnieuw.",
  "find.off_no_helper": "Woorden in bestanden kunnen nu niet worden gezocht: het lezen op de achtergrond draait niet.",
  "find.off_not_read": "{folder} hoort niet bij de gelezen mappen, dus de woorden erin worden niet gezocht.",
  "find.off_text": "Zoeken kan ook de woorden in je bestanden doorzoeken.",
@@ -5222,6 +5229,7 @@
  "sidebar.bin_tip": "Opent de prullenbak als paneel; rechtsklik om hem te legen",
  "bin.empty": "Leeg",
  "bin.ask_restore": "{what} ({size}) terugzetten waar het was? Ongedaan maken draait dit niet terug.",
+ "bin.asked_gone": "{path}: deze prullenbak is er niet meer of is niet meer bruikbaar; er is niets in aangeraakt.",
  "bin.ask_delete": "{what} ({size}) definitief verwijderen? Dit kan niet ongedaan worden.",
  "bin.ask_empty": "Prullenbak legen: {what} ({size}) definitief verwijderen? Dit kan niet ongedaan worden.",
  "bin.taken": "Op de plaats van {what} staat nu een ander bestand. Ernaast terugzetten onder een vrije naam zoals ‘naam (2)’?",
@@ -5256,6 +5264,7 @@
  "notice.bin_mac": "macOS: Coxswain toont de prullenbak alleen met volledige schijftoegang (Systeeminstellingen → Privacy en beveiliging → Volledige schijftoegang); zonder opent de prullenbak in de Finder. Vanuit Coxswain kunnen bestanden niet worden teruggezet, alleen definitief verwijderd.",
  "notice.bin_flatpak": "In de Flatpak ziet Coxswain alleen zijn eigen prullenbak, niet die van het systeem: wat andere apps en Verwijderen in Coxswain erin zetten, staat er niet.",
  "notice.bin_shadowed": "Een echte map met de naam @bin in je thuismap ({path}) verbergt de prullenbak: Prullenbak opent in plaats daarvan die map. Hernoem of verplaats hem om de prullenbak weer te zien.",
+ "notice.bin_silent": "De schijf {path} antwoordde niet op tijd (een netwerkshare waarvan de server weg is?): de prullenbak ervan wordt niet getoond, niet hersteld en niet geleegd tot hij weer antwoordt.",
  "notice.bin_untrusted": "De prullenbak {path} is niet alleen van u: een andere gebruiker kan hem hebben gemaakt of kan hem wijzigen. De items erin worden niet getoond, niet teruggezet en niet geleegd. Controleer van wie de prullenbak en zijn mappen files en info zijn.",
  "notice.plugin_cache": "Gecompileerde plug-ins kunnen niet worden bewaard in {path}: {why}. Tot dat is verholpen, wordt elke plug-in opnieuw gecompileerd als Coxswain start, en een grote wordt niet geladen.",
  "hint.bin": "{key}: zet terug wat onder de cursor staat, verwijder het definitief of leeg de prullenbak",
