@@ -35,7 +35,7 @@ jobs:
     name: OpenBSD 7.9
     if: ${{ (github.event_name != 'workflow_dispatch' || github.workflow != 'OpenBSD') && !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04 # the VM's memory: GitHub's runner, never ours (above)
-    timeout-minutes: 130 # 92 min with SQL (DuckDB) built (#1563), +30%
+    timeout-minutes: 180 # green runs of 25-28 Dec took up to 112 min, and the 3.2.0 Release run passed 118
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

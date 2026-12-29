@@ -396,6 +396,25 @@ impl<'a> Reader<'a> {
         Ok(s)
     }
 
+    /// Refused unless the core function `i` is a core instance's export: the one a `realloc`, a
+    /// post-return or a destructor is, as every toolchain makes them (`cabi_realloc` and the
+    /// rest), not a function the component lowers or makes itself here (#1826). An export of a
+    /// bag can still name one: `MAX_LINKS` is what bounds how deep that goes.
+    fn core_export(&self, i: Option<u32>, what: &str) -> Result<(), String> {
+        match i.map(|i| self.plan.funcs.get(i as usize)) {
+            None | Some(Some(CoreFunc::Export(..))) => Ok(()),
+            _ => Err(format!("a {what} that is not a core instance's export")),
+        }
+    }
+
+    /// `options` read, and checked: a `realloc` and a post-return a core export (`core_export`).
+    fn checked_opts(&self, options: &[wasmparser::CanonicalOption]) -> Result<Opts, String> {
+        let o = Self::opts(options)?;
+        self.core_export(o.realloc, "realloc")?;
+        self.core_export(o.post, "post-return")?;
+        Ok(o)
+    }
+
     fn opts(options: &[wasmparser::CanonicalOption]) -> Result<Opts, String> {
         use wasmparser::CanonicalOption as O;
         let mut o = Opts::default();
@@ -504,6 +523,7 @@ impl<'a> Reader<'a> {
                 Pl::ComponentTypeSection(s) => {
                     for ty in s {
                         if let wasmparser::ComponentType::Resource { dtor, .. } = ty.map_err(|e| e.to_string())? {
+                            self.core_export(dtor, "destructor")?;
                             match self.t.component_any_type_at(self.types) {
                                 ComponentAnyTypeId::Resource(a) => {
                                     self.resource(a.resource(), true, dtor);
@@ -617,13 +637,13 @@ impl<'a> Reader<'a> {
                             C::Lift { core_func_index, options, .. } => {
                                 let index = self.plan.comp.len() as u32;
                                 let sig = self.sig(index)?;
-                                self.plan.comp.push(CompFunc::Lift(core_func_index, sig, Self::opts(&options)?));
+                                self.plan.comp.push(CompFunc::Lift(core_func_index, sig, self.checked_opts(&options)?));
                             }
                             C::Lower { func_index, options } => {
                                 if !matches!(self.plan.comp.get(func_index as usize), Some(CompFunc::Host(..))) {
                                     return Err("a function lowered that the host does not give".into());
                                 }
-                                self.plan.funcs.push(CoreFunc::Lower(func_index, Self::opts(&options)?));
+                                self.plan.funcs.push(CoreFunc::Lower(func_index, self.checked_opts(&options)?));
                             }
                             C::ResourceNew { resource } => {
                                 let r = self.resource_of_type(resource)?;
@@ -1181,11 +1201,15 @@ struct Built<'p> {
     plan: &'p Plan,
     insts: Vec<Option<wasmi::Instance>>,
     funcs: Vec<Option<Func>>,
-    /// Bags looked through for the export being found (`MAX_LINKS`).
+    /// Bags looked through and core functions put together for the one being found
+    /// (`MAX_LINKS`).
     depth: u32,
 }
 
-/// How many core instances a core export may be reached through.
+/// How many core instances and core functions a core function or export may be reached
+/// through: real components go a few deep, and each one is frames on the host's stack, which is
+/// not the plugin's to use up (#1826: a lowered function whose `realloc` is another, thousands
+/// deep, overflowed it).
 const MAX_LINKS: u32 = 64;
 
 impl Built<'_> {
@@ -1243,6 +1267,22 @@ impl Built<'_> {
         if let Some(Some(f)) = self.funcs.get(i as usize) {
             return Ok(*f);
         }
+        if self.depth >= MAX_LINKS {
+            return Err(halt(Halt::Trap(format!("a core function reached through more than {MAX_LINKS} others"))));
+        }
+        self.depth += 1;
+        let f = self.make(store, i);
+        self.depth -= 1;
+        let f = f?;
+        if self.funcs.len() <= i as usize {
+            self.funcs.resize(i as usize + 1, None);
+        }
+        self.funcs[i as usize] = Some(f);
+        Ok(f)
+    }
+
+    /// The core function `i` put together, the functions it uses first (`func`).
+    fn make(&mut self, store: &mut Store<State>, i: u32) -> Result<Func, wasmi::Error> {
         let i32s = |n: usize| vec![ValType::I32; n];
         let f = match self.plan.funcs.get(i as usize).ok_or_else(|| halt(Halt::Trap("no such function".into())))? {
             CoreFunc::Export(inst, name) => match self.export(store, *inst, &name.clone())? {
@@ -1299,10 +1339,6 @@ impl Built<'_> {
                 })
             }
         };
-        if self.funcs.len() <= i as usize {
-            self.funcs.resize(i as usize + 1, None);
-        }
-        self.funcs[i as usize] = Some(f);
         Ok(f)
     }
 
@@ -2061,5 +2097,84 @@ mod tests {
                 assert!(i.switch_view(false, Session(0), w::Kind::Blocks).is_none(), "{what}: switch_view");
             }
         }
+    }
+
+    /// #1826: lowered functions that each use the one before as their `realloc`, 100,000 deep:
+    /// putting the last together stops at `MAX_LINKS` with a trap, on a thread of 1 MiB of
+    /// stack, never following the chain down the host's stack.
+    #[test]
+    fn a_chain_of_lowered_functions_is_refused_not_followed_down_the_stack() {
+        const N: u32 = 100_000;
+        let sig = Arc::new(Sig { params: vec![Ty::U32; 4], result: Some(Ty::U32) });
+        let mut funcs = vec![CoreFunc::Lower(0, Opts::default())];
+        funcs.extend((1..N).map(|i| CoreFunc::Lower(0, Opts { realloc: Some(i - 1), ..Opts::default() })));
+        let plan = Plan { modules: vec![], insts: vec![], funcs, memories: vec![], tables: vec![], globals: vec![], comp: vec![CompFunc::Host(HostFn::Gone, sig)], exports: vec![], parallel: None, switched: None, res: vec![] };
+        let got = std::thread::scope(|t| {
+            std::thread::Builder::new()
+                .stack_size(1 << 20)
+                .spawn_scoped(t, || {
+                    let mut s = store();
+                    let mut b = Built { plan: &plan, insts: vec![], funcs: vec![], depth: 0 };
+                    let e = b.func(&mut s, N - 1).err();
+                    // Short ones are put together, each once.
+                    assert!(b.func(&mut s, 3).is_ok(), "a chain of four");
+                    e.map(|e| format!("{:?}", e.downcast_ref::<Halt>()))
+                })
+                .unwrap()
+                .join()
+                .unwrap()
+        });
+        let e = got.expect("refused");
+        assert!(e.contains("more than 64 others"), "{e}");
+    }
+
+    /// #1826: a component whose lowered function's `realloc` is another lowered function, not a
+    /// core instance's export (`cabi_realloc` in every toolchain's), is refused as it loads.
+    #[test]
+    fn a_realloc_that_is_no_core_export_is_refused_as_it_loads() {
+        fn leb(mut n: usize, out: &mut Vec<u8>) {
+            loop {
+                let b = (n & 0x7f) as u8;
+                n >>= 7;
+                if n == 0 {
+                    return out.push(b);
+                }
+                out.push(b | 0x80);
+            }
+        }
+        fn name(n: &str, out: &mut Vec<u8>) {
+            leb(n.len(), out);
+            out.extend_from_slice(n.as_bytes());
+        }
+        // A core module with a memory, exported as `mem`.
+        let module = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 5, 3, 1, 0, 1, 7, 7, 1, 3, b'm', b'e', b'm', 2, 0];
+        // An instance type: a function of four u32s to a u32, exported under a name the sealed
+        // WASI has and gives no type for (so any type passes), as `filesystem-error-code`.
+        let mut types = vec![0x01, 0x42, 0x02, 0x01, 0x40, 0x04];
+        for p in ["a", "b", "c", "d"] {
+            name(p, &mut types);
+            types.push(0x79);
+        }
+        types.extend_from_slice(&[0x00, 0x79, 0x04, 0x00]);
+        name("filesystem-error-code", &mut types);
+        types.extend_from_slice(&[0x01, 0x00]);
+        let mut imports = vec![0x01, 0x00];
+        name("wasi:filesystem/types@0.2.0", &mut imports);
+        imports.extend_from_slice(&[0x05, 0x00]);
+        // The function taken from the import, and the memory from the module's instance.
+        let mut aliases = vec![0x02, 0x01, 0x00, 0x00];
+        name("filesystem-error-code", &mut aliases);
+        aliases.extend_from_slice(&[0x00, 0x02, 0x01, 0x00]);
+        name("mem", &mut aliases);
+        // Lowered twice: the second with the first as its `realloc`.
+        let canon = vec![0x02, 0x01, 0x00, 0x00, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x02, 0x03, 0x00, 0x04, 0x00];
+        let mut wasm = vec![0, 0x61, 0x73, 0x6d, 0x0d, 0, 0x01, 0];
+        for (id, body) in [(1u8, module.to_vec()), (2, vec![0x01, 0x00, 0x00, 0x00]), (7, types), (10, imports), (6, aliases), (8, canon)] {
+            wasm.push(id);
+            leb(body.len(), &mut wasm);
+            wasm.extend_from_slice(&body);
+        }
+        let e = Plugin::load(&wasm, &screen::IN_PROCESS).err().expect("refused");
+        assert!(format!("{e:?}").contains("a realloc that is not a core instance's export"), "{e:?}");
     }
 }

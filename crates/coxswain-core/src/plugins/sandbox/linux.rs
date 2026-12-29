@@ -34,8 +34,10 @@ struct PathBeneath {
 }
 
 /// What the program may read besides its own folder: the system's programs and libraries, and
-/// the few files a loader and a runtime open. Those not on this system are left out.
-const SYSTEM: &[&str] = &["/usr", "/lib", "/lib64", "/lib32", "/bin", "/sbin", "/nix/store", "/etc/ld.so.cache", "/etc/localtime", "/dev/null", "/dev/zero", "/dev/urandom"];
+/// the few files a loader and a runtime open. Those not on this system are left out. Not
+/// `/dev/zero`: a shared map of it is shared memory, which no limit of the process counts
+/// (#1826), read-only too, as a read of such a map fills it.
+const SYSTEM: &[&str] = &["/usr", "/lib", "/lib64", "/lib32", "/bin", "/sbin", "/nix/store", "/etc/ld.so.cache", "/etc/localtime", "/dev/null", "/dev/urandom"];
 
 fn abi() -> io::Result<i64> {
     // SAFETY: a null attribute with the version flag only reads nothing.
@@ -293,6 +295,9 @@ fn jump(code: u16, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
 ///   cannot read, answers as unknown, so the C library falls back to `clone`;
 /// - `execveat` only on the handle number it was started from, with `AT_EMPTY_PATH`
 ///   (Coxswain's own exec; what else may run is Landlock's to say, `Prepared::new`);
+/// - `mmap` of anonymous memory private only, and never growing down: a shared anonymous map is
+///   shared memory, and a map that grows down is stack, neither of which `RLIMIT_DATA` counts
+///   (#1826);
 /// - `socketpair` of `AF_UNIX` and `SOCK_STREAM` alone, `sendto` to no address: no socket
 ///   reaches anything, and no other family's module is loaded;
 /// - signals, scheduling and limits for itself only;
@@ -341,6 +346,22 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
         &mut f,
         libc::SYS_socketpair,
         &[op(LD_W_ABS, arg(0)), jump(JEQ, libc::AF_UNIX as u32, 0, 3), op(LD_W_ABS, arg(1)), op(AND, 0xf), jump(JEQ, libc::SOCK_STREAM as u32, 1, 0), op(RET, eperm), op(RET, ALLOW)],
+    );
+    // Never a map that grows down, which is stack; anonymous memory private only (the map's
+    // type is its flags' low two bits: shared, private, shared and checked); a file's map as it
+    // asks.
+    rule(
+        &mut f,
+        libc::SYS_mmap,
+        &[
+            op(LD_W_ABS, arg(3)),
+            jump(JSET, libc::MAP_GROWSDOWN as u32, 3, 0),
+            jump(JSET, libc::MAP_ANONYMOUS as u32, 0, 3),
+            op(AND, 0x3),
+            jump(JEQ, libc::MAP_PRIVATE as u32, 1, 0),
+            op(RET, eperm),
+            op(RET, ALLOW),
+        ],
     );
     // `send` (no address) on that pair, never to an address: both halves of the pointer zero.
     rule(&mut f, libc::SYS_sendto, &[op(LD_W_ABS, arg(4)), jump(JEQ, 0, 0, 3), op(LD_W_ABS, arg(4) + 4), jump(JEQ, 0, 0, 1), op(RET, ALLOW), op(RET, eperm)]);
@@ -407,7 +428,6 @@ fn filter(fd: RawFd) -> Option<(Vec<libc::sock_filter>, Vec<usize>)> {
         libc::SYS_fadvise64,
         libc::SYS_umask,
         // Memory.
-        libc::SYS_mmap,
         libc::SYS_munmap,
         libc::SYS_mprotect,
         libc::SYS_mremap,
@@ -628,9 +648,20 @@ mod tests {
         let eperm = ERRNO | libc::EPERM as u32;
         let call = |nr, args| run(&f, nr, args);
         let none = [0u64; 6];
-        for nr in [libc::SYS_read, libc::SYS_write, libc::SYS_openat, libc::SYS_mmap, libc::SYS_futex, libc::SYS_exit_group, libc::SYS_newfstatat] {
+        for nr in [libc::SYS_read, libc::SYS_write, libc::SYS_openat, libc::SYS_futex, libc::SYS_exit_group, libc::SYS_newfstatat] {
             assert_eq!(call(nr, none), ALLOW, "{nr}");
         }
+        // Anonymous memory private only (#1826): shared, it is memory no limit counts.
+        let map = |flags: i32| call(libc::SYS_mmap, [0, 4096, 3, flags as u64, u64::MAX, 0]);
+        assert_eq!(map(libc::MAP_PRIVATE | libc::MAP_ANONYMOUS), ALLOW);
+        assert_eq!(map(libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_STACK), ALLOW);
+        assert_eq!(map(libc::MAP_PRIVATE), ALLOW, "a file's, private");
+        assert_eq!(map(libc::MAP_SHARED), ALLOW, "a file's, shared");
+        assert_eq!(map(libc::MAP_SHARED | libc::MAP_ANONYMOUS), eperm);
+        assert_eq!(map(libc::MAP_SHARED_VALIDATE | libc::MAP_ANONYMOUS), eperm);
+        assert_eq!(map(libc::MAP_SHARED | libc::MAP_ANONYMOUS | libc::MAP_POPULATE), eperm);
+        assert_eq!(map(libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_GROWSDOWN), eperm, "stack");
+        assert_eq!(map(libc::MAP_PRIVATE | libc::MAP_GROWSDOWN), eperm, "stack, of a file");
         let refused = [
             libc::SYS_socket,
             libc::SYS_connect,
@@ -720,7 +751,7 @@ mod tests {
         for (i, ins) in f.iter().enumerate() {
             if [JEQ, JGE, JSET].contains(&ins.code) {
                 for to in [i + 1 + ins.jt as usize, i + 1 + ins.jf as usize] {
-                    assert!(to < f.len() && [LD_W_ABS, RET, JEQ, AND].contains(&f[to].code), "instruction {i} jumps to {to}");
+                    assert!(to < f.len() && [LD_W_ABS, RET, JEQ, JSET, AND].contains(&f[to].code), "instruction {i} jumps to {to}");
                 }
             }
         }

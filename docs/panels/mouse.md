@@ -104,7 +104,9 @@ selected. **Enter** goes there, **Esc** or a click elsewhere leaves it.
 #### How do I close a tab with the mouse?
 
 Middle-click it, or click the `×` on it (shown when there is more than one tab). Hover a tab to
-be told: its tooltip ends *Middle-click or Ctrl+W closes the tab*. The terminal app has no tabs.
+be told: its tooltip ends *Middle-click or Ctrl+W closes the tab*. In the terminal app a click
+on a tab in the tab line shows it, a middle click closes it, and the wheel over the line steps
+through the tabs ([Tabs and panes](tabs-and-panes.md)).
 
 #### How do I make the panes the same width again?
 

@@ -73,6 +73,11 @@ All three ask first, naming how many items and their size, and say that it canno
 The status line then says *Restored 3 items*, *Deleted 2 items for good* or *The bin is empty*.
 What could not be done (a file in use, no permission) is listed in a dialog with its name.
 
+On the BSDs, illumos and Linux each of the three acts only on the bins its question counted: a
+network share that did not answer when you were asked is not emptied when it answers a moment later
+(the question names it), and a bin counted then that does not answer now, or is gone, is named
+in that dialog and left as it is ([below](#why-is-a-network-shares-bin-not-listed)).
+
 In the bin nothing is moved, renamed or made: **F6**, **Shift+F6** and **F7** say *Nothing is
 moved, renamed or made in the bin: restore it, or copy it out*. **F5** copies files out of it. Nothing goes in: **F5**, **F6**, *Extract*, *Pack* or a drop onto the bin's panel say the same, and nothing is made. To put files in the bin, delete them with **F8**.
 
@@ -165,7 +170,9 @@ system's bin in your file manager, or install Coxswain another way ([Install](..
 #### A USB stick's deleted files are not listed.
 
 Each disk keeps its own bin at its top, the folder it is mounted at (`.Trash-1000` on a stick).
-It is listed while the disk is mounted. On FreeBSD, the other BSDs and Linux, files deleted on
+It is listed while the disk is mounted. The kernel's own file systems (`/proc`, `/sys`, cgroups)
+and an automounter's folders are never looked at: no bin can be made there, and a look would
+mount what the automounter serves. A file deleted there goes to the home bin. On FreeBSD, the other BSDs and Linux, files deleted on
 a disk without a bin of yours went to the bin in your home folder, so look there; elsewhere they were deleted for good
 (see [Delete](delete.md#why-did-f8-on-a-shared-disk-put-my-files-in-the-home-bin)).
 
@@ -188,6 +195,33 @@ mode is wrong, `chmod 700` it and its `files` and `info`, and the notice goes at
 A disk mounted so that everyone may write its top (NTFS or FAT mounted without `dmask=022` or
 `umask=022`), or one that shows another owner (sshfs without `idmap=user`), has no bin Coxswain
 uses: mount it with those options, and its bin is listed again.
+
+#### Why is a network share's bin not listed?
+
+Its server did not answer in time. On FreeBSD, the other BSDs, illumos and Linux the bins on disks that
+answer from another machine (NFS, SMB, and FUSE disks such as sshfs or rclone) are looked at
+on a thread of their own, for at most 2 seconds; a share whose server is gone would otherwise
+hang the listing, and with it the terminal app. One that has not answered by then is left out,
+and the notice *The disk … did not answer in time* names it (terminal app: the status line;
+desktop app: *Settings → What's new*), once each time it stops answering; the question before
+a restore, delete for good or Empty names it too. Nothing in it is deleted or changed. That look goes on
+by itself and no other is started on that share until it ends, so later listings do not wait
+again; once the server answers, the next listing shows the share's bin again. A file deleted
+on that share meanwhile goes to the home bin (on illumos, as from any disk but the home
+folder's, Coxswain asks to delete it for good). A share that answers, only slowly, is listed with
+what its last look found while the next one runs. A disk mounted inside a share is looked at
+the same way, as it is reached through it.
+
+Restore, delete for good and Empty act on the bins their question counted, so Empty never
+deletes from a share that came back after you were asked, and an undo puts back only out of
+the bins it could lock when it began; an item in a share's bin that did not answer then
+stays in the bin, the undo says the disk did not answer, and **Ctrl+Z** tries it again later
+(for a sync whose folder set aside is in that bin, the whole undo waits).
+
+An NFS share answers some looks from its cache for a while after its server goes. The look
+reads one note in each of its bins, which NFS asks the server for, so a share that is gone is
+mostly caught there; one that goes between that look and the listing (or a restore or Empty on
+it) makes that one wait for the server, as any other program would.
 
 #### Why does a restore say the place lies outside its disk?
 

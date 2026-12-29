@@ -1,1 +1,0 @@
-| **A command run from the desktop app's command line or F2 can be stopped, and cannot fill the memory.** **Esc** or **Stop** in the status bar ends it, and a command that prints without end is cut after 4 MB. | [Stopping a command](commands/command-line.md#how-do-i-stop-a-command-that-runs-too-long-in-the-desktop-app) |
