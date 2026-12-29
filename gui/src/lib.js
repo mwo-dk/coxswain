@@ -536,12 +536,22 @@ export function fkeyAction(act, pick, refused) {
  *  null when the link must not open. */
 export const webLink = (l) => invoke("web_link", { link: l }).then((r) => (r ? { href: r[0], host: r[1] } : null));
 
+/** Which question about the vectors' model is the last: working one out takes seconds, and an
+ *  answer to an older one is dropped, or it would save a model the user has left. */
+let vectorsAsked = 0;
 /** A change of the vectors' model (`meaning_change`'s arguments): made by `go` when it costs
- *  nothing, else the question to show, `go` and `keep` its answers. What it costs not known is an
- *  error for the caller to show: the change is never made unasked. */
-export async function vectorsQuestion(change, go, keep = () => {}, ask = invoke) {
-  const why = await ask("meaning_change", change);
-  if (why) return { why, go, keep };
-  await go();
-  return null;
+ *  nothing, else its question is given to `show`. What it costs not known is an error for the
+ *  caller to show: the change is never made unasked. */
+export async function vectorsQuestion(change, go, show, ask = invoke) {
+  const mine = ++vectorsAsked;
+  let why;
+  try {
+    why = await ask("meaning_change", change);
+  } catch (e) {
+    if (mine === vectorsAsked) throw e;
+    return;
+  }
+  if (mine !== vectorsAsked) return;
+  if (why) show(why);
+  else await go();
 }

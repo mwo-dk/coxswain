@@ -77,7 +77,7 @@
     error = "";
     vectorsChange = null;
     try {
-      vectorsChange = await vectorsQuestion(change, go);
+      await vectorsQuestion(change, go, (why) => (vectorsChange = { why, go }));
     } catch (e) {
       error = String(e);
     }

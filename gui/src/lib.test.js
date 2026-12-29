@@ -275,17 +275,24 @@ test("ageStyle: the accent fading with age, letters readable on every chip, a th
 });
 
 test("a change of the vectors' model is made at once only when it costs nothing", async () => {
-  const { vectorsQuestion } = await pick("vectorsQuestion");
+  const { vectorsQuestion } = await pick("vectorsAsked", "vectorsQuestion");
   let made = 0;
+  const said = [];
   const go = () => made++;
-  assert.equal(await vectorsQuestion({ value: "a" }, go, undefined, async () => null), null);
-  assert.equal(made, 1);
-  const q = await vectorsQuestion({ value: "b" }, go, undefined, async (what, args) => `${what} ${args.value}`);
-  assert.deepEqual([q.why, made], ["meaning_change b", 1], "asked, not made");
-  q.go();
-  assert.equal(made, 2);
-  await assert.rejects(vectorsQuestion({}, go, undefined, async () => { throw new Error("no"); }));
-  assert.equal(made, 2, "not made when the cost could not be asked for");
+  const show = (why) => said.push(why);
+  await vectorsQuestion({}, go, show, async () => null);
+  assert.deepEqual([made, said], [1, []]);
+  await vectorsQuestion({ value: "b" }, go, show, async (what, args) => `${what} ${args.value}`);
+  assert.deepEqual([made, said], [1, ["meaning_change b"]], "asked, not made");
+  await assert.rejects(vectorsQuestion({}, go, show, async () => { throw new Error("no"); }));
+  assert.equal(made, 1, "not made when the cost could not be asked for");
+  // An answer that comes after a newer choice neither saves nor asks.
+  let late;
+  const older = vectorsQuestion({}, go, show, () => new Promise((done) => (late = done)));
+  await vectorsQuestion({}, go, show, async () => "newer");
+  late(null);
+  await older;
+  assert.deepEqual([made, said.at(-1)], [1, "newer"]);
 });
 
 test("the setup guide asks before it changes the vectors' model, with search by meaning off too", () => {

@@ -1692,7 +1692,9 @@ impl App {
             let (old, now, index) = (old.clone(), now.clone(), self.index.clone());
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
-                let why = coxswain_core::meaning::change_notice(&old, &now, index.vectors_kept())
+                let why = model
+                    .then(|| coxswain_core::meaning::change_notice(&old, &now, index.vectors_kept()))
+                    .flatten()
                     .or_else(|| coxswain_core::long_files::change_notice(&old, &now, index.status().meaning_ms_per_passage, |r| index.long_files_cost(r, None)))
                     .or_else(|| coxswain_core::store::changes_notice(&old, &now));
                 tx.send(why)

@@ -466,8 +466,10 @@
   async function usePoor(p) {
     if (p.ask) return "ask_model" in p.changes ? setAskModel(p.changes.ask_model) : save(p.changes);
     const c = p.changes;
+    leaveVectors();
+    const go = () => save(c);
     try {
-      vectorsChange = await vectorsQuestion({ name: "meaning_model", value: c.meaning_model, engine: c.meaning_engine, url: c.meaning_url }, () => save(c));
+      await vectorsQuestion({ name: "meaning_model", value: c.meaning_model, engine: c.meaning_engine, url: c.meaning_url }, go, (why) => (vectorsChange = { why, go, keep: () => {} }));
     } catch (e) {
       error = String(e);
     }
@@ -509,10 +511,20 @@
   const builtinAsk = $derived(s.ask_model.startsWith("builtin:"));
   // A change of the vectors' model reads every file's meaning again: said, and confirmed, first.
   let vectorsChange = $state(null);
+  // A newer choice leaves the one asked about, or still being worked out: its field shows what is
+  // saved again, unless the newer choice was made in that same field (`el`).
+  let vectorsKeep = null;
+  function leaveVectors(el) {
+    if (vectorsKeep && vectorsKeep.el !== el) vectorsKeep.keep();
+    vectorsKeep = vectorsChange = null;
+  }
   async function setVectors(el, name, value) {
+    leaveVectors(el);
+    const go = () => set(name, value);
     const keep = () => { if (el) el.value = s[name]; };
+    vectorsKeep = { el, keep };
     try {
-      vectorsChange = await vectorsQuestion({ name, value }, () => set(name, value), keep);
+      await vectorsQuestion({ name, value }, go, (why) => (vectorsChange = { why, go, keep }));
     } catch (e) {
       keep();
       error = String(e);
