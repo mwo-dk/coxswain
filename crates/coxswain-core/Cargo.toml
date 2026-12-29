@@ -13,7 +13,10 @@ description = "The shared core of Coxswain, the two-panel file manager: file ope
 [features]
 # For the apps' tests only (their dev-dependency turns it on): the home, config, data and
 # cache folders lie in the temporary folder, never the developer's own (`dirs`).
-test-home = []
+test-home = ["test-helpers"]
+# For tests only: `test_limit`, `TestProgram`, `assert_costs_at_most`. Apart from `test-home`,
+# as this crate's integration tests set a home of their own.
+test-helpers = []
 # The modules (`modules::MODULES`), a feature each, all on by default. A module left out of a
 # build is off whatever `[modules] off` says, and Settings shows it greyed (`modules::built`).
 # The apps have the same features and pass them on: `cargo build -p coxswain
@@ -91,7 +94,7 @@ sys-locale = "0.3.2"
 # Zip entries carry local time without a zone: the system's zone turns it into a moment and back.
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform", "tzdb-concatenated"] }
 rusqlite = { version = "0.44.0", features = ["bundled", "hooks"] }
-quick-xml = "0.42.0"
+quick-xml = "0.43.0"
 # A preview's web link parsed and shown as it opens (`preview::weblink`). Pure Rust.
 url = "2"
 mail-parser = { version = "0.11.9", optional = true }
@@ -141,7 +144,7 @@ lz4_flex = { version = "0.14", optional = true, default-features = false, featur
 snap = { version = "1", optional = true }
 # The game file readers, the games table's rows and the position index (#862): kept in bragd,
 # pinned to an exact version.
-bragd-gamefiles = { version = "=0.3.2", optional = true }
+bragd-gamefiles = { version = "=0.3.3", optional = true }
 # Board views over the readers and the rules crates (#1350): the games preview's adapter.
 bragd-boards = { version = "=0.3.0", optional = true }
 # Chess positions and moves for playing on and the engines (#1350; cozy-chess before).
@@ -171,7 +174,7 @@ cfb = { version = "0.17", optional = true }
 # A data file's tree in the preview: YAML, in pure Rust, its maps in their order.
 yaml-rust2 = { version = "0.13.2", default-features = false }
 # A property list (binary or XML) for the preview, as XML.
-plist = { version = "1.10.1", optional = true }
+plist = { version = "1.11.0", optional = true }
 
 # A plugin's functions and string encoding looked at before an engine sees it (wasmtime's own):
 # each function validated as it is counted, so its operand stack is known. The wasmi engine reads
@@ -191,6 +194,9 @@ resvg = { version = "0.51", optional = true, default-features = false }
 
 # statfs(2) for the ZFS dataset a folder is on, and chflags(2) for file flags.
 [dev-dependencies]
+# This crate itself, for its integration tests (`test-helpers`). Without a version: left out of the
+# published crate.
+coxswain-core = { path = ".", default-features = false, features = ["test-helpers"] }
 # Builds the cabinets the tests read (MSZIP).
 cab = "0.6.0"
 # Builds the Outlook messages and old workbooks the tests read, also without the documents module.
@@ -233,7 +239,7 @@ windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics
 # Signals-based traps stay on (wasmtime's default, a runtime setting): turning them off needs its
 # Spectre mitigations off too, so wasmtime installs its SIGSEGV, SIGILL and SIGFPE handlers.
 [target.'cfg(not(any(target_os = "openbsd", target_os = "netbsd")))'.dependencies]
-wasmtime = { version = "51", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
+wasmtime = { version = "52.0.1", optional = true, default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
 
 # Search by meaning on Apple's GPU: the built-in model tries Metal first on a Mac (it falls back to
 # the CPU when Metal is missing or disagrees). Only on macOS: other builds and the musl terminal

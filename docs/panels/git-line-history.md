@@ -94,5 +94,13 @@ To keep it quick. For more, run `git log -L :name:file` on the command line.
 
 Turn on *Who changed* at the top of the preview and click a line's commit.
 
+#### Why does it say *This path cannot be passed on as it is*?
+
+The file's name is not valid text (possible on Linux, the BSDs and illumos), and in a Mercurial
+repository its history would be another file's. In git it works. The
+[list of a file's commits](git-history.md) is refused the same way in every system but git,
+and in git it opens but a commit in it does not (the folder there leaves such names out);
+[blame](git-blame.md) works in all it knows.
+
 ---
 [← Previous: Who changed each line](git-blame.md) · [Next: Git branches and worktrees →](git-branches.md)

@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{ends, CLEAR, SHARED};
+// Every read of a header goes through `part`.
+use crate::bytes::{le16, le32, le64, part};
 
 // ---------------------------------------------------------------- the option
 
@@ -93,25 +95,11 @@ fn read_at(f: &mut File, at: u64, len: usize) -> Vec<u8> {
     v
 }
 
-/// `n` bytes of `b` from `at`, if it has them: every read of a header goes through here, so a
-/// short or crafted file never reads past its end.
-fn part(b: &[u8], at: usize, n: usize) -> Option<&[u8]> {
-    b.get(at..at.checked_add(n)?)
-}
 fn be32(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(part(b, at, 4)?.try_into().ok()?))
 }
 fn be64(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_be_bytes(part(b, at, 8)?.try_into().ok()?))
-}
-fn le16(b: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(part(b, at, 2)?.try_into().ok()?))
-}
-fn le32(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(part(b, at, 4)?.try_into().ok()?))
-}
-fn le64(b: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(part(b, at, 8)?.try_into().ok()?))
 }
 fn has(b: &[u8], at: usize, what: &[u8]) -> bool {
     part(b, at, what.len()) == Some(what)
@@ -718,20 +706,6 @@ fn parse_list(s: &str, max: usize) -> Vec<Entry> {
     out
 }
 
-/// Reads through, counting.
-struct Counted<R> {
-    r: R,
-    n: u64,
-}
-
-impl<R: Read> Read for Counted<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.r.read(buf)?;
-        self.n += n as u64;
-        Ok(n)
-    }
-}
-
 /// The file `inner` of `image`, `size` bytes as listed, as 7-Zip writes it out, given to
 /// `write`. Fewer or more bytes than listed is an error: 7-Zip says nothing, and succeeds, when
 /// a name matches no file.
@@ -755,12 +729,9 @@ pub(crate) fn read_file(
         }
         v
     });
-    let mut out = Counted {
-        r: child.stdout.take().expect("piped"),
-        n: 0,
-    };
+    let mut out = crate::work::Counted::new(child.stdout.take().expect("piped"));
     let wrote = write(&mut out);
-    let got = out.n;
+    let got = out.tally;
     drop(out);
     if wrote.is_err() {
         let _ = child.kill();
