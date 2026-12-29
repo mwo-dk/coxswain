@@ -1782,6 +1782,11 @@ mod tests {
         }
         // Only handed down, to what is made in it.
         assert!(!dacl_lets_none_in(&me, &acl(&[ace(0, 0xB, all, &other)]), &me));
+        // The owner's own rights, and the group of whoever makes a file: not known, so others.
+        for sid in [sid(3, &[4]), sid(3, &[1])] {
+            assert!(!dacl_lets_none_in(&me, &acl(&[ace(0, 0xB, all, &sid)]), &me));
+        }
+        assert!(dacl_lets_none_in(&me, &acl(&[ace(0, 0xB, 0x1000_0000, &me)]), &me));
         // An entry of another kind, no DACL at all, and every way of one cut short.
         assert!(!dacl_lets_none_in(&me, &acl(&[ace(9, 0, read, &me)]), &me));
         assert!(!dacl_lets_none_in(&me, &[], &me));
