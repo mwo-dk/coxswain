@@ -1438,22 +1438,32 @@ impl Client {
     }
 
     /// Ask: excerpts of the files closest to `question`, `bytes` in all, below `scope` when
-    /// given (`Store::passages`). Nothing without the helper, or while search by meaning is off.
+    /// given (`Store::passages`). Nothing while search by meaning is off; without the helper,
+    /// or when it cannot look (busy, its model gone or changed), why not.
     pub fn passages(
         &self,
         question: &str,
         scope: Option<&Path>,
         bytes: usize,
         away: bool,
-    ) -> Vec<(PathBuf, String, usize)> {
-        match self.ask(&Request::Passages {
+    ) -> Result<Vec<(PathBuf, String, usize)>, String> {
+        match self.asked(&Request::Passages {
             query: question.into(),
             scope: scope.map(Path::to_path_buf),
             bytes,
             away,
         }) {
-            Some(Reply::Passages { found }) => found,
-            _ => vec![],
+            Asked::Reply(Reply::Passages { found }) if !found.is_empty() => Ok(found),
+            // Nothing close, or nothing it could be close to: the model does not answer, or its
+            // weights are others now.
+            Asked::Reply(Reply::Passages { found }) => {
+                let st = self.status_now();
+                let failed = st.meaning_error.as_ref().map(|why| crate::find::Off::MeaningError(why.clone()).text());
+                st.held_text().or(failed).map_or(Ok(found), Err)
+            }
+            Asked::Busy => Err(crate::t!("find.off_busy")),
+            _ if crate::chat::of(&self.search.ask_model).is_some() => Err(self.no_helper()),
+            _ => Err(crate::t!("find.off_no_helper")),
         }
     }
 
@@ -1517,6 +1527,16 @@ impl Client {
         self.in_helper(&instruct, &mut piece)
     }
 
+    /// Why the built-in chat model cannot be asked: no helper came.
+    fn no_helper(&self) -> String {
+        match self.outdated.get() {
+            // A newer helper this app cannot talk to: only a restart brings one it can.
+            Some(v) => crate::t!("ask.helper_outdated", "version" => v.as_str()),
+            None if self.older_stays.load(Ordering::Relaxed) => crate::t!("ask.helper_older"),
+            None => crate::t!("ask.helper_none"),
+        }
+    }
+
     /// `request` to the built-in chat model in the helper, on a line of its own, its pieces to
     /// `piece`. With no helper to be had, or one that stops half-way, the user is told so; the
     /// next question dials again, which starts a helper when none runs (`connect`). Never in
@@ -1537,12 +1557,7 @@ impl Client {
             line = self.connect();
         }
         let Some((mut from, mut to)) = line else {
-            // A newer helper this app cannot talk to: only a restart brings one it can.
-            return Err(match self.outdated.get() {
-                Some(v) => crate::t!("ask.helper_outdated", "version" => v.as_str()),
-                None if self.older_stays.load(Ordering::Relaxed) => crate::t!("ask.helper_older"),
-                None => crate::t!("ask.helper_none"),
-            });
+            return Err(self.no_helper());
         };
         let mut text = serde_json::to_string(request).map_err(|e| e.to_string())?;
         text.push('\n');
@@ -2567,7 +2582,7 @@ mod tests {
         let mut sources = vec![];
         while sources.len() < 2 && wait.elapsed() < Duration::from_secs(120) {
             std::thread::sleep(Duration::from_millis(500));
-            sources = c.passages(question, None, 10, true).into_iter().map(|(p, t, _)| (p, t)).collect();
+            sources = c.passages(question, None, 10, true).unwrap_or_default().into_iter().map(|(p, t, _)| (p, t)).collect();
         }
         assert!(!sources.is_empty(), "no passages");
         let (mut answer, mut pieces, start) = (String::new(), 0, Instant::now());
@@ -3606,6 +3621,9 @@ mod tests {
         let gone = Client::with(Some(other), &config(&d), |_| {});
         gone.pause_reading(Some(0)).unwrap();
         assert_eq!(gone.read_again(), Err(crate::t!("settings.status.text_no_helper")));
+        // Nor is Ask told that no file is close to the question, when none was looked at.
+        let ask = |c: &Client| c.passages("fuel", None, 1000, false);
+        assert_eq!(ask(&gone), Err(crate::t!("find.off_no_helper")));
         assert_eq!(gone.by_hand(), Some(0), "still paused");
         let store = Arc::new(Store::open(&dir.join("search.db")).unwrap());
         // Held still, so nothing is done with the demand before it is looked at.
@@ -3620,6 +3638,10 @@ mod tests {
         c.pause_reading(Some(0)).unwrap();
         assert_eq!(c.read_again(), Ok(()));
         assert_eq!(c.by_hand(), None);
+        assert_eq!(ask(&c), Ok(vec![]), "looked at, and nothing close");
+        store.meaning.store(true, Ordering::Relaxed);
+        *store.meaning_error.lock().unwrap() = Some("the server is down".into());
+        assert_eq!(ask(&c), Err(crate::find::Off::MeaningError("the server is down".into()).text()));
         assert!(store.gate.hurry.load(Ordering::Relaxed), "at full speed, as Read now");
         drop(c);
         let _ = std::fs::remove_dir_all(&d);

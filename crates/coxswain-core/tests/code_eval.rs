@@ -226,7 +226,7 @@ fn code_eval() {
         let mut tally = Tally::default();
         for q in qs.iter().filter(|q| q.corpus == corpus).take(limit) {
             let sources = coxswain_core::ask::sources(
-                |q, s, b| store.passages(q, s, b),
+                |q, s, b| Ok(store.passages(q, s, b)),
                 &cfg,
                 &[],
                 &q.text,

@@ -1960,6 +1960,10 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
                     (cs::Part::Ask, Some((said, bad))) => Some((said.clone(), *bad)),
                     _ => l.note.clone().map(|n| (n, l.bad)),
                 };
+                // Beside two steps a narrow line has no room for the counts: they are said here too.
+                if l.part == cs::Part::Text && !l.bad && note.is_some() {
+                    text.push(Span::raw(format!("{} · ", l.text)));
+                }
                 match note {
                     Some((n, bad)) => text.push(Span::styled(n, if bad { red } else { base })),
                     None => text.push(Span::raw(l.text.clone())),

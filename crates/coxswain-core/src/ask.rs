@@ -69,9 +69,9 @@ pub fn budget(cfg: &SearchConfig, earlier: &[Turn], question: &str) -> usize {
 /// (looked up with the question before it, which a follow-up often leans on), below `scope`
 /// when given; for a question about the folder as a whole, an overview of `scope` or, without
 /// one, of `here` (the panel's folder) first. `passages` is `Client::passages`. The error says
-/// nothing was close. With each source, how many similar files (near copies) it stands for.
+/// nothing was close, or why the files could not be looked at. With each source, how many similar files (near copies) it stands for.
 pub fn sources(
-    passages: impl FnOnce(&str, Option<&Path>, usize) -> Vec<(PathBuf, String, usize)>,
+    passages: impl FnOnce(&str, Option<&Path>, usize) -> Result<Vec<(PathBuf, String, usize)>, String>,
     cfg: &SearchConfig,
     earlier: &[Turn],
     question: &str,
@@ -100,7 +100,10 @@ pub fn sources(
         .sum();
     // A question about code gets no map unless it is about the whole project: measured, the
     // excerpts it pushes out said more (docs/reference/performance.md, "Code questions").
-    let found = passages(&lookup, scope, budget.saturating_sub(used));
+    let (found, failed) = match passages(&lookup, scope, budget.saturating_sub(used)) {
+        Ok(found) => (found, None),
+        Err(why) => (vec![], Some(why)),
+    };
     let mut similar = vec![0; out.len()];
     for (path, text, alike) in found {
         match out.iter_mut().position(|(p, _)| *p == path) {
@@ -126,6 +129,10 @@ pub fn sources(
         similar = vec![0; out.len()];
     }
     if out.is_empty() {
+        // The files were not looked at.
+        if let Some(why) = failed {
+            return Err(why);
+        }
         return Err(match scope {
             Some(dir) => {
                 t!("find.ask_nothing_in", "folder" => dir.file_name().unwrap_or_default().to_string_lossy())
@@ -968,14 +975,14 @@ mod tests {
         };
         let readme = d.join("README.md");
         let found = |_: &str, _: Option<&Path>, _: usize| {
-            vec![
+            Ok(vec![
                 (
                     readme.clone(),
                     format!("A rocket planner.{GAP}## Fuel budget"),
                     2,
                 ),
                 (d.join("src/fuel.rs"), "fn fuel()".to_string(), 0),
-            ]
+            ])
         };
         let (s, similar) = sources(found, &cfg, &[], "What is this project about?", None, &d).unwrap();
         assert_eq!(similar, [2, 0, 0], "the README stands for its copies");
@@ -1001,7 +1008,7 @@ mod tests {
         let (s, _) = sources(found, &cfg, &[], "How much fuel?", None, &d).unwrap();
         assert_eq!(s.len(), 2, "a specific question: the excerpts alone");
         // Nothing close, but the question is about the folder.
-        let none = |_: &str, _: Option<&Path>, _: usize| vec![];
+        let none = |_: &str, _: Option<&Path>, _: usize| Ok(vec![]);
         assert_eq!(
             sources(none, &cfg, &[], "how is the code laid out", None, &d)
                 .unwrap()
@@ -1009,7 +1016,9 @@ mod tests {
                 .len(),
             2
         );
-        assert!(sources(none, &cfg, &[], "how much fuel", None, &d).is_err());
+        assert_eq!(sources(none, &cfg, &[], "how much fuel", None, &d).unwrap_err(), t!("search.ask_nothing"));
+        let failed = |_: &str, _: Option<&Path>, _: usize| Err("no helper".to_string());
+        assert_eq!(sources(failed, &cfg, &[], "how much fuel", None, &d).unwrap_err(), "no helper");
         std::fs::remove_dir_all(d).unwrap();
     }
 
