@@ -878,6 +878,8 @@ pub struct App {
     pub panels: [Panel; 2],
     /// Each side's tabs (`panel_tabs`): the one shown is `panels[side]`, its place here empty.
     pub tabs: [coxswain_core::panel_tabs::Strip<Option<Panel>>; 2],
+    /// Whether this window had a second tab, or started from the saved ones (`save_tabs`).
+    tabs_ours: bool,
     /// The tab lines drawn last (a side with more than one tab): the row, and each tab's
     /// columns, for mouse hits.
     pub tab_hits: [TabHits; 2],
@@ -1306,6 +1308,7 @@ impl App {
             glyphs: cfg.glyphs(),
             panels: [left, right],
             tabs: [coxswain_core::panel_tabs::Strip::new(None), coxswain_core::panel_tabs::Strip::new(None)],
+            tabs_ours: false,
             tab_hits: [None, None],
             active: 0,
             cmdline: String::new(),
@@ -1841,8 +1844,9 @@ impl App {
     }
 
     /// The tabs in `state.json` (`panel_tabs::Saved`), for the next start; only while a side
-    /// has more than one, and never by a picker.
-    fn save_tabs(&self) {
+    /// has more than one, and never by a picker. A window that never had a second tab leaves
+    /// what is there: the tabs of another window.
+    fn save_tabs(&mut self) {
         use coxswain_core::panel_tabs::{Saved, SavedSide, SavedTab};
         if self.pick.is_some() {
             return;
@@ -1856,6 +1860,10 @@ impl App {
             SavedSide { tabs: tabs.collect(), active: strip.active }
         };
         let kept = Saved::of([side(0), side(1)]);
+        self.tabs_ours |= kept.is_some();
+        if !self.tabs_ours {
+            return;
+        }
         let _ = coxswain_core::state::AppState::edit_if(|st| {
             let changed = st.terminal_tabs != kept;
             st.terminal_tabs = kept;
@@ -1885,6 +1893,7 @@ impl App {
                     p
                 })
             });
+            self.tabs_ours = true;
             self.tabs[side] = coxswain_core::panel_tabs::Strip { tabs: tabs.collect(), active: kept.active };
         }
     }
@@ -4382,7 +4391,7 @@ impl App {
             return self.status = Some(t!("edit.not_found", "name" => prog));
         }
         let dir = file.parent().unwrap_or(Path::new(".")).to_path_buf();
-        self.run = Some(Run::Shell { line: config::edit_command(&editor, file, line), typed: false, dir, wait: false });
+        self.run = Some(Run::Shell { line: config::edit_command(&editor, file, Some(line)), typed: false, dir, wait: false });
     }
 
     /// View, edit (in the editor set, else the built-in one) or edit here (the built-in one).
@@ -4761,7 +4770,11 @@ impl App {
         if paths.is_empty() {
             return;
         }
-        let inside = coxswain_core::archive::split(&self.panel().dir);
+        // On a disk that does not answer, whether the folder is in an archive is not asked for
+        // a put, which would hang the keys: the put refuses and says why.
+        // By a name in it: the folder itself may be a link to that disk.
+        let dir = &self.panel().dir;
+        let inside = if !forever && bfs::silent_disk(&dir.join("x")).is_some() { None } else { coxswain_core::archive::split(dir) };
         let plan = bfs::delete_plan(&paths, forever, inside.is_some());
         if self.cfg.confirm_delete || plan.must_confirm {
             let archive = inside.map(|(a, _)| a.file_name().unwrap_or_default().to_string_lossy().into_owned()).unwrap_or_default();
@@ -5347,6 +5360,11 @@ impl App {
         let action = self.keymap.get(&key).copied();
         let ch = typed(&key);
         let esc = key.code == KeyCode::Esc || action == Some(Action::Quit);
+        // A plugin on its way in: every key waits, F1 and Quit too, so it is never cut short.
+        #[cfg(feature = "plugins")]
+        if matches!(&self.dialog, Some(Dialog::Settings(s)) if matches!(s.mode, settings::Mode::PluginInstalling(_))) {
+            return;
+        }
         let Some(dialog) = self.dialog.take() else { return };
         // F1 in a preview in blocks: "This preview", its keys and buttons.
         // Not while it waits for its own answer (a question, a line, a link): F1 then goes to it.
@@ -6399,6 +6417,8 @@ impl App {
                 }
             }
         }
+        #[cfg(feature = "plugins")]
+        self.plugin_poll();
         if let Some(Dialog::Settings(s)) = &mut self.dialog
             && let Some(changes) = s.poll()
             && let Some(Dialog::Settings(s)) = self.dialog.take()
@@ -7790,12 +7810,15 @@ mod tests {
     fn tabs_come_back_after_a_restart() {
         let _one = TABS.lock().unwrap_or_else(|e| e.into_inner());
         let d = tab_tree("tabs-kept");
+        // A second window, open at the same time, that never gets a second tab.
+        let mut single = App::new(Config::default(), d.join("b"), d.join("b")).unwrap();
         let mut app = App::new(Config::default(), d.join("a"), d.join("a")).unwrap();
         listed(&mut app);
         app.act(Action::NewTab);
         app.cd(0, d.join("b"));
         listed(&mut app);
         app.save_tabs();
+        single.save_tabs();
         let kept = coxswain_core::state::AppState::load().terminal_tabs.expect("kept");
         assert_eq!(kept.sides[0].tabs.iter().map(|t| t.dir.clone()).collect::<Vec<_>>(), vec![d.join("a"), d.join("b")]);
         // Started in `d`: it takes the place of the tab shown (b); a stays.
