@@ -692,6 +692,10 @@ fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
         ("allow_community_extensions", "false"),
         ("max_memory", MEMORY),
         ("threads", &threads.to_string()),
+        // The threads that read ahead: DuckDB starts four for each of the machine's cores, also
+        // those a pinned process may not use, and their stacks count against `CHILD_MEMORY` (8 MB
+        // each with glibc: half of it on 32 cores, all of it on 64).
+        ("async_threads", &threads.to_string()),
     ])?;
     let file = literal(&path.to_string_lossy());
     let read = match format {

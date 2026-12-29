@@ -4233,7 +4233,7 @@
  "usermenu.run": "実行",
  "usermenu.enlarge": "Enter ではまだ何も実行されません。コマンド全体を表示するにはウィンドウを大きくしてください。",
  "usermenu.unfollowed": "{placeholder} は、シェルがどう読むかを Coxswain が判断できない位置にあります（'…' の中、\\ の後、here ドキュメントの中、閉じていない引用符の中）。そのため、この項目は実行されません。名前はプログラムに引数として渡してください（vim %f）。",
- "usermenu.bad_name": "実行しませんでした。ここにある名前が有効なテキスト（UTF-8）ではないため、Coxswain はそのまま渡せません。",
+ "usermenu.bad_name": "実行しませんでした。ここにある名前が有効なテキストではないため、Coxswain はそのまま渡せません。",
  "usermenu.scripts_folder": "スクリプトのフォルダーを開く",
  "usermenu.sha256": "ファイルの SHA-256",
  "usermenu.terminal": "ここで端末を開く",

@@ -4389,7 +4389,7 @@
  "usermenu.run": "Lancer",
  "usermenu.enlarge": "Entrée n’exécute encore rien : agrandissez la fenêtre pour voir la commande entière.",
  "usermenu.unfollowed": "{placeholder} se trouve là où Coxswain ne peut pas savoir comment le shell le lit (dans '…', après \\, dans un here-document ou entre des guillemets non fermés) : cette entrée ne s’exécute donc pas. Donnez le nom à un programme comme argument (vim %f).",
- "usermenu.bad_name": "Non exécuté : un nom ici n’est pas un texte valide (UTF-8), Coxswain ne peut donc pas le transmettre tel quel.",
+ "usermenu.bad_name": "Non exécuté : un nom ici n’est pas un texte valide, Coxswain ne peut donc pas le transmettre tel quel.",
  "usermenu.scripts_folder": "Ouvrir le dossier des scripts",
  "usermenu.sha256": "SHA-256 du fichier",
  "usermenu.terminal": "Ouvrir un terminal ici",

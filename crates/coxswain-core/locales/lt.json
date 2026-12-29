@@ -4389,7 +4389,7 @@
  "usermenu.run": "Vykdyti",
  "usermenu.enlarge": "Enter dar nieko nevykdo: padidinkite langą, kad matytumėte visą komandą.",
  "usermenu.unfollowed": "{placeholder} yra ten, kur Coxswain negali žinoti, kaip jį perskaitys apvalkalas ('…' viduje, po \\, here-dokumente arba neuždarytose kabutėse), todėl šis įrašas nevykdomas. Perduokite pavadinimą programai kaip argumentą (vim %f).",
- "usermenu.bad_name": "Nevykdyta: vienas čia esantis pavadinimas nėra tinkamas tekstas (UTF-8), todėl Coxswain negali jo perduoti tokio, koks jis yra.",
+ "usermenu.bad_name": "Nevykdyta: vienas čia esantis pavadinimas nėra tinkamas tekstas, todėl Coxswain negali jo perduoti tokio, koks jis yra.",
  "usermenu.scripts_folder": "Atverti scenarijų aplanką",
  "usermenu.sha256": "Failo SHA-256",
  "usermenu.terminal": "Atverti terminalą čia",

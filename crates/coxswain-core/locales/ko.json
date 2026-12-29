@@ -4233,7 +4233,7 @@
  "usermenu.run": "실행",
  "usermenu.enlarge": "Enter로는 아직 아무것도 실행되지 않습니다. 명령 전체를 보려면 창을 키우세요.",
  "usermenu.unfollowed": "{placeholder}이(가) 셸이 어떻게 읽는지 Coxswain이 알 수 없는 곳에 있습니다('…' 안, \\ 뒤, here 문서 안 또는 닫히지 않은 따옴표 안). 그래서 이 항목은 실행되지 않습니다. 이름을 프로그램의 인수로 주세요(vim %f).",
- "usermenu.bad_name": "실행하지 않음: 여기 있는 이름 중 하나가 올바른 텍스트(UTF-8)가 아니어서 Coxswain이 그대로 넘길 수 없습니다.",
+ "usermenu.bad_name": "실행하지 않음: 여기 있는 이름 중 하나가 올바른 텍스트가 아니어서 Coxswain이 그대로 넘길 수 없습니다.",
  "usermenu.scripts_folder": "스크립트 폴더 열기",
  "usermenu.sha256": "파일의 SHA-256",
  "usermenu.terminal": "여기서 터미널 열기",

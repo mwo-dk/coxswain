@@ -4311,7 +4311,7 @@
  "usermenu.run": "Exekutatu",
  "usermenu.enlarge": "Enter-ek ez du ezer exekutatzen oraindik: handitu leihoa komando osoa ikusteko.",
  "usermenu.unfollowed": "{placeholder} Coxswain-ek shell-ak nola irakurtzen duen jakin ezin duen tokian dago ('…' barruan, \\ ondoren, here-document batean edo itxi gabeko komatxoetan), beraz sarrera hau ez da exekutatzen. Eman izena programa bati argumentu gisa (vim %f).",
- "usermenu.bad_name": "Ez da exekutatu: hemengo izen bat ez da testu baliozkoa (UTF-8), beraz Coxswain-ek ezin du dagoen bezala pasatu.",
+ "usermenu.bad_name": "Ez da exekutatu: hemengo izen bat ez da testu baliozkoa, beraz Coxswain-ek ezin du dagoen bezala pasatu.",
  "usermenu.scripts_folder": "Ireki scripten karpeta",
  "usermenu.sha256": "Fitxategiaren SHA-256",
  "usermenu.terminal": "Ireki terminal bat hemen",

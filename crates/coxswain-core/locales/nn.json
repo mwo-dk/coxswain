@@ -4311,7 +4311,7 @@
  "usermenu.run": "Køyr",
  "usermenu.enlarge": "Enter køyrer ikkje noko enno: gjer vindauget større for å sjå heile kommandoen.",
  "usermenu.unfollowed": "{placeholder} står der Coxswain ikkje kan vite korleis skalet les det (inne i '…', etter \\, i eit here-dokument eller i hermeteikn som ikkje blir lukka), så denne oppføringa blir ikkje køyrd. Gi namnet til eit program som argument (vim %f).",
- "usermenu.bad_name": "Ikkje køyrd: eit namn her er ikkje gyldig tekst (UTF-8), så Coxswain kan ikkje gi det vidare slik det er.",
+ "usermenu.bad_name": "Ikkje køyrd: eit namn her er ikkje gyldig tekst, så Coxswain kan ikkje gi det vidare slik det er.",
  "usermenu.scripts_folder": "Opne skriptmappa",
  "usermenu.sha256": "SHA-256 av fila",
  "usermenu.terminal": "Opne ein terminal her",

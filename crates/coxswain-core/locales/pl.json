@@ -4467,7 +4467,7 @@
  "usermenu.run": "Uruchom",
  "usermenu.enlarge": "Enter jeszcze niczego nie uruchamia: powiększ okno, aby zobaczyć całe polecenie.",
  "usermenu.unfollowed": "{placeholder} stoi tam, gdzie Coxswain nie może ustalić, jak odczyta go powłoka (wewnątrz '…', po \\, w here-document lub w niezamkniętym cudzysłowie), więc ten wpis się nie uruchomi. Przekaż nazwę programowi jako argument (vim %f).",
- "usermenu.bad_name": "Nie uruchomiono: jedna z nazw nie jest poprawnym tekstem (UTF-8), więc Coxswain nie może przekazać jej bez zmian.",
+ "usermenu.bad_name": "Nie uruchomiono: jedna z nazw nie jest poprawnym tekstem, więc Coxswain nie może przekazać jej bez zmian.",
  "usermenu.scripts_folder": "Otwórz folder skryptów",
  "usermenu.sha256": "SHA-256 pliku",
  "usermenu.terminal": "Otwórz tutaj terminal",

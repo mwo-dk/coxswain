@@ -4322,7 +4322,7 @@
  "usermenu.run": "Run",
  "usermenu.enlarge": "Enter runs nothing yet: enlarge the window to see the whole command.",
  "usermenu.unfollowed": "{placeholder} stands where Coxswain cannot tell how the shell reads it (inside '…', after \\, in a here-document or in quotes left open), so this entry does not run. Give the name to a program as an argument (vim %f).",
- "usermenu.bad_name": "Not run: a name here is not valid text (UTF-8), so Coxswain cannot pass it on as it is.",
+ "usermenu.bad_name": "Not run: a name here is not valid text, so Coxswain cannot pass it on as it is.",
  "usermenu.scripts_folder": "Open the scripts folder",
  "usermenu.sha256": "SHA-256 of the file",
  "usermenu.terminal": "Open a terminal here",

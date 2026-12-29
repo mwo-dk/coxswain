@@ -4244,7 +4244,7 @@
  "usermenu.run": "运行",
  "usermenu.enlarge": "按 Enter 暂时不会运行任何内容：请把窗口调大，以看到完整的命令。",
  "usermenu.unfollowed": "{placeholder} 所在的位置，Coxswain 无法判断 shell 会如何读取它（在 '…' 中、在 \\ 之后、在 here 文档中或在未闭合的引号中），因此这一项不会运行。请把名称作为参数交给程序（vim %f）。",
- "usermenu.bad_name": "未运行：这里有一个名称不是有效的文本（UTF-8），因此 Coxswain 无法原样传递它。",
+ "usermenu.bad_name": "未运行：这里有一个名称不是有效的文本，因此 Coxswain 无法原样传递它。",
  "usermenu.scripts_folder": "打开脚本文件夹",
  "usermenu.sha256": "文件的 SHA-256",
  "usermenu.terminal": "在此打开终端",

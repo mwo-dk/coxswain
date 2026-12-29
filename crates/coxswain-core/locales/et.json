@@ -4311,7 +4311,7 @@
  "usermenu.run": "Käivita",
  "usermenu.enlarge": "Enter ei käivita veel midagi: suurenda akent, et näha kogu käsku.",
  "usermenu.unfollowed": "{placeholder} on kohas, kus Coxswain ei tea, kuidas kest seda loeb ('…' sees, \\ järel, here-dokumendis või sulgemata jutumärkides), seega seda kirjet ei käivitata. Anna nimi programmile argumendina (vim %f).",
- "usermenu.bad_name": "Ei käivitatud: üks nimi siin ei ole kehtiv tekst (UTF-8), seega ei saa Coxswain seda edasi anda nii, nagu see on.",
+ "usermenu.bad_name": "Ei käivitatud: üks nimi siin ei ole kehtiv tekst, seega ei saa Coxswain seda edasi anda nii, nagu see on.",
  "usermenu.scripts_folder": "Ava skriptide kaust",
  "usermenu.sha256": "Faili SHA-256",
  "usermenu.terminal": "Ava siin terminal",

@@ -4389,7 +4389,7 @@
  "usermenu.run": "Executa",
  "usermenu.enlarge": "Intro encara no executa res: amplieu la finestra per veure l’ordre sencera.",
  "usermenu.unfollowed": "{placeholder} és on Coxswain no pot saber com el llegeix l’intèrpret d’ordres (dins de '…', després de \\, en un here-document o entre cometes que no es tanquen), així que aquesta entrada no s’executa. Doneu el nom a un programa com a argument (vim %f).",
- "usermenu.bad_name": "No s’ha executat: un nom d’aquí no és text vàlid (UTF-8), així que Coxswain no el pot passar tal com és.",
+ "usermenu.bad_name": "No s’ha executat: un nom d’aquí no és text vàlid, així que Coxswain no el pot passar tal com és.",
  "usermenu.scripts_folder": "Obre la carpeta dels scripts",
  "usermenu.sha256": "SHA-256 del fitxer",
  "usermenu.terminal": "Obre un terminal aquí",
