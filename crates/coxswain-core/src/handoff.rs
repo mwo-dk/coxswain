@@ -38,8 +38,7 @@ pub enum Run {
     /// A command line (`tools::Line::command`), started on its own in `root`.
     Line(String),
     /// A program and its arguments, started on its own in `root`.
-    // ponytail: arguments as UTF-8 text, so a repository path that is not UTF-8 is mangled;
-    // OsString when one turns up.
+    /// (Text: a repository whose path is no valid text is refused before it gets here.)
     Spawn(String, Vec<String>),
 }
 
@@ -204,6 +203,8 @@ struct Found {
     window: bool,
     program: String,
     args: Vec<String>,
+    /// Whether the repository's path is among the arguments.
+    names_dir: bool,
 }
 
 /// `t` where `look` finds it, with its arguments for the repository `root`. A Mac's app is
@@ -226,6 +227,7 @@ fn find(t: &Known, root: &Path, look: &dyn Fn(&str) -> Option<PathBuf>) -> Optio
         window: t.window,
         program,
         args,
+        names_dir: t.args.iter().any(|a| a.contains("{dir}")),
     })
 }
 
@@ -266,6 +268,9 @@ enum Missing {
     Nothing,
     /// The tool found runs in a terminal, and there is no terminal to open it in.
     NoTerminal(String),
+    /// The tool or the terminal is told the repository's path, which is no valid text: as text
+    /// it would be another folder's.
+    OddPath(PathBuf),
 }
 
 impl Missing {
@@ -275,6 +280,7 @@ impl Missing {
             Missing::NotFound(name) => t!("gittool.not_found", "name" => name),
             Missing::Nothing => t!("gittool.nothing"),
             Missing::NoTerminal(name) => t!("gittool.no_terminal", "name" => name),
+            Missing::OddPath(dir) => crate::images::odd(&dir),
         }
     }
 }
@@ -305,8 +311,8 @@ fn look(at: &str) -> Option<PathBuf> {
     if let Some(rest) = s.strip_prefix("~/") {
         s = crate::dirs::home_dir()?
             .join(rest)
-            .to_string_lossy()
-            .into_owned();
+            .to_str()?
+            .to_string();
     }
     let p = PathBuf::from(vars(s, &|v| std::env::var(v).ok())?);
     p.exists().then_some(p)
@@ -351,6 +357,12 @@ fn plan(
     // A Subversion or CVS working copy: no git tool reads it, so a terminal there, for
     // `svn update` and the like (unless a command of the user's own is named).
     let no_git_tool = root.join(".svn").is_dir() || root.join("CVS").is_dir();
+    let odd = root.to_str().is_none();
+    // (A terminal that opens the same for another folder is not told the path: it starts in it.)
+    let emulator = |inner: &[String], none: Missing| {
+        let run = in_emulator(term, &root, inner, s);
+        if odd && run != in_emulator(term, Path::new("/"), inner, s) { Err(Missing::OddPath(root.clone())) } else { run.ok_or(none) }
+    };
     let desktop = matches!(os, "macos" | "windows")
         || os != "android" && var("WAYLAND_DISPLAY").or_else(|| var("DISPLAY")).is_some();
     let tools = known(os);
@@ -372,6 +384,9 @@ fn plan(
         // goes into it: `%d` is `.`, the repository the command runs in.
         // In the command's own quotes (`"%d"`) sh would read the quoted path as code: there the
         // quotes are closed around it (`tools::put`).
+        if odd && os != "windows" && tool.contains("%d") {
+            return Err(Missing::OddPath(root));
+        }
         let cmd = if os == "windows" { tool.replace("%d", ".") } else { crate::tools::put(tool, "%d", &quote(&root.to_string_lossy())) };
         let first = cmd
             .split_whitespace()
@@ -387,8 +402,7 @@ fn plan(
             Run::Here(cmd)
         } else if in_terminal {
             let (sh, flag) = if os == "windows" { ("cmd", "/C") } else { ("sh", "-c") };
-            in_emulator(term, &root, &[sh.into(), flag.into(), cmd], s)
-                .ok_or_else(|| Missing::NoTerminal(first.clone()))?
+            emulator(&[sh.into(), flag.into(), cmd], Missing::NoTerminal(first.clone()))?
         } else {
             Run::Line(cmd)
         };
@@ -404,7 +418,7 @@ fn plan(
             let sh = if os == "windows" { "cmd".into() } else { var("SHELL").unwrap_or_else(|| "sh".into()) };
             Run::Here(quote(&sh))
         } else {
-            in_emulator(term, &root, &[], s).ok_or(Missing::Nothing)?
+            emulator(&[], Missing::Nothing)?
         };
         return Ok(Handoff {
             root,
@@ -412,6 +426,9 @@ fn plan(
             run,
         });
     };
+    if odd && f.names_dir {
+        return Err(Missing::OddPath(root));
+    }
     let name = Some(f.name.to_string());
     let run = if f.window {
         Run::Spawn(f.program, f.args)
@@ -423,8 +440,7 @@ fn plan(
         Run::Here(words.join(" "))
     } else {
         let inner: Vec<String> = std::iter::once(f.program).chain(f.args).collect();
-        in_emulator(term, &root, &inner, s)
-            .ok_or_else(|| Missing::NoTerminal(f.name.to_string()))?
+        emulator(&inner, Missing::NoTerminal(f.name.to_string()))?
     };
     Ok(Handoff { root, name, run })
 }
@@ -530,6 +546,42 @@ mod tests {
 
     fn spawn(p: &str, a: &[&str]) -> Run {
         Run::Spawn(p.into(), a.iter().map(|s| s.to_string()).collect())
+    }
+
+    /// A repository whose path is no valid text: a tool that runs in it opens, one that is told
+    /// its path is refused, as the path would be another folder's (#2000).
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn handoff_never_names_a_look_alike_repository() {
+        use std::os::unix::ffi::OsStrExt;
+        let f = Fake::new("odd", &["lazygit", "foot", "smerge", "gitg"]);
+        let repo = f.top.join(std::ffi::OsStr::from_bytes(b"r\xff"));
+        for r in [&repo, &f.top.join("r\u{fffd}")] {
+            std::fs::create_dir_all(r.join(".git")).unwrap();
+        }
+        let plan = |tool: &str, terminal| f.plan("linux", tool, &repo, terminal, X);
+        let odd = || Err(Missing::OddPath(repo.clone()));
+        for (tool, run) in [("lazygit", "lazygit"), ("mytool -x", "mytool -x")] {
+            let h = plan(tool, true).unwrap();
+            assert_eq!((&h.root, h.run), (&repo, Run::Here(run.into())), "{tool} runs in the repository itself");
+        }
+        assert_eq!(plan("gitg", false).unwrap().run, spawn("gitg", &[]));
+        // The path is an argument: of the tool, of the user's own command, of the terminal.
+        assert_eq!(plan("Sublime Merge", true), odd());
+        assert_eq!(plan("mytool %d", true), odd());
+        assert_eq!(plan("mytool \"%d\"", false), odd());
+        assert_eq!(plan("lazygit", false), odd());
+        assert_eq!(plan("lazygit -x", false), odd());
+        assert!(Missing::OddPath(repo.clone()).text().ends_with(&t!("err.odd_path")));
+        for t in ["lazygit", "smerge", "gitg"] {
+            std::fs::remove_file(f.bin.join(t)).unwrap();
+        }
+        assert_eq!(plan("", false), odd(), "a terminal in the repository");
+        // xterm is not told the folder: it starts in it.
+        std::fs::rename(f.bin.join("foot"), f.bin.join("xterm")).unwrap();
+        let h = plan("", false).unwrap();
+        assert_eq!((h.root, h.run), (repo.clone(), spawn("xterm", &[])));
     }
 
     #[test]
