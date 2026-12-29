@@ -282,10 +282,10 @@ pub fn mounted() -> Vec<Mounted> {
 /// A file system that may answer from another machine, slowly or not at all: NFS, SMB, the
 /// cluster file systems, a virtual machine's host folders, and FUSE (sshfs, rclone, a daemon
 /// that may hang; not `fuseblk`, a disk of this machine read by ntfs-3g or exfat).
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 pub(crate) fn is_network(fstype: &str) -> bool {
     const FAR: &[&str] = &[
-        "cifs", "smb3", "smbfs", "9p", "afs", "ceph", "glusterfs", "lustre", "davfs", "ncpfs", "coda", "sshfs", "virtiofs", "vboxsf", "ocfs2", "gfs2", "beegfs", "gpfs", "puffs", "perfuse",
+        "cifs", "smb3", "smbfs", "9p", "afs", "ceph", "glusterfs", "lustre", "davfs", "ncpfs", "coda", "sshfs", "virtiofs", "vboxsf", "vboxfs", "ocfs2", "gfs2", "beegfs", "gpfs", "puffs", "perfuse",
     ];
     fstype.starts_with("nfs") || (fstype.starts_with("fuse") && fstype != "fuseblk") || FAR.contains(&fstype)
 }
@@ -717,8 +717,10 @@ pub(crate) fn mounts_once<R>(f: impl FnOnce() -> R) -> R {
 
 /// Every mount point, the kernel's own file systems too, with its file system's type and what
 /// tells this mount from another made at the same point since (Linux's mount id with its
-/// source, as ids are given out again; the BSDs' source; "" where a test's table names none), read once in `mounts_once`.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+/// source, as ids are given out again; the BSDs' source; illumos's source, options with the
+/// device number, and time; "" where a test's table names none), read once in `mounts_once`.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+#[cfg_attr(all(any(target_os = "illumos", target_os = "solaris"), any(test, feature = "test-home")), allow(dead_code))]
 pub(crate) fn mount_table() -> Vec<(PathBuf, String, String)> {
     if let Some(Some(m)) = ONCE.with_borrow(Clone::clone) {
         return m;
@@ -736,7 +738,7 @@ pub(crate) fn mount_table() -> Vec<(PathBuf, String, String)> {
 /// (proc, sysfs, cgroups, pseudo-terminals) or a look would mount what an automounter serves:
 /// no bin is looked for there. Only types that hold no file a user could delete: `/dev`'s
 /// devtmpfs, tmpfs, bpf and hugetlbfs take files, so they are not among them.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 pub(crate) fn kernel_fs(fstype: &str) -> bool {
     const KERNEL: &[&str] = &[
         "proc", "procfs", "sysfs", "cgroup", "cgroup2", "devpts", "securityfs", "debugfs", "tracefs", "pstore", "mqueue", "configfs", "fusectl", "binfmt_misc", "autofs", "nsfs", "rpc_pipefs", "nfsd", "selinuxfs", "linprocfs", "linsysfs", "fdescfs", "kernfs", "ptyfs",
@@ -745,11 +747,11 @@ pub(crate) fn kernel_fs(fstype: &str) -> bool {
 }
 
 /// The mount table as it is: Linux's mountinfo, the BSDs' getfsstat(2) into a buffer of our own
-/// (getmntinfo's is shared with other callers), without asking any file system (a
-/// dead network share would hang). None elsewhere.
-#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
+/// (getmntinfo's is shared with other callers), illumos's /etc/mnttab, without asking any file
+/// system (a dead network share would hang).
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 fn read_mount_table() -> Vec<(PathBuf, String, String)> {
-    #[cfg(test)]
+    #[cfg(all(test, not(any(target_os = "illumos", target_os = "solaris"))))]
     {
         READS.set(READS.get() + 1);
         if let Some(t) = TABLE.with_borrow(Clone::clone) {
@@ -811,8 +813,24 @@ fn read_mount_table() -> Vec<(PathBuf, String, String)> {
                 .collect();
         }
     };
-    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd")))]
+    #[cfg(any(target_os = "illumos", target_os = "solaris"))]
+    return mnttab_table(&std::fs::read_to_string("/etc/mnttab").unwrap_or_default());
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris")))]
     vec![]
+}
+
+/// /etc/mnttab's lines as `mount_table` has them, without the file systems that are no place to
+/// go (`PSEUDO`: a bin on a tmpfs or a loopback mount was never looked for on illumos).
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+#[cfg_attr(not(any(target_os = "illumos", target_os = "solaris")), allow(dead_code))]
+pub(crate) fn mnttab_table(text: &str) -> Vec<(PathBuf, String, String)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.splitn(4, '\t');
+            let (source, point, fstype, rest) = (f.next()?, f.next()?, f.next()?, f.next().unwrap_or_default());
+            (point.starts_with('/') && !PSEUDO.contains(&fstype)).then(|| (PathBuf::from(point), fstype.to_string(), format!("{source} {rest}")))
+        })
+        .collect()
 }
 
 /// Every mounted file system, from mountinfo.
@@ -1301,7 +1319,7 @@ mod tests {
 
     /// The bins' mount points hold `/` and every mount the sidebar shows (NetBSD's first count
     /// of them was 0, so no disk there had a bin of its own).
-    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "illumos", target_os = "solaris"))]
     #[test]
     fn mount_points_hold_the_root_and_every_mount() {
         // The sidebar's list (getmntinfo) first: a mount made between the two is in both.
@@ -1332,6 +1350,20 @@ mod tests {
             "spaces stay: the fields are split by tabs"
         );
         assert!(PSEUDO.contains(&m[1].fstype.as_str()));
+        // The bins' table: no kernel file system, and a share remounted at its place told from
+        // the one before it.
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+        {
+            let table = |time: &str| mnttab_table(&format!("{text}nas:/vol\t/mnt/nas\tnfs\trw,vers=4,dev=8c40001\t{time}\n"));
+            let (before, after) = (table("1700000002"), table("1700000003"));
+            assert_eq!(before.iter().map(|m| (m.0.as_path(), m.1.as_str())).collect::<Vec<_>>(), [(Path::new("/"), "zfs"), (Path::new("/export/home dir"), "zfs"), (Path::new("/mnt/nas"), "nfs")]);
+            assert_eq!(before[..2], after[..2]);
+            assert_ne!(before[2].2, after[2].2);
+            // The share, and only it, is looked at under a time limit.
+            let (near, far) = crate::bin::fd::split_far(crate::bin::fd::bin_tops(before));
+            assert_eq!(near, ["/", "/export/home dir"].map(PathBuf::from));
+            assert_eq!(far.into_iter().map(|f| f.0).collect::<Vec<_>>(), [PathBuf::from("/mnt/nas")]);
+        }
     }
 
     // From the NetBSD Guide, chapter 11 (Power management), on battery:

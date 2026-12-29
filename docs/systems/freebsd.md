@@ -392,7 +392,7 @@ Tested on FreeBSD 14.5 (amd64), on every change in CI and by hand under X11:
 | Opening a file in its program | Through `xdg-open` (package `xdg-utils`), the same code as on Linux; not tried on FreeBSD yet |
 | Video and sound in the preview | With `gstreamer1-plugins-good` |
 | Wayland sessions | Not tested yet; `GDK_BACKEND=x11` starts it under XWayland |
-| FreeBSD 15 | Built on 14.5; tests and the port run on 15.1 in CI too, and tried by hand (below) |
+| FreeBSD 15 | Built on 14.5; tests and the port run on 15.1 in CI too, every release's files are started on 14.5 and 15.1 before it is published, and tried by hand (below) |
 
 FreeBSD 15.1 (amd64) was tried by hand on 2026-10-16, both apps of 2.24.1 under Xfce with
 X11 (`scfb`), installed with the one-line install script:

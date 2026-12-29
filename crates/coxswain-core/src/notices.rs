@@ -896,6 +896,8 @@ mod tests {
         dismiss(&mut state, "media");
         // Nor whether the bin, looked at by another test, is all of the system's here.
         dismiss(&mut state, "bin-limited");
+        // Nor whether another test found no Mercurial.
+        dismiss(&mut state, "hg-missing");
         // Nor whether the home folder is on ZFS (it is on illumos and many FreeBSD machines).
         dismiss(&mut state, "zfs");
         // The desktop app's changed defaults are told to whoever never set them.
