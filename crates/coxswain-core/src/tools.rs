@@ -94,10 +94,11 @@ fn image_size_within(rt: &Path, image: &str, limit: Duration) -> Option<u64> {
 pub const ASK_RUNTIME: Duration = Duration::from_secs(15);
 
 /// `capture` of a program that is not the file this thread reads: its time limit is not noted
-/// as that file taking too long (`took_too_long`), and what was noted before stays.
+/// as that file taking too long (`took_too_long`), and what was noted before stays. Nor is it
+/// ended when the search helper's backlog gives way (`gentle::aside`).
 pub fn capture_aside(c: Command, timeout: Duration, max: u64) -> std::io::Result<std::process::Output> {
     let before = took_too_long();
-    let out = capture(c, timeout, max);
+    let out = crate::gentle::aside(|| capture(c, timeout, max));
     let _ = took_too_long();
     if before {
         note_too_long();
@@ -1377,6 +1378,11 @@ mod tests {
         let e = crate::gentle::backlog(&gate, || capture(c, Duration::from_secs(3600), 10)).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::Interrupted);
         assert!(crate::gentle::was_cut_short() && !took_too_long());
+        // What ends its container meanwhile is not ended itself.
+        let mut c = command("sh");
+        c.args(["-c", "sleep 0.2; echo gone"]);
+        let out = crate::gentle::backlog(&gate, || capture_aside(c, Duration::from_secs(3600), 10)).unwrap();
+        assert!(out.stdout == b"gone\n" && !crate::gentle::was_cut_short());
         let mut c = command("sh");
         c.args(["-c", "echo done"]);
         assert_eq!(capture(c, Duration::from_secs(3600), 10).unwrap().stdout, b"done\n");

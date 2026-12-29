@@ -523,15 +523,25 @@ pub(crate) fn backlog<T>(gate: &Arc<Gate>, f: impl FnOnce() -> T) -> T {
     yielding(gate, false, f)
 }
 
+/// Puts back the work this thread had before.
+struct Reset(Option<(Arc<Gate>, bool)>);
+
+impl Drop for Reset {
+    fn drop(&mut self) {
+        WORK.with(|w| *w.borrow_mut() = self.0.take());
+    }
+}
+
 /// `backlog`, or for what was just saved, giving way only to a pause by hand.
 pub(crate) fn yielding<T>(gate: &Arc<Gate>, only_by_hand: bool, f: impl FnOnce() -> T) -> T {
-    struct Reset(Option<(Arc<Gate>, bool)>);
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            WORK.with(|w| *w.borrow_mut() = self.0.take());
-        }
-    }
     let _reset = Reset(WORK.with(|w| w.borrow_mut().replace((gate.clone(), only_by_hand))));
+    f()
+}
+
+/// `f` apart from the work of this thread, so what it runs is never ended to give way: a short
+/// program that stops a container, or whose answer is kept for as long as the helper runs.
+pub(crate) fn aside<T>(f: impl FnOnce() -> T) -> T {
+    let _reset = Reset(WORK.with(|w| w.borrow_mut().take()));
     f()
 }
 

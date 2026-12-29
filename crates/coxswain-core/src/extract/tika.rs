@@ -240,7 +240,8 @@ fn read(t: &Tika, bytes: &[u8], path: &Path) -> Option<String> {
                 }
                 return None;
             }
-            Asked::TooLong => {
+            // Cut short, the server is still at it.
+            Asked::TooLong | Asked::CutShort => {
                 kill(t);
                 return None;
             }
@@ -328,11 +329,19 @@ fn start(t: &Tika) -> Result<(), String> {
     }
     let began = Instant::now();
     while began.elapsed() < START {
-        if let Asked::Text(_) = ask(t, b"GET /tika HTTP/1.0\r\n\r\n") {
-            *LAST.lock().unwrap() = Some(Instant::now());
-            *FAILED.lock().unwrap() = None;
-            *FAILED_AT.lock().unwrap() = None;
-            return Ok(());
+        match ask(t, b"GET /tika HTTP/1.0\r\n\r\n") {
+            Asked::Text(_) => {
+                *LAST.lock().unwrap() = Some(Instant::now());
+                *FAILED.lock().unwrap() = None;
+                *FAILED_AT.lock().unwrap() = None;
+                return Ok(());
+            }
+            // No failed start: the next file tries again at once.
+            Asked::CutShort => {
+                kill(t);
+                return Err("cut short".into());
+            }
+            _ => {}
         }
         std::thread::sleep(Duration::from_millis(500));
     }
@@ -388,6 +397,8 @@ enum Asked {
     /// No server to answer.
     Unreached,
     TooLong,
+    /// Ended for the machine's other programs (`gentle::cut_short`): the file waits.
+    CutShort,
 }
 
 /// Send `request` to the server in the container, and read its answer, no more than
@@ -401,8 +412,7 @@ fn ask(t: &Tika, request: &[u8]) -> Asked {
     let _works = crate::gentle::container_works(&t.rt);
     let f = match run.run() {
         Ok(f) => f,
-        // Cut short for the machine's other programs: the server is still at it.
-        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Asked::TooLong,
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => return Asked::CutShort,
         Err(_) => return Asked::Unreached,
     };
     if f.status().is_none() {

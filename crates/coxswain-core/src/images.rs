@@ -266,7 +266,7 @@ pub(crate) fn sweep(rt: &Path) {
     if !docker {
         c.arg("--external");
     }
-    let Ok(out) = crate::tools::capture(c, std::time::Duration::from_secs(30), 4 << 20) else {
+    let Ok(out) = crate::tools::capture_aside(c, std::time::Duration::from_secs(30), 4 << 20) else {
         return;
     };
     if !out.status.success() {
@@ -275,7 +275,7 @@ pub(crate) fn sweep(rt: &Path) {
     for (id, storage) in leftovers(&String::from_utf8_lossy(&out.stdout), &started) {
         let mut c = crate::tools::command(rt);
         c.arg("rm").args(storage.then_some("--storage")).arg(id).stdin(Stdio::null());
-        let _ = crate::tools::capture(c, std::time::Duration::from_secs(30), 4096);
+        let _ = crate::tools::capture_aside(c, std::time::Duration::from_secs(30), 4096);
     }
 }
 
@@ -541,7 +541,7 @@ pub fn bounds_work(rt: &Path, image: &str) -> bool {
     if let Some(k) = BOUNDS.lock().unwrap().get(&key) {
         return *k;
     }
-    let out = crate::tools::capture(
+    let out = crate::tools::capture_aside(
         {
             let mut c = crate::tools::command(rt);
             c.args(["run", "--rm", "--pull=never", "--network=none", "--memory=64m", "--pids-limit=16", "--name", &name("bounds"), "--entrypoint", "true", image]);
