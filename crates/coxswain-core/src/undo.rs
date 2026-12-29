@@ -1995,6 +1995,13 @@ mod tests {
         std::env::var_os("CI").is_some()
     }
 
+    /// A folder on the disk of the tests' bin, which is in their own home in the temporary folder
+    /// (a disk of its own on NetBSD); on Windows, whose bin is the real one, the folder of the
+    /// tests.
+    fn on_bin_disk() -> PathBuf {
+        if cfg!(windows) { std::env::current_dir().unwrap() } else { crate::dirs::home_dir().unwrap() }
+    }
+
     /// Undo of a copy never deletes for good: where the bin cannot take the copy, it is refused and
     /// the copy stays. So a write into the copy that its stamp misses (the same size, within one
     /// tick of the clock file times come from) ends in the bin at worst (#1547).
@@ -2092,13 +2099,10 @@ mod tests {
 
     #[test]
     fn undo_trash_restores() {
-        if !in_ci() || !trash_restores() {
+        if (cfg!(windows) && !in_ci()) || !trash_restores() {
             return;
         }
-        // In the folder of the tests, which is on the disk the user's trash is on.
-        let d = std::env::current_dir()
-            .unwrap()
-            .join(format!("target-undo-trash-{}", std::process::id()));
+        let d = on_bin_disk().join(format!("target-undo-trash-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         if !cfs::trash_takes(std::slice::from_ref(&d)) {
@@ -3818,7 +3822,7 @@ mod tests {
         if !in_ci() || !trash_restores() || !cfs::trash_takes(&items) {
             return;
         }
-        let d = std::env::current_dir().unwrap().join(format!("target-stop-trash-{}", std::process::id()));
+        let d = on_bin_disk().join(format!("target-stop-trash-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         let items: Vec<PathBuf> = ["a", "b", "c"].iter().map(|n| d.join(n)).collect();

@@ -1,1 +1,0 @@
-| **On illumos too, a network share whose server is gone no longer hangs the bin.** The bins on NFS and SMB shares are looked at for at most 2 seconds; one that does not answer is left out and named in a notice. | [Why is a network share's bin not listed?](files/bin.md#why-is-a-network-shares-bin-not-listed) |
