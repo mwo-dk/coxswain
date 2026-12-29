@@ -39,7 +39,7 @@ use coxswain_core::preview::{
     self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Proposal, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
 };
 use coxswain_core::preview::{place, propose, weblink};
-use coxswain_core::preview_keys;
+use coxswain_core::preview_keys::{self, Act};
 use coxswain_core::t;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -1350,10 +1350,10 @@ impl Viewer {
         self.moved = true;
         // The file previewed, in the pager (p, a text block's) or the editor, as the built-in
         // viewer has them.
-        let pager = key.code == KeyCode::Char('p') && !key.ctrl && !key.alt && !key.shift && self.text_focused();
+        let pager = self.focused().is_some_and(|(_, p)| preview_keys::act(&p.block, &key) == Some(Act::Pager));
         if matches!(action, Some(Action::Edit | Action::EditHere)) || pager {
             return match self.file() {
-                Some(f) if key.code == KeyCode::Char('p') => Outcome::Pager(f),
+                Some(f) if pager => Outcome::Pager(f),
                 Some(f) => Outcome::Edit(f, action.unwrap_or(Action::Edit)),
                 None => {
                     self.said = Some(t!("preview.no_file_here"));
@@ -1426,24 +1426,16 @@ impl Viewer {
             self.pointed = Some((p.id, now()));
         }
         let (id, rev) = (p.id, p.revision);
-        let code = key.code;
-        let ch = match code {
-            KeyCode::Char(c) if !key.ctrl && !key.alt => Some(c),
-            _ => None,
-        };
+        let act = preview_keys::act(&p.block, &key);
         match &p.block {
             B::Text { lines, .. } => {
                 let n = lines.get();
-                if ch == Some('/') {
-                    return self.typing = Some(Typing::Query { block: id, value: String::new() });
-                }
-                if ch == Some('n') {
-                    return self.next_hit(id, rev, !key.shift, n);
-                }
-                match ch {
-                    Some('g') => return self.typing = Some(Typing::Line { block: id, value: String::new() }),
-                    Some('l') => return self.numbers = !self.numbers,
-                    Some('w') => {
+                match act {
+                    Some(Act::Filter) => return self.typing = Some(Typing::Query { block: id, value: String::new() }),
+                    Some(Act::Hit(by)) => return self.next_hit(id, rev, by > 0, n),
+                    Some(Act::Goto) => return self.typing = Some(Typing::Line { block: id, value: String::new() }),
+                    Some(Act::Numbers) => return self.numbers = !self.numbers,
+                    Some(Act::Wrap) => {
                         let given = matches!(p.block, B::Text { wrap: true, .. });
                         let s = self.state(id, rev);
                         s.wrap = Some(!s.wrap.unwrap_or(given));
@@ -1458,20 +1450,20 @@ impl Viewer {
                 let picks = pickable(s, s.cursor);
                 if !picks.is_empty() {
                     let at = s.span.and_then(|k| picks.iter().position(|&p| p == k));
-                    match (code, at) {
-                        (KeyCode::Enter, Some(i)) => {
+                    match (act, at) {
+                        (Some(Act::Pick), Some(i)) => {
                             let target = Target::Span(s.cursor, picks[i]);
                             s.span = None;
                             return self.send(Event::Pick(id, target));
                         }
-                        (KeyCode::Enter, None) => return s.span = Some(picks[0]),
-                        (KeyCode::Right, Some(i)) => return s.span = Some(picks[(i + 1) % picks.len()]),
-                        (KeyCode::Left, Some(i)) => return s.span = Some(picks[(i + picks.len() - 1) % picks.len()]),
+                        (Some(Act::Pick), None) => return s.span = Some(picks[0]),
+                        (Some(Act::Side(1)), Some(i)) => return s.span = Some(picks[(i + 1) % picks.len()]),
+                        (Some(Act::Side(_)), Some(i)) => return s.span = Some(picks[(i + picks.len() - 1) % picks.len()]),
                         _ => {}
                     }
                 }
                 self.state(id, rev).span = None;
-                if code == KeyCode::Enter {
+                if act == Some(Act::Pick) {
                     let cursor = self.state(id, rev).cursor;
                     let link = self.state(id, rev).lines.get(cursor).and_then(|l| l.iter().find_map(|r| r.link.clone()));
                     return match link {
@@ -1480,52 +1472,50 @@ impl Viewer {
                     };
                 }
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Left => s.left = s.left.saturating_sub(8),
-                    KeyCode::Right => s.left = s.left.saturating_add(8),
-                    _ => text_key(s, code, n),
+                match act {
+                    Some(Act::Side(by)) => s.left = s.left.saturating_add_signed(by as isize * 8),
+                    _ => text_key(s, act, n),
                 }
             }
             B::Bytes { range, .. } => {
                 let n = range.end.saturating_sub(range.start).div_ceil(16);
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Left => s.left = s.left.saturating_sub(8),
-                    KeyCode::Right => s.left = s.left.saturating_add(8),
-                    _ => rows_key(s, code, n),
+                match act {
+                    Some(Act::Side(by)) => s.left = s.left.saturating_add_signed(by as isize * 8),
+                    _ => rows_key(s, act, n),
                 }
             }
             B::Table { rows, columns, sorted, query } => {
                 let n = rows.get();
-                match (code, ch) {
-                    (_, Some('s')) => self.sort(id, view.texts(columns).len() as u32, *sorted),
+                match act {
+                    Some(Act::Sort) => self.sort(id, view.texts(columns).len() as u32, *sorted),
                     // The query box starts with the query now.
-                    (_, Some('/')) if query.is_some() => self.typing = Some(Typing::Query { block: id, value: query.map(|q| view.text(q).to_string()).unwrap_or_default() }),
-                    (_, Some('n')) if query.is_some() => self.next_hit(id, rev, !key.shift, n),
-                    (KeyCode::Enter, _) if n > 0 => {
+                    Some(Act::Filter) => self.typing = Some(Typing::Query { block: id, value: query.map(|q| view.text(q).to_string()).unwrap_or_default() }),
+                    Some(Act::Hit(by)) => self.next_hit(id, rev, by > 0, n),
+                    Some(Act::Pick) if n > 0 => {
                         let c = self.state(id, rev).cursor;
                         self.send(Event::Pick(id, Target::Row(c)));
                     }
-                    (KeyCode::Left, _) => self.state(id, rev).left = self.state(id, rev).left.saturating_sub(1),
-                    (KeyCode::Right, _) => {
+                    Some(Act::Column(by)) => {
                         let most = view.texts(columns).len().saturating_sub(1);
                         let s = self.state(id, rev);
-                        s.left = (s.left + 1).min(most);
+                        // Never further than the last column, but not back to it when a draw left it past.
+                        s.left = if by > 0 { (s.left + 1).min(most) } else { s.left.saturating_sub(1) };
                     }
-                    _ => rows_key(self.state(id, rev), code, n),
+                    _ => rows_key(self.state(id, rev), act, n),
                 }
             }
             B::Tree { roots, columns, sorted } => {
                 let n = tree_rows(self.state(id, rev), roots.get());
-                match (code, ch) {
-                    (_, Some('s')) => self.sort(id, view.texts(columns).len() as u32, *sorted),
-                    (KeyCode::Enter | KeyCode::Right | KeyCode::Left, _) => {
+                match act {
+                    Some(Act::Sort) => self.sort(id, view.texts(columns).len() as u32, *sorted),
+                    Some(Act::Pick | Act::Open(_)) => {
                         let roots = roots.get();
                         let s = self.state(id, rev);
                         let Some((parent, index, _)) = locate(s, roots, s.cursor) else { return };
                         let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.children)) else { return };
                         // A node the session does nothing with opens or closes (#1358).
-                        if code == KeyCode::Enter {
+                        if act == Some(Act::Pick) {
                             let alone = !self.driver.waiting();
                             let r = self.driver.event(Event::Pick(id, Target::Node(node)), now());
                             let was_open = self.state(id, rev).open.contains_key(&node);
@@ -1543,11 +1533,11 @@ impl Viewer {
                             return self.toggle(toggle);
                         }
                         let s = self.state(id, rev);
-                        match code {
+                        match act {
                             // A node already open (the same id twice, or under itself) is not
                             // opened again: open nodes form a tree, never a cycle.
-                            KeyCode::Right if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
-                            KeyCode::Left if s.open.remove(&node).is_none() => {
+                            Some(Act::Open(true)) if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
+                            Some(Act::Open(false)) if s.open.remove(&node).is_none() => {
                                 // On a closed node: up to its parent.
                                 if let Some(p) = parent
                                     && let Some(&(pp, pi, _)) = s.open.get(&p)
@@ -1560,68 +1550,47 @@ impl Viewer {
                         let n = tree_rows(s, roots);
                         keep_in_sight(s, n);
                     }
-                    _ => rows_key(self.state(id, rev), code, n),
+                    _ => rows_key(self.state(id, rev), act, n),
                 }
             }
             B::Picture { regions, .. } => {
                 let n = part(&view.regions, regions).len() as u32;
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = (s.x.min(n - 1) + 1) % n,
-                    KeyCode::Left | KeyCode::Up if n > 0 => s.x = (s.x.min(n - 1) + n - 1) % n,
-                    KeyCode::Enter if n > 0 => {
+                match act {
+                    Some(Act::Move(by, _)) if n > 0 => s.x = around(s.x, by, n),
+                    Some(Act::Pick) if n > 0 => {
                         let r = s.x.min(n - 1);
                         self.send(Event::Pick(id, Target::Region(r)));
                     }
                     _ => {}
                 }
             }
-            B::Pager { current, .. } => match code {
-                KeyCode::Left | KeyCode::PageUp => self.send(Event::Step(id, Step::By(-1))),
-                KeyCode::Right | KeyCode::PageDown => self.send(Event::Step(id, Step::By(1))),
-                KeyCode::Home => self.send(Event::Step(id, Step::First)),
-                KeyCode::End => self.send(Event::Step(id, Step::Last)),
-                KeyCode::Enter => self.send(Event::Pick(id, Target::Item(*current))),
-                _ => {}
-            },
-            B::Timeline { current, .. } => {
-                let page = self.state(id, rev).page.max(1) as i64;
-                match code {
-                    KeyCode::Up | KeyCode::Left => self.send(Event::Step(id, Step::By(-1))),
-                    KeyCode::Down | KeyCode::Right => self.send(Event::Step(id, Step::By(1))),
-                    KeyCode::PageUp => self.send(Event::Step(id, Step::By(-page))),
-                    KeyCode::PageDown => self.send(Event::Step(id, Step::By(page))),
-                    KeyCode::Home => self.send(Event::Step(id, Step::First)),
-                    KeyCode::End => self.send(Event::Step(id, Step::Last)),
-                    KeyCode::Enter => self.send(Event::Pick(id, Target::Item(*current))),
+            B::Pager { .. } | B::Timeline { .. } | B::Grid { keys: GridKeys::Step, .. } => {
+                let current = match p.block {
+                    B::Pager { current, .. } | B::Timeline { current, .. } => current,
+                    // Enter picks the position shown (a game: plays the engine line stepped through).
+                    _ => 0,
+                };
+                match act {
+                    Some(Act::Step(by)) => self.send(Event::Step(id, by)),
+                    Some(Act::Steps(by)) => {
+                        let page = self.state(id, rev).page.max(1) as i64;
+                        self.send(Event::Step(id, Step::By(page * i64::from(by))));
+                    }
+                    Some(Act::Pick) => self.send(Event::Pick(id, Target::Item(current))),
                     _ => {}
                 }
             }
-            // A board that steps (`GridKeys::Step`): the arrows walk the game, as the old views'.
-            B::Grid { keys: GridKeys::Step, .. } => match code {
-                KeyCode::Left => self.send(Event::Step(id, Step::By(-1))),
-                KeyCode::Right => self.send(Event::Step(id, Step::By(1))),
-                KeyCode::Up => self.send(Event::Step(id, Step::Aside(-1))),
-                KeyCode::Down => self.send(Event::Step(id, Step::Aside(1))),
-                KeyCode::Home => self.send(Event::Step(id, Step::First)),
-                KeyCode::End => self.send(Event::Step(id, Step::Last)),
-                // Enter picks the position shown (a game: plays the engine line stepped through).
-                KeyCode::Enter => self.send(Event::Pick(id, Target::Item(0))),
-                _ => {}
-            },
             B::Grid { columns, rows, .. } => {
                 let (w, h) = ((*columns).min(64), (*rows).min(64));
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Left => s.x = s.x.saturating_sub(1),
-                    KeyCode::Right => s.x = s.x.saturating_add(1).min(w.saturating_sub(1)),
-                    KeyCode::Up => s.y = s.y.saturating_sub(1),
-                    KeyCode::Down => s.y = s.y.saturating_add(1).min(h.saturating_sub(1)),
-                    KeyCode::Home => s.x = 0,
-                    KeyCode::End => s.x = w.saturating_sub(1),
-                    KeyCode::PageUp => s.y = 0,
-                    KeyCode::PageDown => s.y = h.saturating_sub(1),
-                    KeyCode::Enter if w > 0 && h > 0 => {
+                let (right, low) = (w.saturating_sub(1), h.saturating_sub(1));
+                // The first cell, the last, or where the cursor is.
+                let edge = |to: i32, at: u32, last: u32| if to < 0 { 0 } else if to > 0 { last } else { at };
+                match act {
+                    Some(Act::Move(x, y)) => (s.x, s.y) = (s.x.saturating_add_signed(x).min(right), s.y.saturating_add_signed(y).min(low)),
+                    Some(Act::Edge(x, y)) => (s.x, s.y) = (edge(x, s.x, right), edge(y, s.y, low)),
+                    Some(Act::Pick) if w > 0 && h > 0 => {
                         let at = Target::Cell(s.x.min(w - 1), s.y.min(h - 1));
                         self.send(Event::Pick(id, at));
                     }
@@ -1632,12 +1601,10 @@ impl Viewer {
                 let bs = part(&view.buttons, buttons);
                 let n = bs.len() as u32;
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Left | KeyCode::Up if n > 0 => s.x = s.x.min(n - 1).saturating_sub(1),
-                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = s.x.saturating_add(1).min(n - 1),
-                    KeyCode::Home => s.x = 0,
-                    KeyCode::End => s.x = n.saturating_sub(1),
-                    KeyCode::Enter if n > 0 => {
+                match act {
+                    Some(Act::Move(by, _)) if n > 0 => s.x = s.x.min(n - 1).saturating_add_signed(by).min(n - 1),
+                    Some(Act::Ends(last)) => s.x = if last { n.saturating_sub(1) } else { 0 },
+                    Some(Act::Pick) if n > 0 => {
                         let b = bs[s.x.min(n - 1) as usize].id.clone();
                         self.press(&b);
                     }
@@ -1652,13 +1619,11 @@ impl Viewer {
             }
             B::Choice { id: cid, options, chosen, .. } => {
                 let n = view.texts(options).len() as u32;
-                let to = match code {
-                    KeyCode::Left | KeyCode::Up => chosen.checked_sub(1),
-                    KeyCode::Right | KeyCode::Down => chosen.checked_add(1).filter(|&c| c < n),
+                let to = match act {
+                    Some(Act::Move(by, _)) => chosen.checked_add_signed(by),
                     // Enter goes round the options, as r went round the games view's results.
-                    KeyCode::Enter if n > 0 => Some(chosen.saturating_add(1) % n),
-                    KeyCode::Home => Some(0),
-                    KeyCode::End => n.checked_sub(1),
+                    Some(Act::Pick) if n > 0 => Some(chosen.saturating_add(1) % n),
+                    Some(Act::Ends(last)) => if last { n.checked_sub(1) } else { Some(0) },
                     _ => None,
                 };
                 if let Some(to) = to.filter(|&to| to != *chosen && to < n) {
@@ -1673,11 +1638,8 @@ impl Viewer {
                 let chosen = self.chosen_tab(id, rev, *shown);
                 let at = tab_shown(chosen, *shown, &key, built_in).min(n.saturating_sub(1));
                 let s = self.state(id, rev);
-                let to = match code {
-                    KeyCode::Left if n > 0 => (at + n - 1) % n,
-                    KeyCode::Right if n > 0 => (at + 1) % n,
-                    _ => return,
-                };
+                let Some(Act::Tab(by)) = act.filter(|_| n > 0) else { return };
+                let to = around(at, by, n);
                 (s.tab, s.tab_at) = (Some(to), rev);
                 if built_in {
                     CHOSEN_TABS.with_borrow_mut(|c| c.insert(key, to));
@@ -2984,43 +2946,44 @@ fn window(top: u64, h: u64, n: u64, most: u64) -> Range<u64> {
 }
 
 /// Up, Down, Page Up, Page Down, Home and End on rows: the cursor moves, the rows follow it.
-fn rows_key(s: &mut State, code: KeyCode, n: u64) {
+fn rows_key(s: &mut State, act: Option<Act>, n: u64) {
     let last = n.saturating_sub(1);
-    let page = s.page.max(1);
-    s.cursor = match code {
-        KeyCode::Up => s.cursor.saturating_sub(1),
-        KeyCode::Down => s.cursor.saturating_add(1).min(last),
-        KeyCode::PageUp => s.cursor.saturating_sub(page),
-        KeyCode::PageDown => s.cursor.saturating_add(page).min(last),
-        KeyCode::Home => 0,
-        KeyCode::End => last,
+    s.cursor = match act {
+        Some(Act::Move(_, by)) => s.cursor.saturating_add_signed(by.into()).min(last),
+        Some(Act::Screen(by)) => s.cursor.saturating_add_signed((s.page.max(1) as i64).saturating_mul(by.into())).min(last),
+        Some(Act::Ends(end)) => if end { last } else { 0 },
         _ => return,
     };
     keep_in_sight(s, n);
 }
 
+/// The one `by` places after `at` of `n` (at least one), past the last the first.
+fn around(at: u32, by: i32, n: u32) -> u32 {
+    (i64::from(at.min(n - 1)) + i64::from(by)).rem_euclid(i64::from(n)) as u32
+}
+
 /// A text block's keys: in a line taller than the block the arrows and Page Up and Down scroll its
 /// rows first; a line come to from below starts at its end.
-fn text_key(s: &mut State, code: KeyCode, n: u64) {
-    let (page, within) = ((s.page.max(1) as usize), s.within.min(s.tall));
-    let within = match code {
-        KeyCode::Down if within < s.tall => within + 1,
-        KeyCode::PageDown if within < s.tall => (within + page).min(s.tall),
-        KeyCode::Up if within > 0 => within - 1,
-        KeyCode::PageUp if within > 0 => within.saturating_sub(page),
-        _ => {
-            let from = s.cursor;
-            rows_key(s, code, n);
-            s.to_match = false;
-            if s.cursor != from || matches!(code, KeyCode::Home | KeyCode::End) {
-                // The draw keeps it within the line's rows.
-                s.within = if matches!(code, KeyCode::Up | KeyCode::PageUp | KeyCode::End) { usize::MAX } else { 0 };
-                (s.within_of, s.tall) = (s.cursor, 0);
-            }
-            return;
-        }
+fn text_key(s: &mut State, act: Option<Act>, n: u64) {
+    let within = s.within.min(s.tall);
+    // The rows a key goes: down when positive.
+    let by = match act {
+        Some(Act::Move(_, by)) => by as isize,
+        Some(Act::Screen(by)) => (s.page.max(1) as isize).saturating_mul(by as isize),
+        _ => 0,
     };
-    s.within = within;
+    if (by > 0 && within < s.tall) || (by < 0 && within > 0) {
+        s.within = within.saturating_add_signed(by).min(s.tall);
+        return;
+    }
+    let from = s.cursor;
+    rows_key(s, act, n);
+    s.to_match = false;
+    if s.cursor != from || matches!(act, Some(Act::Ends(_))) {
+        // The draw keeps it within the line's rows.
+        s.within = if by < 0 || act == Some(Act::Ends(true)) { usize::MAX } else { 0 };
+        (s.within_of, s.tall) = (s.cursor, 0);
+    }
 }
 
 fn keep_in_sight(s: &mut State, n: u64) {

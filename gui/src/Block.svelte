@@ -10,7 +10,7 @@
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont, highlightChunk } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, nextHit, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, around, nextHit, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows } from "./blocks.js";
   import { innerHeight } from "svelte/reactivity/window";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
@@ -28,6 +28,8 @@
   const st = $derived(b ? ctx.store(b.id, b.revision) : null);
   let cursor = $state(0);
   let cell = $state([0, 0]);
+  /** The part of a picture the keys are on. */
+  let region = $state(0);
   let tab = $state(-1);
   let el = $state();
   let width = $state(0);
@@ -517,13 +519,9 @@
   /** A key in this block (`preview_keys`): moves, steps and picks; the rest is the view's. */
   function keydown(e) {
     const k = keyString(e);
-    // A key a block has only where it uses it (`preview_keys::taken_by`): one this block leaves
-    // free goes on to the buttons; one it takes stops here, used or not.
-    const scoped = ctx.scoped.includes(k);
-    if (leftToButtons(b, k, ctx.scoped)) return;
-    const act = keyAct(b.type, k, b.steps);
-    if (scoped && !act && e.target === el) return void e.stopPropagation();
-    if (!act || act.focus || e.target !== el) return;
+    // A key the block has no use for goes on to the buttons.
+    const act = keyAct(b, k, ctx.view);
+    if (!act || e.target !== el) return;
     moved = true;
     revealTo = null;
     const n = rows.length;
@@ -537,7 +535,7 @@
       e.stopPropagation();
       return;
     }
-    if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
+    if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && ["text", "bytes", "table", "tree"].includes(b.type)) return;
     if (act === "wrap") toggleWrap();
     else if (act === "numbers") numbersOff = !numbersOff;
     else if (act === "goto") (goingTo = ""), tick().then(() => el.querySelector(".goto")?.focus());
@@ -545,9 +543,17 @@
     else if (act === "pager") ctx.say(t("preview.pager_terminal_app"));
     else if (act.side && !wrapped) scrollLines(act.side);
     else if (act.step) step(act.step);
-    else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
-    else if (b.type === "grid" && act.move) {
-      cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
+    else if (act.steps) step({ by: act.steps * screen });
+    else if (act.tab) chooseTab(around(shownTab, act.tab, b.labels.length));
+    // A picture's parts, one after the other; what the cursor is on is said below.
+    else if (b.type === "picture" && act.move) ctx.say(b.regions[(region = around(Math.min(region, b.regions.length - 1), act.move[0], b.regions.length))][4]);
+    else if (b.type === "picture" && act === "pick") ctx.pick(b.id, { region: Math.min(region, b.regions.length - 1) }, el);
+    else if (b.type === "grid" && (act.move || act.edge)) {
+      const [right, low] = [b.columns - 1, b.rows - 1];
+      const edge = (to, at, last) => (to < 0 ? 0 : to > 0 ? last : at);
+      cell = act.edge
+        ? [edge(act.edge[0], cell[0], right), edge(act.edge[1], cell[1], low)]
+        : [Math.max(0, Math.min(right, cell[0] + act.move[0])), Math.max(0, Math.min(low, cell[1] + act.move[1]))];
       // The board may be scrolled in a low pane: the cursor stays in sight (#1998).
       tick().then(() => el.querySelector(".cur")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
     }
@@ -561,7 +567,7 @@
       const at = tree.at(cursor);
       if (act.open || st.open.has(at.node?.id)) toggle(at.node, act.open);
       else if (at.parent !== null) for (let i = cursor - 1; i >= 0; i--) if (tree.at(i).node?.id === at.parent) return void (to(i), e.preventDefault(), e.stopPropagation());
-    } else if (act.column) sideways(act.column); else if (act === "sort" && b.columns.length) {
+    } else if (act.column) sideways(act.column); else if (act === "sort") {
       const [c, d] = nextSort(b.sorted, b.columns.length);
       ctx.send({ sort: [b.id, c, d] });
     } else if (act === "filter") {
@@ -828,7 +834,7 @@
           <p class="more">{b.alt}</p>
         {/if}
         {#each b.regions as [x, y, w, h, tip], i (i)}
-          <button class="region {marked({ region: i })}" title={tip} aria-label={tip} style:left="{x * scale}px" style:top="{y * scale}px" style:width="{w * scale}px" style:height="{h * scale}px" onclick={(ev) => ctx.pick(b.id, { region: i }, ev.currentTarget)}></button>
+          <button class="region {marked({ region: i })}" class:cur={i === region} tabindex="-1" title={tip} aria-label={tip} style:left="{x * scale}px" style:top="{y * scale}px" style:width="{w * scale}px" style:height="{h * scale}px" onclick={(ev) => (el.focus(), (region = i), ctx.pick(b.id, { region: i }, ev.currentTarget))}></button>
         {/each}
       </div>
     {:else if b.type === "pager" || b.type === "timeline"}
@@ -1044,7 +1050,7 @@
   .tree .label { flex-grow: 3; }
   .tree .cell, .tree .col { min-width: 7em; }
   .region { all: unset; position: absolute; cursor: pointer; }
-  .region:hover, .region:focus-visible, .region.selected { outline: 2px solid var(--accent-bg); }
+  .region:hover, .blk:focus-visible .region.cur, .region.selected { outline: 2px solid var(--accent-bg); }
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
   /* The block itself (class "buttons" too) is a column: its row of buttons starts at the left. */
   .blk.buttons { align-items: stretch; }

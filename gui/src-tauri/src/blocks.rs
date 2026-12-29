@@ -392,9 +392,16 @@ impl Out<'_, '_> {
         if o.is_object() {
             o["id"] = id.into();
             o["revision"] = pl.revision.into();
-            // The keys this block leaves to a button although it is focused
-            // (`preview_keys::taken_by`): the page sends them on to the buttons.
-            o["free"] = preview_keys::SCOPED.iter().filter(|k| k.parse::<Key>().is_ok_and(|k| !preview_keys::taken_by(&pl.block, &k))).copied().collect::<Vec<_>>().into();
+            // What each key does while it has the focus (`preview_keys::act`), and those of them it
+            // leaves to a button that has the key (`preview_keys::taken_by`). Buttons and a choice
+            // are the page's own controls, with keys of their own.
+            if !matches!(pl.block, Block::Buttons { .. } | Block::Choice { .. }) {
+                let acts = preview_keys::acts(&pl.block);
+                if !acts.is_empty() {
+                    o["free"] = acts.iter().map(|a| a.0).filter(|k| k.parse::<Key>().is_ok_and(|k| !preview_keys::taken_by(&pl.block, &k))).collect::<Vec<_>>().into();
+                    o["keys"] = acts.into_iter().map(|(k, a)| (k.to_string(), json!(a))).collect::<serde_json::Map<_, _>>().into();
+                }
+            }
         }
         o
     }
@@ -829,7 +836,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             Ok((token, url)) => json!({ "token": token, "url": url }),
             Err(e) => json!({ "error": shown(&e) }),
         });
-        Ok(json!({ "arm": arm, "text": text, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED, "web": web, "plugin": plugin }))
+        Ok(json!({ "arm": arm, "text": text, "id": id, "view": view, "help": help, "web": web, "plugin": plugin }))
     })
     .await
 }
@@ -1312,8 +1319,7 @@ mod tests {
         let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
         assert_eq!(v["blocks"][0]["options"].as_array().unwrap().len(), MAX_WHOLE);
         assert_eq!(v["blocks"][0]["choice"], "x", "the choice's own id, apart from the block's");
-        // The keys a block leaves to the buttons: a grid all of them, a searching table none
-        // but g, l, w and p.
+        // What a block's keys do, and which it leaves to a button that has them.
         let mut a: Arena<'static> = Arena::default();
         let cols = a.texts(["Name"]);
         let q = a.text("Ben");
@@ -1322,9 +1328,10 @@ mod tests {
         a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: Some(q) });
         a.block(2, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
         let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
-        assert_eq!(v["blocks"][1]["free"], json!(["g", "l", "w", "p"]));
+        assert_eq!((&v["blocks"][1]["free"], &v["blocks"][1]["keys"]["n"], &v["blocks"][1]["keys"]["g"]), (&json!([]), &json!({ "hit": 1 }), &Value::Null));
+        assert_eq!(v["blocks"][0]["keys"], Value::Null, "a split has none");
         assert_eq!((&v["blocks"][1]["query"], &v["blocks"][1]["typed"]), (&json!(true), &json!("Ben")), "the query now, for the box");
-        assert_eq!(v["blocks"][2]["free"], json!(preview_keys::SCOPED));
+        assert_eq!((&v["blocks"][2]["free"], &v["blocks"][2]["keys"]["Left"]), (&json!(["PageUp", "PageDown"]), &json!({ "move": [-1, 0] })));
     }
 
     /// A chunk of 1 MB lines sends each cut at the terminal app's cap, and no more than the

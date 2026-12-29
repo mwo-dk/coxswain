@@ -61,42 +61,6 @@ export function store() {
   return { items: new Map(), asked: new Map(), marks: new Map(), kids: new Map(), open: new Map(), pages: new Map(), url: null, hits: null, dropped: false };
 }
 
-/** What `key` (as `keyString` writes it) does in a block of `type`: the keys every preview in
- *  blocks has, the same as in the terminal app (`coxswain_core::preview_keys::KEYS`, which F1
- *  lists). Null when the preview leaves the key to a button or the app. */
-export function keyAct(type, key, steps = false) {
-  if (key === "Tab") return { focus: 1 };
-  if (key === "Shift+Tab") return { focus: -1 };
-  if (key === "Enter") return "pick";
-  if (key === "Esc") return "cancel";
-  const list = type === "text" || type === "bytes" || type === "table" || type === "tree";
-  if (list) {
-    const a = { Up: { move: [0, -1] }, Down: { move: [0, 1] }, PageUp: { screen: -1 }, PageDown: { screen: 1 }, Home: { ends: false }, End: { ends: true } }[key];
-    if (a) return a;
-    if (type === "tree" && (key === "Right" || key === "Left")) return { open: key === "Right" };
-    // A table's ← →: sideways a column at a time, as in the terminal app (#1561).
-    if (type === "table" && (key === "Right" || key === "Left")) return { column: key === "Right" ? 1 : -1 };
-    // Text and bytes: ← → scroll long lines sideways, W wraps them, as in the terminal app (#1571).
-    if ((type === "text" || type === "bytes") && (key === "Right" || key === "Left")) return { side: key === "Right" ? 1 : -1 };
-    if (type === "text" && key === "w") return "wrap";
-    // G goes to a line, L turns the line numbers on and off, P is the terminal app's pager (#1576).
-    if (type === "text" && (key === "g" || key === "l" || key === "p")) return { g: "goto", l: "numbers", p: "pager" }[key];
-    if ((type === "table" || type === "tree") && key === "s") return "sort";
-    if ((type === "table" || type === "text") && key === "/") return "filter";
-    if ((type === "table" || type === "text") && (key === "n" || key === "Shift+N")) return { hit: key === "n" ? 1 : -1 };
-    return null;
-  }
-  // A board that steps (`GridKeys::Step`): the arrows walk the game, ↑ ↓ to another variation.
-  if (type === "grid" && steps) return { Left: { step: { by: -1 } }, Right: { step: { by: 1 } }, Up: { step: { aside: -1 } }, Down: { step: { aside: 1 } }, Home: { step: "first" }, End: { step: "last" } }[key] ?? null;
-  if (type === "grid") return { Left: { move: [-1, 0] }, Right: { move: [1, 0] }, Up: { move: [0, -1] }, Down: { move: [0, 1] } }[key] ?? null;
-  if (type === "pager" || type === "timeline") {
-    const page = type === "timeline" ? 10 : 1;
-    return { Left: { step: { by: -1 } }, Up: { step: { by: -1 } }, Right: { step: { by: 1 } }, Down: { step: { by: 1 } }, PageUp: { step: { by: -page } }, PageDown: { step: { by: page } }, Home: { step: "first" }, End: { step: "last" } }[key] ?? null;
-  }
-  if (type === "tabs") return { Left: { tab: -1 }, Right: { tab: 1 } }[key] ?? null;
-  return null;
-}
-
 /** The hit the search goes to from row `cursor` (`hits` ascending): the next one (`by` 1), the
  *  one before (-1), or the first (0, Enter in the search box); undefined when there is none. */
 export function nextHit(hits, cursor, by) {
@@ -164,10 +128,13 @@ export function wheelColumns(carry, { deltaX, deltaY, deltaMode, shiftKey, timeS
   return { by, carry: { px: px - by * WHEEL_COLUMN, at: timeStamp } };
 }
 
-/** Whether `key` goes past the focused block `b` to the buttons: one of the keys a block has
- *  only where it uses it (`scoped`, `preview_keys::SCOPED`) that `b` leaves free (its `free`,
- *  from `preview_keys::taken_by`). */
-export const leftToButtons = (b, key, scoped) => scoped.includes(key) && !!b?.free?.includes(key);
+/** What `key` (as `keyString` writes it) does in the focused block `b`: from its `keys`, which
+ *  come with it (`preview_keys::act`: one table for both apps). Null when it has no use for the
+ *  key, or leaves it (`free`) to a button of `view` that has it. */
+export const keyAct = (b, key, view) => (b?.free?.includes(key) && buttonFor(view, key) ? null : (b?.keys?.[key] ?? null));
+
+/** The place `by` steps from `at` among `n`, past the last the first. */
+export const around = (at, by, n) => (at + by + n) % n;
 
 /** The sort after `s`: a table or tree not sorted by column 0 up; sorted up, the same column
  *  down; down, the next column up. `[column, descending]`. */
