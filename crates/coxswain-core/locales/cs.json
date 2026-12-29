@@ -4365,7 +4365,7 @@
  "usermenu.run": "Spustit",
  "usermenu.enlarge": "Enter zatím nic nespustí: zvětšete okno, aby byl vidět celý příkaz.",
  "usermenu.unfollowed": "{placeholder} stojí tam, kde Coxswain nepozná, jak ho shell přečte (uvnitř '…', za \\, v here-dokumentu nebo v neuzavřených uvozovkách), proto se tato položka nespustí. Předejte název programu jako argument (vim %f).",
- "usermenu.bad_name": "Nespuštěno: některý název zde není platný text (UTF-8), takže ho Coxswain nemůže předat tak, jak je.",
+ "usermenu.bad_name": "Nespuštěno: některý název zde není platný text, takže ho Coxswain nemůže předat tak, jak je.",
  "usermenu.scripts_folder": "Otevřít složku skriptů",
  "usermenu.sha256": "SHA-256 souboru",
  "usermenu.terminal": "Otevřít zde terminál",

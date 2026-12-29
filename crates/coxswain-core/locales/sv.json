@@ -4287,7 +4287,7 @@
  "usermenu.run": "Kör",
  "usermenu.enlarge": "Enter kör inget än: gör fönstret större för att se hela kommandot.",
  "usermenu.unfollowed": "{placeholder} står där Coxswain inte kan veta hur skalet läser det (inuti '…', efter \\, i ett here-dokument eller inom citattecken som inte stängs), så den här posten körs inte. Ge namnet till ett program som argument (vim %f).",
- "usermenu.bad_name": "Kördes inte: ett namn här är inte giltig text (UTF-8), så Coxswain kan inte skicka det vidare som det är.",
+ "usermenu.bad_name": "Kördes inte: ett namn här är inte giltig text, så Coxswain kan inte skicka det vidare som det är.",
  "usermenu.scripts_folder": "Öppna skriptmappen",
  "usermenu.sha256": "Filens SHA-256",
  "usermenu.terminal": "Öppna en terminal här",

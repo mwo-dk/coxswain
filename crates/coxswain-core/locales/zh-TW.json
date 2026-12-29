@@ -4220,7 +4220,7 @@
  "usermenu.run": "執行",
  "usermenu.enlarge": "按 Enter 暫時不會執行任何內容：請把視窗調大，以看到完整的命令。",
  "usermenu.unfollowed": "{placeholder} 所在的位置，Coxswain 無法判斷 shell 會如何讀取它（在 '…' 中、在 \\ 之後、在 here 文件中或在未閉合的引號中），因此這一項不會執行。請把名稱作為參數交給程式（vim %f）。",
- "usermenu.bad_name": "未執行：這裡有一個名稱不是有效的文字（UTF-8），因此 Coxswain 無法原樣傳遞它。",
+ "usermenu.bad_name": "未執行：這裡有一個名稱不是有效的文字，因此 Coxswain 無法原樣傳遞它。",
  "usermenu.scripts_folder": "開啟指令碼資料夾",
  "usermenu.sha256": "檔案的 SHA-256",
  "usermenu.terminal": "在此開啟終端機",
