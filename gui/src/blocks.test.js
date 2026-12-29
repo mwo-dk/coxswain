@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList, nearRows, keepNearRows, SCREENS_KEPT } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, nextHit, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList, nearRows, keepNearRows, SCREENS_KEPT } from "./blocks.js";
 import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
@@ -378,4 +378,11 @@ test("a block keeps the chunks near the rows drawn, not every chunk passed", () 
   keepNearRows(s, 900_000, 900_040, 5 * CHUNK + 3);
   assert.ok(s.asked.has(5 * CHUNK));
   assert.ok(nearRows(0, CHUNK, 100, 140) && !nearRows(0, CHUNK, 10_000, 10_040));
+
+test("a search goes to the first hit, line 0 too, then to the next and the one before", () => {
+  assert.equal(nextHit([0, 4, 9], 7, 0), 0);
+  assert.equal(nextHit([0, 4, 9], 0, 1), 4);
+  assert.equal(nextHit([0, 4, 9], 9, 1), undefined);
+  assert.equal(nextHit([0, 4, 9], 4, -1), 0);
+  assert.equal(nextHit([], 0, 0), undefined);
 });

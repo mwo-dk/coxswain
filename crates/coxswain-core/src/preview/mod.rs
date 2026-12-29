@@ -14,6 +14,7 @@ pub mod bom;
 mod converted;
 mod document;
 mod files;
+mod find;
 #[cfg(feature = "games")]
 pub mod backgammon;
 #[cfg(feature = "games")]
@@ -464,6 +465,11 @@ pub trait Preview: Sized {
     fn locked(&self) -> Option<std::path::PathBuf> {
         None
     }
+    /// Whether the session has no search of its own, so the host does `/` in its text blocks
+    /// (`find`). Not a plugin: it gets the query itself.
+    fn searched_by_host(&self) -> bool {
+        false
+    }
     /// Whether the session is Coxswain's own: only then may a button have Esc, which presses it
     /// instead of closing the view (`preview_keys::usable`). Not unless said: a plugin never
     /// keeps the user in its view.
@@ -904,6 +910,19 @@ impl Preview for Session {
             Session::Converted(s) => s.idles(),
             Session::Document(s) => s.idles(),
             Session::Structured(s) => s.idles(),
+        }
+    }
+    fn searched_by_host(&self) -> bool {
+        match self {
+            // These search by themselves.
+            Session::Models(_) | Session::Text(_) => false,
+            #[cfg(feature = "data")]
+            Session::Tables(_) => false,
+            #[cfg(feature = "documents")]
+            Session::Pdf(_) => false,
+            #[cfg(feature = "plugins")]
+            Session::Plugin(_) => false,
+            _ => true,
         }
     }
     fn locked(&self) -> Option<std::path::PathBuf> {

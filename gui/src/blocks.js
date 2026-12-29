@@ -97,6 +97,13 @@ export function keyAct(type, key, steps = false) {
   return null;
 }
 
+/** The hit the search goes to from row `cursor` (`hits` ascending): the next one (`by` 1), the
+ *  one before (-1), or the first (0, Enter in the search box); undefined when there is none. */
+export function nextHit(hits, cursor, by) {
+  if (by === 0) return hits[0];
+  return by > 0 ? hits.find((h) => h > cursor) : hits.findLast((h) => h < cursor);
+}
+
 /** G's line typed, for a text of `count` lines (`{ n, exact }`): the row to go to (past the last
  *  line, the last), "later" for one past the lines read so far while the count is not done, "no"
  *  for text that is no number, null for an empty text. */

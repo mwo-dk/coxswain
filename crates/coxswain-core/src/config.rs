@@ -327,6 +327,8 @@ actions! {
     // What search keeps of a folder's long files, Sample or Everything (`long_files`): from
     // the action menu on a folder and F9, no key of its own.
     LongFiles = "long_files", "Long files: sample or everything…", Search, [];
+    // The search helper reads nothing until told, or for a time (`gentle::pause`).
+    PauseReading = "pause_reading", "Pause background reading…", Search, [];
     // Git, the most used first.
     History = "history", "Git history", Git, ["Ctrl+G"];
     // In a history: every branch's commits in the graph, or this branch's again. A for all.
@@ -1747,6 +1749,11 @@ pub struct SearchConfig {
     pub max_results: usize,
     /// Follow changes live (inotify / FSEvents / ReadDirectoryChanges). Off = hourly rebuild only.
     pub watch: bool,
+    /// When the search helper works through what is still to be read, hashed, given vectors or
+    /// transcribed: "idle" (only while other programs leave the machine alone), "gentle" (all
+    /// the time, resting as long as it works) or "full" (all the time, without rests). A file
+    /// just saved is read within a minute whichever it is (`gentle::Background`).
+    pub background: String,
     /// Keep the text of files, to search in it (Find file, Tab).
     pub text: bool,
     /// The folders whose text is kept. Empty = the home folder.
@@ -1869,6 +1876,7 @@ impl Default for SearchConfig {
             exclude: kernel_trees().iter().copied().chain(["/tmp/.X11-unix"]).map(String::from).collect(),
             max_results: 10_000,
             watch: true,
+            background: "idle".into(),
             text: true,
             text_roots: vec![],
             text_exclude: ["node_modules", "target", "build", "dist", "out", "obj", "vendor", "__pycache__", "Trash"].map(String::from).to_vec(),
@@ -2770,11 +2778,12 @@ pub(crate) fn at_line(text: &str, found: impl Fn(&str) -> bool, example: &str) -
     (line, Some(new))
 }
 
-/// `editor` opening `file` at `line`: `+line` for the editors known to take it, else the file.
-pub fn edit_command(editor: &str, file: &std::path::Path, line: usize) -> crate::tools::Line {
+/// `editor` opening `file`, at `line` when there is one: `+line` for the editors known to take
+/// it, else the file.
+pub fn edit_command(editor: &str, file: &std::path::Path, line: Option<usize>) -> crate::tools::Line {
     let name = editor.split_whitespace().next().and_then(|p| std::path::Path::new(p).file_stem()).map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     let plus = ["vi", "vim", "nvim", "gvim", "view", "nano", "pico", "emacs", "emacsclient", "micro", "mg", "joe", "jed", "ne", "kak", "mcedit"].contains(&name.as_str());
-    let at = if plus { format!(" +{line}") } else { String::new() };
+    let at = line.filter(|_| plus).map(|n| format!(" +{n}")).unwrap_or_default();
     let mut l = crate::tools::Line::default();
     l.cmd = format!("{editor}{at} {}", l.word(&file.to_string_lossy()));
     l
@@ -2898,9 +2907,12 @@ mod tests {
         assert!(new.starts_with("a = 1\n\n# Keys"), "{new}");
         assert_eq!(new.lines().nth(line - 1), Some("[keys]"));
         Config::parse(&new).expect("still a config that is read");
-        assert_eq!(edit_command("nvim", std::path::Path::new("/c/config.toml"), 7).cmd, "nvim +7 /c/config.toml");
-        assert_eq!(edit_command("/usr/bin/nvim -p", std::path::Path::new("/c/config.toml"), 7).cmd, "/usr/bin/nvim -p +7 /c/config.toml");
-        assert_eq!(edit_command("code --wait", std::path::Path::new("/c/config.toml"), 7).cmd, "code --wait /c/config.toml");
+        assert_eq!(edit_command("nvim", std::path::Path::new("/c/config.toml"), Some(7)).cmd, "nvim +7 /c/config.toml");
+        assert_eq!(edit_command("/usr/bin/nvim -p", std::path::Path::new("/c/config.toml"), Some(7)).cmd, "/usr/bin/nvim -p +7 /c/config.toml");
+        assert_eq!(edit_command("code --wait", std::path::Path::new("/c/config.toml"), Some(7)).cmd, "code --wait /c/config.toml");
+        // On Windows a name that needs quotes goes in by a variable.
+        let spaced = if cfg!(windows) { "nvim \"%COXSWAIN_0%\"" } else { "nvim '/c/a b.txt'" };
+        assert_eq!(edit_command("nvim", std::path::Path::new("/c/a b.txt"), None).cmd, spaced);
     }
 
     #[test]

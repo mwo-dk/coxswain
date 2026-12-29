@@ -66,6 +66,7 @@ active panel's folder, **Ctrl+F** inside Find) limits every group and Ask; it sh
 | [Ask without a server](ask-builtin.md) | The built-in chat model (Qwen3 1.7B, 4B or 14B): downloaded once, on a Mac's GPU or the processor, nothing sent |
 | [Built-in models](models.md) | The models Coxswain downloaded: where they are, whether they are loaded, unloading and deleting them, `coxswain --models` |
 | [The search helper](helper.md) | The background process, starting it with your session, and how an app takes the registration over after an upgrade |
+| [Reading when the machine is idle](idle-reading.md) | When what has piled up is read, and pausing it by hand |
 | [Battery](battery.md) | Why reading waits while a laptop runs on its battery |
 | [Search settings](settings.md) | Every item of *Settings → Finding files*, with its `config.toml` key |
 

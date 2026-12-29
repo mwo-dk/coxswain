@@ -258,6 +258,15 @@ pub struct Status {
     /// Reading waits until the machine is off its battery.
     #[serde(default)]
     pub paused: bool,
+    /// Reading waits until other programs leave the machine alone (`gentle`).
+    #[serde(default)]
+    pub idle_wait: bool,
+    /// Paused by hand until then, in seconds since 1970; 0 until resumed. Read by the app itself.
+    #[serde(default)]
+    pub by_hand: Option<u64>,
+    /// Since when files wait for an idle machine, in seconds since 1970, until all is read.
+    #[serde(default)]
+    pub waits_since: Option<u64>,
     /// The folders read, each with where it is now (none while its disk is not plugged in)
     /// and its bytes and files.
     #[serde(default)]
@@ -576,10 +585,13 @@ fn serve_here(search: SearchConfig, loaded: Result<Config, String>) -> io::Resul
             None
         });
     }
+    // Its backlog gives way to the machine's other programs, as the settings ask.
+    let gate = store.as_ref().map(|s| s.gate.clone()).unwrap_or_default();
+    crate::gentle::keep(&gate, crate::gentle::Background::of(&search));
     // Apache Tika's image, when it is turned on and not pulled yet: once there, the files it
     // reads are read at once.
     if let Some(s) = store.clone() {
-        crate::extract::tika::prepare(move || s.hurry.store(true, Ordering::Relaxed));
+        crate::extract::tika::prepare(move || s.rescan.store(true, Ordering::Relaxed));
     }
     // calibre, when it can run: the books it reads are read.
     crate::ebook::prepare();
@@ -1023,7 +1035,14 @@ fn answer(
                 transcript: store.and_then(|s| s.transcript(&path)),
             },
             Request::IndexNow => {
-                store.inspect(|s| s.hurry.store(true, Ordering::Relaxed));
+                store.inspect(|s| {
+                    // The app took the pause by hand away before it sent this. One there now was
+                    // set since, while this waited to be sent, and stands.
+                    s.gate.look_by_hand();
+                    if !s.gate.by_hand() {
+                        s.gate.read_now();
+                    }
+                });
                 *counted.lock().unwrap() = None;
                 Reply::Done
             }
@@ -1105,6 +1124,9 @@ fn answer(
                         |s| s.error.lock().unwrap().clone(),
                     ),
                     paused: store.is_some_and(|s| s.paused.load(Ordering::Relaxed)),
+                    by_hand: None,
+                    waits_since: store.map(|s| s.waits_since.load(Ordering::Relaxed)).filter(|t| (1..u64::MAX).contains(t)),
+                    idle_wait: store.is_some_and(|s| s.idle_wait.load(Ordering::Relaxed)),
                     roots,
                     gone,
                     tools,
@@ -1424,6 +1446,7 @@ impl Client {
 
     /// Read the backlog of the files' text at full speed.
     pub fn index_now(&self) {
+        let _ = self.pause_reading(None);
         self.tell(Request::IndexNow);
     }
 
@@ -1432,6 +1455,22 @@ impl Client {
     fn tell(&self, request: Request) {
         let Some(me) = self.me.upgrade() else { return };
         let _ = std::thread::Builder::new().spawn(move || me.ask(&request));
+    }
+
+    /// Background reading paused by hand until `until` (0: until resumed), or with `None` resumed.
+    /// A small file the helper looks at: nothing is asked of it, so this waits for none.
+    pub fn pause_reading(&self, until: Option<u64>) -> io::Result<()> {
+        let done = self.dir.as_deref().map_or(Ok(()), |d| crate::gentle::pause::set_in(d, until));
+        if let Some((_, known)) = self.status.lock().unwrap().as_mut() {
+            known.by_hand = self.by_hand();
+        }
+        done
+    }
+
+    /// Until when reading is paused by hand, which the app reads itself: it says so whether a
+    /// helper answers or not.
+    fn by_hand(&self) -> Option<u64> {
+        self.dir.as_deref().and_then(crate::gentle::pause::now_in)
     }
 
     /// Transcribe `paths` in the helper's background: how many files were taken in, or None
@@ -1510,7 +1549,7 @@ impl Client {
     /// stored stays counted, or a change of model made now would not ask before all is read again.
     fn restarted(&self) {
         if let Some((_, s)) = self.status.lock().unwrap().as_mut() {
-            (s.state, s.chat_loaded, s.meaning_runs) = (State::Building, None, None);
+            (s.state, s.idle_wait, s.chat_loaded, s.meaning_runs) = (State::Building, false, None, None);
         }
     }
 
@@ -1611,8 +1650,9 @@ impl Client {
         {
             return known.clone();
         }
-        let starting = |known: Option<(Instant, Status)>| {
-            known.map_or_else(
+        let starting = |known: Option<(Instant, Status)>| Status {
+            by_hand: self.by_hand(),
+            ..known.map_or_else(
                 || Status {
                     state: State::Building,
                     outdated: self.outdated.get().cloned(),
@@ -1654,10 +1694,11 @@ impl Client {
     /// The status asked on `line`, held; `dial`: connecting when it is not open.
     fn status_on(&self, line: &mut Option<Line>, dial: bool) -> Status {
         let known = self.status.lock().unwrap().clone();
-        let now = match self.ask_on(line, &Request::Status, dial) {
-            Asked::Reply(Reply::Status(s)) => s,
+        let now = match (self.ask_on(line, &Request::Status, dial), known) {
+            (Asked::Reply(Reply::Status(s)), _) => Status { by_hand: self.by_hand(), ..s },
             // A helper that is there but did not answer in time: the status from before.
-            _ if self.reachable.load(Ordering::Relaxed) && let Some((_, known)) = known => {
+            (_, Some((_, known))) if self.reachable.load(Ordering::Relaxed) => {
+                let known = Status { by_hand: self.by_hand(), ..known };
                 // Kept as asked now, so the next frames do not ask (and connect) again at once.
                 *self.status.lock().unwrap() = Some((Instant::now(), known.clone()));
                 return known;
@@ -1666,6 +1707,7 @@ impl Client {
                 state: self.fallback().map_or(State::Building, |own| own.state()),
                 len: self.fallback().map_or(0, |own| own.len()),
                 outdated: self.outdated.get().cloned(),
+                by_hand: self.by_hand(),
                 ..Status::default()
             },
         };
@@ -3184,6 +3226,11 @@ mod tests {
         c.restart();
         assert_eq!(c.status().state, State::Building, "restarted: on its way again");
         assert_eq!(c.status().meaning_done, 7, "a change of model still asks first");
+        // Paused by hand and resumed: said at once, with nobody to ask.
+        c.pause_reading(Some(0)).unwrap();
+        assert_eq!(c.status().by_hand, Some(0));
+        c.pause_reading(None).unwrap();
+        assert_eq!(c.status().by_hand, None);
         drop(held);
         ready(&c);
         assert!(c.shared(), "served by the new helper");

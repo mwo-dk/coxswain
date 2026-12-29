@@ -59,9 +59,6 @@ impl<P: Preview> Drop for Open<P> {
     /// Closed with a change still proposed: what was kept aside for it goes; a sealed web view
     /// closes with it.
     fn drop(&mut self) {
-        if let Some(token) = &self.web {
-            crate::sealed::close(token);
-        }
         if let Some((_, s)) = self.staged.take() {
             s.discard();
         }
@@ -82,6 +79,20 @@ impl<P: Preview> Open<P> {
 type Shared = Arc<Mutex<Open<Session>>>;
 static OPEN: Mutex<Option<HashMap<u64, Shared>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
+
+/// Each preview's files, outside its lock: a search at work ends for a new query or a close.
+static FILES: Mutex<Option<HashMap<u64, Files>>> = Mutex::new(None);
+
+fn keep(id: u64, o: Open<Session>) {
+    FILES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, o.files.clone());
+    OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
+}
+
+fn interrupt(id: u64) {
+    if let Some(files) = FILES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id)) {
+        files.interrupt();
+    }
+}
 
 fn get(id: u64) -> Res<Shared> {
     let open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
@@ -811,7 +822,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
         o.web = web.as_ref().and_then(|w| w.as_ref().ok()).map(|(token, _)| token.clone());
         let view = o.view();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
+        keep(id, o);
         sweep_idle();
         let help = help();
         let web = web.map(|w| match w {
@@ -912,7 +923,7 @@ pub async fn preview_output(text: String, width: Option<u32>, height: Option<u32
         let mut o = Open::new(host);
         let view = o.view();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        OPEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, Arc::new(Mutex::new(o)));
+        keep(id, o);
         sweep_idle();
         let help = help();
         Ok(json!({ "arm": "blocks", "id": id, "view": view, "help": help }))
@@ -963,6 +974,9 @@ pub async fn preview_web(id: u64, block: u32) -> Res<crate::sealed::Opened> {
 #[tauri::command]
 pub async fn preview_event(id: u64, event: Ev) -> Res<Value> {
     let o = get(id)?;
+    if matches!(event, Ev::Query(..)) {
+        interrupt(id);
+    }
     crate::blocking(move || {
         let mut o = o.lock().unwrap_or_else(|e| e.into_inner());
         o.event_web(event, Instant::now())
@@ -1019,6 +1033,8 @@ pub async fn preview_decide(id: u64, save: bool, nonce: u64, place: Option<Where
 /// Drops the session, off the main thread: a plugin's instance may take a moment to go.
 #[tauri::command]
 pub async fn preview_close(id: u64) -> Res<()> {
+    interrupt(id);
+    FILES.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|files| files.remove(&id));
     let gone = OPEN.lock().unwrap_or_else(|e| e.into_inner()).as_mut().and_then(|open| open.remove(&id));
     crate::blocking(move || {
         drop(gone);
