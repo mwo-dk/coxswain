@@ -218,7 +218,7 @@ fn shape(meta: &[u8], most: usize) -> Result<Shape> {
                     }
                     let (mut children, mut typed, mut name) = (0, false, 0);
                     t.fields(ELEMENT, &mut |id, v| match id {
-                        // The crate reads an i32 so: the low 32 bits.
+                        // The low 32 bits; the crate refuses a number that needs more.
                         5 => children = v as i32,
                         1 => typed = true,
                         4 => name = v as u64,
