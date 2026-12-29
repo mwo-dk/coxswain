@@ -2363,6 +2363,7 @@ unsafe extern "C" {
     fn acl_set_fd_np(fd: libc::c_int, acl: *mut libc::c_void, kind: libc::c_int) -> libc::c_int;
     fn acl_to_text_np(acl: *mut libc::c_void, len: *mut libc::ssize_t, flags: libc::c_int) -> *mut libc::c_char;
     fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
+    fn acl_delete_fd_np(fd: libc::c_int, kind: libc::c_int) -> libc::c_int;
 }
 
 #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
@@ -2414,7 +2415,14 @@ impl HeldAcl {
 
     fn set(&self, f: &fs::File) -> io::Result<()> {
         use std::os::fd::AsRawFd;
-        for (kind, acl, _) in &self.0 {
+        for (kind, acl, text) in &self.0 {
+            // No default ACL is an empty one, which the system refuses to set (`EINVAL`): any
+            // there is taken off. Whether that held is seen when it is read again.
+            if *kind == Self::DEFAULT && text.is_empty() {
+                // SAFETY: an open handle and an ACL type.
+                unsafe { acl_delete_fd_np(f.as_raw_fd(), *kind) };
+                continue;
+            }
             // SAFETY: an open handle, an ACL held by `self` and its type.
             if unsafe { acl_set_fd_np(f.as_raw_fd(), *acl, *kind) } != 0 {
                 return Err(io::Error::last_os_error());
@@ -2616,7 +2624,7 @@ fn nfs4_trivial(v: &[u8], mode: u32) -> bool {
 /// `keep_on`'s extended attributes of the original (`meta`), read from its handle `from` and set
 /// through the copy's handle `onto` (`copy` its metadata); what the disks refuse noted in
 /// `refused`. ACLs (`system.posix_acl_*`, `system.richacl`) only when `acl` (the group came over);
-/// an NFSv4 client's `system.nfs4_acl` never, as the mode set next may change it (`carry_acl`).
+/// an NFSv4 client's `system.nfs4_*` never, as the mode set next may change it (`carry_acl`).
 /// Whether its POSIX ACL (`system.posix_acl_access`) was set.
 #[cfg(unix)]
 fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metadata, from: &fs::File, onto: &fs::File, acl: bool) -> bool {
@@ -2633,7 +2641,7 @@ fn give_attributes(refused: &mut Refused, meta: &fs::Metadata, copy: &fs::Metada
             // ACLs last: one set gives the copy its mode at once, and a read-only one would take
             // no `user.*` attribute after it.
             let is_acl = |n: &std::ffi::OsStr| n.as_encoded_bytes().starts_with(b"system.posix_acl_") || n == "system.richacl";
-            let (acls, rest): (Vec<_>, Vec<_>) = names.filter(|n| n != "system.nfs4_acl").partition(|n| is_acl(n));
+            let (acls, rest): (Vec<_>, Vec<_>) = names.filter(|n| !n.as_encoded_bytes().starts_with(b"system.nfs4_")).partition(|n| is_acl(n));
             for n in rest.into_iter().chain(acls.into_iter().filter(|_| acl)) {
                 let space = (copy.dev(), refusal(&n));
                 if refused.set.contains(&space) {
