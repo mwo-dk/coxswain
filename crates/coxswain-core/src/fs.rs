@@ -77,6 +77,22 @@ pub(crate) fn read_capped(from: impl io::Read, cap: u64) -> io::Result<Vec<u8>> 
     Ok(buf)
 }
 
+/// `read_small_bytes` as text, whatever its encoding: what is not UTF-8 shows as U+FFFD, and
+/// the rest of the file stays. For names that are shown (a branch, an ignore pattern), never
+/// for a path that is opened again (`os_of_bytes`).
+pub(crate) fn read_small_lossy(path: &Path, cap: u64) -> io::Result<String> {
+    Ok(String::from_utf8_lossy(&read_small_bytes(path, cap)?).into_owned())
+}
+
+/// A name or path read from a file, as a name for the disk: its bytes as they are on Unix,
+/// where a name is any bytes; decoded elsewhere (U+FFFD for what is not UTF-8).
+pub(crate) fn os_of_bytes(bytes: &[u8]) -> std::ffi::OsString {
+    #[cfg(unix)]
+    return <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes).to_os_string();
+    #[cfg(not(unix))]
+    String::from_utf8_lossy(bytes).into_owned().into()
+}
+
 /// A test's FIFO at `p`: opened for reading, it waits for a writer for ever.
 #[cfg(all(test, unix))]
 pub(crate) fn fifo(p: &Path) {
