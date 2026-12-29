@@ -10,7 +10,7 @@
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, nextHit, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns } from "./blocks.js";
   import { hljs } from "./hl.js";
   import { innerHeight } from "svelte/reactivity/window";
   import { load } from "./grammars.js";
@@ -179,11 +179,12 @@
    *  each chunk on its own, so a comment opened above the chunk is not known in it. Lines a
    *  session gave roles of its own (a log's levels) keep them. */
   async function colour(s, from, lines, lang) {
-    if (lines.some((l) => l.some((x) => x.r !== "plain" || x.l !== undefined))) return;
+    // A search's hit (`hit`) is no role of the session's: the other lines keep their colours.
+    if (lines.some((l) => l.some((x) => (x.r !== "plain" && x.r !== "hit") || x.l !== undefined))) return;
     await load(lang).catch(() => {});
     if (!hljs.getLanguage(lang) || s.dropped) return;
     const html = htmlLines(hljs.highlight(lines.map((l) => l.map((x) => x.t).join("")).join("\n"), { language: lang, ignoreIllegals: true }).value);
-    html.forEach((h, i) => s.items.set(from + i, Object.assign([...(s.items.get(from + i) ?? [])], { html: h })));
+    html.forEach((h, i) => !lines[i]?.some((x) => x.r === "hit") && s.items.set(from + i, Object.assign([...(s.items.get(from + i) ?? [])], { html: h })));
     version++;
   }
 
@@ -460,10 +461,28 @@
     const n = b.count?.n ?? 0;
     if (n) fetchRange(0, n);
   });
+  /** A search's hit row still to be shown, its line perhaps not here yet; and the store whose
+   *  move shown (or hit) was gone to, so a later chunk does not scroll away from it. */
+  let seek = null;
+  let followed;
+  /** To the hit in row `seek`, far down a long line too, once the line is drawn. */
+  function reveal() {
+    if (seek === null || !st?.items.has(seek)) return;
+    const p = wrapEl?.children[seek];
+    (p?.querySelector(".r-hit") ?? p?.querySelector(".r-match") ?? p)?.scrollIntoView({ block: "nearest" });
+    seek = null;
+    followed = st;
+  }
   $effect(() => {
     if (!wrapped) return;
     void version;
-    tick().then(() => wrapEl?.querySelector(".r-match")?.scrollIntoView({ block: "nearest" }));
+    tick().then(() => {
+      if (seek !== null) return reveal();
+      if (followed === st) return;
+      const shown = wrapEl?.querySelector(".r-match");
+      shown?.scrollIntoView({ block: "nearest" });
+      if (shown) followed = st;
+    });
   });
 
   const step = (by) => ctx.send({ step: [b.id, by] });
@@ -560,9 +579,11 @@
   /** N and Shift+N: the next or the previous row or line that matches the query. */
   function hit(by) {
     const go = (hits) => {
-      const next = by > 0 ? hits.find((h) => h > cursor) : hits.findLast((h) => h < cursor);
-      if (next === undefined) ctx.say(t("preview.no_more_hits"));
-      else cursor = next;
+      const next = nextHit(hits, cursor, by);
+      if (next === undefined) return ctx.say(t("preview.no_more_hits"));
+      cursor = next;
+      // A wrapped line: to the hit in it, far down a long one too.
+      if (wrapped) (seek = next), tick().then(reveal);
     };
     if (st.hits) return go(st.hits);
     ctx.fetch(b.id, b.revision, { hits: [0, 10_000] }).then((r) => r?.hits && go((st.hits = r.hits)));
@@ -601,6 +622,15 @@
     clearTimeout(filterWait);
     filterWait = setTimeout(() => ctx.send({ query: [b.id, v] }), 250);
   }
+  /** Enter in a text's search box: the query now, and to its first hit (`/` in the terminal
+   *  app). */
+  async function search() {
+    clearTimeout(filterWait);
+    await ctx.send({ query: [b.id, filter] });
+    await tick();
+    st.hits = null;
+    if (filter) hit(0);
+  }
   /** Enter or Esc in the filter box: the keys back to the block (Esc also closes the box). */
   function filterKey(ev) {
     if (ev.key !== "Enter" && ev.key !== "Escape") return;
@@ -611,6 +641,7 @@
       filtering = false;
       if (filter) query((filter = ""));
     }
+    if (ev.key === "Enter" && b.type === "text") search();
     el.focus();
   }
   const takesKeys = $derived(["text", "bytes", "table", "tree", "grid", "pager", "timeline", "tabs"].includes(b?.type) || (b?.type === "picture" && b?.regions.length > 0));
@@ -687,6 +718,7 @@
       <dl>{#each b.pairs as [k, v, r], i (i)}<dt>{k}</dt><dd class="r-{r ?? 'plain'}">{v}</dd>{/each}</dl>
     {:else if wrapped}
       <!-- Prose (a mail's body, a book's text: core's PROSE) in the app's font; all else in the code font. -->
+      {#if filtering}<input class="filter" placeholder={t("preview.filter")} aria-label={t("preview.filter")} bind:value={filter} oninput={() => query(filter)} onkeydown={filterKey} spellcheck="false" />{/if}
       <div class="lines wrapped" class:prose={b.language === "prose"} bind:this={wrapEl}>
         {#each Array.from({ length: b.count?.n ?? 0 }) as _, i (i)}
           {@const v = (version, st.items.get(i))}
@@ -1120,7 +1152,7 @@
   .r-added { color: var(--git-added-fg); }
   .r-removed { color: var(--git-deleted-fg); }
   .r-changed { color: var(--git-modified-fg); }
-  .r-match { color: var(--search-hit-fg); font-weight: bold; }
+  .r-match, .r-hit { color: var(--search-hit-fg); font-weight: bold; }
   .r-warning { color: var(--git-modified-fg); }
   .r-error { color: var(--git-deleted-fg); }
   /* highlight.js tokens, as Preview.svelte colours them (`view::TOKENS`). */
