@@ -125,25 +125,6 @@ fn no(key: &str) -> String {
     t!(key)
 }
 
-/// A name a new file may have: one plain name, no folder, no `..`, nothing that talks to a
-/// terminal, no longer than a name may be.
-fn plain_name(name: &str) -> bool {
-    // A name Windows keeps for a device, whatever its extension.
-    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && name.len() <= 255
-        && !device
-        // Control characters, and the invisible ones that turn or hide text.
-        && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}'))
-        && !name.ends_with(['.', ' '])
-        // And what a file the user places may not be (a hidden name, CONIN$, COM¹).
-        && super::place::sane(name)
-}
-
 /// File 0's folder, where an edit's passing name is written: refused before fetching when the
 /// user may not write there.
 fn folder_writable(seen: &Seen) -> Result<(), String> {
@@ -362,7 +343,7 @@ pub fn stage(seen: &Seen, proposal: &Proposal, stop: &AtomicBool, mut fetch: imp
 fn begin(seen: &Seen, proposal: &Proposal, stop: &AtomicBool) -> Result<Staging, String> {
     let (len, target) = match &proposal.change {
         Change::NewFile(name, len) => {
-            if !plain_name(name) {
+            if !super::place::plain_new_name(name) {
                 return Err(t!("propose.bad_name", "name" => crate::meaning::printable(name)));
             }
             // Inside an archive the user says where at Save: beside the archive by default.
@@ -456,7 +437,7 @@ impl Staging {
             let mut out = self.out.take().ok_or_else(|| no("propose.short"))?;
             if let Some((mut f, skip, rest)) = self.rest.take() {
                 let io = |e: std::io::Error| e.to_string();
-                std::io::copy(&mut Until((&mut f).take(skip), stop), &mut std::io::sink()).map_err(io)?;
+                std::io::Seek::seek(&mut f, std::io::SeekFrom::Current(i64::try_from(skip).map_err(|e| e.to_string())?)).map_err(io)?;
                 let n = std::io::copy(&mut Until(f.take(rest), stop), &mut out).map_err(io)?;
                 if n != rest {
                     return Err(no("propose.changed"));

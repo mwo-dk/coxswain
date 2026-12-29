@@ -92,6 +92,10 @@ pub(super) fn checked(chunks: &[(u64, u64)], size: u64) -> Result<(), Error> {
     }
     let mut end = 0u64;
     for (i, &(offset, length)) in chunks.iter().enumerate() {
+        // The first `MAX_PROBLEMS` are all that is reported: no work, no message, past them.
+        if problems.len() >= super::content::MAX_PROBLEMS {
+            break;
+        }
         let Some(e) = offset.checked_add(length).filter(|&e| e <= size) else {
             problems.push(format!("chunk {i} ends past the file's {size} bytes"));
             continue;
@@ -220,6 +224,23 @@ pub fn text(plugin: &Plugin, kind: &str, files: &Files, limits: &Limits, threads
 
 fn spent(shared: &Shared, limits: &Limits, instances: usize) -> Spent {
     Spent { fuel: limits.fuel.saturating_mul(TANK_CALLS) - shared.fuel.load(Ordering::Relaxed), calls: shared.calls.load(Ordering::Relaxed), instances }
+}
+
+#[cfg(test)]
+#[test]
+fn checking_chunks_stops_at_the_first_problems() {
+    // Every chunk is bad: the work must not grow with their number.
+    let many = |n: usize| vec![(100u64, 1u64); n];
+    let (few, lots) = (many(10_000), many(80_000));
+    let run = |c: &[(u64, u64)]| {
+        for _ in 0..2000 {
+            match checked(std::hint::black_box(c), 10) {
+                Err(Error::Contract(p)) => assert_eq!(p.len(), super::content::MAX_PROBLEMS),
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    crate::assert_costs_at_most(3, || run(&few), || run(&lots));
 }
 
 #[cfg(test)]
