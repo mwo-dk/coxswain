@@ -290,8 +290,9 @@ impl Writer {
         match self.line.last_mut() {
             Some(r) if r.role == role && r.link == link => r.text.push_str(text),
             _ => {
-                // A link's target is copied into each run of it: counted too.
-                self.bytes += link.as_ref().map_or(0, String::len);
+                // A link's target is copied into each run of it: counted too, and the run itself,
+                // so `<b>a</b>a` over and over makes no more runs than its bytes allow (#1823).
+                self.bytes += link.as_ref().map_or(0, String::len) + std::mem::size_of::<Run>();
                 self.line.push(Run { text: text.to_string(), role, link });
             }
         }
@@ -304,7 +305,7 @@ impl Writer {
         }
         let lead = format!("{}{}", "│ ".repeat(self.quote), "  ".repeat(self.lists.len().saturating_sub(1)));
         if !lead.is_empty() {
-            self.bytes += lead.len();
+            self.bytes += lead.len() + std::mem::size_of::<Run>();
             self.line.push(Run { text: lead, role: Role::Dim, link: None });
         }
     }
@@ -577,6 +578,12 @@ mod tests {
         let deep = format!("{}{}", "<blockquote>".repeat(10_000), "<p>x</p>".repeat(10_000));
         let l = lines(&deep);
         assert!(l.iter().map(|l| l.iter().map(|r| r.text.len()).sum::<usize>()).max().unwrap() < 100);
+        // A run costs its bytes and its own size: bold and plain in turn make no more runs than
+        // the most allows (#1823). Counted, not timed.
+        let runs = MOST_TEXT / std::mem::size_of::<Run>();
+        let page = format!("<p>{}</p>", "<b>a</b>a".repeat(runs));
+        let made: usize = lines(&page).iter().map(Vec::len).sum();
+        assert!(made <= runs + 1, "{made} runs, at most {runs}");
         let many = "<p>x</p>".repeat(MOST_LINES + 10);
         assert!(lines(&many).len() <= MOST_LINES * 2);
     }
