@@ -1078,8 +1078,10 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
         *made = (!folder).then(|| to.to_path_buf());
         return Ok(());
     }
-    let tmp = passing_dir(to)?;
-    dirs.push(MadeDir::new(&tmp, meta));
+    let (mut top, handed) = passing_dir(to, false)?;
+    top.meta = meta;
+    let tmp = top.path.clone();
+    dirs.push(top);
     let filled = (|| {
         for de in fs::read_dir(src)? {
             let de = de?;
@@ -1090,6 +1092,7 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
     // Settled while still under the passing name, inside which no one else can change anything,
     // then named. Stopped, it is named with what was copied so far.
     let named = (filled.is_ok() || crate::stop::asked()).then(|| {
+        handed.back(&dirs[0])?;
         settle(&dirs, true);
         put(&tmp, to)
     });
@@ -1133,9 +1136,8 @@ fn remove_top(top: &MadeDir, ours: &dyn Fn(&crate::pinned::Stat) -> bool) -> io:
 }
 
 /// The passing folder `top` (`passing_dir`), with what is left in it, taken away. On macOS an entry of
-/// its ACL may forbid it, as in `remove_made`. Its mode is this user's alone, so
-/// the folders of this user's in it count as made there: only someone whom an entry handed down lets
-/// write in it could have moved another in.
+/// what is in it may forbid it, as in `remove_made`. No one else could put anything in it (`shut`),
+/// so every folder of this user's in it was made there.
 pub(crate) fn remove_passing(top: &MadeDir) -> io::Result<()> {
     #[cfg(target_vendor = "apple")]
     // SAFETY: geteuid cannot fail.
@@ -1177,8 +1179,9 @@ fn take_out(dir: &crate::pinned::dir::Dir, ours: &dyn Fn(&crate::pinned::Stat) -
 
 /// A new, empty folder under a passing name beside `to`, for what is written before it gets its
 /// name: made here, never one that is there (nor a link to one), since the destination may be
-/// shared.
-pub(crate) fn passing_dir(to: &Path) -> io::Result<PathBuf> {
+/// shared. What is made in it has the ACL entries this folder hands down, or `within`, when it is
+/// to be taken out of it, those of the folder `to` is in. On macOS no one else gets into it (`shut`).
+pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<(MadeDir, Handed)> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     // Noted first: a crash before the rename leaves it for the next start to remove.
     crate::spill::staging_in(to.parent().unwrap_or(Path::new(".")));
@@ -1199,7 +1202,79 @@ pub(crate) fn passing_dir(to: &Path) -> io::Result<PathBuf> {
         }
         match own_dir().create(&tmp) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
-            r => return r.map(|()| tmp),
+            r => r?,
+        }
+        #[cfg(test)]
+        if let Some(plant) = PASSING_MADE.take() {
+            plant(&tmp);
+        }
+        let dir = MadeDir::new(&tmp, fs::symlink_metadata(&tmp)?);
+        return match Handed::shut(&dir, within) {
+            Ok(handed) => Ok((dir, handed)),
+            Err(e) => {
+                // Only ever an empty folder.
+                let _ = fs::remove_dir(&tmp);
+                Err(e)
+            }
+        };
+    }
+}
+
+/// The ACL entries a passing folder got from the folder it is in, held while it is filled.
+pub(crate) struct Handed {
+    #[cfg(target_vendor = "apple")]
+    acl: Option<MacAcl>,
+}
+
+#[cfg(not(target_vendor = "apple"))]
+impl Handed {
+    fn shut(_: &MadeDir, _: bool) -> io::Result<Self> {
+        Ok(Handed {})
+    }
+
+    fn back(&self, _: &MadeDir) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+impl Handed {
+    /// The new passing folder `dir` closed to everyone else: an entry it got may let someone in whom
+    /// its mode (`0700`) keeps out, who could then move a folder of this user's into it, to be taken away with
+    /// it. Its entries only hand down from now on (`only_inherit`), so what is made in it
+    /// has them all the same. Refused when someone is still let in, or it is not the empty folder made.
+    fn shut(dir: &MadeDir, within: bool) -> io::Result<Self> {
+        use std::os::unix::fs::PermissionsExt;
+        let changed = |_| crate::pinned::changed();
+        let (f, meta) = dir.open().map_err(changed)?;
+        if meta.permissions().mode() & 0o077 != 0 && !owners_mapped(&f) {
+            return Err(crate::pinned::changed());
+        }
+        let acl = MacAcl::of(&f)?;
+        // Those of the folder it is in: an entry for files alone, or for one level, is not handed on.
+        let parent = dir.path.parent().filter(|p| within && !p.as_os_str().is_empty());
+        let gives = parent.and_then(|p| MacAcl::of(&fs::File::open(p).ok()?).ok().flatten());
+        if let Some(gives) = gives.map_or_else(|| MacAcl::of(&f), |a| Ok(Some(a)))? {
+            gives.only_hand_down()?;
+            // Looked at below: a server may refuse it, or keep another.
+            let _ = gives.give(&f);
+        }
+        if MacAcl::of(&f)?.is_some_and(|a| a.lets_in()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        // Only now, as no one can put anything in it any more.
+        if !crate::pinned::dir::Dir::of(f).names()?.is_empty() {
+            return Err(crate::pinned::changed());
+        }
+        dir.open().map_err(changed)?;
+        Ok(Handed { acl })
+    }
+
+    /// Its entries as they were, for a folder that is about to get its name itself.
+    fn back(&self, dir: &MadeDir) -> io::Result<()> {
+        match &self.acl {
+            Some(acl) => acl.set_on(&dir.open()?.0),
+            None => Ok(()),
         }
     }
 }
@@ -1218,7 +1293,7 @@ fn own_dir() -> fs::DirBuilder {
 /// on its disk, so a link or another folder put at its name meanwhile is never set instead.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub(crate) struct MadeDir {
-    path: PathBuf,
+    pub(crate) path: PathBuf,
     meta: fs::Metadata,
     /// Device, inode and owner, from a handle opened right after it was made.
     #[cfg(unix)]
@@ -1292,7 +1367,7 @@ fn owners_mapped(f: &fs::File) -> bool {
 }
 
 impl MadeDir {
-    pub(crate) fn new(path: &Path, meta: fs::Metadata) -> Self {
+    fn new(path: &Path, meta: fs::Metadata) -> Self {
         #[cfg(unix)]
         let id = {
             use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -1559,6 +1634,8 @@ thread_local! {
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// The same, right after the passing folder is made.
+    static PASSING_MADE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the passing name of a small file's copy, before
     /// it is made.
     static PASSING_FILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
@@ -2928,6 +3005,8 @@ unsafe extern "C" {
     fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
     fn acl_init(count: libc::c_int) -> *mut libc::c_void;
     fn acl_get_entry(acl: *mut libc::c_void, which: libc::c_int, entry: *mut *mut libc::c_void) -> libc::c_int;
+    fn acl_get_flagset_np(obj: *mut libc::c_void, flags: *mut *mut libc::c_void) -> libc::c_int;
+    fn acl_add_flag_np(flags: *mut libc::c_void, flag: libc::c_int) -> libc::c_int;
     fn acl_to_text(acl: *mut libc::c_void, len: *mut libc::ssize_t) -> *mut libc::c_char;
 }
 
@@ -2977,6 +3056,29 @@ impl MacAcl {
         }
         let _ = Self::clear(onto);
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Its entries made to count only for what is made in the folder that has them, not for itself.
+    fn only_hand_down(&self) -> io::Result<()> {
+        // `ACL_FIRST_ENTRY`, then `ACL_NEXT_ENTRY`; past the last one the call fails.
+        let (mut which, mut entry, mut flags) = (0, std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: an ACL not freed yet, its entry just got, and the flags inside that entry.
+        unsafe {
+            while acl_get_entry(self.0, which, &mut entry) == 0 {
+                // `ACL_ENTRY_ONLY_INHERIT`
+                if acl_get_flagset_np(entry, &mut flags) != 0 || acl_add_flag_np(flags, 1 << 8) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                which = -1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an entry allows someone something on the folder itself.
+    fn lets_in(&self) -> bool {
+        let text = String::from_utf8_lossy(&self.text().unwrap_or_default()).into_owned();
+        text.lines().skip(1).any(|l| !l.split(':').nth(4).is_some_and(|f| f.split(',').any(|f| f == "deny" || f == "only_inherit")))
     }
 
     /// Whether an entry denies something.
@@ -5897,6 +5999,70 @@ mod tests {
         assert!(had.1.len() == 1 && !passing.exists());
         assert!(refused.is_err() && kept, "{refused:?}");
         assert_eq!(now, had);
+    }
+
+    /// On macOS a folder may hand down an entry that lets anyone add folders. No one gets into a
+    /// passing folder by it, a folder of this user's moved into one before it was closed stays, and
+    /// what is copied or taken out of an archive has the entries it would have had, made there.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_macs_passing_folder_lets_no_one_in_and_hands_down_the_same() {
+        // SAFETY: geteuid cannot fail. No ACL holds root back.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let d = super::Scratch::named("mac-shut");
+        let chmod = |args: &[&str], p: &Path| assert!(std::process::Command::new("/bin/chmod").args(args).arg(p).status().unwrap().success());
+        let seen = |p: &Path| {
+            let out = std::process::Command::new("/bin/ls").arg("-lde").arg(p).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).lines().skip(1).map(|l| l.trim().to_string()).collect::<Vec<_>>()
+        };
+        let lets_in = |p: &Path| super::MacAcl::of(&std::fs::File::open(p).unwrap()).unwrap().is_some_and(|a| a.lets_in());
+        let from = d.join("whole");
+        std::fs::create_dir_all(from.join("sub")).unwrap();
+        std::fs::write(from.join("sub/in"), "i").unwrap();
+        let zip = d.join("z.zip");
+        crate::archive::create(&zip, &[from.clone()]).unwrap();
+        let giving = d.join("giving");
+        std::fs::create_dir(&giving).unwrap();
+        for entry in [
+            "everyone allow add_subdirectory,delete_child,file_inherit,directory_inherit",
+            "everyone allow readattr,file_inherit",
+            "everyone allow readextattr,directory_inherit,limit_inherit",
+        ] {
+            chmod(&["+a", entry], &giving);
+        }
+        std::fs::create_dir_all(giving.join("made/sub")).unwrap();
+        std::fs::write(giving.join("made/sub/in"), "i").unwrap();
+        std::fs::write(giving.join("alone"), "i").unwrap();
+        assert!(lets_in(&giving.join("made")), "without `shut` they get in");
+
+        for within in [false, true] {
+            let (dir, handed) = super::passing_dir(&giving.join("x"), within).unwrap();
+            assert!(!lets_in(&dir.path));
+            std::fs::create_dir(dir.path.join("x")).unwrap();
+            assert_eq!(seen(&dir.path.join("x")), seen(&giving.join(if within { "made" } else { "made/sub" })), "{within}");
+            handed.back(&dir).unwrap();
+            assert_eq!(seen(&dir.path), seen(&giving.join("made")));
+            super::remove_passing(&dir).unwrap();
+        }
+        for (src, to, like) in [(from.clone(), "copied", "made"), (zip.join("whole"), "unpacked", "made"), (zip.join("whole/sub/in"), "file", "alone")] {
+            super::copy(&src, &giving.join(to)).unwrap();
+            for i in ["", "sub", "sub/in"].iter().take(if like == "made" { 3 } else { 1 }) {
+                let at = |n: &str| if i.is_empty() { giving.join(n) } else { giving.join(n).join(i) };
+                assert_eq!(seen(&at(to)), seen(&at(like)), "{to} {i}");
+            }
+        }
+        let theirs = giving.join("theirs");
+        for (n, (src, to)) in [(from.clone(), "c"), (zip.join("whole"), "u")].into_iter().enumerate() {
+            std::fs::create_dir(&theirs).unwrap();
+            std::fs::write(theirs.join("kept"), "k").unwrap();
+            super::PASSING_MADE.set(Some(|p| std::fs::rename(p.with_file_name("theirs"), p.join("theirs")).unwrap()));
+            assert!(super::copy(&src, &giving.join(to)).is_err());
+            assert!(super::PASSING_MADE.take().is_none() && !giving.join(to).exists());
+            let kept = std::fs::read_dir(&giving).unwrap().filter(|e| e.as_ref().unwrap().path().join("theirs/kept").exists()).count();
+            assert_eq!(kept, n + 1);
+        }
     }
 
     /// An unfinished copy is taken out of the folders made for it alone (macOS, tried on every
