@@ -101,8 +101,8 @@ Each is updated by hand (Netron by changing the version and SHA-256 in `build.mj
   `.sha256` against the file, and one `SHA256SUMS` naming every file. Any gap fails the run with an error naming
   what is missing, and the draft stays unpublished, seen only by those who may write to the
   repository, until a second try completes it or the next run for that version replaces it. Two commits with the same version never release it twice: the draft says which run
-  makes it, and a newer run waits until that one has published the version or stopped. An older
-  run started again while a newer one may still release the version stops.
+  makes it, and a newer run stops that one and replaces its draft, unless the version is out. An
+  older run started again while a newer one is to release the version stops.
 - **Every channel.** After publishing, crates.io, the Homebrew tap and the FreeBSD port
   are updated (WinGet once a week, with the newest release, by `winget.yml`), each step tried again on a passing fault (an HTTP 5xx or 429, a lost blob), up to
   five times with a longer wait each time. A channel that still fails turns the run red with an

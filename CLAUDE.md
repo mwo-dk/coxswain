@@ -170,9 +170,9 @@ These rules hold for every contributor and every Claude session in this reposito
   is rerun with `--failed` too: its draft stays, and the files of the jobs that passed are kept
   for 3 days (later, rerun it in full: `gh run rerun <id>`). The next Release
   run for that version replaces the draft; that of a version given up is deleted by hand. Once a
-  newer run for the version is started (a fix of ours), go on from that one: the older one, rerun,
-  stops before it publishes the commit without the fix (`.github/newer-run.sh`), and a newer run
-  started while an older one still works waits until that has stopped or published. A
+  newer run for the version is started (a fix of ours), go on from that one: it stops the older
+  one if that still works on the draft (never once the version is out), and the older one, rerun
+  while the newer is under way or holds the draft, stops by itself (`.github/newer-run.sh`). A
   rehearsal that failed after its draft (`rehearse` and `freebsd-port` too) is always rerun in
   full: its draft and branch are deleted. A workflow-only PR whose checks
   are not required (the virtual machines, Termux, Flatpak) merges only after those checks have

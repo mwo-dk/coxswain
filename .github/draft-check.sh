@@ -8,7 +8,7 @@
 # not see drafts.
 # With FILES (publish, rehearse) the draft must also hold exactly the files `verify` checked
 # (draft-files.sh), so one emptied or changed since is never published.
-# A release also stops when a newer Release run may release this version (newer-run.sh).
+# A release also stops when a newer Release run is to release this version (newer-run.sh).
 # Needs GH_TOKEN (actions: read), REPO, TAG and ID; run from the root.
 set -euo pipefail
 again="go on from the newest Release run for $TAG; if this is it, start it again in full (gh run rerun $GITHUB_RUN_ID, without --failed)"

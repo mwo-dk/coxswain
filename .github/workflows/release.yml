@@ -1,4 +1,7 @@
 name: Release
+# A rehearsal says so in the list of runs, where newer-run.sh and unreleased.sh tell it from a
+# release by this; blank: the title GitHub gives (a push's commit, which they read too).
+run-name: ${{ (github.event_name == 'schedule' || inputs.rehearsal) && 'Rehearsal of the next release' || '' }}
 
 # One run for each push to master. When the version in Cargo.toml has no release yet, it tests
 # every system, builds every platform, checks that every file is there, publishes the GitHub
@@ -33,7 +36,7 @@ name: Release
 #
 # A passing fault after the draft: `gh run rerun <id> --failed` carries on in this run's draft,
 # which stays, with the files of the jobs that passed (artifacts, kept 3 days), unless a newer
-# run may release the version: then this one stops (.github/newer-run.sh). A rehearsal is
+# run is to release the version: then this one stops (.github/newer-run.sh). A rehearsal is
 # rerun in full: its draft and branch are gone.
 #
 # Tokens and build code never share a job. A job that runs build code (every dependency's build
@@ -386,9 +389,9 @@ jobs:
           cargo test -p coxswain-core --locked --test docs || { echo "::error::the docs tests fail on $TAG's release changes"; exit 1; }
 
   # The gate, then the draft. One release run for a version at a time, and the newest wins: a
-  # newer run (one started by hand, with a fix) waits here until the older one, whose draft it
-  # sees, has published the version or has stopped (it does at its next draft-check.sh), then
-  # leaves it or replaces the draft. An older run started again stops here. Nothing here builds.
+  # newer run (one started by hand, with a fix) stops the older one still at work on the draft and
+  # replaces it, unless the version is out; an older run started again stops here, or at its next
+  # draft-check.sh, while a newer one is to release the version. Nothing here builds.
   draft:
     needs: [version, stage, test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos, test-termux, test-flatpak, test-nix, test-preview-speed]
     if: ${{ !cancelled() && needs.version.outputs.release == 'true' }}
@@ -472,9 +475,9 @@ jobs:
           elif ! grep -q "release not found" err; then
             cat err >&2; exit 1
           fi
-          .github/newer-run.sh
+          owner="$(jq -r .body <<<"${info:-null}" 2>/dev/null | sed -n 's/^<!-- release run \([0-9]*\) -->$/\1/p')"
+          HOLDER=$owner .github/newer-run.sh
           if [ -n "$info" ]; then
-            owner="$(jq -r .body <<<"$info" | sed -n 's/^<!-- release run \([0-9]*\) -->$/\1/p')"
             # Unread is neither: taken as busy, this run would end green with nothing released.
             busy() {
               status=$(packaging/retry.sh gh run view "$owner" --repo "$REPO" --json status -q .status | tail -1)
@@ -484,37 +487,28 @@ jobs:
                 *) echo "::error::could not read the status of run $owner, which made the draft $TAG: $status. If that run is deleted, delete its draft too: gh release delete $TAG"; exit 1 ;;
               esac
             }
+            look() { packaging/retry.sh gh release view "$TAG" --json isDraft -q .isDraft | tail -1; }
             if [ -n "$owner" ] && [ "$owner" != "$GITHUB_RUN_ID" ] && busy; then
-              # A release (a patch released by hand on a Saturday) goes before a rehearsal of the
-              # same version: the rehearsal is stopped, and its draft goes, before this one starts.
-              if [ "$REHEARSAL" != true ] && jq -r .body <<<"$info" | grep -qx '<!-- rehearsal -->'; then
-                echo "::notice::Run $owner rehearses $TAG: stopped, so this run releases it."
+              if [ "$REHEARSAL" = true ] || [ "$owner" -gt "$GITHUB_RUN_ID" ]; then
+                echo "::notice::Run $owner is releasing $TAG: this run leaves it to that one."; exit 0
+              fi
+              # An older run (its commit lacks this one's fix) or a rehearsal of the same version (a
+              # patch released by hand on a Saturday): stopped, before this one starts. Never one
+              # that has published: it is updating the channels.
+              if [ "$(look)" = true ]; then
+                echo "::notice::Run $owner works on the draft $TAG: stopped, so this run releases it."
                 gh run cancel "$owner" --repo "$REPO" || true
                 # Completed means every job of it has ended, its uploads too: none reaches this draft.
                 for _ in $(seq 120); do busy || break; sleep 15; done
-                busy && { echo "::error::the rehearsal run $owner did not stop: $TAG is not released."; exit 1; }
-              elif [ "$REHEARSAL" = true ] || [ "$owner" -gt "$GITHUB_RUN_ID" ]; then
-                echo "::notice::Run $owner is releasing $TAG: this run leaves it to that one."; exit 0
-              else
-                # The older run stops at its next draft-check.sh, as this one is newer, or has passed
-                # the last and publishes. Leaving it to that run could end with nothing released.
-                echo "::notice::Run $owner, older than this one, still works on $TAG: waiting until it has published it or stopped."
-                for _ in $(seq 300); do
-                  busy || break
-                  [ "$(packaging/retry.sh gh release view "$TAG" --json isDraft -q .isDraft | tail -1)" != false ] || break
-                  sleep 60
-                done
+                busy && { echo "::error::run $owner did not stop: $TAG is not released."; exit 1; }
+                [ "$(look)" != false ] || { echo "::error title=Channels not updated::run $owner published $TAG just as this run stopped it, so its channels may be half done. Complete them: gh run rerun $owner --failed."; exit 1; }
               fi
             fi
             # A draft no run is working on any more (`discard` leaves a failed release's): replaced,
             # so this run starts clean. A rerun of that other run then stops (draft-check.sh).
-            state=$(packaging/retry.sh gh release view "$TAG" --json isDraft -q .isDraft | tail -1)
+            state=$(look)
             case "$state" in
-              true)
-                if [ -n "$owner" ] && [ "$owner" != "$GITHUB_RUN_ID" ] && busy; then
-                  echo "::error::run $owner still works on the draft $TAG after five hours: cancel it, then gh run rerun $GITHUB_RUN_ID --failed."; exit 1
-                fi
-                packaging/retry.sh gh release delete "$TAG" --yes ;;
+              true) packaging/retry.sh gh release delete "$TAG" --yes ;;
               false) echo "::notice::$TAG was released meanwhile by run $owner."; exit 0 ;;
               "release not found") ;; # a stopped rehearsal's, deleted by its `discard`
               *) echo "::error::could not read the draft $TAG: $state"; exit 1 ;;
@@ -1602,7 +1596,7 @@ jobs:
             case "$(jq -r .isDraft <<<"$info") $ours" in
               # The publish job can fail after its edit went through.
               "false 1") echo "::error title=Channels not updated::this run published $TAG, but its publish job is not green: $failed. Go on with gh run rerun $GITHUB_RUN_ID --failed (never in full, which only tests)." ;;
-              "true 1") echo "::error title=No release::$TAG is not released: $failed. A passing fault: gh run rerun $GITHUB_RUN_ID --failed (it carries on in this run's draft, which stays; the builds' files are kept 3 days, then in full; it stops when a newer Release run for $TAG has started); one of ours: fix it, then gh workflow run release.yml, which replaces the draft." ;;
+              "true 1") echo "::error title=No release::$TAG is not released: $failed. A passing fault: gh run rerun $GITHUB_RUN_ID --failed (it carries on in this run's draft, which stays; the builds' files are kept 3 days, then in full; it stops when a newer Release run is to release $TAG); one of ours: fix it, then gh workflow run release.yml, which replaces the draft." ;;
               *) echo "::error title=No release::this run did not release $TAG: $failed. Its draft is gone, replaced by another Release run, or could not be read. Go on from the newest Release run for $TAG; if this is it, gh run rerun $GITHUB_RUN_ID (in full)." ;;
             esac
           fi
