@@ -11,17 +11,17 @@ fn child_entry() {
     let args: Vec<String> = std::env::args().collect();
     let n = |i: usize| args.len().checked_sub(i).and_then(|i| args[i].parse::<u32>().ok());
     match std::env::var("COXSWAIN_TEST_SVG_CHILD").as_deref() {
-        Ok("draw") => std::process::exit(child(n(2), n(1), crate::test_limit(TIME))),
+        Ok("draw") => std::process::exit(child(n(2), n(1), DEBUG_TIME)),
         // A draw that takes its time.
         Ok("slow") => {
             std::thread::sleep(SLOW);
-            std::process::exit(child(n(2), n(1), crate::test_limit(TIME)))
+            std::process::exit(child(n(2), n(1), DEBUG_TIME))
         }
         // A plain picture on a machine too busy to draw it within `TIME`: it uses next to none
         // of the processor itself.
         Ok("starved") => {
             std::thread::sleep(TIME + Duration::from_secs(1));
-            std::process::exit(child(n(2), n(1), crate::test_limit(TIME)))
+            std::process::exit(child(n(2), n(1), DEBUG_TIME))
         }
         // An SVG that never ends its work: its own limit ends it.
         Ok("spin") => {
@@ -49,6 +49,9 @@ fn child_entry() {
 thread_local! {
     pub(crate) static CHILD: std::cell::Cell<&'static str> = const { std::cell::Cell::new("draw") };
 }
+
+/// The processor time a test's child gets: it is a debug build, many times slower than the apps'.
+const DEBUG_TIME: Duration = Duration::from_secs(10);
 
 /// How long the `slow` child waits before it draws.
 pub(crate) const SLOW: Duration = Duration::from_millis(600);
