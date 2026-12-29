@@ -7044,7 +7044,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         let old = Config::load_search();
         let mut new = old.clone();
         change(&mut new);
-        let st = Client::start(&old).status();
+        let st = Client::start(&old).status_now();
         if let Some(why) = meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
             eprint!("{why} {} ", t!("tui.meaning_change_ask"));
             let mut answer = String::new();
@@ -7116,7 +7116,7 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             if let (Some(url), Some(model)) = (rest.first(), rest.get(1)) {
                 (cfg.meaning_engine, cfg.meaning_url, cfg.meaning_model) = ("openai".into(), url.clone(), model.clone());
             }
-            let status = Client::start(&saved).status();
+            let status = Client::start(&saved).status_now();
             println!("{}", meaning::bench_report(&cfg, Some(&status)).unwrap_or_else(|e| fail(e)));
         }
         Some("delete") => {
@@ -7293,6 +7293,7 @@ fn models(rest: &[String]) {
     use coxswain_core::models::{self, For};
     let cfg = Config::load().unwrap_or_else(|e| fail(e, 2));
     let client = Client::start(&cfg.search);
+    client.status_now();
     let entries = models::list(&cfg.search, &client.loaded());
     let human = coxswain_core::settings::human;
     match (rest.first().map(String::as_str), rest.get(1)) {
@@ -7355,6 +7356,7 @@ fn disk(rest: &[String]) {
     use coxswain_core::disk::{self, Kind};
     let cfg = Config::load().unwrap_or_else(|e| fail(e, 2));
     let client = Client::start(&cfg.search);
+    client.status_now();
     let items = disk::items(&cfg, &client.loaded(), true);
     let name = match (rest.first().map(String::as_str), rest.get(1)) {
         (None, _) => return print!("{}", disk::table(&items)),
