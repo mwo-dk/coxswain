@@ -11,6 +11,8 @@ use super::{Arena, Arrow, Budget, Count, Got, GridKeys, GridOn, LONGEST, LONGEST
 use crate::config::Key;
 use crate::preview_keys::{self, Act};
 
+/// The most blocks of a view.
+const MOST_BLOCKS: usize = 100_000;
 /// How deep containers may nest.
 const DEEPEST: usize = 16;
 /// The most bytes of a tile.
@@ -211,6 +213,11 @@ impl Serialize for Placed {
             revision: u32,
             #[serde(flatten)]
             block: &'a Block,
+            #[serde(flatten)]
+            keys: Option<Keys>,
+        }
+        #[derive(Serialize)]
+        struct Keys {
             keys: std::collections::BTreeMap<&'static str, Act>,
             free: Vec<&'static str>,
         }
@@ -218,7 +225,8 @@ impl Serialize for Placed {
         let own = matches!(self.block, Block::Buttons { .. } | Block::Choice { .. });
         let acts = if own { vec![] } else { preview_keys::acts(&self.block) };
         let free = acts.iter().map(|a| a.0).filter(|k| k.parse().is_ok_and(|k| !preview_keys::taken_by(&self.block, &k))).collect();
-        Page { id: self.id, revision: self.revision, block: &self.block, keys: acts.into_iter().collect(), free }.serialize(to)
+        let keys = (!acts.is_empty()).then(|| Keys { keys: acts.into_iter().collect(), free });
+        Page { id: self.id, revision: self.revision, block: &self.block, keys }.serialize(to)
     }
 }
 
@@ -353,12 +361,18 @@ struct Copy<'a, 'b> {
 impl Copy<'_, '_> {
     /// A text as the session wrote it (an id, a link, a line to edit), cut to `most` bytes.
     fn raw<'t>(&'t self, t: &'t Text<'_>, most: usize) -> &'t str {
+        self.budget.text(self.whole(t), most)
+    }
+    fn whole<'t>(&'t self, t: &'t Text<'_>) -> &'t str {
         // A range out of `made` is a wrong view, drawn empty.
-        let s = match t {
+        match t {
             Text::Borrowed(s) => s,
             Text::Made(r) => self.a.made.get(r.start as usize..r.end as usize).unwrap_or_default(),
-        };
-        self.budget.text(s, most)
+        }
+    }
+    /// The items of `v` that `r` names, each taken from the budget: many blocks may name the same.
+    fn items<'v, T>(&'v self, v: &'v [T], r: &Range<u32>) -> impl Iterator<Item = &'v T> {
+        part(v, r).iter().take(self.most).take_while(|_| self.budget.take(size_of::<T>()))
     }
     fn text(&self, t: &Text<'_>) -> String {
         clean(self.raw(t, LONGEST))
@@ -370,23 +384,20 @@ impl Copy<'_, '_> {
         self.a.texts.get(i as usize).map(|t| self.raw(t, LONGEST).to_string()).unwrap_or_default()
     }
     fn texts(&self, r: &Range<u32>) -> Vec<String> {
-        part(&self.a.texts, r).iter().take(self.most).take_while(|_| self.budget.take(1)).map(|t| self.text(t)).collect()
+        self.items(&self.a.texts, r).map(|t| self.text(t)).collect()
     }
     fn spans(&self, r: &Range<u32>) -> Styled {
-        part(&self.a.spans, r)
-            .iter()
-            .take(self.most)
-            .take_while(|_| self.budget.take(size_of::<Run>()))
+        self.items(&self.a.spans, r)
             .map(|s| Run {
                 text: self.text(&s.text),
                 role: s.role,
                 // A link longer than a link may be is left out: cut, it goes elsewhere.
-                link: s.link.as_ref().map(|l| self.raw(l, LONGEST_LINK + 1).to_string()).filter(|l| !l.is_empty() && l.len() <= LONGEST_LINK),
+                link: s.link.as_ref().filter(|l| self.whole(l).len() <= LONGEST_LINK).map(|l| self.raw(l, LONGEST_LINK).to_string()).filter(|l| !l.is_empty()),
             })
             .collect()
     }
     fn lines(&self, r: &Range<u32>) -> Vec<Styled> {
-        part(&self.a.lines, r).iter().take(self.most).map(|l| self.spans(l)).collect()
+        self.items(&self.a.lines, r).map(|l| self.spans(l)).collect()
     }
 
     /// Head and blocks. Only blocks reached from block 0 through children at later indexes are
@@ -399,23 +410,25 @@ impl Copy<'_, '_> {
             depth[0] = Some(0);
         }
         let mut blocks = Vec::with_capacity(n);
-        for (i, p) in a.blocks.iter().enumerate() {
+        for (i, p) in a.blocks.iter().take(MOST_BLOCKS).enumerate() {
             let Some(d) = depth[i] else {
                 blocks.push(None);
                 continue;
             };
-            let mut kids = vec![];
+            let (mut kids, mut left) = (vec![], vec![]);
             if let super::Block::Tabs { children, .. } | super::Block::Split { children, .. } = &p.block
                 && d < DEEPEST
             {
-                for &c in part(&a.children, children).iter().take(self.most) {
+                for (at, &c) in self.items(&a.children, children).enumerate() {
                     if c as usize > i && depth.get(c as usize) == Some(&None) {
                         depth[c as usize] = Some(d + 1);
                         kids.push(c);
+                    } else {
+                        left.push(at);
                     }
                 }
             }
-            blocks.push(self.block(&p.block, kids).map(|block| Placed { id: p.id, revision: p.revision, block }));
+            blocks.push(self.block(&p.block, kids, &left).map(|block| Placed { id: p.id, revision: p.revision, block }));
         }
         View {
             title: self.text(&h.title),
@@ -432,14 +445,16 @@ impl Copy<'_, '_> {
         }
     }
 
-    fn block(&self, b: &super::Block, children: Vec<u32>) -> Option<Block> {
+    /// `left`: the places of the children left out, whose labels and shares go with them.
+    fn block(&self, b: &super::Block, children: Vec<u32>, left: &[usize]) -> Option<Block> {
         use super::Block as B;
         let a = self.a;
+        let stays = |i: &usize| left.binary_search(i).is_err();
         Some(match b {
             B::Note { lines } => Block::Note { lines: self.lines(lines) },
             B::Fields { pairs, roles } => {
                 let roles = part(&a.roles, roles);
-                Block::Fields { pairs: part(&a.pairs, pairs).iter().take(self.most).enumerate().map(|(i, (k, v))| (self.text(k), self.text(v), roles.get(i).copied().unwrap_or_default())).collect() }
+                Block::Fields { pairs: self.items(&a.pairs, pairs).enumerate().map(|(i, (k, v))| (self.text(k), self.text(v), roles.get(i).copied().unwrap_or_default())).collect() }
             }
             B::Text { lines, language, wrap, header } => Block::Text { count: *lines, language: self.named(*language), wrap: *wrap, header: header.map(|h| self.named(h)) },
             B::Bytes { file, range } => Block::Bytes { file: *file, start: range.start, end: range.end },
@@ -453,7 +468,7 @@ impl Copy<'_, '_> {
                     PictureSource::File { file, range, mime } => Pixels::File { file: *file, range: (range.start, range.end), mime: self.named(*mime), path: None, made: *file > 0 },
                 }),
                 alt: self.named(*alt),
-                regions: part(&a.regions, regions).iter().take(self.most).map(|r| Region { x: r.x, y: r.y, width: r.width, height: r.height, tip: self.text(&r.tip) }).collect(),
+                regions: self.items(&a.regions, regions).map(|r| Region { x: r.x, y: r.y, width: r.width, height: r.height, tip: self.text(&r.tip) }).collect(),
             },
             B::Pager { .. } if self.page => return None,
             B::Pager { pages, current } => Block::Pager { count: *pages, current: *current },
@@ -469,13 +484,12 @@ impl Copy<'_, '_> {
                     cells: part(&a.cells, cells).iter().take((columns * rows) as usize).map(|c| (self.text(&c.symbol), c.marks, c.tint)).collect(),
                     column_labels: labels(column_labels, columns),
                     row_labels: labels(row_labels, rows),
-                    arrows: part(&a.arrows, arrows).iter().take(self.most).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).copied().collect(),
+                    arrows: self.items(&a.arrows, arrows).filter(|w| w.from.0.max(w.to.0) < columns && w.from.1.max(w.to.1) < rows).copied().collect(),
                 }
             }
             B::Buttons { buttons } => Block::Buttons {
-                buttons: part(&a.buttons, buttons)
-                    .iter()
-                    .take(self.most)
+                buttons: self
+                    .items(&a.buttons, buttons)
                     .map(|b| Button {
                         id: self.raw(&b.id, LONGEST).into(),
                         label: self.text(&b.label),
@@ -493,8 +507,12 @@ impl Copy<'_, '_> {
             B::Media { file, range, mime, alt, poster } => {
                 Block::Media { file: *file, start: range.start, end: range.end, mime: self.named(*mime), alt: self.named(*alt), path: None, poster: None, poster_file: *poster }
             }
-            B::Tabs { labels, shown, .. } => Block::Tabs { labels: self.texts(labels), children, shown: *shown },
-            B::Split { across, shares, .. } => Block::Split { across: *across, children, shares: part(&a.shares, shares).iter().take(self.most).copied().collect() },
+            B::Tabs { labels, shown, .. } => Block::Tabs {
+                labels: self.texts(labels).into_iter().enumerate().filter(|(i, _)| stays(i)).map(|(_, l)| l).collect(),
+                children,
+                shown: shown - left.iter().filter(|&&i| i < *shown as usize).count() as u32,
+            },
+            B::Split { across, shares, .. } => Block::Split { across: *across, children, shares: self.items(&a.shares, shares).enumerate().filter(|(i, _)| stays(i)).map(|(_, s)| *s).collect() },
             B::Web { entry, .. } => Block::Web { entry: self.named(*entry) },
         })
     }
@@ -531,5 +549,58 @@ fn written<S: Serializer>(key: &Option<Key>, to: S) -> Result<S::Ok, S::Error> {
     match key {
         Some(k) => to.collect_str(k),
         None => to.serialize_none(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_turns_a_line_round_is_shown_and_what_hebrew_needs_stays() {
+        assert_eq!(clean("a\u{202E}b\u{2066}\u{1b}[31m\tc"), "a\u{FFFD}b\u{FFFD}\u{FFFD}[31m\tc");
+        assert_eq!(clean("\u{200F}\u{05D0}\u{200D}\u{061C}"), "\u{200F}\u{05D0}\u{200D}\u{061C}");
+    }
+
+    #[test]
+    fn a_link_too_long_is_left_out_whatever_its_letters() {
+        let links = ["x".repeat(LONGEST_LINK), "x".repeat(LONGEST_LINK - 1) + "\u{1F600}/more"];
+        let mut a = Arena::default();
+        for link in &links {
+            a.line([super::super::Span { text: "to".into(), link: Some(link.as_str().into()), ..Default::default() }]);
+        }
+        a.got = Got::Lines;
+        let lines = Chunk::of(&a, true, 100).lines;
+        assert!(lines[0][0].link.is_some() && lines[1][0].link.is_none());
+    }
+
+    /// A child left out (it names no later block) takes its tab with it: the others keep theirs.
+    #[test]
+    fn a_tab_whose_child_is_wrong_goes_and_the_others_keep_theirs() {
+        use super::super::Block as B;
+        let mut a = Arena::default();
+        let labels = a.texts(["A", "B", "C"]);
+        a.children.extend([1, 0, 2]);
+        a.block(0, 0, B::Tabs { labels, children: 0..3, shown: 2 });
+        a.block(1, 0, B::Note { lines: 0..0 });
+        a.block(2, 0, B::Note { lines: 0..0 });
+        let v = View::of(&a, true, 100);
+        let Some(Placed { block: Block::Tabs { labels, children, shown }, .. }) = v.block(0) else { panic!("{v:?}") };
+        assert_eq!((labels.as_slice(), children.as_slice(), *shown), (&["A".to_string(), "C".into()][..], &[1, 2][..], 1));
+    }
+
+    /// Many blocks that name the same long list are cut at the budget. Counted, not timed.
+    #[test]
+    fn lists_named_by_many_blocks_stay_in_the_budget() {
+        use super::super::{Block as B, Button as Raw};
+        let mut a = Arena::default();
+        a.buttons.extend((0..10_000).map(|_| Raw::default()));
+        a.children.extend(1..2_000);
+        a.block(0, 0, B::Split { across: false, children: 0..1_999, shares: 0..0 });
+        for i in 1..2_000 {
+            a.block(i, 0, B::Buttons { buttons: 0..10_000 });
+        }
+        let n = View::of(&a, true, 100_000).buttons().count();
+        assert!(n > 10_000 && n * size_of::<Raw>() <= super::super::BUDGET, "{n} of 19,990,000");
     }
 }
