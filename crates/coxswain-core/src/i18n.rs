@@ -136,6 +136,13 @@ pub const LANGUAGES: &[Language] = &[
     ),
     lang("cs", "Čeština", "cz", "language.group.central", None),
     lang("pl", "Polski", "pl", "language.group.central", None),
+    lang(
+        "ru",
+        "Русский",
+        "ru",
+        "language.group.central",
+        Some("2027-01-31"),
+    ),
     lang("uk", "Українська", "ua", "language.group.central", None),
     lang("el", "Ελληνικά", "gr", "language.group.mediterranean", None),
     lang("he", "עברית", "il", "language.group.middle_east", None),
@@ -445,6 +452,7 @@ fn source(code: &str) -> &'static str {
         "pl" => include_str!("../locales/pl.json"),
         "cs" => include_str!("../locales/cs.json"),
         "uk" => include_str!("../locales/uk.json"),
+        "ru" => include_str!("../locales/ru.json"),
         "el" => include_str!("../locales/el.json"),
         "ja" => include_str!("../locales/ja.json"),
         "ko" => include_str!("../locales/ko.json"),
@@ -544,6 +552,7 @@ pub fn nearest(tag: &str) -> &'static str {
         "pl" => "pl",
         "cs" | "sk" => "cs", // Slovak readers read Czech
         "uk" => "uk",
+        "ru" => "ru",
         "el" => "el",
         "ja" => "ja",
         "ko" => "ko",
@@ -746,10 +755,20 @@ pub fn plural(lang: &str, n: u64) -> &'static str {
                 "other"
             }
         }
-        // Polish, Ukrainian: 2–4 (not 12–14) is "few", other whole numbers "many"; Ukrainian
-        // also takes 21, 31, … as "one". "other" is for fractions.
-        "pl" | "uk" => {
-            if n == 1 || (lang.starts_with("uk") && m10 == 1 && m100 != 11) {
+        // Polish: 2–4 (not 12–14) is "few", other whole numbers "many"; "other" is for
+        // fractions.
+        "pl" => {
+            if n == 1 {
+                "one"
+            } else if (2..=4).contains(&m10) && !(12..=14).contains(&m100) {
+                "few"
+            } else {
+                "many"
+            }
+        }
+        // Ukrainian, Russian: the same, but 21, 31, … are "one" too.
+        "uk" | "ru" => {
+            if m10 == 1 && m100 != 11 {
                 "one"
             } else if (2..=4).contains(&m10) && !(12..=14).contains(&m100) {
                 "few"
@@ -940,7 +959,9 @@ mod tests {
             ("prs", "fa"),
             ("ka_GE.UTF-8", "ka"),
             ("hy_AM", "hy"),
-            ("ru-RU", "en-GB"),
+            ("ru-RU", "ru"),
+            ("ru", "ru"),
+            ("ru_UA.UTF-8", "ru"),
             ("", "en-GB"),
         ] {
             assert_eq!(nearest(tag), want, "{tag}");
@@ -950,9 +971,9 @@ mod tests {
         // British English first stays British English; an unknown first language is skipped.
         assert_eq!(pick(&langs(&["en-GB", "da"])), "en-GB");
         assert_eq!(pick(&langs(&["en_IE.UTF-8", "da"])), "en-GB");
-        assert_eq!(pick(&langs(&["ru", "da"])), "da");
-        assert_eq!(pick(&langs(&["ru", "tr"])), "en-GB");
-        assert_eq!(pick(&langs(&["ru", "zh-Hant-TW"])), "zh-TW");
+        assert_eq!(pick(&langs(&["ru", "da"])), "ru");
+        assert_eq!(pick(&langs(&["ru", "tr"])), "ru");
+        assert_eq!(pick(&langs(&["ru", "zh-Hant-TW"])), "ru");
         assert_eq!(pick(&[]), "en-GB");
     }
 
@@ -1098,6 +1119,14 @@ mod tests {
         );
         assert_eq!(
             pl_uk.map(|n| plural("uk", n)),
+            [
+                "many", "one", "few", "few", "many", "many", "many", "many", "one", "few", "many",
+                "one", "many", "few"
+            ]
+        );
+        // Russian: like Ukrainian, one for 21, 31, … and few for 2–4 (not 12–14).
+        assert_eq!(
+            pl_uk.map(|n| plural("ru", n)),
             [
                 "many", "one", "few", "few", "many", "many", "many", "many", "one", "few", "many",
                 "one", "many", "few"

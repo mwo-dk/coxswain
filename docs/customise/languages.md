@@ -2,7 +2,7 @@
 
 # Languages
 
-Both apps, the terminal app and the desktop app, speak 55 languages. They share one set of
+Both apps, the terminal app and the desktop app, speak 56 languages. They share one set of
 translations and one setting, so they always agree. By default Coxswain follows your system's
 language.
 
@@ -56,6 +56,7 @@ Both apps list them by region, and by their own name within a region:
 | | **Central and Eastern Europe** | |
 | <img src="../flags/cz.svg" width="24" alt=""> | Čeština (Czech) | `cs` |
 | <img src="../flags/pl.svg" width="24" alt=""> | Polski (Polish) | `pl` |
+| <img src="../flags/ru.svg" width="24" alt=""> | Русский (Russian) *(new)* | `ru` |
 | <img src="../flags/ua.svg" width="24" alt=""> | Українська (Ukrainian) | `uk` |
 | | **Eastern Mediterranean** | |
 | <img src="../flags/gr.svg" width="24" alt=""> | Ελληνικά (Greek) | `el` |
@@ -199,7 +200,7 @@ English counts); otherwise the nearest relative of the first one:
 | Dutch anywhere else (`nl-NL`, `nl-SR`, …), Frisian, Afrikaans | Dutch |
 | Luxembourgish | German |
 | Occitan | Catalan |
-| Polish, Czech, Ukrainian, Greek (`pl_PL`, `cs_CZ`, `uk_UA`, `el_GR`, `el_CY`, …) | That language |
+| Polish, Czech, Russian, Ukrainian, Greek (`pl_PL`, `cs_CZ`, `ru_RU`, `uk_UA`, `el_GR`, `el_CY`, …) | That language |
 | Slovak | Czech, which Slovak readers read |
 | Japanese, Korean (`ja_JP`, `ko_KR`, …) | That language |
 | Chinese (Traditional script) | 中文（台灣） |
@@ -333,7 +334,7 @@ One key for both apps.
 
 ## In the terminal app
 
-The same 55 languages and the same translations, chosen by the same `language` key. Its own
+The same 56 languages and the same translations, chosen by the same `language` key. Its own
 Settings pick it at once (**F12** → *Looks* → *Language*); a change made in the desktop app or
 in the file is read when it starts. `coxswain --languages` prints the list by region,
 the one in use and the new ones marked, and where to suggest a better word. Right to left
@@ -374,7 +375,7 @@ Swiss Standard German has no *ß*: a system locale `de_CH` (or `de_LI`, or Swiss
 picks *Deutsch (Schweiz)*, which writes *ss* and «guillemets». For *ß* and „quotes“ pick
 *Deutsch* in Settings → *Looks* → *Language*, or set `language = "de"`.
 
-#### Polish, Czech, Ukrainian, Greek, Persian, Armenian, Georgian, Chinese, Japanese or Korean reads oddly in places. Why?
+#### Polish, Czech, Russian, Ukrainian, Greek, Persian, Armenian, Georgian, Chinese, Japanese or Korean reads oddly in places. Why?
 
 These translations have not been read by a native speaker yet. While a translation is new (about
 a month, four weekly releases), Settings marks it *new* and Coxswain shows the notice
@@ -483,7 +484,8 @@ and "Commands". A better short word is welcome; see
 
 The translations were written with care but have not all been checked by native speakers yet.
 The ones Settings marks *new* need a native reader most, then the newer ones: Polish, Czech,
-Ukrainian, Greek, Japanese, Korean, Persian, Armenian, Georgian, Basque, Latvian and Lithuanian. Corrections are very welcome, in either of two ways:
+Ukrainian, Greek, Japanese, Korean, Persian, Armenian, Georgian, Basque, Latvian, Lithuanian and
+Russian. Corrections are very welcome, in either of two ways:
 
 - **Tell us:** press *Suggest a better translation* under Settings → *Looks* → *Language* (in
   both apps; also **F9** → *Suggest a better translation*). It opens a new
@@ -506,7 +508,7 @@ Ukrainian, Greek, Japanese, Korean, Persian, Armenian, Georgian, Basque, Latvian
    entry per plural form your language uses: `one`/`other` for most, `one`/`few`/`other` for
    Lithuanian, `zero`/`one`/`other` for Latvian, `one`/`two`/`other` for Hebrew, and
    `one`/`many`/`other` for French, Italian, Spanish and Catalan, `one`/`few`/`many`/`other`
-   for Polish and Ukrainian, `one`/`few`/`other` for Czech, `one`/`other` for Persian and
+   for Polish, Russian and Ukrainian, `one`/`few`/`other` for Czech, `one`/`other` for Persian and
    Armenian (where 0 is `one` too) and for Georgian, and only `other` for Chinese, Japanese and Korean,
    which do not change a word for a count.
 3. Run `cargo test -p coxswain-core i18n`: it checks that every file parses, has no unknown

@@ -1,0 +1,1 @@
+| **Coxswain speaks Russian.** Both apps, the terminal one and the desktop one, now read and write Russian, with the plural forms Russian needs: one folder, two folders, five folders. Settings → Language picks it, and Automatic picks it on a Russian system. | [Languages](customise/languages.md) | <!-- feature -->

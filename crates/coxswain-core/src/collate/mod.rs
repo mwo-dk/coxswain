@@ -180,6 +180,7 @@ mod tests {
                 "яблуко",
             ],
         );
+        order("ru", &["абрикос", "еж", "ёлка", "жираф", "яблоко"]);
         order("en-GB", &["Æble", "Ångström", "apple", "Zebra"]);
         // Japanese: kana by the gojūon, before kanji; Korean: Hangul by its letters.
         order("ja", &["あさ", "かき", "さくら", "大阪"]);
