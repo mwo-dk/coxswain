@@ -6,7 +6,9 @@ use crate::ui::{dstyle, fit, frame, sty};
 use crate::{App, Dialog};
 use coxswain_core::config::Config;
 use coxswain_core::guide::{self as cg, IMAGE_CHOICES, THEMES};
+use coxswain_core::notices;
 use coxswain_core::settings::{self as cs, Level};
+use coxswain_core::state::AppState;
 use coxswain_core::t;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier};
@@ -24,6 +26,20 @@ pub struct Guide {
     said: Option<(String, bool)>,
     /// A level that sends the files' text to a server: the question, and what a yes saves.
     ask: Option<(String, Map<String, Value>)>,
+    /// The folder and file icon of the looks step were drawn: the notice that asks about them
+    /// (`icons-check`) has nothing left to ask.
+    icons_seen: bool,
+}
+
+impl Guide {
+    /// Closed, done or skipped: not shown by itself again, nor the icon question when its icons
+    /// were seen here.
+    fn closed(&self, st: &mut AppState) {
+        cg::seen(st);
+        if self.icons_seen {
+            notices::dismiss(st, notices::ICONS_CHECK);
+        }
+    }
 }
 
 /// What a row of a step changes.
@@ -90,8 +106,8 @@ impl App {
             return self.dialog = Some(Dialog::Guide(g));
         }
         match key.code {
-            _ if esc => return self.guide_close(),
-            KeyCode::Enter if g.step + 1 >= plan.len() => return self.guide_close(),
+            _ if esc => return Self::guide_close(&g),
+            KeyCode::Enter if g.step + 1 >= plan.len() => return Self::guide_close(&g),
             KeyCode::Enter => (g.step, g.cursor) = (g.step + 1, 0),
             KeyCode::Backspace => (g.step, g.cursor) = (g.step.saturating_sub(1), 0),
             KeyCode::Up => g.cursor = g.cursor.saturating_sub(1),
@@ -106,11 +122,10 @@ impl App {
         self.dialog = Some(Dialog::Guide(g));
     }
 
-    /// Closed, done or skipped: not shown by itself again.
-    fn guide_close(&mut self) {
+    fn guide_close(g: &Guide) {
         // A test never writes the user's state.
-        let _ = coxswain_core::state::AppState::edit_if(|st| ((), {
-            cg::seen(st);
+        let _ = AppState::edit_if(|st| ((), {
+            g.closed(st);
             !cfg!(test)
         }));
     }
@@ -273,6 +288,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         None => (t!(if step + 1 < plan.len() { "guide.keys_tui" } else { "guide.keys_tui_last" }), dim),
     };
     f.render_widget(Paragraph::new(fit(&line, w)).style(st), Rect { x: inner.x + 2, y: inner.bottom() - 1, width: w as u16, height: 1 });
+    // Only what reached the screen: a low window cuts the line with the icons off.
+    let drawn = body.intersection(f.area()).positions().any(|p| f.buffer_mut()[p].symbol() == "\u{f15b}");
+    if let Some(Dialog::Guide(g)) = &mut app.dialog {
+        g.icons_seen |= drawn;
+    }
 }
 
 #[cfg(test)]
@@ -324,5 +344,35 @@ mod tests {
         assert!(!app.cfg.search.meaning);
         assert_eq!(next(&THEMES, "nc", false), "midnight");
         assert_eq!(next(&THEMES, "cyber", true), "nord");
+    }
+
+    /// Whoever saw the two icons in the guide is not asked about them again; whoever skipped it
+    /// before them, or had them cut off by a low window still is.
+    #[test]
+    fn the_icon_question_goes_to_those_who_did_not_see_the_icons_in_the_guide() {
+        let d = crate::test_dir("guide-icons");
+        let cfg = Config { glyphs_unset: true, language: "en-GB".into(), ..Config::default() };
+        let index = crate::test_index(&cfg);
+        let mut app = App::with_index(cfg, d.clone(), d, index).unwrap();
+        let looks = cg::plan(&app.cfg).iter().position(|k| *k == 3).unwrap();
+        // The guide drawn at each step up to `last` in a window `height` lines high, then closed.
+        let mut asked = |last: usize, height: u16| {
+            app.dialog = Some(Dialog::Guide(Box::default()));
+            for step in 0..=last {
+                if step > 0 {
+                    app.dialog_key(Key::new(KeyCode::Enter, false, false, false));
+                }
+                Terminal::new(TestBackend::new(80, height)).unwrap().draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            }
+            let Some(Dialog::Guide(g)) = &app.dialog else { panic!("no guide") };
+            let mut st = AppState::default();
+            g.closed(&mut st);
+            assert!(st.guide_seen);
+            notices::all(&app.cfg, &Default::default(), &st, true).iter().any(|n| n.id == notices::ICONS_CHECK)
+        };
+        assert!(asked(looks - 1, 24), "skipped before the icons");
+        assert!(!asked(looks, 24), "skipped at the icons");
+        assert!(!asked(looks + 1, 24), "gone past them");
+        assert!(asked(looks, 9), "the icons cut off");
     }
 }

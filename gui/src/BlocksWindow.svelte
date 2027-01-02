@@ -85,6 +85,7 @@
     flex-direction: column;
     background: var(--dialog-bg);
     color: var(--dialog-fg);
+    --alert-fg: var(--dialog-alert-fg);
     border: 1px solid var(--border-fg);
     border-radius: var(--r-lg);
     box-shadow: var(--shadow);
