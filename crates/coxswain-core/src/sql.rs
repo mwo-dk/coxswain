@@ -794,7 +794,8 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
 }
 
 /// The lines of `text`, without their ends (LF, CRLF or CR).
-pub(crate) fn lines(text: &[u8]) -> Vec<&[u8]> {
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn lines(text: &[u8]) -> Vec<&[u8]> {
     let mut at = 0;
     let mut out = vec![];
     while let Some(n) = text[at..].iter().position(|b| matches!(b, b'\r' | b'\n')) {
@@ -806,7 +807,8 @@ pub(crate) fn lines(text: &[u8]) -> Vec<&[u8]> {
 }
 
 /// How many fields the preview's reader finds in a line.
-pub(crate) fn fields(mut line: &[u8], sep: u8) -> usize {
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn fields(mut line: &[u8], sep: u8) -> usize {
     let mut cells = vec![];
     let _ = crate::preview::tables::record(&mut line, sep, Some(&mut cells), None);
     cells.len()
@@ -816,7 +818,8 @@ pub(crate) fn fields(mut line: &[u8], sep: u8) -> usize {
 /// field, Excel's `sep=;`, or starting with `#`. A `#` line is a row where it is as wide as the
 /// table, or as the first line after it without one; but `# ` with a blank starts a comment, or
 /// a header right above rows as wide.
-pub(crate) fn notes(lines: &[&[u8]], sep: u8, width: usize) -> usize {
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn notes(lines: &[&[u8]], sep: u8, width: usize) -> usize {
     let row = |at: usize| {
         let n = fields(lines[at], sep);
         let after = || lines[at..].iter().find(|l| !l.is_empty() && !l.starts_with(b"#")).map(|l| fields(l, sep));

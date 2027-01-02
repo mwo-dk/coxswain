@@ -40,7 +40,7 @@ const MAX_FIELD: usize = 4096;
 const MAX_FIELDS: usize = 4096;
 /// CSV: the bytes kept of a line of its text.
 const TEXT_LINE: usize = 64 << 10;
-/// CSV: how much of the top is read for the lines above the table, as SQL over the file reads.
+/// CSV: how much of the top is read for the lines above the table.
 const TOP: u64 = 1 << 16;
 /// The most tables of a database shown, each a tab.
 const MAX_TABLES: usize = 1000;
@@ -402,39 +402,61 @@ pub(crate) fn separator(path: &Path, head: &[u8]) -> u8 {
 }
 
 /// The title or comments above the table of a CSV whose text starts with `top` (`whole`: that is
-/// all of it), by the rule SQL over the file has (`sql::notes`): their bytes, their records, their
-/// lines that are not blank, and the table's separator. None where the first record is the header,
-/// or no table follows: most records there as wide as each other, with two fields or more.
-fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, usize, u8)> {
+/// all of it): their bytes, their records, and the table's separator. None unless the lines can be
+/// nothing else, since a header or a row left out is worse than a title that stays: a first line
+/// `sep=;`, or lines that [`titles`] finds above a table by one separator and no other.
+fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
     let seps: &[u8] = if separator(path, b"") == b'\t' { b"\t" } else { b",;\t" };
-    let (rows, width, sep, ends) = seps
-        .iter()
-        .rev()
-        .map(|&sep| {
-            // Where each record ends; one cut off by the end of `top` says nothing.
-            let (mut ends, mut at, mut widths) = (vec![], 0, std::collections::HashMap::new());
-            let mut cells = vec![];
-            while let Ok(len @ 1..) = record(&mut &top[at..], sep, Some(&mut cells), None) {
-                at += len as usize;
-                if at == top.len() && !whole {
-                    break;
-                }
-                ends.push(at);
-                *widths.entry(cells.len()).or_insert(0usize) += 1;
-            }
-            let (width, rows) = widths.into_iter().filter(|(w, _)| *w > 1).max_by_key(|&(w, n)| (n, w)).unwrap_or_default();
-            (rows, width, sep, ends)
-        })
-        .max_by_key(|&(rows, width, ..)| (rows, width))?;
-    let begins = || std::iter::once(0).chain(ends.iter().copied());
-    let records: Vec<&[u8]> = begins().zip(&ends).map(|(from, &to)| top[from..to].trim_ascii_end()).collect();
-    if rows < 2 {
-        return None;
+    let first = top.iter().position(|b| matches!(b, b'\r' | b'\n')).unwrap_or(top.len());
+    // Excel's line names the separator; what is under it may still be a title.
+    if let [rest @ .., sep] = &top[..first]
+        && rest.eq_ignore_ascii_case(b"sep=")
+        && seps.contains(sep)
+    {
+        let bytes = first + if top[first..].starts_with(b"\r\n") { 2 } else { 1 };
+        let under = top.get(bytes..).filter(|t| !t.trim_ascii().is_empty())?;
+        let (more, records) = titles(under, *sep, whole).unwrap_or_default();
+        return Some((bytes + more, 1 + records, *sep));
     }
-    let n = crate::sql::notes(&records, sep, width);
-    let filled = records[n..].iter().filter(|r| !r.is_empty()).count();
-    let bytes = begins().nth(n)?;
-    (n > 0 && rows * 2 > filled).then(|| (bytes, n, crate::sql::lines(&top[..bytes]).iter().filter(|l| !l.is_empty()).count(), sep))
+    let mut found = seps.iter().filter_map(|&sep| titles(top, sep, whole).map(|(bytes, records)| (bytes, records, sep)));
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// The bytes and the records of `top` above a table with this separator, when they are surely a
+/// title or comments: each blank, of one field, or a `# ` comment narrower than the table; and under
+/// them a table that is surely one: every record as wide, no fewer rows than title lines and two at
+/// least, every name in its header starting with a letter, and over a column of numbers. A file of
+/// one column whose texts hold commas is none of that.
+fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
+    // Each record's fields, and where it ends; one cut off by the end of `top` says nothing.
+    let (mut records, mut at) = (vec![], 0);
+    let mut cells = vec![];
+    while let Ok(len @ 1..) = record(&mut &top[at..], sep, Some(&mut cells), None) {
+        let from = at;
+        at += len as usize;
+        if at == top.len() && !whole {
+            break;
+        }
+        let blank = top[from..at].iter().all(|b| matches!(b, b'\r' | b'\n'));
+        records.push((at, blank, top[from..at].starts_with(b"#"), std::mem::take(&mut cells)));
+    }
+    let width = records.iter().rev().find(|r| !r.1)?.3.len();
+    let n = records.iter().position(|(_, blank, _, r)| !(*blank || r.len() == 1 || r[0].starts_with(b"# ") && r.len() < width))?;
+    let named = records[..n].iter().filter(|(_, blank, hash, _)| !blank && !hash).count();
+    let mut table = records[n..].iter().filter(|r| !r.1).map(|r| &r.3);
+    let header = table.next()?;
+    let rows: Vec<_> = table.collect();
+    let letter = |c: &Vec<u8>| String::from_utf8_lossy(c).chars().next().is_some_and(char::is_alphabetic);
+    // A blank after a comma is a sentence's.
+    let text = |r: &[Vec<u8>]| sep == b',' && r[1..].iter().any(|c| c.starts_with(b" "));
+    let number = |c: &[u8]| c.iter().any(u8::is_ascii_digit) && c.iter().all(|b| b.is_ascii_digit() || b" +-.,:/%".contains(b));
+    let sure = n > 0
+        && rows.len() >= named.max(2)
+        && header.iter().all(letter)
+        && !text(header)
+        && rows.iter().all(|r| r.len() == header.len() && !text(r))
+        && (0..header.len()).any(|c| rows.iter().all(|r| number(&r[c])));
+    sure.then(|| (records[n - 1].0, n))
 }
 
 impl Tables {
@@ -555,12 +577,12 @@ impl Tables {
                     let mut top = vec![];
                     file.seek(SeekFrom::Start(start))?;
                     file.by_ref().take(TOP).read_to_end(&mut top)?;
-                    if let Some((bytes, records, lines, by)) = above(&path, &top, (top.len() as u64) < TOP) {
+                    if let Some((bytes, records, by)) = above(&path, &top, (top.len() as u64) < TOP) {
                         file.seek(SeekFrom::Start(start + bytes as u64))?;
                         sep = by;
                         body = start + bytes as u64 + record(&mut file, sep, Some(&mut names), None)?;
                         heads += records as u64;
-                        left_out = lines;
+                        left_out = top[..bytes].split(|b| matches!(b, b'\r' | b'\n')).filter(|l| !l.is_empty()).count();
                     } else {
                         file.seek(SeekFrom::Start(body))?;
                     }
@@ -1978,8 +2000,8 @@ mod tests {
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
-    /// #2091: a title or comments above the table are left out of it, as in SQL over the file, and
-    /// the status line says so; the text tab keeps them.
+    /// #2091: a title or comments above the table are left out of it when they can be nothing else,
+    /// and the status line says so; the text tab keeps them.
     #[test]
     fn csv_leaves_a_title_above_its_table_out_and_says_so() {
         let p = temp("title.csv");
@@ -1987,16 +2009,30 @@ mod tests {
         for (text, columns, count, lines) in [
             ("Sales 2026\ncity,amount\nRome,30\nOslo,20\n", vec!["city", "amount"], 2, 1),
             ("\u{feff}\"Sales\n2026, all\"\r\n\r\ncity;amount\r\nRome;1,5\r\nOslo;2,5", vec!["city", "amount"], 2, 2),
-            ("# made by x, y\n# again\ncity\tamount\tkind\nRome\t1\ta\n", vec!["city", "amount", "kind"], 1, 2),
-            ("sep=;\ncity;amount\nRome;1\n", vec!["city", "amount"], 1, 1),
-            ("\ncity,amount\nRome,30\n", vec!["city", "amount"], 1, 0),
-            // The first line is the header: one column, a `#` name, a title too wide to be told.
+            ("# made by x, y\n# again\ncity\tamount\tkind\nRome\t1\ta\nOslo\t2\t\n", vec!["city", "amount", "kind"], 2, 2),
+            ("# made by x, y\ncity,amount,kind\nRome,1,a\nOslo,2,b\n", vec!["city", "amount", "kind"], 2, 1),
+            ("\ncity,amount\nRome,30\nOslo,20\n", vec!["city", "amount"], 2, 0),
+            ("sep=;\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 1),
+            ("sep=;\nSales\ncity;amount\nRome;1\nOslo;2\n", vec!["city", "amount"], 2, 2),
+            // The first line is the header, or may be: one column, its texts with commas or not.
             ("city\nRome\nOslo\n", vec!["city"], 2, 0),
-            ("note\nRome\nall is well, said he\nOslo\n", vec!["note"], 3, 0),
-            ("#id,city\n1,Rome\n", vec!["#id", "city"], 1, 0),
+            ("note\nhello, world\nfoo, bar\nbaz\n", vec!["note"], 3, 0),
+            ("note\nhello, world\nfoo, bar\n", vec!["note"], 2, 0),
+            ("note\nred,green\nblue,black\n", vec!["note"], 2, 0),
+            ("street\nMain St, Springfield\nElm St, 12\nOak St, 5\n", vec!["street"], 3, 0),
+            ("name\nRome\nOslo\nParis\nParis,France\nBerlin,3\nBern,4\n", vec!["name"], 6, 0),
+            ("price\n1,5\n2,5\n3,5\n", vec!["price"], 3, 0),
+            ("city\nRome,\nOslo,30\nBern,20\n", vec!["city"], 3, 0),
+            ("city\nRome,10\nOslo,30\n", vec!["city"], 2, 0),
+            ("Sales 2026\ncity,amount\nRome,30\nOslo,20\n50\n", vec!["Sales 2026"], 4, 0),
+            // A header that starts with `#`, as wide as the rows, wider or narrower.
+            ("#id,city\n1,Rome\n2,Oslo\n", vec!["#id", "city"], 2, 0),
             ("# id, city\n1,Rome\n", vec!["# id", " city"], 1, 0),
-            ("Sales, 2026\na,b,c\n1,2,3\n", vec!["Sales", " 2026"], 2, 0),
+            ("#id,a,b\n1,x\n2,y\n", vec!["#id", "a", "b"], 2, 0),
+            ("#name,x\nRome,a,b\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 3, 0),
+            ("Sales, 2026\na,b,c\nx,2,3\ny,2,3\n", vec!["Sales", " 2026"], 3, 0),
             ("title\ncity,amount\n", vec!["title"], 1, 0),
+            ("sep=;\n", vec!["sep=", ""], 0, 0),
         ] {
             std::fs::write(&p, text).unwrap();
             let mut s = open(&p, "sheet");
@@ -2005,6 +2041,13 @@ mod tests {
             assert_eq!((s.count_of(0).0, &s.status), (Count::Exact(count), &said(lines)), "{text:?}");
             assert_eq!(rows(&mut s, 1, 0..count).len() as u64, count, "{text:?}");
         }
+        // An empty cell at a line's end is a cell.
+        let tsv = temp("title.tsv");
+        for (text, columns) in [("Report\nname\t\nRome\t30\nOslo\t20\n", vec!["Report"]), ("Report\nname\tn\tnote\nRome\t30\t\nOslo\t20\t\n", vec!["name", "n", "note"])] {
+            std::fs::write(&tsv, text).unwrap();
+            assert_eq!(open(&tsv, "sheet").tables[0].columns, columns, "{text:?}");
+        }
+        std::fs::remove_dir_all(tsv.parent().unwrap()).unwrap();
         // More rows than one mark: each found, in the table and as a line of the text.
         let many: String = (0..700).map(|i| format!("r{i};{i}\n")).collect();
         std::fs::write(&p, format!("Title\n\n# by x\nname;n\n{many}")).unwrap();
