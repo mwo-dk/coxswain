@@ -1,0 +1,1 @@
+| **A folder you open Coxswain with is the one you see.** When the desktop app is started with a folder (`coxswain-gui ~/Pictures`, or *Open with* in another program) that one of its saved tabs already has, that tab is shown; before, the window came up on the tab used last. | [Starting in a folder](panels/the-screen.md#starting-in-a-folder) |
