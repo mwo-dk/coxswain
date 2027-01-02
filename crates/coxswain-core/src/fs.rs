@@ -2615,11 +2615,9 @@ pub fn delete_locked(path: &Path, password: Option<&str>) -> io::Result<()> {
     {
         return crate::archive::remove(&archive, &[inner], password);
     }
-    if fs::symlink_metadata(path)?.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        remove_entry(path)
-    }
+    // A folder a program works in cannot go on Windows: one the panel showed has Coxswain's own
+    // git in it until its status is read.
+    while_held(SHORT, || if fs::symlink_metadata(path)?.is_dir() { fs::remove_dir_all(path) } else { remove_entry(path) })
 }
 
 /// Move to the desktop's trash (Recycle Bin on Windows). Inside an archive there is no trash: it
@@ -6667,6 +6665,27 @@ mod tests {
         assert_eq!(super::put(&new, &taken).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read_to_string(taken.join("b.txt")).unwrap(), "theirs");
         assert!(new.join("sub/a.txt").exists());
+    }
+
+    /// A folder a program works in, as Coxswain's own git does while it reads a panel's status, is
+    /// deleted once that program is done: Windows refuses it until then.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_a_program_works_in_is_deleted_once_it_is_done() {
+        let d = Scratch::named("delete-held");
+        let at = d.join("repo");
+        fs::create_dir_all(at.join("sub")).unwrap();
+        fs::write(at.join("sub/a.txt"), "a").unwrap();
+        // It waits for its input, which closes when it is let go.
+        let mut git = std::process::Command::new("git").current_dir(&at).args(["hash-object", "--stdin"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+        assert_eq!(fs::remove_dir_all(&at).unwrap_err().raw_os_error(), Some(32));
+        super::ON_HELD.set(Some(Box::new(move || {
+            drop(git.stdin.take());
+            git.wait().unwrap();
+        })));
+        super::delete(&at).unwrap();
+        assert!(super::ON_HELD.take().is_none(), "it waited");
+        assert!(!at.exists());
     }
 
     /// Another program holds the file a save replaces (#2024): the save waits a moment for it.

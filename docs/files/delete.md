@@ -225,6 +225,13 @@ The trash cannot take those files (illumos on another ZFS dataset than your home
 on the phone's storage), so **F8** would delete them for good. The question says so: *No bin on
 this disk: delete "photo.jpg" for good?* Both apps ask this, whatever *Ask before deleting* says.
 
+#### Why does Shift+F8 say on Windows that a folder is being used by another process?
+
+Windows deletes no folder that a program works in, nor a file held open without sharing it.
+Coxswain tries again for just under a second, which is enough for its own git reading the
+folder's state or for a virus scanner. If the error still comes, close the program that uses
+the folder (a terminal opened there, say) and delete it again.
+
 #### Can I get back a file I deleted with Shift+F8?
 
 Not from Coxswain, and **Ctrl+Z** does not either. It is removed as `rm` would remove it. Only

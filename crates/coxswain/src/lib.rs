@@ -7823,6 +7823,17 @@ pub(crate) fn test_index(cfg: &Config) -> Arc<Client> {
     Client::with(None, &search, |_| {})
 }
 
+/// Wait until the git reads `app` started are over: until then git works in the panels' folders,
+/// which Windows does not let anyone delete.
+#[cfg(test)]
+fn git_read(app: &App) {
+    let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+    while !app.git_busy.lock().unwrap().is_empty() {
+        assert!(Instant::now() < end, "the app's own git reads never ended");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -8226,6 +8237,7 @@ mod tests {
         assert!(!app.working());
         app.tip();
         assert_eq!(app.status, None, "one a day");
+        git_read(&app);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -8241,6 +8253,7 @@ mod tests {
         assert_eq!(app.status, None);
         app.say_tip(tip, Ok(()));
         assert!(app.status.is_some());
+        git_read(&app);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -8791,6 +8804,7 @@ mod tests {
         app.quick = Some("한국".into());
         app.quick_jump();
         assert_eq!(app.panel().current().map(|e| e.name).as_deref(), Some(name.as_str()));
+        git_read(&app);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -8940,6 +8954,7 @@ mod tests {
         assert_eq!(menu(&mut app), named);
         silent.store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(menu(&mut app), whole, "it answers again");
+        git_read(&app);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -8969,6 +8984,7 @@ mod tests {
         app.enter_tx.send((a, Some("late".into()))).unwrap();
         app.follow_enter();
         assert!(matches!(&app.enter_on, Some((on, Some(line))) if *on == b && line != "late"));
+        git_read(&app);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -9077,11 +9093,7 @@ mod tests {
         assert_eq!(git_sides(&app.panels, &[d.join(".git/index")]), [0, 1]);
         // A read under way is not started twice: it is marked to run once more. The reads
         // the app started itself must be over first, or one ends between the two lines.
-        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
-        while !app.git_busy.lock().unwrap().is_empty() {
-            assert!(Instant::now() < end, "the app's own git reads never ended");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        git_read(&app);
         app.git_busy.lock().unwrap().insert(d.join("a"), false);
         app.refresh_git(&[0]);
         assert_eq!(app.git_busy.lock().unwrap().get(&d.join("a")), Some(&true));
@@ -9944,6 +9956,7 @@ mod wide_letters {
         let s = draw(&mut app);
         assert!(s.iter().any(|r| r.concat().contains("\"new?line.txt\"")));
         assert!(s.iter().flatten().all(|c| !c.chars().any(char::is_control)));
+        git_read(&app);
         std::fs::remove_dir_all(d).unwrap();
     }
 
