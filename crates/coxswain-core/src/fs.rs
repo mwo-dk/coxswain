@@ -224,27 +224,17 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
         let mut f = new.open(&tmp)?;
-        io::Write::write_all(&mut f, bytes)?;
-        // The old file's bits, and its group where this user may give it; where not, nothing
-        // for the group. Made 0600 already, so a new file needs no change (nor a disk that
-        // takes none).
-        #[cfg(unix)]
-        if let Some(old) = old.filter(|_| !own) {
-            use std::os::unix::fs::{MetadataExt, PermissionsExt};
-            let mut mode = old.permissions().mode() & 0o777;
-            if old.gid() != f.metadata()?.gid() && std::os::unix::fs::fchown(&f, None, Some(old.gid())).is_err() {
-                mode &= 0o707;
-            }
-            if mode != 0o600 {
-                f.set_permissions(fs::Permissions::from_mode(mode))?;
-            }
+        let kept = !own && old.is_some();
+        if kept {
+            without_inherited(&f, &tmp, path)?;
         }
+        io::Write::write_all(&mut f, bytes)?;
         f.sync_all()?;
         drop(f);
         if own {
             private(dir, Some(&tmp))?;
         }
-        over(&tmp, path, was)
+        if kept { over_as_it_was(&tmp, path, || over(&tmp, path, was)) } else { over(&tmp, path, was) }
     })();
     if done.is_err() {
         remove_passing(&tmp);
@@ -2559,6 +2549,73 @@ pub(crate) fn acl_aside(tmp: &Path, name: impl FnOnce() -> io::Result<()>) -> io
         let _ = tmp;
         name()
     }
+}
+
+/// `f`, new and still empty at `tmp`, without the ACL entries its folder handed down, which `old`,
+/// the file it is to replace, may not have; on Windows, where they differ from `old`'s, for this
+/// user alone.
+pub(crate) fn without_inherited(f: &fs::File, tmp: &Path, old: &Path) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let _ = xattr::FileExt::remove_xattr(f, "system.posix_acl_access");
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    clear_handed_down(f);
+    #[cfg(target_vendor = "apple")]
+    let _ = MacAcl::clear(f);
+    #[cfg(windows)]
+    crate::pinned::close_unless_same_rules(old, tmp)?;
+    let _ = (f, tmp, old);
+    Ok(())
+}
+
+/// `name`, which renames `tmp` over `to`, its older self, with what `to` had besides its bytes: its
+/// owner, group and extended attributes, its permission bits (not its set-user or set-group ones)
+/// and its ACL, each where this user may give it, and never wider than it was where not
+/// (`keep_on`). An ACL that is no extended attribute comes once `tmp` has the name, and until then
+/// only the owner's bits: an entry may deny deleting, and both files' are set aside for the rename.
+/// `tmp` was made for this user alone (`without_inherited`), and stays so when `to` cannot be
+/// opened. On Windows its access rules and the read-only flag.
+pub(crate) fn over_as_it_was(tmp: &Path, to: &Path, name: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        crate::pinned::same_rules(to, tmp)?;
+        fs::set_permissions(tmp, fs::metadata(to)?.permissions())?;
+    }
+    #[cfg(unix)]
+    let kept = {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        // A named pipe is never waited on.
+        let open = |p: &Path, flags| fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | flags).open(p);
+        match open(to, 0) {
+            Ok(from) => {
+                let (onto, meta) = (open(tmp, libc::O_NOFOLLOW)?, from.metadata()?);
+                let mut cut = keep_on(&meta, Some(&from), Onto::Handle(&onto));
+                // Entries from its folder that could not be taken away while it was empty (UFS):
+                // the old file's ACL, which is its mode, in their place.
+                if has_acl(&onto) && !has_acl(&from) {
+                    cut = if cut == Cut::Nothing { Cut::Carry } else { Cut::ToOwner };
+                }
+                let mode = file_mode(&meta, cut);
+                // Not asked of a disk that takes no change of mode when there is none.
+                if onto.metadata()?.mode() & 0o7777 != mode {
+                    onto.set_permissions(fs::Permissions::from_mode(mode))?;
+                }
+                Some((from, onto, cut))
+            }
+            Err(_) => None,
+        }
+    };
+    acl_aside(to, || acl_aside(tmp, name))?;
+    // It has the name by now: one whose ACL does not come stays its owner's alone.
+    #[cfg(unix)]
+    if let Some((from, onto, cut)) = kept {
+        #[cfg(target_vendor = "apple")]
+        if let Ok(Some(acl)) = MacAcl::of(&from) {
+            use std::os::unix::fs::MetadataExt;
+            let _ = from.metadata().and_then(|m| acl_last(&onto, m.mode(), m.gid(), |f| acl.set_on(f)));
+        }
+        let _ = carry_acl(to, &from, &onto, cut);
+    }
+    Ok(())
 }
 
 /// The ACL and mode a file or folder had, and its handle.
@@ -7195,6 +7252,196 @@ mod tests {
             assert!(r.is_err() && still, "{r:?}");
             assert_eq!(now, there, "something was left at the other place");
         }
+    }
+
+    /// An archive changed and a file `replace` writes keep the old one's ACL and mode,
+    /// with an entry that denies deleting (ZFS, macOS) among them; what their folder hands down since
+    /// comes to neither (#2120). On Linux the group's own entry, which the mode does not show, above
+    /// all: without the ACL the group would get what the mode's middle bits say, the ACL's mask.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_written_anew_keeps_its_own_acl() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid cannot fail. No ACL holds root back.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        // In the home folder: `/tmp` may keep no ACLs.
+        let d = Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-anew-acl-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let run = |cmd: &str, args: &[&str], p: &Path| std::process::Command::new(cmd).args(args).arg(p).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        let solaris = cfg!(any(target_os = "illumos", target_os = "solaris"));
+        let own = |p: &Path| {
+            if cfg!(target_os = "macos") {
+                run("/bin/chmod", &["+a", "user:nobody deny read"], p) && run("/bin/chmod", &["+a", "everyone deny delete"], p)
+            } else if solaris {
+                run("chmod", &["A+user:nobody:read_data:deny"], p) && run("chmod", &["A+everyone@:delete:deny"], p)
+            } else {
+                run("setfacl", &["-a", "0", "u:4242:read_data::deny,everyone@:delete::deny"], p) || run("setfacl", &["-m", "g::---,u:4242:r--,m::r--"], p)
+            }
+        };
+        let down = |p: &Path| {
+            if cfg!(target_os = "macos") {
+                run("/bin/chmod", &["+a", "user:nobody allow read,file_inherit"], p) && run("/bin/chmod", &["+a", "everyone deny delete,file_inherit"], p)
+            } else if solaris {
+                run("chmod", &["A+user:nobody:read_data:f:allow"], p) && run("chmod", &["A+everyone@:delete:f:deny"], p)
+            } else {
+                run("setfacl", &["-a", "0", "u:4243:read_data:f:allow,everyone@:delete:f:deny"], p) || run("setfacl", &["-d", "-m", "u::rwx,g::r-x,o::---,u:4243:rwx"], p)
+            }
+        };
+        // The mode and the entries in words, without the lines that name the file.
+        let says = |p: &Path| {
+            let out = if cfg!(target_os = "macos") {
+                std::process::Command::new("/bin/ls").arg("-lde").arg(p).output()
+            } else if solaris {
+                std::process::Command::new("ls").arg("-dV").arg(p).output()
+            } else {
+                std::process::Command::new("getfacl").arg(p).output()
+            };
+            let text = String::from_utf8_lossy(&out.unwrap().stdout).into_owned();
+            let entries: Vec<String> = text.lines().skip(usize::from(cfg!(target_os = "macos") || solaris)).filter(|l| !l.starts_with('#')).map(|l| l.trim().into()).collect();
+            (std::fs::metadata(p).unwrap().permissions().mode() & 0o7777, entries)
+        };
+        std::fs::write(d.join("more"), "m").unwrap();
+        // One with an ACL of its own and one without, which then stays without.
+        let files = [d.join("own.tar"), d.join("own.toml"), d.join("bare.tar"), d.join("bare.toml")];
+        for f in &files {
+            if f.extension().unwrap() == "tar" { crate::archive::create(f, &[d.join("more")]).unwrap() } else { std::fs::write(f, "old").unwrap() }
+            // SAFETY: getegid cannot fail.
+            std::os::unix::fs::chown(f, None, Some(unsafe { libc::getegid() })).unwrap();
+            std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o640)).unwrap();
+        }
+        if !(own(&files[0]) && own(&files[1]) && down(&d)) {
+            eprintln!("no ACLs here (the tool or the disk): skipped");
+            return;
+        }
+        let before = files.each_ref().map(|f| says(f));
+        // Twice: the second time over one that got its ACL back from us.
+        let done: Vec<_> = (0..2)
+            .flat_map(|n| files.iter().map(move |f| (n, f)))
+            .map(|(n, f)| if f.extension().unwrap() == "tar" { crate::archive::add(f, &[(format!("m{n}"), d.join("more"))], None) } else { super::replace(f, b"new", false) })
+            .collect();
+        let after = files.each_ref().map(|f| says(f));
+        let left: Vec<_> = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.starts_with('.')).collect();
+        // Looked at only once the scratch folder can go.
+        for f in &files {
+            #[cfg(target_os = "macos")]
+            run("/bin/chmod", &["-N"], f);
+            #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+            let _ = super::HeldAcl::clear(&std::fs::File::open(f).unwrap());
+            let _ = f;
+        }
+        assert!(done.iter().all(|r| r.is_ok()), "{done:?}");
+        assert_eq!(after, before);
+        assert_eq!(left, [""; 0], "a passing name left");
+        assert_eq!(tar::Archive::new(std::fs::File::open(&files[0]).unwrap()).entries().unwrap().count(), 3);
+        assert_eq!(std::fs::read(&files[1]).unwrap(), b"new");
+    }
+
+    /// A changed archive keeps its permission bits, without the set-user, set-group and sticky ones,
+    /// its group where this user is in it, and its extended attributes; one reached by a link too, and
+    /// the link stays. Where the group or the ACL cannot be given, no one gets more than before (#2120).
+    #[cfg(unix)]
+    #[test]
+    fn a_changed_archive_keeps_its_group_and_mode_or_closes() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let d = Scratch::named("anew-group");
+        std::fs::write(d.join("more"), "m").unwrap();
+        let a = d.join("a.tar");
+        let set = |gid: u32, mode: u32| {
+            let _ = std::fs::remove_file(&a);
+            crate::archive::create(&a, &[d.join("more")]).unwrap();
+            std::os::unix::fs::chown(&a, None, Some(gid)).unwrap();
+            // Some systems let only root set a file's sticky bit.
+            if std::fs::set_permissions(&a, std::fs::Permissions::from_mode(mode)).is_err() {
+                std::fs::set_permissions(&a, std::fs::Permissions::from_mode(mode & 0o777)).unwrap();
+            }
+        };
+        let change = |at: &Path| crate::archive::add(at, &[("new".into(), d.join("more"))], None).unwrap();
+        let now = || std::fs::metadata(&a).map(|m| (m.gid(), m.mode() & 0o7777)).unwrap();
+        let mut groups = [0; 64];
+        // SAFETY: room for 64 groups; getegid cannot fail.
+        let (n, mine) = unsafe { (libc::getgroups(64, groups.as_mut_ptr().cast()), libc::getegid()) };
+        let other = groups[..n.max(0) as usize].iter().copied().find(|&g| g != mine && std::os::unix::fs::chown(d.join("more"), None, Some(g)).is_ok());
+        if other.is_none() {
+            eprintln!("in one group only: another group's archive is not tried");
+        }
+        for gid in [other, Some(mine)].into_iter().flatten() {
+            for mode in [0o640, 0o600, 0o664, 0o444, 0o604, 0o4755, 0o2755, 0o1644] {
+                set(gid, mode);
+                change(&a);
+                assert_eq!(now(), (gid, mode & 0o777), "{mode:o}");
+            }
+        }
+        // By a link.
+        set(other.unwrap_or(mine), 0o640);
+        let link = d.join("link.tar");
+        std::os::unix::fs::symlink("a.tar", &link).unwrap();
+        let attribute = xattr::set(&a, "user.coxswain-test", b"kept").is_ok();
+        change(&link);
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(now(), (other.unwrap_or(mine), 0o640));
+        if attribute {
+            assert_eq!(xattr::get(&a, "user.coxswain-test").unwrap().unwrap(), b"kept");
+        }
+        // A group this user may not give: what it was let do goes to no other group.
+        if let Some(other) = other {
+            for (mode, left) in [(0o640, 0o600), (0o664, 0o644), (0o604, 0o600), (0o444, 0o444)] {
+                set(other, mode);
+                super::CHOWN_SHOWS_NONE.set(true);
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| change(&a)));
+                super::CHOWN_SHOWS_NONE.set(false);
+                r.unwrap();
+                assert_ne!(now().0, other);
+                assert_eq!(now().1, left, "{mode:o}");
+            }
+        }
+        // An ACL the disk refuses on the new file: its owner's alone.
+        #[cfg(target_os = "linux")]
+        {
+            set(mine, 0o640);
+            if std::process::Command::new("setfacl").args(["-m", "g::---,u:4242:r--,m::r--"]).arg(&a).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success()) {
+                let dev = std::fs::metadata(&a).unwrap().dev();
+                super::refusals_once(|| {
+                    super::REFUSED.with_borrow_mut(|r| r.as_mut().unwrap().set.insert((dev, super::refusal("system.posix_acl_access".as_ref()))));
+                    change(&a);
+                });
+                assert_eq!(now(), (mine, 0o600));
+            }
+        }
+    }
+
+    /// On Windows a changed archive and a saved file keep the access rules of their own, in a
+    /// folder that gives other ones, and the read-only flag (#2120).
+    #[cfg(windows)]
+    #[test]
+    fn a_file_written_anew_keeps_its_own_access_rules() {
+        let d = Scratch::named("anew-dacl");
+        let icacls = |p: &Path, args: &[&str]| {
+            let out = std::process::Command::new("icacls").arg(p).args(args).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        std::fs::write(d.join("more"), "m").unwrap();
+        let (a, text, plain) = (d.join("a.zip"), d.join("a.txt"), d.join("plain.zip"));
+        crate::archive::create(&a, &[d.join("more")]).unwrap();
+        crate::archive::create(&plain, &[d.join("more")]).unwrap();
+        std::fs::write(&text, "old").unwrap();
+        for p in [&a, &text] {
+            // Nothing from the folder; this user, and Guests (S-1-5-32-546) reading.
+            icacls(p, &["/inheritance:r", "/grant:r", &format!("{}:F", std::env::var("USERNAME").unwrap()), "/grant", "*S-1-5-32-546:R"]);
+        }
+        // Since then the folder lets everyone (S-1-1-0) read what is made in it.
+        icacls(&d, &["/grant", "*S-1-1-0:(OI)(IO)(R)"]);
+        let before = [&a, &text, &plain].map(|p| icacls(p, &[]));
+        for n in ["one", "two"] {
+            for p in [&a, &plain] {
+                crate::archive::add(p, &[(n.into(), d.join("more"))], None).unwrap();
+            }
+            crate::edit::save(&text, n, crate::edit::Encoding::Utf8, false, None).unwrap();
+        }
+        assert_eq!([&a, &text, &plain].map(|p| icacls(p, &[])), before);
+        assert_eq!(std::fs::read(&text).unwrap(), b"two");
     }
 
     /// On macOS a plain copy (F5) of a small file, a large one (copied in steps) and a folder's

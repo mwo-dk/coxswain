@@ -1691,19 +1691,21 @@ fn tar_raw_named_at<'a, R: Read>(
 
 /// A new file at `path` for an archive being written, never one that is there: a link put
 /// in its place (by someone else, in a shared folder) is removed, not written through.
-/// `private`: for this user alone while it is written (an archive that is there gets its own
-/// permissions back when it is whole).
-fn create_fresh(path: &Path, private: bool) -> io::Result<File> {
+/// `old`, the archive that is there and that it replaces: for this user alone while it is written
+/// (it gets the old one's owner, group and permissions when it is whole, `fs::over_as_it_was`).
+fn create_fresh(path: &Path, old: Option<&PathBuf>) -> io::Result<File> {
     let _ = std::fs::remove_file(path);
     let mut new = std::fs::OpenOptions::new();
     new.write(true).create_new(true);
     #[cfg(unix)]
-    if private {
+    if old.is_some() {
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
     }
-    #[cfg(not(unix))]
-    let _ = private;
-    new.open(path)
+    let f = new.open(path)?;
+    if let Some(old) = old {
+        crate::fs::without_inherited(&f, path, old)?;
+    }
+    Ok(f)
 }
 
 /// Where a tar written anew goes: compressed as `pack` says on its way into the file, never
@@ -5657,7 +5659,7 @@ fn rewrite(
     let mut used = false;
     let written = (|| -> io::Result<()> {
         if k == Kind::Zip {
-            let mut w = zip::ZipWriter::new(create_fresh(&tmp, exists)?);
+            let mut w = zip::ZipWriter::new(create_fresh(&tmp, exists.then_some(&real))?);
             // New files go into a locked zip locked too, with its password; a wrong one, or
             // none, is refused, so the apps ask.
             let mut pw = if exists {
@@ -5771,7 +5773,7 @@ fn rewrite(
             // 7z has no copying of entries as they are: each is unpacked and packed again on
             // its way from the old file to the new, as it was but for its name.
             let mut w =
-                sevenz_rust2::ArchiveWriter::new(create_fresh(&tmp, exists)?).map_err(io::Error::other)?;
+                sevenz_rust2::ArchiveWriter::new(create_fresh(&tmp, exists.then_some(&real))?).map_err(io::Error::other)?;
             if exists {
                 // Names that were locked (the header encrypted) stay locked; open ones stay open.
                 let names_locked = seven(&real, None).is_err_and(|e| e.to_string() == LOCKED);
@@ -5843,7 +5845,7 @@ fn rewrite(
         } else {
             let Kind::Tar(pack) = k else { unreachable!() };
             // Compressed as it is written: no plain tar on the disk.
-            let mut b = tar::Builder::new(Packer::new(create_fresh(&tmp, exists)?, pack)?);
+            let mut b = tar::Builder::new(Packer::new(create_fresh(&tmp, exists.then_some(&real))?, pack)?);
             if exists {
                 // Names and link targets written whole: past 100 bytes they take a GNU long
                 // name of their own, which `append` with the old header would drop. An entry
@@ -5933,17 +5935,12 @@ fn rewrite(
                 .write(true)
                 .open(&tmp)
                 .and_then(|f| crate::fs::sync_file(&f))
-                .and_then(|_| {
-                    std::fs::metadata(&real)
-                        .and_then(|m| crate::fs::set_mode_at(&tmp, m.permissions()))
-                        .or_else(|e| if exists { Err(e) } else { Ok(()) })
-                })
                 // Stopped while it was synced: the old one stays.
                 .and_then(|_| crate::stop::check())
                 .and_then(|_| still_there(archive, &real, was))
-                // The old one may forbid its deleting (ZFS), not that it is changed. A new one
-                // never over what came at its name while it was written.
-                .and_then(|_| if exists { crate::fs::acl_aside(&real, || crate::fs::acl_aside(&tmp, || crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&tmp, &real)))) } else { crate::fs::put(&tmp, &real) })
+                // The old one may forbid its deleting (ZFS, macOS), not that it is changed. A new
+                // one never over what came at its name while it was written.
+                .and_then(|_| if exists { crate::fs::over_as_it_was(&tmp, &real, || crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&tmp, &real))) } else { crate::fs::put(&tmp, &real) })
                 .inspect_err(|_| crate::fs::remove_passing(&tmp))
                 .inspect(|_| crate::fs::sync_dir(real.parent().unwrap_or(Path::new(""))))
         }

@@ -144,6 +144,12 @@ archive's folder in this run's list in its cache folder; if the app or the compu
 middle (a crash, the power), the next start removes the hidden files that run left there, and
 only those: never another file ending in `.coxswain-tmp`.
 
+The new archive has the old one's owner, group, permissions, access rules (an ACL) and extended
+attributes, and is yours alone while it is written. What you may not give it, such as a group you
+are not in, or what the disk refuses, is left out, and the rights it stood for with it: the new
+archive is then open to fewer people, never to more. The set-user, set-group and sticky bits are not kept. On
+Windows it has the old one's access rules and read-only flag.
+
 The new archive is always dated after the old one: when the clock has not moved on since the
 old one was written (Windows dates files by a clock that moves in steps of several
 milliseconds), it is dated a millisecond later, or two seconds on a FAT disk, which keeps no
