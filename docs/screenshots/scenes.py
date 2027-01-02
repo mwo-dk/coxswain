@@ -20,7 +20,7 @@ cursor on it: a row counted with Down is another file once the demo home has one
 cap.py needs.
 """
 
-import os, shutil, subprocess, sys
+import errno, os, shutil, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -105,6 +105,12 @@ def mk_held():
                 with p.open("r+b") as f:
                     size = p.stat().st_size
                     at = os.lseek(f.fileno(), 0, os.SEEK_HOLE)
+                    try:
+                        os.lseek(f.fileno(), at, os.SEEK_DATA)
+                        continue               # data after the hole: undo would wipe it
+                    except OSError as e:
+                        if e.errno != errno.ENXIO:
+                            raise
                     if at < size:              # text at the start, a hole to the end
                         held.append((p, at, size))
                         os.posix_fallocate(f.fileno(), at, size - at)
