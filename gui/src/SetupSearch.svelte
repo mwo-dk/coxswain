@@ -88,7 +88,20 @@
   function useEmbed() {
     return choose({ meaning_engine: server.engine, meaning_url: server.url, meaning_model: embed, search_meaning: true, search_text: true });
   }
-  function useBuiltin() {
+  // A model named from Hugging Face that is not downloaded: the first press says what it takes.
+  let asked = $state(null);
+  const named = $derived(asked?.name === s.meaning_builtin ? asked.notice : "");
+  async function useBuiltin() {
+    error = "";
+    vectorsChange = null;
+    if (s.meaning_builtin && !meaning?.installed && !named) {
+      try {
+        const notice = await invoke("meaning_named_notice");
+        if (notice) return void (asked = { name: s.meaning_builtin, notice });
+      } catch (e) {
+        return void (error = String(e));
+      }
+    }
     return choose({ meaning_engine: "builtin", search_meaning: true, search_text: true }, () => {
       // The download turns meaning on when it is done; the page hears `config-changed`.
       if (!meaning?.installed) return invoke("meaning_action", { what: "download" }).then(load, (e) => (error = String(e)));
@@ -188,7 +201,7 @@
                 {#if !f.local}<br /><strong>{t("settings.meaning_remote", { host: f.host })}</strong>{/if}</span></label>
           {/each}
           <label class="choice" class:on={server === null}><input type="radio" name="server" checked={server === null} onchange={() => (chosen = null)} />
-            <span>{t("setup.builtin", { size: size(meaning?.size ?? 0), where: look.builtin_runs })}{#if look.advice.server == null || !look.found.length}<span class="badge">{t("setup.recommended")}</span>{/if}</span></label>
+            <span>{t("setup.builtin", { size: meaning?.size ? size(meaning.size) : "…", where: look.builtin_runs })}{#if look.advice.server == null || !look.found.length}<span class="badge">{t("setup.recommended")}</span>{/if}</span></label>
         </div>
         {#if look.advice.faster}<p class="hint">{look.advice.faster.text}{#if look.advice.faster.copy}{" "}<CopyLine line={look.advice.faster.copy} />{:else}{look.advice.faster.how}{/if}</p>
         {:else if !look.found.length}<p class="hint">{t("setup.none_found")}</p>{/if}
@@ -208,7 +221,7 @@
         <p class="hint">{t("setup.builtin_hint")}</p>
         {#if meaning?.downloading}<p class="hint">{t("setup.downloading", { percent: pct(meaning.downloading[0], meaning.downloading[1]) })}</p>
         {:else if s.search_meaning && s.meaning_engine === "builtin" && meaning?.installed}<p class="ok">{t("setup.builtin_on")}</p>
-        {:else}<button class="primary" onclick={useBuiltin}>{meaning?.installed ? t("setup.use_builtin") : t("setup.download_builtin", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>{/if}
+        {:else}<button class="primary" onclick={useBuiltin}>{meaning?.installed ? t("setup.use_builtin") : s.meaning_builtin ? named || t("settings.ask_hub_download") : t("setup.download_builtin", { size: size(meaning?.size ?? 0), host: ui.cfg.hub_host })}</button>{/if}
         {#if meaning?.error}<p class="err">{meaning.error}</p>{/if}
       {:else if server}
         <p class="hint">{t("setup.embed_hint", { model: suggestEmbed || "bge-m3" })}</p>

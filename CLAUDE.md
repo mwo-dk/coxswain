@@ -256,6 +256,11 @@ needs it, and into this list.
   its packaged Rust (their `cfg` code too; it links and runs nothing; about 11 minutes, not
   cached). Run it before pushing code that uses a recent Rust feature; it needs `gui/dist` to
   exist (an empty folder will do).
+- **A Windows program needs only what Windows brings.** The workflows build it with
+  `+crt-static` (`CARGO_TARGET_*_PC_WINDOWS_MSVC_RUSTFLAGS` in `ci.yml` and `release.yml`), so
+  Microsoft's C and C++ runtime is linked in and only the UCRT, a part of Windows, is not;
+  `tools/windows-imports.py` reads the import tables of every Windows release file and fails on a
+  DLL a clean Windows lacks. Starting a program on GitHub's machines proves nothing here: they have the runtime.
 - **The terminal app ships as a static musl binary.** A dependency that compiles C must build
   for `x86_64-unknown-linux-musl` too; CI checks it. Prefer pure-Rust crates.
 

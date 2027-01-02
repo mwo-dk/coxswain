@@ -37,6 +37,12 @@ pub struct Entry {
     pub origin: PathBuf,
 }
 
+/// The file name `n` as text that is never another file's name: one that is no text (`a\xffb`)
+/// reads as `a\u{FFFD}b`, which another file may have, so it gets a NUL at its end, as no file has.
+pub fn marked_name(n: &std::ffi::OsStr) -> String {
+    n.to_str().map_or_else(|| format!("{}\0", n.to_string_lossy()), str::to_string)
+}
+
 /// `path` opened for reading only when it is a regular file: a FIFO or a device would block
 /// a sniff of its first bytes (opened without waiting, then checked on the open file, so it
 /// cannot be swapped for one in between).
@@ -3271,6 +3277,7 @@ pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnO
 /// folder on the way passes [`only_ours`] and every link is theirs. The links are followed one at
 /// a time, so one another user could lead elsewhere is met before what it leads to. On Android the
 /// folders above an app's own are the system's (`/data`, uid 1000), which counts as root there.
+/// What only root makes is root's in a sandbox too ([`shown_owner`]).
 #[cfg(unix)]
 pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
@@ -3288,18 +3295,29 @@ pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
             _ => continue,
         }
         let m = fs::symlink_metadata(&at).ok()?;
+        let owner = shown_owner(&at, m.uid());
         if m.is_symlink() {
             links += 1;
-            if links > 40 || !(m.uid() == uid || system(m.uid())) {
+            if links > 40 || !(owner == uid || system(owner)) {
                 return None;
             }
             left.extend(parts(&fs::read_link(&at).ok()?));
             at.pop();
-        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(m.uid()) && m.mode() & 0o002 == 0) || only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at))) {
+        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(owner) && m.mode() & 0o002 == 0) || only_ours(owner, m.gid(), m.mode(), uid, || acl(&at))) {
             return None;
         }
     }
     Some(at)
+}
+
+/// The owner of `at`, shown as `uid`: in a sandbox with users of its own (Flatpak, a Nix build)
+/// Linux shows root's folders as nobody's, and another user's too. So only the folders that are
+/// root's on every system are taken for root's there.
+#[cfg(unix)]
+fn shown_owner(at: &Path, uid: u32) -> u32 {
+    const NOBODY: u32 = 65534;
+    const ROOTS: [&str; 4] = ["/", "/home", "/var", "/var/home"];
+    if cfg!(target_os = "linux") && uid == NOBODY && ROOTS.iter().any(|r| at == Path::new(r)) { 0 } else { uid }
 }
 
 /// Whether a restore from a disk's bin passes a folder on its way to the place (`fd::place`):
@@ -4033,11 +4051,13 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     }
 }
 
-/// Total bytes and file count under `path`, in parallel. Symlinks are counted, not followed;
-/// unreadable parts, and other apps' data on a Mac (`protected`) below it, are skipped.
+/// Total bytes and file count under `path`, in parallel: what a copy or an archive of it
+/// writes, every name of a file counted and disks mounted below it walked too. Symlinks are
+/// counted, not followed; unreadable parts, and other apps' data on a Mac (`protected`) below
+/// it, are skipped. The size a listing shows is `sizes::walk`.
 pub fn dir_size(path: &Path) -> (u64, u64) {
     // Never stopped, so always measured.
-    crate::sizes::walk(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default()
+    crate::sizes::walk_all(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default()
 }
 
 /// What Properties shows of a file or folder: the basics, and where the system has them, its
@@ -4084,7 +4104,8 @@ pub struct Props {
 pub fn properties(path: &Path) -> io::Result<Props> {
     let lmeta = fs::symlink_metadata(path)?;
     let meta = fs::metadata(path).unwrap_or_else(|_| lmeta.clone());
-    let (size, files) = dir_size(path);
+    // As the listing measures it: on its disk, a file with several names once.
+    let (size, files) = crate::sizes::walk(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default();
     let unreadable = meta
         .is_dir()
         .then(|| fs::read_dir(path).err())
@@ -5008,6 +5029,17 @@ mod tests {
         assert_eq!([mode(&to) & !0o2000, mode(&to.join("ro")) & !0o2000], [0o700, 0o700]);
         drop(log);
         assert_eq!(mode(&src.join("ro")), 0o500);
+    }
+
+    /// In a sandbox root's folders are shown as nobody's: the system's own count as root's, and a
+    /// folder in them, which may be another user's, does not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_sandbox_s_nobody_is_root_only_for_the_system_s_folders() {
+        use std::path::Path;
+        for (at, shown, owner) in [("/", 65534, 0), ("/home", 65534, 0), ("/var/home", 65534, 0), ("/home/other", 65534, 65534), ("/tmp", 65534, 65534), ("/home", 1001, 1001)] {
+            assert_eq!(super::shown_owner(Path::new(at), shown), owner, "{at}");
+        }
     }
 
     /// Run as root: a folder of another user's at a made folder's name when it is noted is

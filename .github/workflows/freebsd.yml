@@ -77,6 +77,7 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y rust pkgconf webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
           run: |
             set -e
+            . packaging/freebsd/ci-memory.sh
             export CARGO_HOME="$PWD/.cargo-freebsd" CARGO_PROFILE_DEV_DEBUG=line-tables-only COXSWAIN_SLOW_CI=1
             freebsd-version
             rustc -V
@@ -84,9 +85,8 @@ jobs:
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             # SQL (DuckDB, off by default, on in the release): its tests and the table preview's.
-            # rustc compiling the core's tests with SQL outgrew the VM's 12 GB on FreeBSD 15.1 and
-            # was killed, twice: two compiles at a time (-j 2), and the core itself without debug
-            # info (its line tables are most of that rustc's memory); the rest is built as above.
+            # Two compiles at a time (-j 2) and the core without debug info: rustc was killed here three
+            # times. It needs 4 to 5 GB of the VM's 12, so see ci-memory.sh for the likely reason.
             cargo test -j 2 --config 'profile.dev.package.coxswain-core.debug=0' -p coxswain-core --features sql --locked --lib -- sql:: preview::tables
             # ZFS from end to end on a pool in a file: snapshots as folders, the diff, a copy
             # restored, the refusals, file flags. The VM runs as root.
@@ -131,6 +131,7 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y git rust oniguruma portlint
           run: |
             set -e
+            . packaging/freebsd/ci-memory.sh
             freebsd-version
             sh packaging/freebsd/update-port.sh "$TAG" "$COMMIT"
             # update-port.sh cleans up after its package: install the port to try it.
