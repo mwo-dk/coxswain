@@ -277,7 +277,8 @@ impl<P: Preview> Open<P> {
             Answer::Reply(text) => json!({ "next": "reply", "text": text }),
             // The page opens it in a window of its own.
             Answer::Open(path, state) => json!({ "next": "open", "path": path, "state": String::from_utf8_lossy(&state) }),
-            Answer::Show(path) => match path.to_str() {
+            // A file only in the cloud is not gone to.
+            Answer::Show(path) => match path.to_str().filter(|_| crate::here(&path).is_ok()) {
                 Some(name) => json!({ "next": "show", "path": name, "dir": path.is_dir() }),
                 None => json!({ "next": "same" }),
             },

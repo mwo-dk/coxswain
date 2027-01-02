@@ -1999,21 +1999,24 @@ fn a_pick_and_a_decision_reach_a_session_far_behind() {
     assert!(Driver::event(&mut w, Event::Press("save", None), Instant::now()).is_err(), "a ninth key is refused, and said");
     assert!(Asked::decided(&mut w, false, Instant::now()).is_ok(), "a decision is not refused");
     assert!(Asked::picked(&mut w, None, Instant::now()).is_ok(), "nor a pick left");
+    assert_eq!(Asked::owed(&w), 2);
     for _ in 0..8 {
         go.send(()).unwrap();
     }
-    // Every call sent is answered: the eight presses, the decision and the pick.
-    let mut answers = 0;
+    // Every call sent is answered: the eight presses, the decision and the pick, and it is known
+    // which are the answers to those two.
+    let mut answers = vec![];
     let start = Instant::now();
     while w.waiting() {
         assert!(start.elapsed() < limit, "the session's answers never came");
-        if Driver::late(&mut w).is_some() {
-            answers += 1;
+        if let Some((told, _)) = Driver::late(&mut w) {
+            answers.push(told);
+            assert_eq!(Asked::owed(&w), 10 - answers.len().max(8));
         } else {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
-    assert_eq!(answers, 10);
+    assert_eq!(answers, [[false; 8].as_slice(), &[true; 2]].concat());
 }
 
 /// N whose hits come after the frame is not lost: the cursor goes to the hit when they come.

@@ -3,6 +3,7 @@
 //! brings the session ([`Asked`]: its [`Host`], or one on a thread of its own) and does what the
 //! [`Answer`] names.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -90,9 +91,10 @@ pub trait Asked {
     /// The user left the staging: it ends, and what it kept aside goes.
     fn stage_stop(&mut self) {}
     fn files(&self) -> Files;
-    /// A call is still out, or its answer not taken yet: the last answer said nothing.
-    fn waiting(&self) -> bool {
-        false
+    /// How many answers to `picked` and `decided` are still to come, and then go to
+    /// [`Controller::late`]: a call that left one owed said nothing itself.
+    fn owed(&self) -> usize {
+        0
     }
 }
 
@@ -165,8 +167,8 @@ pub struct Controller {
     picking: bool,
     /// What it asked for the last one with.
     prompt: String,
-    /// Its answer is still out.
-    after: Option<After>,
+    /// What each answer still owed ([`Asked::owed`]) is about, in order; none: nothing to say of it.
+    after: VecDeque<Option<After>>,
     staging: bool,
     /// A change kept aside, by its number. Dropped with it: what was kept aside goes.
     kept: Option<propose::Staged>,
@@ -175,7 +177,7 @@ pub struct Controller {
 
 impl Controller {
     pub fn new(files: &Files, plugin: bool) -> Controller {
-        Controller { plugin, seen: propose::Seen::of(files), other: None, picking: false, prompt: String::new(), after: None, staging: false, kept: None, nonce: 0 }
+        Controller { plugin, seen: propose::Seen::of(files), other: None, picking: false, prompt: String::new(), after: VecDeque::new(), staging: false, kept: None, nonce: 0 }
     }
 
     /// The entry under the other panel's cursor, if any.
@@ -185,31 +187,39 @@ impl Controller {
 
     /// What the app does after the session's answer to an event.
     pub fn answered<S: Asked + ?Sized>(&mut self, s: &mut S, r: Result<Next, Error>, now: Instant) -> Told {
-        match self.after.take() {
-            Some(after) => self.follow(s, after, r, now),
-            None => self.answer(s, r, now),
-        }
+        self.answer(s, r, now)
     }
 
-    /// The session's answer to `after`, when it gives one: a file it cannot use leaves the line
-    /// there for another, and why it fails is said beside what became of its change.
-    fn follow<S: Asked + ?Sized>(&mut self, s: &mut S, after: After, r: Result<Next, Error>, now: Instant) -> Told {
+    /// What the app does after an answer that came late. `told`: it answers `picked` or `decided`,
+    /// not an event, a tick or a fetch sent before or since.
+    pub fn late<S: Asked + ?Sized>(&mut self, s: &mut S, told: bool, r: Result<Next, Error>, now: Instant) -> Told {
+        let after = if told { self.after.pop_front().flatten() } else { None };
+        self.follow(s, after, r, now)
+    }
+
+    /// What `picked` or `decided` just returned: the session's answer to `after`, or nothing yet.
+    fn heard<S: Asked + ?Sized>(&mut self, s: &mut S, after: Option<After>, r: Result<Next, Error>, now: Instant) -> Told {
+        if s.owed() > self.after.len() {
+            self.after.push_back(after);
+            return Told { answer: Answer::Same, said: None };
+        }
+        self.follow(s, after, r, now)
+    }
+
+    /// The session's answer to `after`: a file it cannot use leaves the line there for another,
+    /// and why it fails is said beside what became of its change.
+    fn follow<S: Asked + ?Sized>(&mut self, s: &mut S, after: Option<After>, r: Result<Next, Error>, now: Instant) -> Told {
         match (after, r) {
             // The preview stopped meanwhile: it says so itself.
-            (After::Decided(_), Err(Error::NothingProposed)) => Told { answer: Answer::Stopped, said: None },
-            (after, Err(e)) if !matches!(e, Error::Stale | Error::Capped(_) | Error::Stopped) => match after {
+            (Some(After::Decided(_)), Err(Error::NothingProposed)) => Told { answer: Answer::Stopped, said: None },
+            (Some(after), Err(e)) if !matches!(e, Error::Stale | Error::Capped(_) | Error::Stopped) => match after {
                 After::Picked(start) => {
                     self.picking = true;
                     Told { answer: Answer::PickFile { prompt: self.prompt.clone(), start }, said: Some(e.to_string()) }
                 }
                 After::Decided(said) => Told { answer: Answer::Same, said: Some(format!("{said} · {e}")) },
             },
-            (after, r) => {
-                if matches!(r, Ok(Next::Same)) && s.waiting() {
-                    self.after = Some(after);
-                }
-                self.answer(s, r, now)
-            }
+            (_, r) => self.answer(s, r, now),
         }
     }
 
@@ -230,7 +240,7 @@ impl Controller {
                 let line = start.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
                 if let Some(path) = start.filter(|p| !self.plugin && !crate::cloud::unasked(p)) {
                     let r = s.picked(Some(Source::Path(path)), now);
-                    return self.follow(s, After::Picked(line), r, now);
+                    return self.heard(s, Some(After::Picked(line)), r, now);
                 }
                 self.picking = true;
                 Answer::PickFile { prompt, start: line }
@@ -280,10 +290,10 @@ impl Controller {
         self.picking = false;
         let r = s.picked(source, now);
         Ok(match (typed, r) {
-            (Some(typed), r) => self.follow(s, After::Picked(typed.into()), r, now),
+            (Some(typed), r) => self.heard(s, Some(After::Picked(typed.into())), r, now),
             // Left: never asked again at once, which would hold the user there.
             (None, Ok(Next::PickFile(_))) => Told { answer: Answer::View, said: None },
-            (None, r) => self.answer(s, r, now),
+            (None, r) => self.heard(s, None, r, now),
         })
     }
 
@@ -312,7 +322,7 @@ impl Controller {
         self.staging = false;
         s.stage_stop();
         let r = s.decided(false, now);
-        self.answered(s, r, now)
+        self.heard(s, None, r, now)
     }
 
     /// The change waiting for Save or Discard.
@@ -355,7 +365,7 @@ impl Controller {
     /// The session hears what became of its change; `said` stays, with why it then failed.
     fn decided<S: Asked + ?Sized>(&mut self, s: &mut S, saved: bool, said: String, now: Instant) -> Told {
         let r = s.decided(saved, now);
-        let mut told = self.follow(s, After::Decided(said.clone()), r, now);
+        let mut told = self.heard(s, Some(After::Decided(said.clone())), r, now);
         told.said.get_or_insert(said);
         told
     }
@@ -373,12 +383,12 @@ mod tests {
         files: Files,
         heard: Vec<String>,
         next: Vec<Result<Next, Error>>,
-        waiting: bool,
+        owed: usize,
     }
 
     impl Script {
         fn new(file: &Path) -> Script {
-            Script { files: Files::path(file.to_path_buf()), heard: vec![], next: vec![], waiting: false }
+            Script { files: Files::path(file.to_path_buf()), heard: vec![], next: vec![], owed: 0 }
         }
         fn answer(&mut self) -> Result<Next, Error> {
             if self.next.is_empty() { Ok(Next::View) } else { self.next.remove(0) }
@@ -405,8 +415,8 @@ mod tests {
         fn files(&self) -> Files {
             self.files.clone()
         }
-        fn waiting(&self) -> bool {
-            self.waiting
+        fn owed(&self) -> usize {
+            self.owed
         }
     }
 
@@ -506,17 +516,27 @@ mod tests {
         s.next.push(failed());
         let told = c.answered(&mut s, ask(), now);
         assert!(matches!(&told.answer, Answer::PickFile { start, .. } if start.ends_with("b.txt")) && told.said.as_deref() == Some("odd"), "{told:?}");
-        s.waiting = true;
+        // A tick sent before it answers first, with a view, and its failure is not the file's.
+        s.owed = 1;
         s.next.push(Ok(Next::Same));
         assert_eq!(c.pick(&mut s, Some("b.txt"), now).unwrap().answer, Answer::Same);
-        assert_eq!(c.answered(&mut s, Ok(Next::Same), now).answer, Answer::Same, "a tick meanwhile");
-        s.waiting = false;
-        assert_eq!(c.answered(&mut s, failed(), now), Told { answer: Answer::PickFile { prompt: "older".into(), start: "b.txt".into() }, said: Some("odd".into()) });
+        assert_eq!(c.late(&mut s, false, Ok(Next::View), now).answer, Answer::View, "a tick's");
+        assert_eq!(c.late(&mut s, false, failed(), now), Told { answer: Answer::Failed("odd".into()), said: None });
+        s.owed = 0;
+        assert_eq!(c.late(&mut s, true, failed(), now), Told { answer: Answer::PickFile { prompt: "older".into(), start: "b.txt".into() }, said: Some("odd".into()) });
         assert_eq!(c.answered(&mut s, failed(), now).answer, Answer::Failed("odd".into()), "said once");
-        s.waiting = true;
+        s.owed = 1;
         s.next.push(Ok(Next::Same));
         assert_eq!(c.discard(&mut s, now).said, Some(t!("propose.discarded")));
-        assert_eq!(c.answered(&mut s, failed(), now).said, Some(format!("{} · odd", t!("propose.discarded"))));
+        // Another told before that one is answered: each answer is about its own.
+        s.owed = 2;
+        s.next.push(Ok(Next::Same));
+        assert_eq!(c.stage_left(&mut s, now), Told { answer: Answer::Same, said: None });
+        assert_eq!(c.late(&mut s, false, Ok(Next::View), now).answer, Answer::View);
+        s.owed = 1;
+        assert_eq!(c.late(&mut s, true, failed(), now).said, Some(format!("{} · odd", t!("propose.discarded"))));
+        s.owed = 0;
+        assert_eq!(c.late(&mut s, true, failed(), now).answer, Answer::Failed("odd".into()));
         // Stopped while the change was shown: nothing odd is said.
         s.next.push(Err(Error::NothingProposed));
         assert_eq!(c.discard(&mut s, now), Told { answer: Answer::Stopped, said: Some(t!("propose.discarded")) });

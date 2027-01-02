@@ -139,9 +139,14 @@ pub trait Driver: Asked {
     fn locked(&self) -> Option<std::path::PathBuf> {
         None
     }
-    /// The answer to an event that came after its call returned ([`Worker`]).
-    fn late(&mut self) -> Option<Result<Next, Error>> {
+    /// An answer that came after its call returned ([`Worker`]), and whether that was `picked` or
+    /// `decided` ([`Controller::late`]).
+    fn late(&mut self) -> Option<(bool, Result<Next, Error>)> {
         None
+    }
+    /// A call is still out, or its answer not taken yet.
+    fn waiting(&self) -> bool {
+        false
     }
 }
 
@@ -716,7 +721,7 @@ impl Viewer {
     /// Takes answers that came late, ticks a busy view about four times a second, and stops a
     /// session left alone too long.
     pub fn poll(&mut self) {
-        while let Some(r) = self.driver.late() {
+        while let Some((told, r)) = self.driver.late() {
             // The first answer after Enter on a tree node is that Enter's (nothing else was out).
             // A late error (the hits' fetch among them): N is not asked again by itself.
             if r.is_err() {
@@ -724,7 +729,10 @@ impl Viewer {
             }
             match self.toggle_wanted.take() {
                 Some(t) if matches!(r, Ok(Next::Same)) => self.toggle(t),
-                _ => self.answered(r),
+                _ => {
+                    let told = self.control.late(&mut *self.driver, told, r, now());
+                    self.told_what(told);
+                }
             }
         }
         // Pictures decoded since the last draw: the next draw shows them.

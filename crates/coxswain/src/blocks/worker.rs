@@ -45,6 +45,8 @@ enum Call {
 #[allow(clippy::large_enum_variant)]
 enum Answer {
     Next(Result<Next, Error>),
+    /// To a file picked or a change decided.
+    Told(Result<Next, Error>),
     Opened(Result<(), Error>),
     Chunk(u32, u32, Want, Result<Chunk, Error>),
     Staged(Result<propose::Staged, String>),
@@ -75,8 +77,10 @@ pub struct Worker {
     locked: Option<std::path::PathBuf>,
     /// The newest view, until the viewer takes it.
     fresh: Option<View>,
-    /// Answers to events whose caller went on without them.
-    late: VecDeque<Result<Next, Error>>,
+    /// Answers whose caller went on without them, and whether each is a [`Answer::Told`].
+    late: VecDeque<(bool, Result<Next, Error>)>,
+    /// The [`Answer::Told`] not handed over yet.
+    owed: usize,
     /// Chunks that came late, and tiles, for the draw that asks for them again.
     chunks: VecDeque<(u32, u32, Want, Chunk)>,
     /// The first view has been taken: later ones are not waited for.
@@ -97,7 +101,7 @@ impl Worker {
         let (tx, replies) = mpsc::channel();
         std::thread::spawn(move || run(&mut *driver, &rx, &tx));
         // The first view is the thread's first answer.
-        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), chunks: VecDeque::new(), shown: false, dead: false, staging: None, staged: None }
+        Worker { calls, replies, out: 1, files, stopped: None, generation, locked: None, fresh: None, late: VecDeque::new(), owed: 0, chunks: VecDeque::new(), shown: false, dead: false, staging: None, staged: None }
     }
 
     /// Sends a call; when nothing else is out, waits up to [`WAIT`] for its answer.
@@ -181,10 +185,11 @@ impl Worker {
 
     fn keep(&mut self, a: Answer) {
         match a {
-            Answer::Next(r) => self.late.push_back(r),
-            Answer::Opened(r) => self.late.push_back(r.map(|()| Next::View)),
+            Answer::Next(r) => self.late.push_back((false, r)),
+            Answer::Told(r) => self.late.push_back((true, r)),
+            Answer::Opened(r) => self.late.push_back((false, r.map(|()| Next::View))),
             Answer::Chunk(block, revision, want, Ok(c)) => self.cache(block, revision, want, c),
-            Answer::Chunk(.., Err(e)) => self.late.push_back(Err(e)),
+            Answer::Chunk(.., Err(e)) => self.late.push_back((false, Err(e))),
             // A proposal staged, unless Esc left it: then its copies go here.
             Answer::Staged(r) => {
                 if self.staging.take().is_some() {
@@ -202,6 +207,7 @@ impl Worker {
     /// The thread is gone (a preview that panicked): the session counts as stopped by a cap.
     fn gone(&mut self) {
         self.out = 0;
+        self.owed = self.late.iter().filter(|(told, _)| *told).count();
         if self.staging.take().is_some() {
             self.staged = Some(Err(Error::Stopped.to_string()));
         }
@@ -220,8 +226,14 @@ impl Worker {
         if self.out >= MOST_OUT && !self.dead && matches!(c, Call::Event(..)) {
             return Err(Error::Failed(t!("preview.too_far_behind")));
         }
+        let told = matches!(c, Call::Picked(..) | Call::Decided(..));
+        self.owed += usize::from(told);
         match self.call(c) {
             Some(Answer::Next(r)) => r,
+            Some(Answer::Told(r)) => {
+                self.owed -= 1;
+                r
+            }
             Some(a) => {
                 self.keep(a);
                 Ok(Next::Same)
@@ -262,8 +274,8 @@ impl Worker {
 }
 
 impl Asked for Worker {
-    fn waiting(&self) -> bool {
-        self.out > 0 || !self.late.is_empty()
+    fn owed(&self) -> usize {
+        self.owed
     }
     fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
         self.next(Call::Picked(source, now))
@@ -361,9 +373,14 @@ impl Driver for Worker {
     fn locked(&self) -> Option<std::path::PathBuf> {
         self.locked.clone()
     }
-    fn late(&mut self) -> Option<Result<Next, Error>> {
+    fn late(&mut self) -> Option<(bool, Result<Next, Error>)> {
         self.drain();
-        self.late.pop_front()
+        let (told, r) = self.late.pop_front()?;
+        self.owed -= usize::from(told);
+        Some((told, r))
+    }
+    fn waiting(&self) -> bool {
+        self.out > 0 || !self.late.is_empty()
     }
 }
 
@@ -387,8 +404,8 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
     loop {
         let answer = match calls.recv_timeout(SWEEP) {
             Ok(Call::Event(e, now)) => Answer::Next(d.event(e.event(), now)),
-            Ok(Call::Picked(s, now)) => Answer::Next(d.picked(s, now)),
-            Ok(Call::Decided(saved, now)) => Answer::Next(d.decided(saved, now)),
+            Ok(Call::Picked(s, now)) => Answer::Told(d.picked(s, now)),
+            Ok(Call::Decided(saved, now)) => Answer::Told(d.decided(saved, now)),
             Ok(Call::Stage(seen, p, stop)) => {
                 let r = propose::stage(&seen, &p, &stop, |at, out| d.proposed(at, out));
                 // Left just as it was done: its copies go here, before the answer.
@@ -400,7 +417,7 @@ fn run(d: &mut (dyn Driver + Send), calls: &Receiver<Call>, replies: &Sender<Rep
             Err(RecvTimeoutError::Timeout) => Answer::Swept,
             Err(RecvTimeoutError::Disconnected) => return,
         };
-        let changed = matches!(answer, Answer::Next(Ok(Next::View) | Err(Error::Stale)) | Answer::Opened(Ok(())) | Answer::Chunk(.., Err(Error::Stale)));
+        let changed = matches!(answer, Answer::Next(Ok(Next::View) | Err(Error::Stale)) | Answer::Told(Ok(Next::View) | Err(Error::Stale)) | Answer::Opened(Ok(())) | Answer::Chunk(.., Err(Error::Stale)));
         let swept = d.idle(Instant::now());
         if matches!(answer, Answer::Swept) && !swept {
             continue;
