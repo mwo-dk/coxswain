@@ -1628,6 +1628,18 @@ mod tests {
         }
     }
 
+    /// Follows on until `there`: lines written since are found on a thread of their own, so one
+    /// turn may see them a turn late on a busy machine.
+    fn followed(v: &mut Viewer, there: impl Fn(&Viewer) -> bool) {
+        let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+        while !there(v) {
+            assert!(Instant::now() < limit, "the new lines never showed");
+            v.grown = Instant::now() - FOLLOW_EVERY;
+            v.poll();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn typed(v: &mut Viewer, s: &str) {
         for c in s.chars() {
             v.key(key(KeyCode::Char(c)), None);
@@ -1693,13 +1705,10 @@ java.lang.IllegalStateException: valve 3
         v.key(key(KeyCode::Char('E')), None);
         assert!(v.follow && v.pause_on_error && v.busy());
         std::fs::write(&p, format!("{log}2026-10-26 10:00:04 INFO burn\n")).unwrap();
-        v.grown = Instant::now() - FOLLOW_EVERY;
-        v.poll();
-        assert_eq!((v.count().0, v.follow), (7, true));
+        followed(&mut v, |v| v.count().0 == 7);
+        assert!(v.follow);
         std::fs::write(&p, format!("{log}2026-10-26 10:00:04 INFO burn\n2026-10-26 10:00:05 ERROR abort\n2026-10-26 10:00:06 INFO after\n")).unwrap();
-        v.grown = Instant::now() - FOLLOW_EVERY;
-        v.poll();
-        assert!(!v.follow, "stopped at the error");
+        followed(&mut v, |v| !v.follow); // stopped at the error
         assert_eq!((v.found, v.said.clone()), (Some(7), Some(t!("viewer.stopped_at_error", "line" => 8))));
         drop(v);
         // JSON Lines: its fields as columns, with a header; c shows the lines as they are.
