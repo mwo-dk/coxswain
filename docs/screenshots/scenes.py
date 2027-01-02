@@ -15,10 +15,12 @@ at against the old ones first; `--write` puts them into docs/screenshots/. Every
 against the demo home (demo-home.sh) with its config.toml and state as the demo has them; they
 are put back after each scene, and what a scene adds to the demo home is removed again.
 Keys are tmux's names ("F5", "IC" = Insert, "M-b" = Alt+B, "C-F2", "S-F10", "Escape"); "type:abc"
-types text, "wait:2" waits. Needs what cap.py needs.
+types text, "wait:2" waits. A scene on a file names it as its folder's argument, which puts the
+cursor on it: a row counted with Down is another file once the demo home has one more. Needs what
+cap.py needs.
 """
 
-import os, shutil, sys
+import os, shutil, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,10 +31,10 @@ RIGHT = ["/home/demo/projects/rocket", "/home/demo"]
 SCENES = {}
 
 
-def scene(name, args=RIGHT, keys=(), size=(140, 36), config="", setup=None, record=None, guide=True, pre=(), needs=None):
+def scene(name, args=RIGHT, keys=(), size=(140, 36), config="", setup=None, record=None, guide=True, needs=None):
     """record=seconds makes a GIF (name ends .gif) while `keys` are sent. `needs` gives why the
     scene cannot be taken here, or None: it is then skipped, and its picture left as it is."""
-    SCENES[name] = dict(args=args, keys=keys, size=size, config=config, setup=setup, record=record, guide=guide, pre=pre, needs=needs)
+    SCENES[name] = dict(args=args, keys=keys, size=size, config=config, setup=setup, record=record, guide=guide, needs=needs)
 
 
 def demo(*parts):
@@ -69,7 +71,6 @@ def mk_compare():
 
 def mk_diverged():
     """origin/master has a commit rocket's master lacks, and master has one origin lacks."""
-    import subprocess
     def run():
         repo = str(demo("projects", "rocket"))
         env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Ada", GIT_AUTHOR_EMAIL="ada@example.com",
@@ -87,6 +88,39 @@ def mk_diverged():
             git("update-ref", "refs/remotes/origin/master", old)
         return undo
     return run
+
+
+def mk_held():
+    """The demo's sparse files hold their whole length on the disk while the scene runs: Space
+    counts what the disk holds, which is next to nothing for them. Nothing is written to them."""
+    def run():
+        held = []
+        def undo():
+            for p, at, size in held:
+                subprocess.run(["fallocate", "--punch-hole", "-o", str(at), "-l", str(size - at), str(p)], check=True)
+        try:
+            for p in demo().rglob("*"):
+                if p.is_symlink() or not p.is_file() or p.stat().st_size < 1 << 20:
+                    continue
+                with p.open("r+b") as f:
+                    size = p.stat().st_size
+                    at = os.lseek(f.fileno(), 0, os.SEEK_HOLE)
+                    if at < size:              # text at the start, a hole to the end
+                        held.append((p, at, size))
+                        os.posix_fallocate(f.fileno(), at, size - at)
+        except BaseException:
+            undo()
+            raise
+        return undo
+    return run
+
+
+def room_here():
+    """Why the demo's sparse files cannot be held here, or None: 17 GB, and not in memory."""
+    kind = subprocess.run(["stat", "-f", "-c", "%T", str(demo())], capture_output=True, text=True).stdout.strip()
+    if kind in ("tmpfs", "ramfs"):
+        return "the demo home is in memory: set DEMO_HOME to a folder on a disk"
+    return None if shutil.disk_usage(demo()).free > 80 << 30 else "under 80 GB free on the demo home's disk"
 
 
 def keep(*folders):
@@ -341,15 +375,15 @@ scene("panels-full-guide-tui.png", keys=START + ["F1", "d", "type:bin"])
 scene("panels-help.png", keys=START + ["F1"] + ["PageDown"] * 7)
 scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo/Documents"],
       keys=START + ["Tab", "M-e", "l", "e"])
-scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
-      keys=START + ["wait:1", "Down*28", "F3", "wait:2", "BTab", "Right", "Tab", "s", "s", "s", "s", "Down*3"])
+scene("tui-tables.png", args=["/home/demo/Documents/launches.db", "/home/demo/Documents"],
+      keys=START + ["wait:1", "F3", "wait:2", "Tab", "Right", "Tab", "s", "s", "s", "s", "Down*3"])  # the focus starts on SQL…
 # SQL over a SQLite database full screen (#1900): Q, a query typed over the first one, its answer in the SQL tab.
-scene("tui-sql.png", args=["/home/demo/Documents", "/home/demo/Documents"],
-      keys=START + ["wait:1", "Down*29", "F3", "wait:2", "q", "BSpace*31",
+scene("tui-sql.png", args=["/home/demo/Documents/launches.db", "/home/demo/Documents"],
+      keys=START + ["wait:1", "F3", "wait:2", "q", "BSpace*31",
                     "type:SELECT outcome, count(*) AS launches, min(date) AS first FROM launch GROUP BY outcome", "Enter", "wait:3"])
 # A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
-scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["Down*23", "F3", "wait:3"])
+scene("tui-pdf.png", args=["/home/demo/Documents/launch-report.pdf", "/home/demo"], size=(120, 40),
+      keys=START + ["F3", "wait:3"])
 # ---- BOMs and provenance, in blocks (#1358)
 KEYCLOAK = ["/home/demo/projects/keycloak", "/home/demo/projects/keycloak-last-month"]
 RELEASE = ["/home/demo/Downloads/rocket-1.4.0", "/home/demo/projects/rocket"]
@@ -361,15 +395,15 @@ scene("tui-cbom-sunburst.png", args=KEYCLOAK, keys=START + ["End", "F3", "wait:3
 scene("tui-provenance.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])
 scene("tui-blocks.png", args=RELEASE, keys=START + ["End", "F3", "wait:4", "Tab", "Down", "wait:2"])  # the same as tui-provenance.png
 # Pictures full screen (#1356): an old picture with its facts, a GPX file's map, in half blocks.
-scene("tui-old-picture.png", args=["/home/demo/Pictures", "/home/demo"], size=(120, 40),
-      keys=START + ["Down*3", "F3", "wait:3"])
-scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps", "/home/demo"], size=(120, 40),
-      keys=START + ["Down*2", "F3", "wait:3"])
+scene("tui-old-picture.png", args=["/home/demo/Pictures/boing.iff", "/home/demo"], size=(120, 40),
+      keys=START + ["F3", "wait:3"])
+scene("tui-gpx-map.png", args=["/home/demo/Documents/Maps/range-walk.gpx", "/home/demo"], size=(120, 40),
+      keys=START + ["F3", "wait:3"])
 # Documents on the preview blocks: a Markdown file drawn, a YAML file's tree with its first level open.
-scene("tui-markdown.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["Down*12", "F3", "wait:3"])
-scene("tui-data-tree.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
-      keys=START + ["Down*31", "F3", "wait:3", "Down", "wait:1"])
+scene("tui-markdown.png", args=["/home/demo/Documents/architecture.md", "/home/demo"], size=(120, 40),
+      keys=START + ["F3", "wait:3"])
+scene("tui-data-tree.png", args=["/home/demo/Documents/mission.yaml", "/home/demo"], size=(120, 40),
+      keys=START + ["F3", "wait:3", "Down", "wait:1"])
 # An e-book through calibre's pulled image (podman-relay.py, SANDBOX_ARGS; see its top): the cover, facts and first chapter.
 scene("ebook-terminal.png", args=["/home/demo/Documents/Books", "/home/demo"], size=(120, 40),
       keys=START + ["Down", "F3", "wait:20"])
@@ -407,7 +441,6 @@ SAMPLE = Path(os.environ.get("SAMPLE_PLUGIN", Path(__file__).resolve().parents[2
 def plugins_here():
     """Why the plugin scenes cannot be taken: the release build has no plugins, or the sample's
     package is not built."""
-    import subprocess
     exe = Path(__file__).resolve().parents[2] / "target/release/coxswain"
     try:
         helps = "--plugin" in subprocess.run([str(exe), "--help"], capture_output=True, text=True, timeout=30).stdout
@@ -451,7 +484,8 @@ scene("plugins-settings-tui.png", args=at("plugins"), guide=False, setup=mk_plug
 scene("tui-settings-modules.png", keys=START + ["F12", "wait:1", "Right", "Right", "Right", "wait:1", "Down*14"],
       config='modules.off = ["games"]\n')
 # Space on the demo home (Alt+U on ..): the treemap, By type beside it, its three tabs.
-scene("tui-space.png", args=["/home/demo", "/home/demo/projects/rocket"], keys=START + ["M-u", "wait:8"])
+scene("tui-space.png", args=["/home/demo", "/home/demo/projects/rocket"], keys=START + ["M-u", "wait:8"],
+      setup=mk_held(), needs=room_here)
 scene("tui-search.png", keys=START + ["M-F7", "type:*.rs|*.toml src/", "wait:3"])
 # Needs a disk that was read and is gone: DEMO_HOME with /run/media/demo/BACKUP1 read (bound in for a first run), then run without it.
 scene("search-away-find-tui.png", keys=START + ["wait:20", "C-f", "type:orbit", "wait:5"])
@@ -494,26 +528,25 @@ scene("tui-go.png", args=GO, keys=["Down", "F3", "wait:2", "Enter", "wait:1", "R
 scene("tui-go-stones.png", args=GO, size=(160, 44), keys=["Down", "F3", "wait:2", "Down", "Enter", "wait:1", "Right*5", "wait:1"])
 
 # ---- games on the preview blocks, full screen in the terminal app (Classic blue)
-def games(folder, row, *more, size=(140, 36), wait=3):
-    """The cursor `row` entries down a games folder of the demo home, F3, then more keys."""
-    return dict(args=[f"/home/demo/Documents/{folder}", "/home/demo"], size=size, keys=[f"Down*{row}", "F3", f"wait:{wait}", *more])
-# Rows in Documents/Chess, the cursor starting on ..: Classics.cbh 2, classics.pgn 5, club.si4 7, openings.bin 10.
-scene("tui-chess.png", **games("Chess", 5, "Enter", "wait:2", "Right*29", "wait:1"))
-scene("tui-chess-book.png", **games("Chess", 10, "Right", "wait:2"))
-scene("tui-chess-scid.png", **games("Chess", 7))
-scene("tui-chess-cbh.png", **games("Chess", 2))
+def games(file, *more, size=(140, 36), wait=3):
+    """The cursor on a file of games in the demo home's Documents, F3, then more keys."""
+    return dict(args=[f"/home/demo/Documents/{file}", "/home/demo"], size=size, keys=["F3", f"wait:{wait}", *more])
+scene("tui-chess.png", **games("Chess/classics.pgn", "Enter", "wait:2", "Right*29", "wait:1"))
+scene("tui-chess-book.png", **games("Chess/openings.bin", "Right", "wait:2"))
+scene("tui-chess-scid.png", **games("Chess/club.si4"))
+scene("tui-chess-cbh.png", **games("Chess/Classics.cbh"))
 ENGINE = 'check_updates = false\n\n[chess]\nengine_limit = "depth"\nengine_depth = 20\n\n[search]\nname_roots = ["/home/demo"]\n'
-scene("tui-chess-play.png", config=ENGINE, **games("Chess", 5, "Enter", "wait:2", "Right*30", "wait:1", "a", "wait:10", "1", "wait:1", "Right", "wait:1"))
-scene("tui-chess-review.png", config=ENGINE, **games("Chess", 5, "Enter", "wait:2", "Right*29", "wait:1", "g", "wait:60", size=(140, 48)))
-scene("tui-draughts.png", **games("Draughts", 1, "Enter", "wait:2", "PageDown", "wait:2", "Right*14"))
-scene("tui-shogi.png", **games("Shogi", 2, "Enter", "wait:2", "Right*8"))
-scene("tui-xiangqi.png", **games("Xiangqi", 1, "Enter", "wait:2", "Right*8"))
-scene("tui-bridge.png", **games("Bridge", 1, "Enter", "wait:2", "Right*5"))
+scene("tui-chess-play.png", config=ENGINE, **games("Chess/classics.pgn", "Enter", "wait:2", "Right*30", "wait:1", "a", "wait:10", "1", "wait:1", "Right", "wait:1"))
+scene("tui-chess-review.png", config=ENGINE, **games("Chess/classics.pgn", "Enter", "wait:2", "Right*29", "wait:1", "g", "wait:60", size=(140, 48)))
+scene("tui-draughts.png", **games("Draughts/club.pdn", "Enter", "wait:2", "PageDown", "wait:2", "Right*14"))
+scene("tui-shogi.png", **games("Shogi/afternoon.kifu", "Enter", "wait:2", "Right*8"))
+scene("tui-xiangqi.png", **games("Xiangqi/evening.pgn", "Enter", "wait:2", "Right*8"))
+scene("tui-bridge.png", **games("Bridge/pairs.pbn", "Enter", "wait:2", "Right*5"))
 # Backgammon (docs/previews/backgammon.md): winter-cup.mat's first game at Ada's hit on her 4 point, a checker on the bar.
-scene("tui-backgammon.png", **games("Backgammon", 1, "Enter", "wait:2", "Right*11"))
-scene("tui-xiangqi-discs.png", **games("Xiangqi", 1, "Enter", "wait:2", "Right*8", size=(160, 44)))
-scene("tui-game-pieces.png", **games("Chess", 5, "Enter", "wait:2", "Right*29", "wait:1"))
-scene("tui-proposed-edit.png", **games("Chess", 5, "Enter", "wait:2", "Right*5", "s", "wait:3"))
+scene("tui-backgammon.png", **games("Backgammon/winter-cup.mat", "Enter", "wait:2", "Right*11"))
+scene("tui-xiangqi-discs.png", **games("Xiangqi/evening.pgn", "Enter", "wait:2", "Right*8", size=(160, 44)))
+scene("tui-game-pieces.png", **games("Chess/classics.pgn", "Enter", "wait:2", "Right*29", "wait:1"))
+scene("tui-proposed-edit.png", **games("Chess/classics.pgn", "Enter", "wait:2", "Right*5", "s", "wait:3"))
 
 def mk_gguf():
     """Downloads/llama-3.2-3b-q4.gguf: a GGUF header (no weights) of a llama with 28 blocks and a
@@ -554,8 +587,8 @@ scene("tui-tabs.png", keys=["wait:1", "C-t", "type:cd src", "Enter", "wait:0.5",
                            "Tab", "C-t", "type:cd Music", "Enter", "wait:0.5", "Tab", "M-PPage", "wait:1"])
 
 # ---- GIFs: the first frame is saved beside as <name>.png
-scene("copy.gif", args=["/home/demo/Documents", "/home/demo/Backups"], record=5.5, setup=keep("Backups"),
-      pre=["Down*12"], keys=["wait:0.5", "IC", "IC", "IC", "wait:0.5", "F5", "wait:1", "Enter", "wait:1.5"], size=(100, 22))
+scene("copy.gif", args=["/home/demo/Documents/architecture.md", "/home/demo/Backups"], record=5.5, setup=keep("Backups"),
+      keys=["wait:0.5", "IC", "IC", "IC", "wait:0.5", "F5", "wait:1", "Enter", "wait:1.5"], size=(100, 22))
 scene("panels-tabs-terminal.gif", record=6.6, size=(100, 22),
       keys=["wait:0.5", "C-t", "wait:0.6", "type:cd src", "Enter", "wait:0.6", "M-PPage", "wait:0.6", "M-NPage", "wait:0.6",
             "M-S-PPage", "wait:0.7", "C-w", "wait:0.8"])
@@ -599,7 +632,6 @@ def run(name, out):
             if s["guide"]:
                 t.keys("Escape", pause=2)
             if s["record"]:
-                play(t, s["pre"])          # to the start of the GIF, not recorded
                 frames = t.record(s["record"], during=lambda: play(t, s["keys"], 0.5))
                 gif(frames, out / name)
             else:
