@@ -3,7 +3,7 @@
 //! and the totals of the marked entries work on the whole listing here. A folder of a million
 //! files costs the page what a screenful does.
 
-use super::{read_listing, to_page, Ctx, Item, Meta, Res};
+use super::{names, read_listing, to_page, Ctx, Item, Meta, Res};
 use coxswain_core::fs::{Entry, SortKey};
 use coxswain_core::history;
 use coxswain_core::menu::Subject;
@@ -42,6 +42,11 @@ fn full(dir: &Path, e: &Entry) -> Entry {
         e.path = p;
     }
     e
+}
+
+/// The name of `e` as the page has it (`to_page`).
+fn page_name(e: &Entry) -> Cow<'_, str> {
+    if names::odd(&e.path) { format!("{}\0", e.name).into() } else { e.name.as_str().into() }
 }
 
 /// The tabs' listings, by the page's tab id.
@@ -96,7 +101,7 @@ impl Pending {
         Marks {
             count: list.len(),
             bytes: list.iter().filter(|e| !e.is_dir).map(|e| e.size).sum(),
-            dirs: list.iter().filter(|e| e.is_dir).map(|e| e.path.clone()).collect(),
+            dirs: list.iter().filter(|e| e.is_dir).map(|e| names::path(&e.path)).collect(),
             dir_bytes: list.iter().filter(|e| e.is_dir).map(|e| e.size).sum(),
             // By name, and for disk images and a single file by their first bytes (`Subject::of`).
             subject: Subject::of(&list),
@@ -192,7 +197,7 @@ impl List {
     }
 
     fn find(&self, name: &str) -> Option<usize> {
-        self.entries.iter().position(|e| e.name == name || e.path_in(&self.dir).as_os_str() == name)
+        self.entries.iter().position(|e| page_name(e) == name || e.path_in(&self.dir).as_os_str() == name)
     }
 
     fn sort(&mut self, sort: SortKey, reverse: bool, measured: &HashMap<PathBuf, u64>) {
@@ -266,7 +271,7 @@ impl List {
                 let paths: HashSet<PathBuf> = paths.into_iter().collect();
                 for i in 0..self.entries.len() {
                     let e = &self.entries[i];
-                    if real(e) && paths.contains(&*e.path_in(&self.dir)) {
+                    if real(e) && paths.contains(&names::path(&e.path_in(&self.dir))) {
                         self.set(i, true);
                     }
                 }
@@ -415,7 +420,7 @@ pub struct Pick {
 #[tauri::command(async)]
 pub fn tab_pick(tab: u64, which: String, tabs: tauri::State<Tabs>) -> Res<Vec<Pick>> {
     tabs.with(tab, |l| {
-        let pick = |e: &Entry| Pick { name: e.name.clone(), path: e.path_in(&l.dir).into_owned(), is_dir: e.is_dir };
+        let pick = |e: &Entry| Pick { name: page_name(e).into_owned(), path: names::path(&e.path_in(&l.dir)), is_dir: e.is_dir };
         match which.as_str() {
             "marked" => l.marked().map(pick).collect(),
             "dirs" => l.entries.iter().filter(|e| e.is_dir && !e.is_parent()).map(pick).collect(),
@@ -490,6 +495,26 @@ mod tests {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tabs.with(1, |_| panic!("a command panicked"))));
         assert!(tabs.0.is_poisoned());
         assert_eq!(tabs.with(1, |l| l.entries.len()), Ok(1), "the next command still lists");
+    }
+
+    /// The cursor and the marks stay on a file whose name is no text, not on its look-alike.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_no_text_is_its_own_row() {
+        let mut l = list(&[("a\u{FFFD}b", false), ("a\u{FFFD}b", false)]);
+        l.entries[1].path = l.dir.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb"));
+        assert_eq!(l.find("a\u{FFFD}b"), Some(0));
+        assert_eq!(l.find("a\u{FFFD}b\0"), Some(1));
+        l.mark(MarkOp::Paths(vec!["/d/a\u{FFFD}b".into()]));
+        assert_eq!(l.marked, [true, false]);
+        l.mark(MarkOp::None);
+        l.mark(MarkOp::Toggle(1));
+        let marked = l.marked_paths();
+        l.mark_paths(&marked);
+        assert_eq!(l.marked, [false, true]);
+        l.mark(MarkOp::None);
+        l.mark(MarkOp::Paths(vec!["/d/a\u{FFFD}b\0".into()]));
+        assert_eq!(l.marked, [false, true]);
     }
 
     #[test]

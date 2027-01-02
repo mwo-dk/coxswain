@@ -81,7 +81,8 @@ jobs:
           mem: 12288
           custom-shell-name: vmsh
           prepare: |
-            sh packaging/netbsd/get-pkgin.sh || exit 1
+            # 2026Q4 for 10.x came without webkit-gtk41 (1 Jan 2027): the quarter before it, until it is there.
+            sh packaging/netbsd/get-pkgin.sh 10.0_2026Q3 || exit 1
             # The image has no X: the base system's X sets, Xvfb and its fonts too (packaging/netbsd/x-sets.sh).
             sh packaging/pkg-retry.sh sh packaging/netbsd/x-sets.sh xbase xcomp xfont xserver || exit 1
             sh packaging/pkg-retry.sh pkgin -y install rust pkgconf webkit-gtk41 nerd-fonts-Symbols || { cat /var/db/pkgin/pkg_install-err.log; exit 1; }

@@ -123,11 +123,14 @@
       if (!s) stores.set(id, (s = { ...store(), revision }));
       return s;
     },
-    /** `redraw`: no user asked (a count grew): it keeps no session alive. */
-    fetch(block, revision, want, redraw = false) {
+    /** `redraw`: no user asked (a count grew): it keeps no session alive. `live`: whether it is
+     *  still wanted when its turn comes; one that is not (scrolled away, its block gone) is
+     *  never asked, and comes back `false` (#1823). */
+    fetch(block, revision, want, redraw = false, live = () => true) {
       const since = Date.now() - gesture;
       return new Promise((done) => {
         queue.push(() => {
+          if (gone || !live()) return done(false);
           flying++;
           invoke("preview_fetch", { id: opened.id, block, revision, want, redraw })
             .then(done, (e) => {
@@ -135,7 +138,7 @@
               // user's doing, with no event): asked again as the user's, which wakes it.
               if (gesture && wakes(redraw, e, since)) {
                 gesture = 0;
-                return ctx.fetch(block, revision, want, false).then(done);
+                return ctx.fetch(block, revision, want, false, live).then(done);
               }
               // A stale block or a stopped session: take the view again (it says why).
               if (String(e) === "stale" || String(e) === "stopped") send("view");

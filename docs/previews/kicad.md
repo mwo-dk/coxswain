@@ -9,7 +9,7 @@ above. *Export from KiCad* writes a PDF, an SVG, a bill of materials (CSV) or th
 drill files for a board maker next to the original. KiCad's `kicad-cli` does the work, as
 installed or from KiCad's container image. Both apps; the preview is the desktop app's.
 
-![The desktop app in the Cyber theme with igniter.kicad_sch under the cursor in Documents/Electronics, igniter.kicad_pcb above it: the preview shows the engine buttons kicad-cli and container and the schematic as page 1 of 1 in the PDF viewer, the battery and resistor loop with its note at the top left of the sheet and the title block at the bottom right](../screenshots/kicad-schematic.png)
+![The desktop app with igniter.kicad_sch under the cursor in Documents/Electronics, igniter.kicad_pcb above it: the preview shows the Render with list on podman kicad and the schematic as page 1 of 1 in the PDF viewer, the battery and resistor loop with its note at the top left of the sheet and the title block at the bottom right, then the Export from KiCad button](../screenshots/kicad-schematic.png)
 *A KiCad schematic: its sheets as pages, by kicad-cli.*
 
 ## Contents

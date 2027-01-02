@@ -67,6 +67,8 @@ pub struct Engine {
 /// default.
 pub fn engines(cfg: &PreviewConfig, tool: &str) -> Vec<Engine> {
     use crate::preview_tools;
+    #[cfg(test)]
+    ENGINES_CALLS.with(|n| n.set(n.get() + 1));
     let pref = preview_tools::choice(cfg, tool);
     // Off for this kind (Settings → Previews → Preview tools): nothing runs.
     if pref == "off" {
@@ -938,28 +940,97 @@ pub fn last_lines(s: &str, n: usize) -> Option<String> {
     (!lines.is_empty()).then(|| lines[lines.len().saturating_sub(n)..].join("\n"))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread called `engines`.
+    static ENGINES_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The engines `thumbnail` chose, by tool (`None`: none runs without a pull), for this config
+/// and as long as no image was pulled or removed (`images::changes`). `engines` asks the
+/// runtime whether the image is there, a process for every tile of a grid otherwise.
+struct Chosen {
+    changes: u64,
+    cfg: Option<PreviewConfig>,
+    /// The engine, and when it was chosen: a `None` is believed `NONE_KEPT` only, so a runtime
+    /// or program that comes later (a podman machine starting, ffmpeg installed) is seen.
+    by_tool: std::collections::BTreeMap<String, (Option<String>, std::time::Instant)>,
+}
+
+const NONE_KEPT: std::time::Duration = std::time::Duration::from_secs(60);
+
+static CHOSEN: Mutex<Chosen> = Mutex::new(Chosen { changes: 0, cfg: None, by_tool: std::collections::BTreeMap::new() });
+
+/// The first engine that runs `tool` without a pull, from `CHOSEN` when it is still good.
+fn thumbnail_engine(cfg: &PreviewConfig, tool: &str) -> Option<String> {
+    {
+        let kept = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.changes == crate::images::changes()
+            && kept.cfg.as_ref() == Some(cfg)
+            && let Some((id, at)) = kept.by_tool.get(tool)
+            && (id.is_some() || at.elapsed() < NONE_KEPT)
+        {
+            return id.clone();
+        }
+    }
+    fresh_engine(cfg, tool)
+}
+
+/// `thumbnail_engine` asked of the runtime now, and kept.
+fn fresh_engine(cfg: &PreviewConfig, tool: &str) -> Option<String> {
+    let changes = crate::images::changes();
+    let id = engines(cfg, tool).into_iter().find(|e| e.available && !e.needs_pull).map(|e| e.id);
+    let mut kept = CHOSEN.lock().unwrap_or_else(|e| e.into_inner());
+    if kept.changes != changes || kept.cfg.as_ref() != Some(cfg) {
+        // Kept under the changes counted before `engines` looked: a pull meanwhile is seen
+        // next time.
+        *kept = Chosen { changes, cfg: Some(cfg.clone()), by_tool: std::collections::BTreeMap::new() };
+    }
+    kept.by_tool.insert(tool.to_string(), (id.clone(), std::time::Instant::now()));
+    id
+}
+
 /// A media preview made without asking (`tool` as in `preview_tools::KINDS`): with the first
 /// engine that runs without a pull, else none; the preview's own picture when that was made
 /// with it. For the thumbnails, a video's poster and a song's waveform beside its player. One at
 /// a time.
 pub fn thumbnail(cfg: &PreviewConfig, path: &Path, tool: &str) -> Res<Option<PathBuf>> {
+    thumbnail_while(cfg, path, tool, &|| true)
+}
+
+/// What `thumbnail_while` says of a thumbnail no longer `wanted` when its turn came: none made,
+/// to be asked for again when it is.
+pub const SUPERSEDED: &str = "superseded";
+
+/// `thumbnail`, made only if still `wanted` once its turn comes (a tile scrolled out of view
+/// meanwhile is not): else `SUPERSEDED`, and no program started.
+pub fn thumbnail_while(cfg: &PreviewConfig, path: &Path, tool: &str, wanted: &dyn Fn() -> bool) -> Res<Option<PathBuf>> {
     static ONE: Mutex<()> = Mutex::new(());
     if media_op(tool).is_none() || crate::cloud::unasked(path) {
         return Ok(None);
     }
-    let Some(eng) = engines(cfg, tool).into_iter().find(|e| e.available && !e.needs_pull) else { return Ok(None) };
-    let out = cache_dir(path, path, tool, &eng.id)?;
-    let (_, file) = output(tool, path, &out);
-    if made(&out, &file) {
-        return Ok(Some(file));
+    // The engine kept serves only to find what it made already: one is made only with an
+    // engine asked afresh, so an image removed outside Coxswain since is never pulled by a run.
+    if let Some(eng) = thumbnail_engine(cfg, tool) {
+        let out = cache_dir(path, path, tool, &eng)?;
+        let (_, file) = output(tool, path, &out);
+        if made(&out, &file) {
+            return Ok(Some(file));
+        }
     }
+    let Some(eng) = fresh_engine(cfg, tool) else { return Ok(None) };
+    let out = cache_dir(path, path, tool, &eng)?;
+    let (_, file) = output(tool, path, &out);
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if made(&out, &file) {
         return Ok(Some(file));
     }
+    if !wanted() {
+        return Err(SUPERSEDED.into());
+    }
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     crate::spill::begin(&out);
-    let r = build(cfg, tool, &eng.id, path, &out, &file, None).map(|_| {
+    let r = build(cfg, tool, &eng, path, &out, &file, None).map(|_| {
         file.is_file().then(|| {
             crate::spill::whole(&out);
             file
@@ -1010,6 +1081,45 @@ mod tests {
         assert!(e.ends_with(&t!("err.odd_path")), "{e}");
         assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
         assert_eq!(crate::extract::installed::office(&bad, 1 << 20), None);
+    }
+
+    #[test]
+    fn thumbnail_made_before_asks_no_engines() {
+        let dir = std::env::temp_dir().join(format!("coxswain-thumb-engines-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("clip.mp4");
+        std::fs::write(&clip, b"not really a video").unwrap();
+        // A config of this test's own, so another test's thumbnails never share its choice.
+        let cfg = PreviewConfig { timeout: 12_345, ..Default::default() };
+        let out = cache_dir(&clip, &clip, "ffmpeg", "local:ffmpeg").unwrap();
+        let (_, poster) = output("ffmpeg", &clip, &out);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(&poster, b"poster").unwrap();
+        let calls = || ENGINES_CALLS.with(|n| n.get());
+        let seed = || {
+            let changes = crate::images::changes();
+            let mut kept = CHOSEN.lock().unwrap();
+            *kept = Chosen { changes, cfg: Some(cfg.clone()), by_tool: [("ffmpeg".to_string(), (Some("local:ffmpeg".to_string()), std::time::Instant::now()))].into() };
+            changes
+        };
+        // Another test may pull or remove an image meanwhile, which rightly forgets the choice:
+        // then again.
+        let seen = (0..100).find_map(|_| {
+            let changes = seed();
+            let before = calls();
+            let got = thumbnail(&cfg, &clip, "ffmpeg").unwrap();
+            let after = calls();
+            (crate::images::changes() == changes).then_some((got, after - before))
+        });
+        assert_eq!(seen, Some((Some(poster.clone()), 0)), "the made poster, and engines not asked");
+        // An image pulled or removed: the runtime is asked again (the choice only, so nothing runs).
+        let before = calls();
+        seed();
+        crate::images::changed();
+        let _ = thumbnail_engine(&cfg, "ffmpeg");
+        assert_eq!(calls() - before, 1);
+        let _ = std::fs::remove_dir_all(&out);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

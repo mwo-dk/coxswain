@@ -363,6 +363,50 @@ jobs:
           tail -20 gui.log
           [ "$alive" = 1 ] || { echo "::error::The desktop app did not stay up"; exit 1; }
 
+  # The installer and the terminal app's zip, on x64 and ARM: installed silently, both apps started
+  # and seen live (tools/selftest/windows.ps1). GitHub's machines have Microsoft's C++ runtime,
+  # which a clean Windows lacks and 3.1.0 to 3.3.0 needed (#2060): what proves a clean Windows is
+  # the read of every import table (tools/windows-imports.py); the start then runs with the
+  # runtime's DLLs moved aside. Both scripts are master's: older tags have none.
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: resolve
+    if: needs.resolve.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runs-on: windows-latest, target: x86_64-pc-windows-msvc }
+          - { arch: arm64, runs-on: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+      VER: ${{ needs.resolve.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+      TERM_NAME: coxswain-terminal-${{ needs.resolve.outputs.tag }}-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: Download
+        run: |
+          for f in SHA256SUMS "$TERM_NAME.zip" "Coxswain_${VER}_$ARCH-setup.exe" "Coxswain_${VER}_${ARCH}_en-US.msi"; do
+            curl -fsSLO "https://github.com/$REPO/releases/download/$TAG/$f"
+          done
+          sha256sum -c --ignore-missing SHA256SUMS | tee sums.txt
+          test "$(grep -c ': OK$' sums.txt)" = 3
+      - name: No DLL a clean Windows lacks
+        run: python tools/windows-imports.py "$TERM_NAME.zip" "Coxswain_${VER}_$ARCH-setup.exe" "Coxswain_${VER}_${ARCH}_en-US.msi"
+      - name: Installed, and both apps started
+        run: |
+          7z x -y -bso0 "$TERM_NAME.zip"
+          pwsh tools/selftest/windows.ps1 -Setup "Coxswain_${VER}_$ARCH-setup.exe" -Terminal "$TERM_NAME" -Version "$VER"
+
   # The Mac self-test (tools/selftest/macos.sh) on GitHub's Mac runners, Apple silicon and Intel:
   # the release's downloads checked, both apps started with a fake home, the terminal app driven
   # by keys. The report, screenshots and logs are the macos-selftest-<arch> artifact.

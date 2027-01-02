@@ -1,5 +1,6 @@
 <script>
   import { untrack } from "svelte";
+  import { isOdd } from "./lib.js";
   // A scrolling list that keeps only the rows in view in the DOM, so a folder of 100,000
   // files costs what a screenful does: the rest is empty space of the right height. Every
   // row is exactly `rowH` pixels high. `cursor` is kept in view, as scrollIntoView would.
@@ -59,6 +60,6 @@
 
 <div bind:this={el} {...rest} onscroll={(ev) => (top = ev.currentTarget.scrollTop)}>
   <div style:height="{pad}px"></div>
-  {#each items.slice(first, last) as e, j (e.name === ".." ? "\0.." : e.path)}{@render row(e, first + j)}{/each}
+  {#each items.slice(first, last) as e, j (e.name === ".." ? "\0.." : isOdd(e.path) ? `\0${first + j}` : e.path)}{@render row(e, first + j)}{/each}
   <div style:height="{Math.max(0, box - pad - (last - first) * rowH)}px"></div>
 </div>

@@ -14,7 +14,6 @@ use std::fmt::Write;
 use std::fs::File;
 use std::io::Read;
 use std::ops::Range;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
 
@@ -79,26 +78,9 @@ fn told(e: ParquetError) -> String {
     }
 }
 
-thread_local! {
-    static READING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// `work`, its panics caught and told as damage. The panic hook is not called for them: the
-/// terminal app's would give the terminal back as the program ended.
+/// `work`, its panics told as damage.
 fn caught<T>(work: impl FnOnce() -> Result<T>) -> std::result::Result<T, String> {
-    static QUIET: std::sync::Once = std::sync::Once::new();
-    QUIET.call_once(|| {
-        let loud = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |panic| {
-            if !READING.get() {
-                loud(panic);
-            }
-        }));
-    });
-    READING.set(true);
-    let got = catch_unwind(AssertUnwindSafe(work));
-    READING.set(false);
-    got.unwrap_or_else(|_| Err(refused("a panic"))).map_err(told)
+    crate::unpanicked(work).unwrap_or_else(|| Err(refused("a panic"))).map_err(told)
 }
 
 /// What `file` says of itself at its end.

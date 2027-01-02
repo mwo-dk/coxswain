@@ -83,6 +83,14 @@ concurrency:
     && 'release-master-tests' || format('release-{0}', github.sha) }}
   cancel-in-progress: false
 
+env:
+  # Windows: C and C++ compiled for the static runtime (/MT), as `cc` does when it sees this flag,
+  # so Microsoft's C++ library is linked in. The apps' build scripts (static_vcruntime, tauri-build)
+  # then leave the UCRT, a part of Windows, to Windows: Microsoft's "Hybrid CRT", one C++ library
+  # and one heap in the program. tools/windows-imports.py checks the result, on every file before it leaves its job.
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+  CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+
 # Our own runner: when the repository variable BIG_RUNNER is set (["self-hosted","coxswain-big"]),
 # the Linux jobs that only pass or fail run there, for this repository's master only (pushes,
 # Release runs, the nightly run, the rehearsal): CI's Linux test jobs, Preview speed, the nightly's
@@ -640,6 +648,12 @@ jobs:
           done
           ls -l out
           [ -n "$(ls -A out)" ] || { echo "::error::The desktop build made no installer."; exit 1; }
+      # The app inside, the installers and their own DLLs all start on a Windows with nothing
+      # installed on it: 3.1.0 to 3.3.0 needed Microsoft's C++ runtime (#2060).
+      - name: No DLL a clean Windows lacks
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python tools/windows-imports.py out/*
       # The AppImage starts and so does its web view's process: an AppImage cannot run WebKit's
       # sandbox, and the app asking for it there would stop at once (media_limits.rs).
       - name: xvfb
@@ -932,13 +946,11 @@ jobs:
           exe="target/$TARGET/release/coxswain"; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
           grep -aq duckdb_api "$exe" || { echo "::error::$exe was built without SQL (DuckDB)"; exit 1; }
           if [ "$RUNNER_OS" = Windows ]; then
-            # A Windows without the Visual C++ Redistributable has no vcruntime140.dll (build.rs).
-            # The import table names it in capitals; the changelog the app carries names it in
-            # lower case, so the match is case-sensitive.
-            if grep -aq 'VCRUNTIME140' "target/$TARGET/release/coxswain.exe"; then echo "::error::coxswain.exe needs vcruntime140.dll"; exit 1; fi
             cp target/$TARGET/release/coxswain.exe target/$TARGET/release/cox.exe "$name/"
             7z a -bso0 "$name.zip" "$name"
             file="$name.zip"
+            # Both programs start on a Windows with nothing installed on it (#2060).
+            python tools/windows-imports.py "$file"
           else
             if [[ "$TARGET" == *-musl ]]; then
               # Static, or it is not released: Zig's link must have taken nothing of the runner's.
@@ -1093,7 +1105,8 @@ jobs:
           sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
           mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
           prepare: |
-            sh packaging/netbsd/get-pkgin.sh || exit 1
+            # 2026Q4 for 10.x came without webkit-gtk41 (1 Jan 2027): the quarter before it, until it is there.
+            sh packaging/netbsd/get-pkgin.sh 10.0_2026Q3 || exit 1
             # The image has no X: the base system's X libraries, headers and .pc files (packaging/netbsd/x-sets.sh).
             sh packaging/pkg-retry.sh sh packaging/netbsd/x-sets.sh xbase xcomp || exit 1
             sh packaging/pkg-retry.sh pkgin -y install rust pkgconf webkit-gtk41 || { cat /var/db/pkgin/pkg_install-err.log; exit 1; }

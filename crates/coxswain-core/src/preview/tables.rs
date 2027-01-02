@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::sql::{CELL, cell, literal};
+
 use super::{
     Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Next, Offer, Preview, Role, Source, Span, Want,
 };
@@ -25,8 +27,6 @@ const SQL_STOP: &str = "sql_stop";
 
 /// Every this many rows a table keeps where the next starts.
 const CHECK: u64 = 256;
-/// Characters shown of a value.
-const CELL: usize = 200;
 /// How long one query of the session may run (today's preview gave a whole database as long),
 /// and one sort or filter in all.
 const QUERY: Duration = Duration::from_millis(2500);
@@ -43,6 +43,21 @@ const TEXT_LINE: usize = 64 << 10;
 /// The most tables of a database shown, each a tab.
 const MAX_TABLES: usize = 1000;
 const MAX_RECORD: u64 = if cfg!(test) { 1 << 16 } else { 64 << 20 };
+/// SQLite: the bytes of cells a sort or filter of a table read by OFFSET (a view, a table without
+/// rowid) keeps of the rows it shows, so a screen of them needs no query.
+const KEPT: usize = if cfg!(test) { 1 << 16 } else { 64 << 20 };
+
+#[cfg(test)]
+thread_local! {
+    /// The SQLite queries run on this thread, for the tests.
+    static QUERIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts a SQLite query run for a screen or a sort (the tests count them).
+fn queried() {
+    #[cfg(test)]
+    QUERIES.with(|q| q.set(q.get() + 1));
+}
 
 /// The formats read here, by `viewers` kind and ending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +121,9 @@ struct Table {
     query: String,
     /// The rows shown, by number, when sorted or filtered.
     order: Option<Vec<u64>>,
+    /// SQLite, a table read by OFFSET: the cells of `order`'s rows, in its order, read by the
+    /// sort or filter when they fit in [`KEPT`].
+    kept: Option<Vec<Vec<String>>>,
     /// SQLite: the name rows are found by (`rowid`, or `_rowid_` or `oid` when a column has
     /// that name); none for a view or a table without rowid, read by OFFSET.
     rowid: Option<&'static str>,
@@ -194,15 +212,6 @@ impl Drop for Tables {
     }
 }
 
-/// A value as a cell shows it: on one line, cut to `CELL` characters.
-fn cell(s: &str) -> String {
-    let mut out: String = s.chars().take(CELL + 1).map(|c| if c.is_control() { ' ' } else { c }).collect();
-    if out.chars().count() > CELL {
-        out = out.chars().take(CELL - 1).chain(['…']).collect();
-    }
-    out
-}
-
 fn quoted(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
@@ -269,7 +278,7 @@ fn csv_cell(bytes: &[u8], utf8: bool) -> String {
 /// One record of CSV text from `r`: its length in bytes (0 at the end), and its fields into
 /// `cells` when given, quotes taken off and `""` inside them made `"`. A line break inside
 /// quotes stays in its field.
-fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, mut raw: Option<&mut Vec<u8>>) -> std::io::Result<u64> {
+pub(crate) fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, mut raw: Option<&mut Vec<u8>>) -> std::io::Result<u64> {
     // `start`: at a field's start, the one place a quote opens one (a stray `5" disk` is text).
     // `closed`: a quote just closed, so a second one is a quote inside. `cut`: the field is
     // past what is kept; it ends with a zero byte, which no kept byte is.
@@ -305,13 +314,21 @@ fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, m
             }
             return Ok(taken);
         }
-        let (mut used, mut done) = (0, false);
+        let (mut used, mut done, mut cr) = (0, false, false);
         for &b in buf {
             used += 1;
-            // A quote open this long is a stray one: taken as closed, its field shown cut.
-            if quoted && taken + used as u64 > MAX_RECORD {
-                quoted = false;
-                cut = keeping;
+            if taken + used as u64 > MAX_RECORD {
+                if quoted {
+                    // A quote open this long is a stray one: taken as closed, its field shown cut.
+                    quoted = false;
+                    cut = keeping;
+                } else {
+                    // A record this long ends here, its field shown cut: the byte starts the next.
+                    used -= 1;
+                    cut = keeping;
+                    done = true;
+                    break;
+                }
             }
             if quoted {
                 if b == b'"' {
@@ -333,7 +350,11 @@ fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, m
                     done = true;
                     break;
                 }
-                b'\r' => {}
+                // A line ends at CR LF, LF, or a CR alone (old Mac text).
+                b'\r' => {
+                    (done, cr) = (true, true);
+                    break;
+                }
                 _ if b == sep => {
                     end(&mut field, &mut cut, &mut cells);
                     start = true;
@@ -347,6 +368,18 @@ fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, m
         }
         r.consume(used);
         taken += used as u64;
+        // CR LF, and the CR CR LF some programs write, end one line, not two.
+        while cr && let Some(&next) = r.fill_buf()?.first() {
+            if next != b'\r' && next != b'\n' {
+                break;
+            }
+            r.consume(1);
+            taken += 1;
+            if let Some(raw) = raw.as_deref_mut().filter(|raw| raw.len() < TEXT_LINE) {
+                raw.push(next);
+            }
+            cr = next == b'\r';
+        }
         if done {
             end(&mut field, &mut cut, &mut cells);
             return Ok(taken);
@@ -356,11 +389,11 @@ fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<Vec<u8>>>, m
 
 /// The separator of CSV text, by its first line: the one of comma, semicolon and tab it holds
 /// most of (a semicolon where a comma is the decimal mark); a `.tsv` is tab.
-fn separator(path: &Path, head: &[u8]) -> u8 {
+pub(crate) fn separator(path: &Path, head: &[u8]) -> u8 {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv")) {
         return b'\t';
     }
-    let line = head.split(|&b| b == b'\n').next().unwrap_or_default();
+    let line = head.split(|&b| b == b'\n' || b == b'\r').next().unwrap_or_default();
     b",;\t".iter().copied().max_by_key(|s| (line.iter().filter(|b| *b == s).count(), *s == b',')).unwrap_or(b',')
 }
 
@@ -381,7 +414,7 @@ impl Tables {
     fn start(files: Files, kind: &str) -> Result<Tables, Error> {
         let path = Tables::path(&files)?;
         let format = Format::of(kind, &path).ok_or_else(|| Error::Failed(kind.into()))?;
-        let table = |name: String, columns: Vec<String>, schema: Vec<String>, rowid: Option<&'static str>| Table { label: name.clone(), name, columns, schema, revision: 0, sorted: None, query: String::new(), order: None, rowid, ordered_from: 0, first_row: vec![] };
+        let table = |name: String, columns: Vec<String>, schema: Vec<String>, rowid: Option<&'static str>| Table { label: name.clone(), name, columns, schema, revision: 0, sorted: None, query: String::new(), order: None, kept: None, rowid, ordered_from: 0, first_row: vec![] };
         let mut index: Vec<Index> = vec![];
         let stop = Arc::new(AtomicBool::new(false));
         let (data, tables) = match format {
@@ -401,7 +434,7 @@ impl Tables {
                 let mut tables = vec![];
                 for (name, kind, sql) in listed.into_iter().take(MAX_TABLES) {
                     let mut columns = vec![];
-                    if let Ok(mut q) = conn.prepare(&format!("SELECT name FROM pragma_table_info({})", quoted_text(&name))) {
+                    if let Ok(mut q) = conn.prepare(&format!("SELECT name FROM pragma_table_info({})", literal(&name))) {
                         let _ = q.query_map([], |r| r.get::<_, String>(0)).map(|it| columns.extend(it.flatten()));
                     }
                     // Its statement as written, as today's preview showed it.
@@ -677,6 +710,7 @@ impl Tables {
                 let db = db.lock().unwrap_or_else(|e| e.into_inner());
                 let mut q = db.arm(QUERY).prepare_cached(&sql).map_err(failed)?;
                 let n = q.column_count();
+                queried();
                 let mut it = q.query(rusqlite::params![at, take as i64, skip as i64]).map_err(failed)?;
                 while let Some(r) = it.next().map_err(failed)? {
                     out.push((0..n).map(|i| r.get_ref(i).map(sqlite_value).unwrap_or_default()).collect());
@@ -688,7 +722,8 @@ impl Tables {
                     if skip > 0 {
                         skip -= 1;
                     } else {
-                        out.push(row);
+                        // A FoxPro text field may hold 65,535 bytes: cut as every other format's.
+                        out.push(row.iter().map(|v| cell(v)).collect());
                     }
                     out.len() < want
                 });
@@ -760,6 +795,10 @@ impl Tables {
     /// Rows `range` of table `t` as shown: sorted and filtered, else in the file's order.
     fn shown(&mut self, t: usize, range: Range<u64>) -> Result<Vec<Vec<String>>, Error> {
         let mut out = vec![];
+        if let Some(kept) = &self.tables[t].kept {
+            let n = kept.len();
+            return Ok(kept[(range.start as usize).min(n)..(range.end as usize).min(n)].to_vec());
+        }
         match self.tables[t].order.as_ref().map(|o| o[(range.start as usize).min(o.len())..(range.end as usize).min(o.len())].to_vec()) {
             None => self.read(t, range.start, range.end - range.start, &mut out)?,
             Some(nums) => {
@@ -784,6 +823,16 @@ impl Tables {
                         first = end;
                     }
                     self.files.work().made(by.len() as u64);
+                } else if !by.is_empty() && self.by_offset(t) {
+                    // Rows found only by OFFSET: the screen's span in one query, not a query a run.
+                    let (first, last) = (by[0].0, by[by.len() - 1].0);
+                    let mut k = 0;
+                    self.scan(t, first, last - first + 1, QUERY, |n| {
+                        while k < by.len() && by[k].0 < n {
+                            k += 1;
+                        }
+                        (k < by.len() && by[k].0 == n).then_some(by[k].1)
+                    }, |i, row| got[i] = row)?;
                 } else {
                     let mut k = 0;
                     while k < by.len() {
@@ -808,16 +857,23 @@ impl Tables {
     /// Table `t` sorted by `sorted` and filtered by `query`, reading every row once; as it was
     /// when that takes longer than [`ORDER`].
     fn order(&mut self, t: usize, sorted: Option<(u32, bool)>, query: &str) -> Result<(), Error> {
-        let order = self.ordered(t, sorted, &query.to_lowercase())?;
+        let (order, kept) = self.ordered(t, sorted, &query.to_lowercase())?;
+        // One table's rows kept at a time: [`KEPT`] holds for the session, not for each table.
+        if kept.is_some() {
+            self.tables.iter_mut().for_each(|t| t.kept = None);
+        }
         let table = &mut self.tables[t];
-        (table.sorted, table.query, table.order) = (sorted, query.to_string(), order);
+        (table.sorted, table.query, table.order, table.kept) = (sorted, query.to_string(), order, kept);
         table.revision += 1;
         Ok(())
     }
 
-    fn ordered(&mut self, t: usize, sorted: Option<(u32, bool)>, query: &str) -> Result<Option<Vec<u64>>, Error> {
+    /// The rows shown, by number, and for a table read by OFFSET their cells when they fit in
+    /// [`KEPT`].
+    #[allow(clippy::type_complexity)]
+    fn ordered(&mut self, t: usize, sorted: Option<(u32, bool)>, query: &str) -> Result<(Option<Vec<u64>>, Option<Vec<Vec<String>>>), Error> {
         if sorted.is_none() && query.is_empty() {
-            return Ok(None);
+            return Ok((None, None));
         }
         let until = Instant::now() + ORDER;
         let rows = self.index.lock().unwrap_or_else(|e| e.into_inner())[t].rows;
@@ -828,31 +884,48 @@ impl Tables {
             Number(f64),
             Text(String),
         }
-        let mut keyed: Vec<(Key, u64)> = vec![];
-        let mut chunk = vec![];
-        let mut at = 0;
-        // shortcut: every row is read here, on the event's thread; a table of millions of rows
-        // stalls the app a few seconds. Move it to the counting thread when users ask.
-        while at < rows {
-            if Instant::now() > until {
-                return Err(Error::Failed(crate::t!("oserr.timed_out")));
+        // A table read by OFFSET is read in one query, its shown rows' cells kept while they fit.
+        let by_offset = self.by_offset(t);
+        let (mut keyed, mut bytes, mut keeping): (Vec<(Key, u64, Option<Vec<String>>)>, usize, bool) = (vec![], 0, by_offset);
+        let mut take = |n: u64, row: Vec<String>| {
+            if !query.is_empty() && !row.iter().any(|c| c.to_lowercase().contains(query)) {
+                return;
             }
-            chunk.clear();
-            self.read(t, at, CHECK * 16, &mut chunk)?;
-            if chunk.is_empty() {
-                break;
-            }
-            for (i, row) in chunk.iter_mut().enumerate() {
-                if !query.is_empty() && !row.iter().any(|c| c.to_lowercase().contains(query)) {
-                    continue;
+            let key = sorted.and_then(|(c, _)| row.get(c as usize)).map_or(Key::Text(String::new()), |v| match v.trim().parse::<f64>() {
+                Ok(x) if x.is_finite() => Key::Number(x),
+                _ => Key::Text(v.to_lowercase()),
+            });
+            if keeping {
+                bytes += 24 + row.iter().map(|c| c.len() + 24).sum::<usize>();
+                if bytes > KEPT {
+                    keeping = false;
+                    keyed.iter_mut().for_each(|k| k.2 = None);
                 }
-                let key = sorted.and_then(|(c, _)| row.get(c as usize)).map_or(Key::Text(String::new()), |v| match v.trim().parse::<f64>() {
-                    Ok(x) if x.is_finite() => Key::Number(x),
-                    _ => Key::Text(v.to_lowercase()),
-                });
-                keyed.push((key, at + i as u64));
             }
-            at += chunk.len() as u64;
+            keyed.push((key, n, keeping.then_some(row)));
+        };
+        if by_offset {
+            self.scan(t, 0, rows, until.saturating_duration_since(Instant::now()), |n| Some(n as usize), |n, row| take(n as u64, row))?;
+        } else {
+            let mut chunk = vec![];
+            let mut at = 0;
+            // shortcut: every row is read here, on the event's thread; a table of millions of rows
+            // stalls the app a few seconds. Move it to the counting thread when users ask.
+            while at < rows {
+                if Instant::now() > until {
+                    return Err(Error::Failed(crate::t!("oserr.timed_out")));
+                }
+                chunk.clear();
+                self.read(t, at, CHECK * 16, &mut chunk)?;
+                if chunk.is_empty() {
+                    break;
+                }
+                let got = chunk.len() as u64;
+                for (i, row) in chunk.drain(..).enumerate() {
+                    take(at + i as u64, row);
+                }
+                at += got;
+            }
         }
         if let Some((_, desc)) = sorted {
             keyed.sort_by(|a, b| {
@@ -860,7 +933,37 @@ impl Tables {
                 if desc { o.reverse() } else { o }
             });
         }
-        Ok(Some(keyed.into_iter().map(|(_, n)| n).collect()))
+        let kept = keeping.then(|| keyed.iter_mut().map(|k| k.2.take().unwrap_or_default()).collect());
+        Ok((Some(keyed.into_iter().map(|(_, n, _)| n).collect()), kept))
+    }
+
+    /// Whether table `t` is a SQLite view or table without rowid, whose rows are found by OFFSET.
+    fn by_offset(&self, t: usize) -> bool {
+        matches!(self.data, Data::Sqlite(_)) && self.tables[t].rowid.is_none()
+    }
+
+    /// SQLite: rows `from..from + take` of table `t` in the file's order, in one query that may
+    /// run `budget`. `pick` says by a row's number where it goes, if anywhere; only those rows'
+    /// cells are made, each handed to `each`.
+    fn scan(&mut self, t: usize, from: u64, take: u64, budget: Duration, mut pick: impl FnMut(u64) -> Option<usize>, mut each: impl FnMut(usize, Vec<String>)) -> Result<(), Error> {
+        let Data::Sqlite(db) = &self.data else { return Ok(()) };
+        // As `read` asks, so a row's number is the same in both.
+        let sql = format!("SELECT * FROM {} WHERE ?1 = ?1 LIMIT ?2 OFFSET ?3", quoted(&self.tables[t].name));
+        let db = db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut q = db.arm(budget).prepare_cached(&sql).map_err(failed)?;
+        let n = q.column_count();
+        queried();
+        let mut it = q.query(rusqlite::params![0, take.min(i64::MAX as u64) as i64, from.min(i64::MAX as u64) as i64]).map_err(failed)?;
+        let (mut at, mut made) = (from, 0u64);
+        while let Some(r) = it.next().map_err(failed)? {
+            if let Some(i) = pick(at) {
+                each(i, (0..n).map(|c| r.get_ref(c).map(sqlite_value).unwrap_or_default()).collect());
+                made += 1;
+            }
+            at += 1;
+        }
+        self.files.work().made(made);
+        Ok(())
     }
 
     /// The block id of a CSV file's text tab: after the tables and the schema.
@@ -926,6 +1029,9 @@ impl Tables {
         match got {
             Ok(a) => {
                 self.status = if a.cut { crate::t!("sql.cut", "rows" => a.rows.len()) } else { crate::t!("sql.done", "rows" => a.rows.len()) };
+                if a.above > 0 {
+                    self.status = format!("{} · {}", self.status, crate::t!("sql.above", "lines" => a.above));
+                }
                 (q.answer, q.error) = (Some(a), None);
             }
             Err(e) => {
@@ -958,11 +1064,6 @@ fn letters(n: u32) -> String {
     }
     out.reverse();
     String::from_utf8(out).unwrap_or_default()
-}
-
-/// A name as an SQL string literal.
-fn quoted_text(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
 }
 
 impl Preview for Tables {
@@ -1251,9 +1352,10 @@ impl Preview for Tables {
                     let mut got = vec![];
                     let take = r.end.saturating_sub(r.start).min(super::MAX_LINES);
                     self.text_lines(r.start, take, |_, raw| {
-                        let line = raw.strip_suffix(b"\n").unwrap_or(raw);
-                        let line = line.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(line);
-                        let line = line.strip_suffix(b"\r").unwrap_or(line);
+                        let mut line = raw.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(raw);
+                        while let Some(rest) = line.strip_suffix(b"\n").or_else(|| line.strip_suffix(b"\r")) {
+                            line = rest;
+                        }
                         let mut text: String = crate::view::decode_line(line, utf8).chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
                         if raw.len() >= TEXT_LINE {
                             text.push('…');
@@ -1498,6 +1600,10 @@ mod tests {
         assert_eq!(got(&mut s, rev), [["Aalborg", "220000"], ["Aarhus", "370000"]]);
         s.event(Event::Sort(block, 1, true)).unwrap();
         assert_eq!(got(&mut s, rev + 1)[0][0], "Aarhus", "sorted by people, most first");
+        // A line above the table is left out, and the status line says it.
+        std::fs::write(&p, "# made by x\ncity,people\nAarhus,370000\n").unwrap();
+        ask(&mut s, "SELECT * FROM data");
+        assert_eq!(s.status, format!("{} · {}", crate::t!("sql.done", "rows" => 1), crate::t!("sql.above", "lines" => 1)));
         // A mistake: said in the tab, in the answer's place.
         ask(&mut s, "SELECT nope FROM data");
         assert!(s.sql.as_ref().unwrap().error.as_ref().unwrap().contains("nope"));
@@ -1806,6 +1912,138 @@ mod tests {
         let firsts: Vec<String> = rows(&mut s, 1, 0..3).into_iter().map(|r| r[1].clone()).collect();
         assert_eq!(firsts, ["1840", "1852.5", "你好世界"]);
         assert_eq!((letters(0), letters(25), letters(26), letters(16383)), ("A".into(), "Z".into(), "AA".into(), "XFD".into()));
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    /// #1801: a CR alone ends a line (old Mac text), CR LF stays one line end, and a record
+    /// without any line end stops at `MAX_RECORD` instead of running to the file's end.
+    #[test]
+    fn csv_ends_lines_at_a_lone_cr_and_records_at_their_bound() {
+        let p = temp("mac.csv");
+        std::fs::write(&p, "city;people\rAarhus;370000\rOdense;210000\r\nAalborg;220000\r").unwrap();
+        let mut s = open(&p, "sheet");
+        s.event(Event::Tick).unwrap();
+        assert_eq!(s.tables[0].columns, ["city", "people"], "the header alone, its separator found on its own line");
+        assert_eq!(s.count_of(0).0, Count::Exact(3));
+        assert_eq!(rows(&mut s, 1, 0..3), [["Aarhus", "370000"], ["Odense", "210000"], ["Aalborg", "220000"]]);
+        let id = s.text_block().unwrap();
+        s.fetch(id, 0, Want::Lines(0..10)).unwrap();
+        let mut a = Arena::default();
+        s.chunk(&mut a);
+        let lines: Vec<&str> = a.lines.iter().map(|l| a.str(&a.spans[l.start as usize].text)).collect();
+        assert_eq!(lines, ["city;people", "Aarhus;370000", "Odense;210000", "Aalborg;220000"]);
+        drop(s);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        // CR CR LF, as some programs write: one line end, not a blank row after each.
+        let p = temp("crcrlf.csv");
+        std::fs::write(&p, "a,b\r\r\n1,2\r\r\n3,4\r\r\n").unwrap();
+        let mut s = open(&p, "sheet");
+        s.event(Event::Tick).unwrap();
+        assert_eq!(s.count_of(0).0, Count::Exact(2));
+        assert_eq!(rows(&mut s, 1, 0..2), [["1", "2"], ["3", "4"]]);
+        drop(s);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        // No line end at all: each record is read to the bound, and the next goes on from there.
+        let text = "x".repeat(MAX_RECORD as usize * 3 + 5);
+        let mut r = std::io::BufReader::with_capacity(4096, std::io::Cursor::new(text.as_bytes()));
+        let mut cells = vec![];
+        let mut lens = vec![];
+        loop {
+            let n = record(&mut r, b',', Some(&mut cells), None).unwrap();
+            if n == 0 {
+                break;
+            }
+            assert_eq!(cells.len(), 1);
+            assert_eq!(cells[0].ends_with(&[0]), n == MAX_RECORD, "a record cut at the bound shows its field cut");
+            lens.push(n);
+        }
+        assert_eq!(lens, [MAX_RECORD, MAX_RECORD, MAX_RECORD, 5], "no record past the bound, no byte lost");
+    }
+
+    /// #1801: a view or a table without rowid is sorted and filtered in one query, its shown rows'
+    /// cells kept, so a screen of them runs none; past `KEPT` a screen is one query, not one a run.
+    #[test]
+    fn a_view_is_sorted_in_one_query_and_shown_from_it() {
+        let queries = || QUERIES.with(|q| q.get());
+        let p = temp("views.db");
+        let db = rusqlite::Connection::open(&p).unwrap();
+        db.execute_batch("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT, pad TEXT); CREATE VIEW small AS SELECT id, name FROM t WHERE id <= 300; CREATE VIEW big AS SELECT id, name, pad FROM t; CREATE TABLE w(k INTEGER PRIMARY KEY, name TEXT) WITHOUT ROWID;").unwrap();
+        let tx = db.unchecked_transaction().unwrap();
+        for i in 1..=3000i64 {
+            // Sorted by name, neighbours in the file are far apart on screen.
+            let name = format!("n{:05}", (i * 7919) % 3001);
+            tx.execute("INSERT INTO t VALUES (?1, ?2, ?3)", rusqlite::params![i, name, "p".repeat(40)]).unwrap();
+            tx.execute("INSERT INTO w VALUES (?1, ?2)", rusqlite::params![i, name]).unwrap();
+        }
+        tx.commit().unwrap();
+        drop(db);
+        let mut s = open(&p, "sqlite");
+        let names: Vec<&str> = s.tables.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["t", "w", "big", "small"]);
+        let block = |s: &Tables, name: &str| s.tables.iter().position(|t| t.name == name).unwrap() as u32 + 1;
+        let expect = |ids: Range<i64>| {
+            let mut all: Vec<String> = ids.map(|i| format!("n{:05}", (i * 7919) % 3001)).collect();
+            all.sort();
+            all
+        };
+        for (name, ids, fits) in [("small", 1..301, true), ("w", 1..3001, false), ("big", 1..3001, false)] {
+            let b = block(&s, name);
+            let before = queries();
+            s.event(Event::Sort(b, 1, false)).unwrap();
+            assert_eq!(queries() - before, 1, "{name}: sorted in one query");
+            assert_eq!(s.tables[b as usize - 1].kept.is_some(), fits, "{name}: its cells kept while they fit");
+            let before = queries();
+            let got: Vec<String> = rows(&mut s, b, 0..50).into_iter().map(|r| r[1].clone()).collect();
+            assert_eq!(queries() - before, u64::from(!fits), "{name}: a screen in at most one query");
+            assert_eq!(got, expect(ids.clone())[..50], "{name}: in order");
+            // Filtered, still sorted, still one query.
+            let before = queries();
+            s.event(Event::Query(Some(b), "N000")).unwrap();
+            assert_eq!(queries() - before, 1);
+            let want: Vec<String> = expect(ids).into_iter().filter(|n| n.starts_with("n000")).collect();
+            let shown = s.count_of(b as usize - 1).0.get();
+            assert_eq!(shown, want.len() as u64);
+            let got: Vec<String> = rows(&mut s, b, 0..shown).into_iter().map(|r| r[1].clone()).collect();
+            assert_eq!(got, want);
+            s.event(Event::Query(Some(b), "")).unwrap();
+        }
+        drop(s);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    /// #1801: a dBase text field as long as FoxPro allows is cut as every other format's cell, and
+    /// a DOS code page's characters come from its table.
+    #[test]
+    fn dbase_cells_are_cut() {
+        let p = temp("long.dbf");
+        let len = 4000usize;
+        let mut b = vec![0u8; 32];
+        b[0] = 0x03;
+        b[1..4].copy_from_slice(&[126, 10, 19]);
+        b[4..8].copy_from_slice(&2u32.to_le_bytes());
+        b[8..10].copy_from_slice(&(32u16 + 32 + 1).to_le_bytes());
+        b[10..12].copy_from_slice(&(len as u16 + 1).to_le_bytes());
+        b[29] = 0x01;
+        let mut desc = [0u8; 32];
+        desc[..4].copy_from_slice(b"LONG");
+        desc[11] = b'C';
+        desc[16] = (len & 0xff) as u8;
+        desc[17] = (len >> 8) as u8;
+        b.extend(desc);
+        b.push(0x0d);
+        for fill in [b'y', 0x81] {
+            b.push(b' ');
+            b.extend(std::iter::repeat_n(fill, len));
+        }
+        b.push(0x1a);
+        std::fs::write(&p, b).unwrap();
+        let mut s = open(&p, "sqlite");
+        let got = rows(&mut s, 1, 0..2);
+        for row in &got {
+            assert!(row[0].ends_with('…') && row[0].chars().count() == CELL, "cut to a cell: {}", row[0].chars().count());
+        }
+        assert!(got[1][0].starts_with("üüü"), "code page 437 from its table");
+        drop(s);
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 }
