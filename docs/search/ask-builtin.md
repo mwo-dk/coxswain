@@ -295,9 +295,10 @@ tokens: the rules and the closest passages), the model loaded:
 | Model | Processor | First word | Then |
 |---|---|---|---|
 | Qwen3 1.7B | 16 cores with AVX-512 | 4–5 s | 30–48 tokens (about ¾ of a word each) a second |
-| Qwen3 1.7B | Core Ultra 9 185H, busy with other work | 14 s | 23 tokens a second |
+| Qwen3 1.7B | Core Ultra 9 185H (a laptop, AVX-VNNI) | 8–9 s | 24 tokens a second |
 | Qwen3 1.7B | Core Ultra 9 185H, without the quick kernels | 65–70 s | 8–10 tokens a second |
 | Qwen3 4B Instruct | 16 cores with AVX-512 | 9–13 s | 17 tokens a second |
+| Qwen3 4B Instruct | Core Ultra 9 185H | 20 s | 11 tokens a second |
 
 Qwen3 14B takes about four times as long as Qwen3 4B. On a processor it proves that it works,
 not that it is worth the wait: it is meant for a Mac's GPU, which reads the prompt in one go and

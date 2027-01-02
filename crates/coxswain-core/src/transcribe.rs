@@ -117,10 +117,10 @@ impl Model {
     }
 }
 
-/// Seconds of work a second of sound takes, per nanosecond of the probe, for the tiny model on
-/// the processor, half its threads (at most 8) at work. Measured on a Core Ultra 9 185H (the
-/// probe 0.0227 ns): 176 s of speech in 5.1 s, container start included.
-const CPU: f64 = 1.28;
+/// Seconds of work a second of sound takes, per nanosecond of the probe's plain matrix, for the
+/// tiny model on the processor, half its threads (at most 8) at work. Measured on a Core Ultra
+/// 9 185H (the probe 0.0063 ns): 176 s of speech in 5.1 s, container start included.
+const CPU: f64 = 4.6;
 /// The same on a Mac's GPU, for the tiny model: whisper.cpp's own figures for Apple silicon.
 const METAL: f64 = 0.0045;
 /// Seconds of work a second of sound may take for a model to be recommended (four times as
@@ -946,10 +946,10 @@ mod tests {
         assert!(MODELS.windows(2).all(|w| w[0].cost < w[1].cost && w[0].size() < w[1].size() || w[1].id == "large-v3-turbo"));
         assert!(MODELS[3].rate(true, false).unwrap() <= QUICK, "turbo is quick on a Mac's GPU");
         let pick = |ns: f64| MODELS.iter().rev().find(|m| CPU * ns * m.cost <= QUICK).map_or("tiny", |m| m.id);
-        assert_eq!(pick(0.0227), "small", "a Core Ultra 9 185H");
-        assert_eq!(pick(0.05), "base", "a processor half as quick");
-        assert_eq!(pick(0.3), "tiny", "a slow one");
-        assert!(CPU * 0.05 * MODELS[3].cost > SLOW, "turbo is slow on a processor");
+        assert_eq!(pick(0.0063), "small", "a Core Ultra 9 185H");
+        assert_eq!(pick(0.0139), "base", "a processor half as quick");
+        assert_eq!(pick(0.083), "tiny", "a slow one");
+        assert!(CPU * 0.0139 * MODELS[3].cost > SLOW, "turbo is slow on a processor");
     }
 
     #[test]
