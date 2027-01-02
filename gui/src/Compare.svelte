@@ -103,11 +103,21 @@
     scrolled();
   }
 
+  // Between binary files the next difference is read for, maybe to the end of two big files:
+  // the window says so, and Stop or Esc stops it (`compare_next_stop`).
+  let seeking = $state(false);
   async function next(back) {
-    const r = await invoke("compare_next", { view, row: cur, back }).catch(() => null);
-    if (r == null) said = t(back ? "compare.no_earlier" : "compare.no_later");
+    if (seeking) return;
+    seeking = kind === "binary";
+    if (seeking) said = t("compare.seeking");
+    let failed = null;
+    const r = await invoke("compare_next", { view, row: cur, back }).catch((e) => ((failed = String(e)), null));
+    seeking = false;
+    if (failed) said = failed === "stopped" ? t("compare.stopped") : failed;
+    else if (r == null) said = t(back ? "compare.no_earlier" : "compare.no_later");
     else (said = ""), go(r);
   }
+  const stopSeeking = () => invoke("compare_next_stop");
 
   async function take(from) {
     said = await invoke("compare_take", { view, row: cur, from }).catch((e) => String(e));
@@ -208,6 +218,8 @@
   }
 
   m.key = (k, act, e) => {
+    // Esc stops looking for the next difference, before it closes anything.
+    if (seeking && k === "Esc") return stopSeeking(), true;
     if (pr) {
       // Typing a folder: the field takes its keys; only F2, Ctrl+S and Esc are the window's.
       if (e?.target?.tagName === "INPUT" && e.target.type === "text" && !["Esc", "F2", "Ctrl+s"].includes(k)) return false;
@@ -284,8 +296,9 @@
           <button class="primary" disabled={!dirty} onclick={() => save()}>{t("compare.save")} <kbd>F2</kbd></button>
         {/if}
       {:else if kind === "binary"}
-        <button onclick={() => next(true)}>{t("compare.previous")} <kbd>P</kbd></button>
-        <button onclick={() => next(false)}>{t("compare.next")} <kbd>N</kbd></button>
+        <button disabled={seeking} onclick={() => next(true)}>{t("compare.previous")} <kbd>P</kbd></button>
+        <button disabled={seeking} onclick={() => next(false)}>{t("compare.next")} <kbd>N</kbd></button>
+        {#if seeking}<button class="danger" onclick={stopSeeking}>{t("compare.stop")} <kbd>Esc</kbd></button>{/if}
       {:else if kind === "picture"}
         {#each [["side", "compare.side_by_side"], ["overlay", "compare.overlay"], ["difference", "compare.difference"]] as [id, label]}
           <button class:primary={pic === id} onclick={() => (pic = id)}>{t(label)}</button>
@@ -293,9 +306,9 @@
       {/if}
       {#if pr}
         <button class="primary" onclick={saveClick}>{t("preview.save")} <kbd>F2</kbd></button>
-        <button class="danger" onclick={() => decide(false)}>{t("preview.discard")} <kbd>Esc</kbd></button>
+        <button class="danger" onclick={() => decide(false)}>{t("preview.discard")} {#if !seeking}<kbd>Esc</kbd>{/if}</button>
       {:else}
-        <button onclick={() => tryClose()}>{t("common.close")} <kbd>Esc</kbd></button>
+        <button onclick={() => tryClose()}>{t("common.close")} {#if !seeking}<kbd>Esc</kbd>{/if}</button>
       {/if}
     </span>
   </header>

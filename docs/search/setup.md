@@ -135,8 +135,10 @@ app all steps are on one page; the terminal app asks them in order.
    **Change and re-read** and **Keep the current model**. For a server on another machine or a
    cloud model it also says where the text of your files is sent, and asks for that alone when
    nothing has been read yet (**Apply** and **Cancel** then). With the built-in model:
-   **Download the built-in model (465 MB, huggingface.co)**, or **Use the built-in model** once it is there. The
-   download shows *Downloading: 42 %*; when it is done, search by meaning and search inside files
+   **Download the built-in model (465 MB, huggingface.co)**, or **Use the built-in model** once it is there. When
+   the settings name [another model from Hugging Face](meaning.md#another-model-by-name) that is not
+   there, the first press only says its size and the server on the button, and a second press
+   downloads it. The download shows *Downloading: 42 %*; when it is done, search by meaning and search inside files
    are turned on, the step reads *Search by meaning is on, with the built-in model…*, and step 2's
    heading shows *the built-in model*. A download that fails says why in red under the button (no
    network, a proxy that blocks huggingface.co, a full disk); press the button again to go on.

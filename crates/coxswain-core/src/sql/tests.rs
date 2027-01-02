@@ -31,16 +31,16 @@ pub(super) fn child_command() -> Command {
 
 #[test]
 fn an_answer_goes_through_the_pipe_whole() {
-    let a = Answer { columns: vec!["a".into(), "b c".into()], rows: vec![vec!["".into(), "1".into()], vec!["x…".into(), "".into()]], cut: true };
+    let a = Answer { columns: vec!["a".into(), "b c".into()], rows: vec![vec!["".into(), "1".into()], vec!["x…".into(), "".into()]], cut: true, above: 2 };
     let mut out = b"running 1 test\n".to_vec();
     write(&mut out, &a).unwrap();
     assert_eq!(parse(&out), Some(a));
-    let one = Answer { columns: vec!["x".into()], rows: vec![vec!["".into()]], cut: false };
+    let one = Answer { columns: vec!["x".into()], rows: vec![vec!["".into()]], cut: false, above: 0 };
     let mut out = Vec::new();
     write(&mut out, &one).unwrap();
     assert_eq!(parse(&out), Some(one));
     assert_eq!(parse(b"no mark"), None);
-    assert_eq!(parse(b"\x1ecoxswain-sql\nwhole\na\tb\n1\n"), None, "a row of another width");
+    assert_eq!(parse(b"\x1ecoxswain-sql\nwhole 0\na\tb\n1\n"), None, "a row of another width");
 }
 
 /// A child that lies (a crafted file that took DuckDB over) gets no more out of the app than an
@@ -48,16 +48,16 @@ fn an_answer_goes_through_the_pipe_whole() {
 #[test]
 fn a_hostile_answer_is_held_to_the_limits() {
     let mark = String::from_utf8(MARK.to_vec()).unwrap();
-    let empty_rows = format!("{mark}whole\nx\n{}", "\n".repeat(MOST_ROWS + 1));
+    let empty_rows = format!("{mark}whole 0\nx\n{}", "\n".repeat(MOST_ROWS + 1));
     assert_eq!(parse(empty_rows.as_bytes()), None, "more than MOST_ROWS rows");
     let width = MOST_CELLS / 1000 + 1;
     let line = vec!["v"; width].join("\t");
-    let wide = format!("{mark}whole\n{line}\n{}", format!("{line}\n").repeat(1000));
+    let wide = format!("{mark}whole 0\n{line}\n{}", format!("{line}\n").repeat(1000));
     assert_eq!(parse(wide.as_bytes()), None, "more than MOST_CELLS cells");
-    let at_most = format!("{mark}cut\nx\n{}", "\n".repeat(MOST_ROWS));
+    let at_most = format!("{mark}cut 0\nx\n{}", "\n".repeat(MOST_ROWS));
     assert_eq!(parse(at_most.as_bytes()).map(|a| a.rows.len()), Some(MOST_ROWS), "MOST_ROWS rows are taken");
     let long = "y".repeat(10 * CELL);
-    let odd = format!("{mark}whole\nna\x1bme\n{long}\n\x07ring\r\n");
+    let odd = format!("{mark}whole 0\nna\x1bme\n{long}\n\x07ring\r\n");
     let a = parse(odd.as_bytes()).unwrap();
     assert_eq!(a.columns, [cell("na\x1bme")]);
     assert_eq!(a.rows, [vec![cell(&long)], vec![cell("\x07ring\r")]]);
@@ -292,7 +292,7 @@ mod with_duckdb {
         let d = dir("raw");
         let p = parquet(&d, "t.parquet", 10);
         let other = parquet(&d, "other.parquet", 10);
-        let db = open(&p, Format::Parquet).unwrap();
+        let (db, _) = open(&p, Format::Parquet).unwrap();
         let at = |name: &str| literal(&d.join(name).to_string_lossy());
         const OFF: &str = "disabled by configuration";
         const LOCKED: &str = "has been locked";
@@ -382,6 +382,93 @@ mod with_duckdb {
         assert_eq!(a.rows[0][0].chars().count(), CELL);
         assert_eq!(ask(&p, Format::Parquet, "SELECT count(*) FROM data").unwrap().rows, [["10"]]);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Every row of a CSV is there, as the preview's own reader gives it: a line that starts with
+    /// `#` wherever it is (DuckDB takes it for a comment), and the lines above one with more
+    /// fields (DuckDB leaves them out). A short row's rest is empty.
+    #[test]
+    fn a_csv_keeps_the_rows_the_preview_shows() {
+        let d = dir("rows");
+        let long = format!("a,b\n{}#x,2\nz,6\n", "k,2\n".repeat(30_000));
+        for (name, text) in [
+            ("t.csv", "a,b\n#x,2\n1,2\n3,4\n"),
+            ("t.csv", "a,b\n1,2\n#x,2\n3,4\n"),
+            ("t.csv", "a,b\n1,2\n3,4\n#x,2\n"),
+            ("t.csv", "a,b\r\n1,2\r\n#x,2\r\n"),
+            ("t.csv", "#a,b\n1,2\n#x,4\n"),
+            ("t.csv", "name\n#one\ntwo\n#three\n"),
+            ("t.csv", "a,b\n1,2\n# a note\n3,4\n"),
+            ("t.csv", &long),
+            ("t.tsv", "a\tb\n#1\t2\n3\t4\n"),
+            ("t.csv", "#a,b\n1,2\n5,6,7\n"),
+            ("t.csv", "#x,1\n#y,2\nz,3\nw,4,5\n"),
+            ("t.csv", "# a,b\n1,2\n3,4\n5\n"),
+            // A title over rows of different widths: nothing can be left out.
+            ("t.csv", "Report\na,b\n1,2\n3,4,5\n"),
+            ("t.csv", "a,b\n1,2\n3,4\n5,6,7\n"),
+            ("t.csv", "a,b\nx,y\n\"z\nz\",w\nq,\"r,r\",7\n8,9,10\n"),
+            ("t.csv", "\u{feff}a,b\n1,2\n3,4,5\n6\n"),
+        ] {
+            let p = d.join(name);
+            std::fs::write(&p, text).unwrap();
+            let sep = if name.ends_with("tsv") { b'\t' } else { b',' };
+            let mut r = text.trim_start_matches('\u{feff}').as_bytes();
+            let (mut want, mut cells) = (vec![], vec![]);
+            while crate::preview::tables::record(&mut r, sep, Some(&mut cells), None).unwrap() > 0 {
+                want.push(cells.iter().map(|c| cell(&String::from_utf8_lossy(c))).collect::<Vec<_>>());
+            }
+            let width = want.iter().map(Vec::len).max().unwrap();
+            let header = want.remove(0);
+            want.iter_mut().for_each(|w| w.resize(width, String::new()));
+            let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            let shown = &text[..text.len().min(60)];
+            assert_eq!(got.columns[..header.len()], header, "{shown:?}");
+            assert_eq!((got.rows, got.above), (want.clone(), 0), "{shown:?}");
+            assert_eq!(ask(&p, Format::Csv, "SELECT count(*) FROM data").unwrap().rows, [[want.len().to_string()]], "{shown:?}");
+        }
+        let p = d.join("t.csv");
+        // Its guesses that lose nothing stay: types, no header, blank lines above it.
+        for (text, rows) in [("a,b\n1,2\n3,4\n", 2), ("1,2\n3,4\n", 2), ("\n\na,b\n1,2\n", 1), ("\r\ra,b\r1,2\r", 1)] {
+            std::fs::write(&p, text).unwrap();
+            assert_eq!(ask(&p, Format::Csv, "SELECT typeof(COLUMNS(*)) FROM data").unwrap().rows, vec![["BIGINT", "BIGINT"]; rows], "{text:?}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A title or comments above a CSV's table are left out, as the header under them names its
+    /// columns, and the answer says how many lines. A `#` line that is a row stays one.
+    #[test]
+    fn a_title_above_a_csv_is_left_out_and_said() {
+        let d = dir("top");
+        let p = d.join("t.csv");
+        for (text, above, rows) in [
+            ("# made by x\n# on Monday\na,b\n1,2\n3,4\n", 2, vec![["1", "2"], ["3", "4"]]),
+            ("# made, by, x\r\na,b\r\n1,2\r\n", 1, vec![["1", "2"]]),
+            ("Report 2026\n\na,b\n1,2\n", 1, vec![["1", "2"]]),
+            ("\u{feff}Report\ra,b\r1,2\r", 1, vec![["1", "2"]]),
+            ("# File: x, y\n# Date: 1, 2\n\na,b\n1,2\n# a note\n", 2, vec![["1", "2"], ["# a note", ""]]),
+            ("# File: x, y\nKey: value\na,b\n1,2\n", 2, vec![["1", "2"]]),
+            ("\"Report\n2026\"\na,b\n\"1\n0\",2\n", 2, vec![["1 0", "2"]]),
+            // A quote left open in the title does not run into the table.
+            ("\"open title\na,b\n1,2\n3,4\n", 1, vec![["1", "2"], ["3", "4"]]),
+            // The title's own comma is not the table's separator.
+            ("Sales, 2026\na;b\n1,5;2\n", 1, vec![["1,5", "2"]]),
+            ("Report\na,b\n\"x\" y,2\n3,4\n", 1, vec![["\"x\" y", "2"], ["3", "4"]]),
+            ("# made by x\na,b\n1,2\n# a note\n#x,4\n", 1, vec![["1", "2"], ["# a note", ""], ["#x", "4"]]),
+        ] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            assert_eq!((got.columns, got.above), (vec!["a".to_string(), "b".into()], above), "{text:?}");
+            assert_eq!(got.rows, rows, "{text:?}");
+        }
+        // Wider than what stands above it, `#` lines and Excel's own first line among them.
+        for (text, above) in [("# File: x, y\n# Date: 1, 2\n\na,b,c\n1,2,3\n", 2), ("sep=;\na;b;c\n1;2;3\n", 1), ("\"Title\nmore\"\na,b,c\n1,2,3\n", 2), ("# say \"hi\", a, b, c, d\na,b,c\n1,2,3\n", 1), ("Key: x\nDate: y\n\na\tb\tc\n1\t2\t3\n", 2)] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT a, b, c FROM data").unwrap();
+            assert_eq!((got.rows, got.above), (vec![vec!["1".to_string(), "2".into(), "3".into()]], above), "{text:?}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     /// A child that ends without an answer (DuckDB failing on a crafted file) is a translated
