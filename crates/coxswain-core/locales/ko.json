@@ -5895,6 +5895,7 @@
  "sql.stop_tip": "실행 중인 쿼리를 중지합니다. Esc도 같습니다",
  "sql.running": "쿼리 실행 중… Esc로 중지합니다",
  "sql.done": "쿼리 결과 {rows}행입니다. SQL 탭에 있습니다",
+ "sql.above": "표 위에서 제외한 줄: {lines}",
  "sql.cut": "쿼리 결과가 보관하는 행보다 많습니다. 처음 {rows}행이 SQL 탭에 있습니다",
  "sql.hint": "SQL…을 누르면 이 파일에 쿼리를 실행합니다. 파일은 테이블 {table}입니다: SELECT * FROM {table} LIMIT 100. 답이 여기에 표시됩니다.",
  "sql.stopped": "쿼리를 중지했습니다",

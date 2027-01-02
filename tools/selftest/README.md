@@ -83,3 +83,9 @@ bash tools/selftest/macos.sh --dry-run --no-ask --terminal-bin target/release/co
 
 `EXPECT=/path/to/expect` picks another expect. A failed key step leaves the end of what the app
 drew in `logs/tui-<step>.txt`, and the report quotes it.
+
+## Windows
+
+`windows.ps1` is for GitHub's throwaway machines only (it moves DLLs in `System32` aside and refuses to
+run elsewhere): `release-check.yml` and `ci.yml` install the desktop app with it, start both apps
+and run a SQL query in each, with Microsoft's Visual C++ runtime out of reach.

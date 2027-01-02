@@ -6083,6 +6083,7 @@
  "sql.stop_tip": "Ferma la query in esecuzione; Esc fa lo stesso",
  "sql.running": "Query in esecuzione… Esc la ferma",
  "sql.done": "La query ha dato {rows} righe: sono nella scheda SQL",
+ "sql.above": "righe sopra la tabella tralasciate: {lines}",
  "sql.cut": "La query ha dato più righe di quante ne vengano tenute: le prime {rows} sono nella scheda SQL",
  "sql.hint": "Premi SQL… per eseguire una query su questo file. Il file è la tabella {table}: SELECT * FROM {table} LIMIT 100. La risposta appare qui.",
  "sql.stopped": "Query fermata",

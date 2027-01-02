@@ -16,7 +16,9 @@ let lanes = 0;
  * the tiles redraw) gets each tile's file, or null where none can be made.
  */
 export class Thumbs {
-  constructor(ask, known, { settle = SETTLE, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+  // The window's timers in functions of their own: called as this object's methods, a browser
+  // throws ("Can only call Window.clearTimeout on instances of Window").
+  constructor(ask, known, { settle = SETTLE, setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (id) => clearTimeout(id) } = {}) {
     Object.assign(this, { ask, known, settle, setTimer, clearTimer });
     /** This grid's own numbering of its batches, apart from another grid's. */
     this.lane = ++lanes;

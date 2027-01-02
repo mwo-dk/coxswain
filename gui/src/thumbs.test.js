@@ -75,3 +75,21 @@ test("only tiles whose picture the backend makes get a job; an old picture keeps
   await new Promise((r) => setImmediate(r));
   assert.equal(known.get(job.key), "/cache/a.png");
 });
+
+test("the window's own timers are never called as methods of another object", () => {
+  const { setTimeout: set, clearTimeout: clear } = globalThis;
+  // As a browser's: they throw on any `this` but the window (node's do not).
+  const own = (f) =>
+    function (...a) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Can only call Window's timers on instances of Window");
+      return f(...a);
+    };
+  Object.assign(globalThis, { setTimeout: own(set), clearTimeout: own(clear) });
+  try {
+    const q = new Thumbs(() => null, new Map());
+    q.want([]);
+    q.stop();
+  } finally {
+    Object.assign(globalThis, { setTimeout: set, clearTimeout: clear });
+  }
+});
