@@ -747,7 +747,7 @@ fn open(path: &Path, format: Format, whole: bool, mixed: Option<&ends::Clean>) -
             above = left_out;
             view(csv_view(&db, &file, &options, whole)?)?
         }
-        Format::Csv => mixed.map_or(Ok(()), |clean| ends::load(&db, path, clean))?,
+        Format::Csv => above = mixed.map_or(Ok(0), |clean| ends::load(&db, path, clean))?,
         Format::Workbook { header } => book::load(&db, path, header)?,
         Format::Sqlite => return Err("DuckDB reads no database".into()),
     }

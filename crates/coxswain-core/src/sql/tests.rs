@@ -804,6 +804,37 @@ mod with_duckdb {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// A title or comments above a table whose lines end both ways: left out and said, as where
+    /// they end alike, wherever the odd line end is; a quote in the title keeps the file refused.
+    #[test]
+    fn a_title_over_mixed_line_ends_is_left_out_and_said() {
+        let d = dir("ends-title");
+        let p = d.join("t.csv");
+        for (text, above) in [
+            ("Sales 2026\nname,n\nAda,40\nBo,2\n", 1),
+            ("Sales 2026\n\nname;n\nAda;40\nBo;2\n", 1),
+            ("\u{feff}Sales 2026\nname;n\nAda;40\nBo;2\n", 1),
+            ("# by a program\n# on Friday\nname,n\nAda,40\nBo,2\n", 2),
+            ("sep=;\nname;n\nAda;40\nBo;2\n", 1),
+        ] {
+            std::fs::write(&p, text).unwrap();
+            let one = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            assert_eq!((&one.rows[..], one.above, one.mixed_ends), (&[["Ada", "40"].map(String::from).to_vec(), ["Bo", "2"].map(String::from).to_vec()][..], above, false), "{text:?}");
+            let (_, rows, said) = crate::preview::tables::header(&p);
+            assert!(rows == 2 && !said.is_empty(), "the preview does the same: {text:?}");
+            for odd in 0..text.matches('\n').count() {
+                let mut n = 0;
+                let both: String = text.split_inclusive('\n').map(|l| { n += 1; if n == odd + 1 { l.replace('\n', "\r\n") } else { l.into() } }).collect();
+                std::fs::write(&p, &both).unwrap();
+                let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap_or_else(|e| panic!("{both:?}: {e}"));
+                assert_eq!((got.columns, got.rows, got.above), (one.columns.clone(), one.rows.clone(), above), "{both:?}");
+            }
+        }
+        std::fs::write(&p, "\"Sales\n2026\"\nname,n\r\nAda,40\nBo,2\n").unwrap();
+        assert!(ask(&p, Format::Csv, "SELECT * FROM data").is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// Whether the first row is a header, and what the columns are called, as DuckDB has it for the
     /// same file with one kind of line end; the values too, an id beside a decimal as text.
     #[test]

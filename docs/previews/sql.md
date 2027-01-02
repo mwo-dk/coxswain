@@ -313,7 +313,9 @@ wrote to one file. DuckDB refuses most such files. When the line ends are all th
 Coxswain reads the file itself, as the preview does, into a table in memory, and DuckDB runs the
 query on that. DuckDB still says whether the first row is a header and what the columns are called
 (`column0`, `column1` where it is none), so a query reads as it would with one kind of line end. An
-empty line is left out above the first row, and everywhere when the file has more than one column.
+empty line is left out above the first row, and everywhere when the file has more than one column. A
+title or comments above the table are left out where the preview leaves them out, and the status line
+says how many lines.
 A column takes a type when every value fits it, as in a [workbook](#workbooks); a day written as
 `31/12/2026` stays text. The table must fit in the 512 MB DuckDB may use, so a file of a few hundred
 megabytes ends with *Out of Memory Error*. The file itself is not changed.
@@ -321,7 +323,7 @@ megabytes ends with *Out of Memory Error*. The file itself is not changed.
 A file that breaks other rules as well stays refused, with DuckDB's own error in the SQL tab: a quote
 inside a field that is not quoted (`5" disk`), text after a closing quote, a line with more or fewer
 fields, a carriage return alone, a zero byte, a value of more than 4,096 bytes, more than 4,096
-columns, or text that is not UTF-8. So does one whose fields DuckDB parts at another character than
+columns, text that is not UTF-8, or a title above the table with a quote in it. So does one whose fields DuckDB parts at another character than
 the preview, which goes by the first line: fields parted by `|`, or a `.csv` parted by tabs whose
 first line has more commas inside quotes than tabs. Make the line ends one kind in an editor or with
 `dos2unix`, and it is read as any other file.
