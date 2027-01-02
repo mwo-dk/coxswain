@@ -14,7 +14,7 @@ on:
         required: true
         type: string
       run:
-        description: The id of the Release run, or of the FreeBSD run by hand, whose freebsd-port artifact holds port.diff
+        description: The id of the Release run, or of the FreeBSD run started by hand on master (after the fix has merged), whose freebsd-port artifact holds port.diff
         required: true
         type: string
 
@@ -38,10 +38,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
           TAG: ${{ inputs.tag }}
-        # A Release run's port, or the one the FreeBSD workflow built by hand for the tag.
+        # A Release run's port, or the one the FreeBSD workflow built by hand for the tag. The run
+        # is checked first: a pull request's run (a fork's too) can upload an artifact of that
+        # name, and a wrong id typed in must not file a foreign diff under the owner's key. Only a
+        # Release run of master in this repository, on the tag's own commit, or a FreeBSD run
+        # started by hand on master (its artifact names the tag) is taken.
         run: |
-          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n freebsd-port -D port ||
-            gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "freebsd-port-$TAG-14.5" -D port
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must be vX.Y.Z, not '$TAG'"; exit 1; }
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "::error::run must be a run id (digits), not '$RUN'"; exit 1; }
+          info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN")
+          field() { jq -r "$1 // \"\"" <<<"$info"; }
+          path=$(field .path) event=$(field .event) branch=$(field .head_branch)
+          repo=$(field .head_repository.full_name) sha=$(field .head_sha)
+          echo "Run $RUN: $path, $event on $branch of $repo, commit $sha"
+          [ "$repo" = "$GITHUB_REPOSITORY" ] && [ "$branch" = master ] ||
+            { echo "::error::run $RUN is not a run of master in $GITHUB_REPOSITORY"; exit 1; }
+          case "$path" in
+            .github/workflows/release.yml)
+              [ "$event" = push ] || [ "$event" = workflow_dispatch ] ||
+                { echo "::error::Release run $RUN was started by $event, not by a push or by hand"; exit 1; }
+              # The tag itself (git/ref/tags), never a branch of the same name.
+              tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" -q 'if .object.type == "tag" then .object.url else .object.sha end')
+              case "$tagged" in https://*) tagged=$(gh api "$tagged" -q .object.sha) ;; esac
+              [ "$sha" = "$tagged" ] ||
+                { echo "::error::Release run $RUN built $sha, not $TAG ($tagged)"; exit 1; }
+              gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n freebsd-port -D port ;;
+            .github/workflows/freebsd.yml)
+              [ "$event" = workflow_dispatch ] ||
+                { echo "::error::FreeBSD run $RUN was not started by hand"; exit 1; }
+              gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "freebsd-port-$TAG-14.5" -D port ;;
+            *)
+              echo "::error::run $RUN is $path, neither a Release run nor a FreeBSD run by hand"; exit 1 ;;
+          esac
       - name: File the update in Bugzilla
         env:
           FREEBSD_BUGZILLA_KEY: ${{ secrets.FREEBSD_BUGZILLA_KEY }}

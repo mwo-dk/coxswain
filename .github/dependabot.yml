@@ -1,4 +1,5 @@
-# Update proposals for the Cargo workspace (daily), the frontend and the actions CI runs (weekly).
+# Update proposals for the Cargo workspace (daily), the frontend, the actions CI runs and the
+# Flatpak generators' Python packages (weekly).
 # Minor and patch updates arrive as one pull request per ecosystem; majors come one by one.
 # The bragd crates (bragd-*, rules-*) are the owner's own: Cargo is checked daily, those crates
 # at once (a pull request of their own) and every other crate after a 7-day cooldown, so a new
@@ -33,4 +34,13 @@ updates:
       interval: weekly
     groups:
       actions:
+        update-types: [minor, patch]
+  # What packaging/flatpak/sources.sh installs, pinned with hashes (requirements.txt, made from
+  # requirements.in: see its top).
+  - package-ecosystem: pip
+    directory: /packaging/flatpak
+    schedule:
+      interval: weekly
+    groups:
+      flatpak-pip:
         update-types: [minor, patch]

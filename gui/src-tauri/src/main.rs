@@ -682,9 +682,10 @@ async fn manual_translate(path: String, sure: Option<String>, on_text: tauri::ip
         _ => {}
     }
     let me = TRANSLATING.fetch_add(1, Ordering::SeqCst) + 1;
+    let index = ctx.index.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let lang = coxswain_core::i18n::language();
-        coxswain_core::manual::translate(&cfg, &path, lang, |i, so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send((i, so_far.to_string())).is_ok()))
+        coxswain_core::manual::translate(&cfg, &index, &path, lang, |i, so_far| TRANSLATING.load(Ordering::SeqCst) == me && (so_far.is_empty() || on_text.send((i, so_far.to_string())).is_ok()))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1605,11 +1606,12 @@ async fn own_store(path: PathBuf) -> Res<Option<coxswain_core::disk::Report>> {
     blocking(move || Ok(coxswain_core::disk::describe(&path))).await
 }
 
-/// "unload" the built-in chat model; "delete" the model `id` (the one in use gives way to the
-/// recommended choice, saved: the page hears `config-changed`); "unused": delete all not in
+/// "unload" the built-in chat model; "delete" the model `id` (the one in use only when `said`,
+/// what the page showed before the yes, says what follows; the settings that follow are saved:
+/// the page hears `config-changed`); "unused": delete all not in
 /// use. What was done, in words.
 #[tauri::command]
-async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<String> {
+async fn models_action(what: String, id: String, said: Option<String>, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<String> {
     use coxswain_core::models;
     let (index, cfg) = (ctx.index.clone(), ctx.cfg().search.clone());
     let all = blocking({
@@ -1646,13 +1648,16 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
         }
         _ => {
             let e = all.into_iter().find(|e| e.id == id).ok_or_else(|| coxswain_core::t!("models.no_such", "name" => id))?;
+            if let Some(why) = e.ask_first(said.as_deref().unwrap_or_default()) {
+                return Err(why);
+            }
             let instead = blocking({
                 let (cfg, e) = (cfg.clone(), e.clone());
-                move || Ok(models::instead(&cfg, &e, coxswain_core::setup::look(true).as_deref()))
+                move || Ok(models::instead(&cfg, &e))
             })
             .await?;
-            if let Some((changes, _)) = &instead {
-                save_settings(changes.clone(), app.clone()).await?;
+            if let Some(i) = &instead {
+                save_settings(i.changes.clone(), app.clone()).await?;
                 let _ = app.emit("config-changed", ());
             }
             let said = blocking({
@@ -1661,7 +1666,7 @@ async fn models_action(what: String, id: String, app: tauri::AppHandle, ctx: tau
             })
             .await
             .map(|()| coxswain_core::t!("models.deleted", "model" => e.name.as_str(), "size" => human(e.bytes)))?;
-            Ok(instead.map_or(said.clone(), |(_, then)| format!("{said} {then}")))
+            Ok(instead.map_or(said.clone(), |i| format!("{said} {}", i.after)))
         }
     }
 }
@@ -1679,7 +1684,7 @@ async fn hub_files(repo: String) -> Res<Vec<(String, u64)>> {
 }
 
 /// "download" the built-in chat model `model`, then make it Ask's (the page hears
-/// `config-changed`); "cancel" the download; "remove" it, and turn Ask off if it was Ask's.
+/// `config-changed`); "cancel" the download (`models_action` deletes it).
 #[tauri::command]
 async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     let m = coxswain_core::chat::of(&model).ok_or_else(|| coxswain_core::chat_hub::Name::parse(&model).err().unwrap_or_else(|| format!("no built-in model {model}")))?.into_owned();
@@ -1701,13 +1706,7 @@ async fn chat_action(what: String, model: String, app: tauri::AppHandle, ctx: ta
             });
         }
         "cancel" => ctx.chat.cancel(),
-        _ => {
-            if ctx.cfg().search.ask_model == model {
-                use_it(&app, "")?;
-            }
-            let index = ctx.index.clone();
-            blocking(move || m.remove(&index).map_err(|e| e.to_string())).await?;
-        }
+        _ => return Err(format!("no such action: {what}")),
     }
     Ok(())
 }
@@ -1724,23 +1723,17 @@ async fn meaning_models(engine: String, url: String, chat: Option<bool>, ctx: ta
     tauri::async_runtime::spawn_blocking(move || list(engine == "openai", &url, key.as_deref())).await.map_err(|e| e.to_string())?
 }
 
-/// What changing the vectors' engine or model to `value` costs, said before it is saved: the
-/// files whose meaning is read again and about how long that takes, or None when the vectors stay.
+/// What saving `changes` means for the vectors (`meaning::change_notice`), said before it is done;
+/// None when nothing is read again and the files' text goes nowhere new.
 #[tauri::command]
-async fn meaning_change(name: String, value: String, engine: Option<String>, url: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+async fn meaning_change(changes: serde_json::Map<String, serde_json::Value>, ctx: tauri::State<'_, Ctx>) -> Res<Option<coxswain_core::meaning::Change>> {
     let (old, index) = (ctx.cfg().search.clone(), ctx.index.clone());
-    let mut new = old.clone();
-    // The setup changes the server along with the model.
-    if let (Some(engine), Some(url)) = (engine, url) {
-        (new.meaning_engine, new.meaning_url) = (engine, url);
-    }
-    match name.as_str() {
-        "meaning_engine" => new.meaning_engine = value,
-        "meaning_model" => new.meaning_model = value,
-        "meaning_builtin" => new.meaning_builtin = value,
-        _ => return Ok(None),
-    }
-    tauri::async_runtime::spawn_blocking(move || { let st = index.status_now(); coxswain_core::meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) }).await.map_err(|e| e.to_string())
+    blocking(move || {
+        let text = Config::path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        let new = coxswain_core::settings::apply(&text, &changes).and_then(|t| Config::parse_saved(&text, &t))?.search;
+        Ok(if coxswain_core::meaning::may_ask(&old, &new) { coxswain_core::meaning::change_notice(&old, &new, index.vectors_kept()) } else { None })
+    })
+    .await
 }
 
 /// What changing what is kept of long files (`long_files`, `long_files_everything`,
@@ -1901,8 +1894,8 @@ async fn meaning_named(repo: String, ctx: tauri::State<'_, Ctx>) -> Res<String> 
 
 /// "download": fetch the model, then turn search by meaning on with it, and search inside files
 /// (the page hears `config-changed`); "cancel" the download;
-/// "off": turn it off; "remove": turn it off and delete the model. The helper starts again
-/// with the new setting.
+/// "off": turn it off (`models_action` deletes the model). The helper starts again with the
+/// new setting.
 #[tauri::command]
 async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     let set = |on: bool| -> Res<()> {
@@ -1922,6 +1915,11 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
                 let ctx = app.state::<Ctx>();
                 let cfg = ctx.cfg().search.clone();
                 let done = coxswain_core::meaning::download_for(&cfg, &p).map_err(|e| e.to_string()).and_then(|()| {
+                    // A server chosen meanwhile, and said yes to, stays.
+                    let now = ctx.cfg().search.clone();
+                    if (&now.meaning_engine, &now.meaning_url, &now.meaning_model, &now.meaning_builtin) != (&cfg.meaning_engine, &cfg.meaning_url, &cfg.meaning_model, &cfg.meaning_builtin) {
+                        return Ok(());
+                    }
                     let on = serde_json::json!({ "meaning_engine": "builtin", "search_meaning": true, "search_text": true });
                     let cfg = coxswain_core::settings::save(on.as_object().expect("an object"))?;
                     *ctx.cfg.write().map_err(|e| e.to_string())? = cfg;
@@ -1938,10 +1936,7 @@ async fn meaning_action(what: String, app: tauri::AppHandle, ctx: tauri::State<'
             return Ok(());
         }
         "off" => set(false)?,
-        _ => {
-            set(false)?;
-            coxswain_core::meaning::remove_for(&ctx.cfg().search).map_err(|e| e.to_string())?;
-        }
+        _ => return Err(format!("no such action: {what}")),
     }
     let index = ctx.index.clone();
     tauri::async_runtime::spawn_blocking(move || index.restart()).await.map_err(|e| e.to_string())
@@ -1961,7 +1956,7 @@ async fn index_service(on: bool, ctx: tauri::State<'_, Ctx>) -> Res<()> {
     .map_err(|e| e.to_string())?
 }
 
-/// "now": read the backlog at full speed; "forget": empty the store; "restart": a helper
+/// "now": read the backlog at full speed; "read_again": every file's meaning again; "forget": empty the store; "restart": a helper
 /// with the settings as they are now.
 #[tauri::command]
 async fn index_action(what: String, ctx: tauri::State<'_, Ctx>) -> Res<()> {
@@ -1979,6 +1974,7 @@ async fn index_action(what: String, ctx: tauri::State<'_, Ctx>) -> Res<()> {
         "resume" => index.transcribe_pause(false, false),
         "stop_transcribing" => index.transcribe_pause(false, true),
         "retry_pulls" => index.retry_pulls(),
+        "read_again" => return index.read_again(),
         _ => index.restart(),
         }
         Ok(())
@@ -2150,10 +2146,10 @@ async fn ask(question: String, earlier: Vec<(String, String)>, scope: Option<Pat
     tauri::async_runtime::spawn_blocking(move || {
         // The chat model loads while the sources are looked up.
         coxswain_core::meaning::warm(&cfg);
-        let (sources, similar) = coxswain_core::ask::sources(|q, s, b| index.passages(q, s, b, away), &cfg, &earlier, &question, scope.as_deref(), &here)?;
+        let (sources, similar, failed) = coxswain_core::ask::sources(|q, s, b| index.passages(q, s, b, away), &cfg, &earlier, &question, scope.as_deref(), &here)?;
         let paths: Vec<PathBuf> = sources.iter().map(|(p, _)| p.clone()).collect();
         let away = index.away(&paths).into_iter().map(|a| a.map(|a| { let mark = a.mark(); (a, mark) })).collect();
-        let _ = on_event.send(AskEvent::Sources { paths, similar, read: coxswain_core::ask::read(&sources), away });
+        let _ = on_event.send(AskEvent::Sources { paths, similar, read: coxswain_core::ask::read(&sources, failed.as_deref()), away });
         // Stopped while searching: the model is not asked (a request it would work on alone).
         if asking.load(Ordering::SeqCst) != me {
             return Ok(());
@@ -3990,6 +3986,23 @@ mod mac_menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A name that is no valid text never reaches the page as its look-alike's path, which the
+    /// page would hand back for a command (#2000): the entry keeps its own, which JSON refuses.
+    // (macOS refuses such a file name.)
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_broken_name_is_never_the_page_s_look_alike() {
+        let d = std::env::temp_dir().join(format!("coxswain-gui-odd-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb")), "").unwrap();
+        let (entries, _) = bfs::list_lean(&d, true).unwrap();
+        let (_, items) = to_page(&d, entries, |_| None, None);
+        let odd = items.iter().find(|i| i.entry.name.starts_with('a')).unwrap();
+        assert!(odd.entry.path.to_str().is_none(), "left out, the page would join the shown name");
+        assert!(serde_json::to_string(odd).is_err());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     /// The app's tests keep their config, state and caches in a home of their own in the
     /// temporary folder (`coxswain-core`'s `test-home`), never the developer's own.

@@ -191,12 +191,14 @@ pub enum Mode {
     /// Find a setting: the words, the cursor on a result.
     Find { query: String, at: usize },
     /// Another model reads every file's meaning again: why, and the change that waits for a yes.
-    Confirm(String, Map<String, Value>),
-    /// What the changes of commits cost is being worked out on a thread (git asked of every
-    /// repository): the change, and the notice on its way. `Confirm` follows, or the save.
-    Costing(Map<String, Value>, mpsc::Receiver<Option<String>>),
-    /// A built-in model in use is to be deleted: its folder's name, waiting for a yes.
-    ConfirmDelete(String),
+    /// The last: files are read again (the buttons say so).
+    Confirm(String, Map<String, Value>, bool),
+    /// What a change costs is being worked out on a thread (`settings_change`): the change, and
+    /// the notice on its way. `Confirm` follows, or the save.
+    Costing(Map<String, Value>, mpsc::Receiver<Option<(String, bool)>>),
+    /// A built-in model in use is to be deleted: its folder's name and the question, which says
+    /// what follows, waiting for a yes.
+    ConfirmDelete(String, String),
     /// A row of Disk use is to be cleared (its id; `CLEAR_ALL` for everything that can be built
     /// again), waiting for a yes.
     ConfirmClear(String),
@@ -241,6 +243,8 @@ pub struct Settings {
     trial: Option<(String, bool)>,
     /// The speed test of search by meaning: its report on its way.
     bench_rx: Option<mpsc::Receiver<Result<String, String>>>,
+    /// Whether a helper took *Read every file again*.
+    again_rx: Option<mpsc::Receiver<Result<String, String>>>,
     /// Read when Settings opens: they ask the system.
     service: bool,
     notices: Vec<Notice>,
@@ -308,6 +312,7 @@ impl Settings {
             trial_rx: None,
             trial: None,
             bench_rx: None,
+            again_rx: None,
             service: coxswain_core::service::installed(),
             notices: coxswain_core::notices::all(&app.cfg, &app.index.status(), &st, true),
             news: news(&st),
@@ -418,15 +423,15 @@ impl Settings {
     /// The answer to Ask's test question, when it has come. A change whose cost came back with
     /// nothing to say is given back, to be saved.
     pub fn poll(&mut self) -> Option<Map<String, Value>> {
-        if let Mode::Costing(_, rx) = &self.mode {
+        if let Mode::Costing(changes, rx) = &self.mode {
             let why = match rx.try_recv() {
                 Ok(why) => why,
                 Err(mpsc::TryRecvError::Empty) => return None,
-                Err(mpsc::TryRecvError::Disconnected) => Some(t!("changes.cost_unknown")),
+                Err(mpsc::TryRecvError::Disconnected) => Some((cost_unknown(changes), changes.keys().any(|k| k.starts_with("meaning_")))),
             };
             let Mode::Costing(changes, _) = std::mem::replace(&mut self.mode, Mode::Browse) else { return None };
             match why {
-                Some(why) => self.mode = Mode::Confirm(why, changes),
+                Some((why, again)) => self.mode = Mode::Confirm(why, changes, again),
                 None => return Some(changes),
             }
         }
@@ -459,12 +464,14 @@ impl Settings {
                 Err(e) => (e, true),
             });
         }
-        if let Some(r) = self.bench_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.bench_rx = None;
-            self.said = Some(match r {
-                Ok(text) => (text, false),
-                Err(e) => (e, true),
-            });
+        for rx in [&mut self.bench_rx, &mut self.again_rx] {
+            if let Some(r) = rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+                *rx = None;
+                self.said = Some(match r {
+                    Ok(text) => (text, false),
+                    Err(e) => (e, true),
+                });
+            }
         }
         None
     }
@@ -984,6 +991,18 @@ fn on(o: &Opt, value: &Value) -> Option<bool> {
 
 // ---------------------------------------------------------------- keys
 
+/// The question when the thread that works out what `changes` cost ended without an answer.
+fn cost_unknown(changes: &Map<String, Value>) -> String {
+    let of = |start: &str| changes.keys().any(|k| k.starts_with(start));
+    if of("meaning_") {
+        t!("search.meaning_change_unknown")
+    } else if of("long_files") {
+        t!("long.unknown")
+    } else {
+        t!("changes.cost_unknown")
+    }
+}
+
 impl App {
     /// A key in Settings. Saving happens here, at once.
     pub fn settings_key(&mut self, mut s: Box<Settings>, key: Key, action: Option<Action>) {
@@ -1023,7 +1042,7 @@ impl App {
                     Some(Row::PreviewTool(r)) if details_on_delete(r) => s.said = failed_state(r).and_then(|f| f.details().map(|d| (d.split_whitespace().collect::<Vec<_>>().join(" "), true))),
                     Some(Row::PreviewTool(r)) => self.tool_remove(&mut s, r),
                     Some(Row::EngineOpt(o)) => return self.engine_option(s, &o.option.name.clone(), None),
-                    Some(Row::Model(e)) => return self.model_delete(s, &e.id.clone()),
+                    Some(Row::Model(e)) => return self.model_delete(s, &e.id.clone(), ""),
                     Some(Row::Disk(i)) if i.bytes > 0 && i.clear => s.mode = Mode::ConfirmClear(i.id.clone()),
                     #[cfg(feature = "plugins")]
                     Some(Row::Plugin(p)) => s.mode = Mode::PluginRemove(p.id.clone()),
@@ -1396,18 +1415,18 @@ impl App {
                     _ => s.mode = Mode::Find { query, at },
                 }
             }
-            Mode::Confirm(why, changes) => match key.code {
+            Mode::Confirm(why, changes, again) => match key.code {
                 KeyCode::Enter => return self.settings_save(s, changes),
                 _ if esc => {}
-                _ => s.mode = Mode::Confirm(why, changes),
+                _ => s.mode = Mode::Confirm(why, changes, again),
             },
             // Esc leaves the change unsaved; what the thread works out is dropped.
             Mode::Costing(..) if esc => {}
             m @ Mode::Costing(..) => s.mode = m,
-            Mode::ConfirmDelete(id) => match key.code {
-                KeyCode::Enter => return self.model_delete(s, &id),
+            Mode::ConfirmDelete(id, why) => match key.code {
+                KeyCode::Enter => return self.model_delete(s, &id, &why),
                 _ if esc => {}
-                _ => s.mode = Mode::ConfirmDelete(id),
+                _ => s.mode = Mode::ConfirmDelete(id, why),
             },
             Mode::ConfirmClear(id) => match key.code {
                 KeyCode::Enter => return self.disk_clear(s, &id),
@@ -1513,6 +1532,13 @@ impl App {
                 Some(Step::Resume) => self.index.transcribe_pause(false, false),
                 Some(Step::StopTranscribing) => self.index.transcribe_pause(false, true),
                 Some(Step::RetryNow) => self.index.retry_pulls(),
+                Some(Step::ReadAgain) if s.again_rx.is_none() => {
+                    let (tx, rx) = mpsc::channel();
+                    let index = self.index.clone();
+                    std::thread::spawn(move || tx.send(index.read_again().map(|()| t!("tui.meaning_again"))));
+                    s.again_rx = Some(rx);
+                    s.said = Some((t!("common.loading"), false));
+                }
                 Some(Step::SetUp) => self.setup_guide(),
                 Some(Step::TryIt) if s.trial_rx.is_none() => {
                     let (tx, rx) = mpsc::channel();
@@ -1559,10 +1585,8 @@ impl App {
                 let Some(p) = i.paths.iter().find(|p| p.exists()).or(i.paths.first()).cloned() else { return self.dialog = Some(Dialog::Settings(s)) };
                 let dir = if p.is_dir() { p.clone() } else { p.parent().map(PathBuf::from).unwrap_or_default() };
                 self.cd(self.active, dir);
-                if !p.is_dir()
-                    && let Some(n) = p.file_name()
-                {
-                    self.panel_mut().select_name(&n.to_string_lossy());
+                if !p.is_dir() {
+                    self.panel_mut().select(&p);
                 }
                 return;
             }
@@ -1597,15 +1621,20 @@ impl App {
         self.dialog = Some(Dialog::Settings(s));
     }
 
-    /// Delete a built-in model; the one in use first gives way to the recommended choice, saved,
+    /// Delete a built-in model. The one in use is asked about first, with what follows, unless
+    /// `said`, the question answered with yes, says so; then the settings that follow are saved,
     /// and the line says which.
-    fn model_delete(&mut self, mut s: Box<Settings>, id: &str) {
+    fn model_delete(&mut self, mut s: Box<Settings>, id: &str, said: &str) {
         use coxswain_core::models;
         let all = models::list(&self.cfg.search, &self.index.loaded());
         let Some(e) = all.iter().find(|e| e.id == id) else { return self.dialog = Some(Dialog::Settings(s)) };
-        let instead = models::instead(&self.cfg.search, e, coxswain_core::setup::look(false).as_deref());
-        if let (Some((changes, _)), Some(path)) = (&instead, s.path.clone())
-            && let Err(err) = self.save_options(&path, changes)
+        if let Some(why) = e.ask_first(said) {
+            s.mode = Mode::ConfirmDelete(id.into(), why);
+            return self.dialog = Some(Dialog::Settings(s));
+        }
+        let instead = models::instead(&self.cfg.search, e);
+        if let (Some(i), Some(path)) = (&instead, s.path.clone())
+            && let Err(err) = self.save_options(&path, &i.changes)
         {
             s.said = Some((err, true));
             return self.dialog = Some(Dialog::Settings(s));
@@ -1613,14 +1642,17 @@ impl App {
         s.said = Some(match models::delete(e, &self.index) {
             Ok(()) => {
                 let mut said = t!("models.deleted", "model" => e.name.as_str(), "size" => cs::human(e.bytes));
-                if let Some((_, then)) = instead {
-                    said = format!("{said} {then}");
+                if let Some(i) = instead {
+                    said = format!("{said} {}", i.after);
                 }
                 (said, false)
             }
             Err(err) => (format!("{}: {err}", e.folder.display()), true),
         });
         s.models = None;
+        if !s.disk.is_empty() {
+            s.load_disk(self);
+        }
         self.dialog = Some(Dialog::Settings(s));
     }
 
@@ -1637,10 +1669,7 @@ impl App {
             });
         } else if let Some(i) = s.disk.iter().find(|i| i.id == id).cloned() {
             if i.kind == disk::Kind::Model {
-                self.model_delete(s, id);
-                let Some(Dialog::Settings(mut s)) = self.dialog.take() else { return };
-                s.load_disk(self);
-                return self.dialog = Some(Dialog::Settings(s));
+                return self.model_delete(s, id, &i.cost);
             }
             s.said = Some(match disk::clear(&i, &self.cfg, &self.index) {
                 Ok(n) => (disk::cleared(&i.name, n), false),
@@ -1665,7 +1694,7 @@ impl App {
 
     /// A change: asked about first when another model would read every file again; the guide
     /// instead when meaning is turned on without its model.
-    fn settings_change(&mut self, mut s: Box<Settings>, changes: Map<String, Value>) {
+    pub(crate) fn settings_change(&mut self, mut s: Box<Settings>, changes: Map<String, Value>) {
         let text = s.path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
         let new = match cs::apply(&text, &changes).and_then(|t| Config::parse_saved(&text, &t)) {
             Ok(c) => c,
@@ -1678,23 +1707,27 @@ impl App {
             self.setup_guide();
             return self.dialog = Some(Dialog::Settings(s));
         }
-        let st = self.index.status();
-        let index = &self.index;
-        let why = coxswain_core::meaning::change_notice(&self.cfg.search, &new.search, st.meaning_done, st.meaning_passages)
-            // What is kept of long files: what the change reads, adds or frees, first.
-            .or_else(|| coxswain_core::long_files::change_notice(&self.cfg.search, &new.search, st.meaning_ms_per_passage, |r| index.long_files_cost(r, None)));
+        // What it costs, said first: another model for the vectors (the store counted, the new
+        // model timed), what is kept of long files, the changes of commits (git counts them in
+        // every repository). Each may take a while, so on a thread.
         let (old, now) = (&self.cfg.search, &new.search);
-        if why.is_none() && (old.history, old.commit_changes, &old.commit_changes_in) != (now.history, now.commit_changes, &now.commit_changes_in) {
-            // The changes of commits: their room and time said first, or what turning them off
-            // frees. git counts them in every repository, which takes a while: on a thread.
-            let (old, now) = (old.clone(), now.clone());
+        let model = coxswain_core::meaning::may_ask(old, now);
+        if model
+            || coxswain_core::long_files::Rule::of(old) != coxswain_core::long_files::Rule::of(now)
+            || (old.history, old.commit_changes, &old.commit_changes_in) != (now.history, now.commit_changes, &now.commit_changes_in)
+        {
+            let (old, now, index) = (old.clone(), now.clone(), self.index.clone());
             let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || tx.send(coxswain_core::store::changes_notice(&old, &now)));
+            std::thread::spawn(move || {
+                let why = model
+                    .then(|| coxswain_core::meaning::change_notice(&old, &now, index.vectors_kept()))
+                    .flatten()
+                    .map(|c| (c.why, c.again))
+                    .or_else(|| coxswain_core::long_files::change_notice(&old, &now, index.status().meaning_ms_per_passage, |r| index.long_files_cost(r, None)).map(|w| (w, false)))
+                    .or_else(|| coxswain_core::store::changes_notice(&old, &now).map(|w| (w, false)));
+                tx.send(why)
+            });
             s.mode = Mode::Costing(changes, rx);
-            return self.dialog = Some(Dialog::Settings(s));
-        }
-        if let Some(why) = why {
-            s.mode = Mode::Confirm(why, changes);
             return self.dialog = Some(Dialog::Settings(s));
         }
         self.settings_save(s, changes)
@@ -1873,17 +1906,11 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
     let red = base.fg(Color::Red);
     let mut text: Vec<Span> = vec![];
     match &s.mode {
-        // A change of what is kept of long files, or of the vectors' model.
-        Mode::Confirm(why, changes) if changes.keys().any(|k| k.starts_with("long_files") || k.starts_with("search_commit_changes")) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("common.apply"), t!("common.cancel")), red)),
+        // A change of what is kept of long files, or of the vectors' model or server.
+        Mode::Confirm(why, _, false) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("common.apply"), t!("common.cancel")), red)),
         Mode::Costing(..) => text.push(Span::styled(format!("{} Esc: {}", t!("changes.costing"), t!("common.cancel")), red)),
-        Mode::Confirm(why, _) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("settings.meaning_change_go"), t!("settings.meaning_change_keep")), red)),
-        Mode::ConfirmDelete(id) => {
-            let name = rows.iter().find_map(|r| match r {
-                Row::Model(e) if e.id == *id => Some(e.name.clone()),
-                _ => None,
-            });
-            text.push(Span::styled(format!("{} {}", t!("models.confirm", "model" => name.unwrap_or_default()), t!("models.confirm_tui")), red));
-        }
+        Mode::Confirm(why, _, true) => text.push(Span::styled(format!("{why} Enter: {} · Esc: {}", t!("settings.meaning_change_go"), t!("settings.meaning_change_keep")), red)),
+        Mode::ConfirmDelete(_, why) => text.push(Span::styled(format!("{why} {}", t!("models.confirm_tui")), red)),
         // What goes, exactly, before it goes.
         Mode::ConfirmClear(id) => {
             let goes: Vec<String> = if id == CLEAR_ALL {
@@ -1891,7 +1918,7 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
             } else {
                 s.disk.iter().filter(|i| i.id == *id).map(|i| format!("{} ({}) · {}", i.paths.first().map(|p| p.display().to_string()).unwrap_or_else(|| i.name.clone()), cs::human(i.bytes), i.cost)).collect()
             };
-            text.push(Span::styled(format!("{} {}. {}", t!("disk.confirm"), goes.join(", "), t!("disk.confirm_tui")), red));
+            text.push(Span::styled(format!("{} {}. {}", t!("disk.confirm"), goes.join(", ").trim_end_matches('.'), t!("disk.confirm_tui")), red));
         }
         Mode::Find { query, at } => {
             if let Some(o) = find(query).get(*at) {
@@ -1935,6 +1962,10 @@ fn explain(app: &App, s: &Settings, rows: &[Row]) -> Vec<Span<'static>> {
                     (cs::Part::Ask, Some((said, bad))) => Some((said.clone(), *bad)),
                     _ => l.note.clone().map(|n| (n, l.bad)),
                 };
+                // Beside two steps a narrow line has no room for the counts: they are said here too.
+                if l.part == cs::Part::Text && !l.bad && note.is_some() {
+                    text.push(Span::raw(format!("{} · ", l.text)));
+                }
                 match note {
                     Some((n, bad)) => text.push(Span::styled(n, if bad { red } else { base })),
                     None => text.push(Span::raw(l.text.clone())),
@@ -2104,6 +2135,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some(lines) = crate::settings_plugins::whole(s, rows.get(s.cursor)) {
         text = crate::settings_plugins::boxed(&lines, explain_w, most, dim, if matches!(s.mode, Mode::PluginShown(..)) { red } else { base });
     }
+    // What was just done or went wrong, whole, when it is longer than the last line.
+    let whole = s.said.as_ref().filter(|(said, _)| matches!(s.mode, Mode::Browse) && said.width() > inner.width as usize - 2);
+    if let Some((said, bad)) = whole {
+        text = Paragraph::new(said.clone()).style(if *bad { red } else { base }).wrap(Wrap { trim: true });
+    }
+    let whole = whole.is_some();
     let explain_h = (text.line_count(explain_w) as u16).clamp(2, most);
     let body_h = inner.height - 2 - explain_h;
     for (i, a) in AREAS.iter().enumerate().take(body_h as usize) {
@@ -2402,7 +2439,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Some(Row::PreviewTool(r)) => pulling_now(r),
         _ => vec![],
     };
-    let (line, st) = match (&s.said, &s.mode) {
+    let (line, st) = match (s.said.as_ref().filter(|_| !whole), &s.mode) {
         (Some((said, bad)), _) => (said.clone(), if *bad { red } else { dim }),
         (None, Mode::Edit(_) | Mode::EngineEdit(_)) => (crate::ui::keys(&t!("verb.save")), dim),
         (None, _) if matches!(rows.get(s.cursor), Some(Row::Engine(_))) => (t!("chess.engines_keys_tui"), dim),
@@ -2598,6 +2635,96 @@ mod tests {
         let Some(Dialog::Settings(s)) = app.dialog.take() else { panic!("settings closed") };
         app.settings_save(s, changes);
         assert!(!app.cfg.search.commit_changes);
+    }
+
+    /// Another model for the vectors, chosen before the helper has answered anything: what is
+    /// stored is counted on a thread, never by the screen's; a store that cannot be read is asked
+    /// about without a number, and with no vectors nothing is asked.
+    #[test]
+    fn another_model_is_asked_about_before_the_helper_answers() {
+        let d = crate::test_dir("model-cost");
+        let cfg = Config { check_updates: false, language: "en-GB".into(), ..Config::default() };
+        let index = coxswain_core::helper::Client::with(Some(d.join("cache")), &cfg.search, |_| {});
+        std::fs::create_dir_all(d.join("cache")).unwrap();
+        let mut app = App::with_index(cfg, d.clone(), d.clone(), index).unwrap();
+        let mut worked_out = || {
+            let mut s = Settings::open(&app, "meaning_engine");
+            s.path = Some(d.join("config.toml"));
+            let changes = Map::from_iter([("meaning_engine".to_string(), Value::from("openai")), ("meaning_url".to_string(), Value::from("http://127.0.0.1:9"))]);
+            app.settings_change(Box::new(s), changes);
+            let t = std::time::Instant::now();
+            loop {
+                let Some(Dialog::Settings(s)) = app.dialog.as_mut() else { panic!("settings closed") };
+                let saved = s.poll();
+                match &s.mode {
+                    Mode::Costing(..) => assert!(t.elapsed() < coxswain_core::test_limit(std::time::Duration::from_secs(20)), "never worked out"),
+                    Mode::Confirm(why, ..) => return Some(why.clone()),
+                    _ => return saved.map(|_| String::new()),
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        assert_eq!(worked_out().as_deref(), Some(""), "no vectors: given back, to be saved");
+        std::fs::write(d.join("cache/search.db"), "something is there, but it cannot be read".repeat(40)).unwrap();
+        assert_eq!(worked_out(), Some(t!("search.meaning_change_unknown")));
+        assert_eq!(app.cfg.search.meaning_engine, "builtin", "not saved unasked");
+        // The same model on another machine's server: asked, as the files' text is sent there.
+        app.cfg.search.meaning_engine = "openai".into();
+        let mut s = Settings::open(&app, "meaning_url");
+        s.path = Some(d.join("config.toml"));
+        std::fs::write(d.join("config.toml"), "[search]\nmeaning_engine = \"openai\"\n").unwrap();
+        app.settings_change(Box::new(s), Map::from_iter([("meaning_url".to_string(), Value::from("http://box:8080/v1"))]));
+        let t = std::time::Instant::now();
+        let why = loop {
+            let Some(Dialog::Settings(s)) = app.dialog.as_mut() else { panic!("settings closed") };
+            assert!(s.poll().is_none(), "saved unasked");
+            if let Mode::Confirm(why, _, false) = &s.mode {
+                break why.clone();
+            }
+            assert!(t.elapsed() < coxswain_core::test_limit(std::time::Duration::from_secs(20)), "never worked out");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(why, t!("settings.meaning_remote", "host" => "box:8080"));
+        assert_eq!(app.cfg.search.meaning_url, "");
+        // The thread gone without an answer asks too.
+        let changes = Map::from_iter([("meaning_model".to_string(), Value::from("m"))]);
+        assert_eq!(cost_unknown(&changes), t!("search.meaning_change_unknown"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// Delete on a built-in model in use says what follows and waits: Esc leaves the model and the
+    /// settings as they were, Enter turns off what used it and deletes it; from Disk use too.
+    #[test]
+    fn deleting_a_model_in_use_asks_first() {
+        let d = crate::test_dir("model-delete");
+        // An empty stand-in, in the tests' own cache folder.
+        let folder = coxswain_core::models::folder().unwrap().join(coxswain_core::transcribe::FOLDER);
+        assert!(folder.starts_with(std::env::temp_dir()), "{}", folder.display());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("stand-in"), "x").unwrap();
+        let mut app = app(&d);
+        app.cfg.search.whisper = true;
+        std::fs::write(d.join("config.toml"), "[search]\nwhisper = true\n").unwrap();
+        let mut s = Settings::open(&app, "models");
+        s.path = Some(d.join("config.toml"));
+        s.cursor = rows(&app, &s).iter().position(|r| matches!(r, Row::Model(e) if e.folder == folder)).unwrap();
+        app.dialog = Some(Dialog::Settings(Box::new(s)));
+        let asked = |app: &App| matches!(&settings(app).mode, Mode::ConfirmDelete(_, why) if why.contains(&t!("models.delete_whisper_off")));
+        for no in [KeyCode::Esc, KeyCode::Delete] {
+            key(&mut app, KeyCode::Delete);
+            assert!(asked(&app));
+            assert!(screen(&mut app, 160, 40).iter().any(|l| l.contains("Transcribe speech is then off")));
+            key(&mut app, no);
+            assert!(folder.exists() && app.cfg.search.whisper, "nothing deleted, nothing saved");
+            assert_eq!(std::fs::read_to_string(d.join("config.toml")).unwrap(), "[search]\nwhisper = true\n");
+        }
+        // Disk use shows what follows; a yes to a question that did not say it asks again.
+        let Some(Dialog::Settings(s)) = app.dialog.take() else { panic!("settings closed") };
+        app.model_delete(s, coxswain_core::transcribe::FOLDER, "downloaded again when needed");
+        assert!(asked(&app) && folder.exists());
+        key(&mut app, KeyCode::Enter);
+        assert!(!folder.exists() && !app.cfg.search.whisper);
+        let _ = std::fs::remove_dir_all(d);
     }
 
     /// The terminal: picked from those found, or a command of one's own typed with its capitals.
@@ -2896,6 +3023,13 @@ mod tests {
             key(&mut app, KeyCode::Right);
         }
         assert_eq!(settings(&app).area, Area::Behaviour, "Right goes round the areas");
+
+        // What was done is said whole, however long (a deleted model and what follows).
+        if let Some(Dialog::Settings(s)) = &mut app.dialog {
+            s.said = Some((format!("{}the end", "word ".repeat(30)), false));
+        }
+        let scr = screen(&mut app, 80, 24);
+        assert!(scr.iter().any(|l| l.contains("the end")) && scr[22].contains("Esc"), "{scr:#?}");
 
         // Space flips a switch: written at once, the comments kept.
         key(&mut app, KeyCode::Char(' '));

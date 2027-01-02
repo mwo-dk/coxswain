@@ -95,7 +95,7 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    vocabulary, whose merges name tokens that are not there or whose vocabulary is far beyond a
    real model's is refused, with the reason (*… cannot be read as a GGUF model: …*). When the
    file's own tokenizer cannot be built either, it says so: *… has no tokenizer.json, nor has the
-   model it was made from (…) (its own: …)*. A repository behind a login on Hugging Face is not
+   model it was made from (…) (it is damaged, or made in a way the built-in models do not read …)*. A repository behind a login on Hugging Face is not
    downloaded: *… asks for a login on Hugging Face*; a copy by someone else that anyone may
    download works.
 4. **The download**, into a folder of its own in the built-in models' folder
@@ -139,7 +139,7 @@ up to 8, 16, 32 or 64 GB.
 | Terminal app, the guide | `coxswain --setup-search`, step 4: the built-in models come first in the list (`1  Qwen3 1.7B, built in (…)`), each with the estimate on the line below; the last number is *Skip Ask for now*, which turns Ask off. The default (`*`) is never the skip: Ask's model as set, else the server's suggestion, else the built-in model for this machine. Type its number, answer **y** to *Download Qwen3 1.7B (1.0 GB, huggingface.co) and use it*; a test question follows |
 | Terminal app, Settings | **F12** (or *Settings* in **F9**) → *Finding files* → *Ask* (or `coxswain --settings=ask_model`): **Enter** or **Space** on *Chat model* opens one list: the server's models under its heading, the built-in ones under *Built in · on the CPU* with their size and estimate (it shows a moment after Settings opens, the first time), then *Another model…* (type a name) and *Off*. **↑ ↓** and **Enter** take one; a built-in one not downloaded yet is downloaded on the plain terminal first (`coxswain --meaning ask builtin:…`). With Ask off the cursor starts on the recommended one |
 | Desktop app, Settings, Ask off | *Chat model* shows *Off*, with **Use qwen3:8b** (or the built-in one for this machine) under it: the recommended one, a server's on the graphics card first, downloading a built-in one first |
-| Terminal app, a flag | `coxswain --meaning ask builtin:qwen3-1.7b` downloads it (*Downloading: 42 %*) and sets it; `coxswain --meaning ask off` turns Ask off again; `coxswain --meaning ask delete` deletes the built-in chat models, the named ones too |
+| Terminal app, a flag | `coxswain --meaning ask builtin:qwen3-1.7b` downloads it (*Downloading: 42 %*) and sets it; `coxswain --meaning ask off` turns Ask off again; `coxswain --meaning ask delete` deletes the built-in chat models, the named ones too, after asking when one is in use |
 
 The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen3-4b` or
 `builtin:qwen3-14b`, or any GGUF file as `builtin:owner/repository/file.gguf`
@@ -168,9 +168,23 @@ The model in *Chat model* can also be typed: `builtin:qwen3-1.7b`, `builtin:qwen
 
 ## How it runs
 
-- **In the search helper.** The [search helper](helper.md) loads the model on the first
-  question, so every window and every terminal app share one copy in memory. Without a helper
-  (it could not start) the app loads it itself.
+- **In the search helper, never in the app.** The [search helper](helper.md) loads the model on
+  the first question, so every window and every terminal app share one copy in memory. Translating
+  a page of the guide (*Translate this page*) runs there too. A model file is read and run only
+  in the helper: should one bring its process down, it takes the helper with it, never the window
+  you are working in. Ask then says *the search helper stopped during the answer: ask again and
+  it starts anew*, and the next question starts a new helper. When no helper can be started at
+  all, Ask says *the built-in chat model runs only in the search helper, which did not start: ask
+  again in a moment*, and the app goes on without it ([why a helper may not start](helper.md)).
+  When an app of before 3.3.0 is still open and starts its own helper again each time, Ask says
+  *an older Coxswain that is still open keeps its own search helper running: close it, then start
+  this one again to ask the built-in chat model*.
+  After an update, while a newer helper runs that this app cannot talk to, it says *Coxswain
+  was updated to … : restart it to ask the built-in chat model*. A helper busy with another
+  window's long answer that sends nothing for ten minutes: *the search helper gave no answer for
+  ten minutes: it may be busy with another answer; ask again later*.
+- **At once.** A question never waits for an idle machine, nor for reading
+  [paused by hand](idle-reading.md#pause-it-by-hand), and is answered at the normal priority.
 - **Let go when idle.** Five minutes after the last answer the model is dropped and its memory
   freed; the next question loads it again (a second or two from disk).
 - **On a Mac** it runs on the GPU through Metal. If the GPU cannot load it, or fails before the
@@ -450,8 +464,8 @@ the choice does: choose another model, or keep this one and read past it.
 
 When Ollama (or Lemonade, LM Studio, llama.cpp) runs a chat model on your graphics card, it
 answers in seconds where a built-in model on the processor takes a minute or more. So the guide's
-step 4, *Settings → Ask* with Ask off, and deleting the built-in model in use all take the
-server's model first. On a Mac the built-in models run on the GPU and stay a good first choice
+step 4 and *Settings → Ask* with Ask off suggest the server's model first. Deleting the built-in
+model in use never takes it by itself: you choose it. On a Mac the built-in models run on the GPU and stay a good first choice
 when no server answers; when one does, its models are listed first, and a larger one is a tip.
 
 #### On my Mac, Settings shows a grey line about Ollama or LM Studio. What is it?
@@ -506,6 +520,16 @@ the answer needs room too. Ask leaves out older turns and the last sources until
 fits, but a question pasted at great length can be too long on its own. It is then said, with
 the count: *The question and its sources come to 9214 tokens, more than the model takes (3072).*
 Ask a shorter question, or paste less.
+
+#### Ask said the search helper stopped during the answer. What happened?
+
+The helper, the program that runs the built-in model, ended while it answered: most likely the
+model file made it fail, or the machine ran out of memory. Your window stays open; the answer so
+far stays on screen. Ask again (**Ctrl+Enter** in the desktop app, **Alt+Enter** in the terminal app)
+and a new helper starts and answers.
+When it happens with one model file every time, try another file of that model, or another
+model. Why it ended may be in `helper.log` in the cache folder (a process the system ends for
+want of memory leaves no line there) ([the helper's log](helper.md)).
 
 #### How do I free the memory or the disk?
 

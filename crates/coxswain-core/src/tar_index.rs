@@ -1117,10 +1117,7 @@ pub(crate) fn save_points_to(to: &Path, all: &[Point]) {
         b.extend_from_slice(&(w.len() as u32).to_le_bytes());
         b.extend_from_slice(&w);
     }
-    let tmp = to.with_extension("seek-tmp");
-    if std::fs::write(&tmp, &b).and_then(|()| std::fs::rename(&tmp, &to)).is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
+    let _ = crate::fs::replace(&to, &b, false);
 }
 
 /// The kept restart points of `archive`, in order, if they can be read whole.

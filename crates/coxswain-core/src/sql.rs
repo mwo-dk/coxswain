@@ -336,12 +336,13 @@ fn run(path: &Path, format: Format, sql: &str, stop: &Stop) -> Result<Answer, St
     let status = loop {
         let mut slot = stop.child.lock().unwrap_or_else(|e| e.into_inner());
         let Some(child) = slot.as_mut() else { break None };
-        let past = over(pid);
+        // Asked to stop: killed then, and again here (`tools::end`).
+        let past = over(pid) || stop.asked();
         match child.try_wait() {
             Ok(Some(s)) => break Some(s),
             Ok(None) if !past => {}
             _ => {
-                let _ = child.kill();
+                crate::tools::end(child, false);
                 // One that ended by itself just before the kill (its footprint then unreadable)
                 // keeps its own status.
                 break crate::process_limits::ended_by_itself(child.wait().ok());
@@ -380,8 +381,7 @@ fn crashed() -> String {
 /// The child killed and waited for, once something went wrong before its watch.
 fn reap(stop: &Stop) {
     if let Some(mut c) = stop.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = c.kill();
-        let _ = c.wait();
+        crate::tools::end(&mut c, false);
     }
 }
 
@@ -692,6 +692,10 @@ fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
         ("allow_community_extensions", "false"),
         ("max_memory", MEMORY),
         ("threads", &threads.to_string()),
+        // The threads that read ahead: DuckDB starts four for each of the machine's cores, also
+        // those a pinned process may not use, and their stacks count against `CHILD_MEMORY` (8 MB
+        // each with glibc: half of it on 32 cores, all of it on 64).
+        ("async_threads", &threads.to_string()),
     ])?;
     let file = literal(&path.to_string_lossy());
     let read = match format {
