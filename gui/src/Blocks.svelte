@@ -9,7 +9,7 @@
   import { invoke, webLink, keyString, keysToBoard, keyShown } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport, pageScripts } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, isWeb, symbol, store, boardOf, around, dropTiles, wakes, serial } from "./blocks.js";
+  import { buttonFor, buttonsOf, isWeb, symbol, store, boardOf, around, dropTiles, wakes, serial, keysFree } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -203,6 +203,9 @@
     return it && !it.is_dir ? it.path : null;
   };
 
+  /** A panel clicked while an answer was on its way keeps the keys. */
+  const free = () => keysFree(document.activeElement, document.body, root);
+
   /** Does what an answer says (`next`), and says its line. */
   function took(r) {
     if (r.asleep) asleep = true;
@@ -213,7 +216,7 @@
     else if (r.next === "show") show_in_pane(r.path, r.dir);
     else if (r.next === "pick_file") {
       picking = { prompt: r.prompt, value: r.start };
-      tick().then(() => root?.querySelector(".pick-file input")?.focus());
+      if (free()) tick().then(() => root?.querySelector(".pick-file input")?.focus());
     }
     // Another file's preview at a place in it (a game Find this position found there): in a
     // window of its own.
@@ -242,12 +245,10 @@
     picking = null;
     const typed = path?.trim() || null;
     const r = await send({ picked: typed });
-    // A panel clicked while the file was read keeps the keys.
-    const free = document.activeElement === document.body || root?.contains(document.activeElement);
     if (typed && !r && !gone && !picking) {
       picking = was;
-      if (free) tick().then(() => root?.querySelector(".pick-file input")?.focus());
-    } else if (here && free && !gone && !picking && ["view", "same"].includes(r?.next)) {
+      if (free()) tick().then(() => root?.querySelector(".pick-file input")?.focus());
+    } else if (here && free() && !gone && !picking && ["view", "same"].includes(r?.next)) {
       tick().then(() => root?.querySelector("[data-index][tabindex='0']")?.focus());
     }
   }

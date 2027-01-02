@@ -356,7 +356,6 @@ impl<P: Preview> Open<P> {
     }
 }
 
-
 /// The one door of the preview (#1325): opens a session on `path` (at `state`, when given), read as `kind`
 /// (`viewers::detect_any`), for a pane of `width` x `height` CSS pixels, and names its arm:
 /// `{ arm: "blocks" | "web", text, id, view, help }` (`text`: shown as text or bytes; `help`: the
@@ -548,7 +547,7 @@ pub async fn preview_web(id: u64, block: u32) -> Res<crate::sealed::Opened> {
 }
 
 /// An event: `{ next: "view", view }`, `{ next: "same" }`, `{ next: "propose", summary }`,
-/// `{ next: "pick_file", prompt }` or `{ next: "reply", text }`. A view of a session a cap stopped
+/// `{ next: "pick_file", prompt, start }` (`start`: what the line starts as) or `{ next: "reply", text }`. A view of a session a cap stopped
 /// is `{ stopped: why }`.
 #[tauri::command]
 pub async fn preview_event(id: u64, event: Ev, other: Option<PathBuf>) -> Res<Value> {

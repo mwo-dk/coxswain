@@ -82,6 +82,10 @@ export function goLine(typed, count) {
 /** The most characters a table's column is given, as in the terminal app (`draw_table`). */
 export const COLUMN_MOST = 40;
 
+/** Whether a late answer may take the keys for the preview `root`: nobody else has them. A file
+ *  clicked in a panel meanwhile keeps them. */
+export const keysFree = (active, body, root) => !active || active === body || !!root?.contains(active);
+
 /** How many character cells `s` takes, as the terminal app counts them (unicode-width): East
  *  Asian wide characters and emoji 2, combining marks and joiners none, the rest 1.
  *  shortcut: the main wide ranges only, not unicode-width's full table; widen it if a script
