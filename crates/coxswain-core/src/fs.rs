@@ -1470,10 +1470,15 @@ impl Passing {
     }
 
     /// `put_out`; a folder that gets its name neither so (a program holds a file in it on Windows, a
-    /// mount that renames no folders) is made there, and what is in it moved one by one.
+    /// mount that renames no folders) is made there, and what is in it moved one by one. The start
+    /// after a crash on the way leaves what is still here: it is noted as kept before the first
+    /// move, and nothing is moved when that cannot be noted.
     pub(crate) fn name(&self, tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
         match self.put_out(tries, tmp, to) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists && fs::symlink_metadata(tmp).is_ok_and(|m| m.is_dir()) => self.move_into(tmp, to, &std::cell::Cell::new(SHORT)),
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists && fs::symlink_metadata(tmp).is_ok_and(|m| m.is_dir()) => {
+                crate::spill::keep(&self.path).map_err(|_| e)?;
+                self.move_into(tmp, to, &std::cell::Cell::new(SHORT))
+            }
             r => r,
         }
     }
@@ -1491,7 +1496,7 @@ impl Passing {
         let mut all = Ok(());
         for de in inside {
             let (at, onto) = (de.path(), to.join(de.file_name()));
-            let r = if de.file_type()?.is_dir() {
+            let r = if de.file_type().is_ok_and(|t| t.is_dir()) {
                 self.put_out(0, &at, &onto).or_else(|_| self.move_into(&at, &onto, tries))
             } else {
                 self.put_out(tries.get(), &at, &onto).inspect_err(|_| tries.set(0))
@@ -1517,9 +1522,10 @@ impl Passing {
     }
 
     /// `tmp` in this folder is done, with `r`: under its name `to`, and this one goes. Whole and not
-    /// to be named, it is kept (`keep`).
+    /// to be named, it is kept (`keep`); not when `to` was taken meanwhile: its source is still there.
     pub(crate) fn finish(self, tmp: &Path, to: &Path, r: io::Result<()>) -> io::Result<()> {
         match r.is_ok().then(|| self.name(SHORT, tmp, to)) {
+            Some(Err(e)) if e.kind() == io::ErrorKind::AlreadyExists => self.end(Err(e)),
             Some(Err(e)) => Err(self.keep(e)),
             _ => self.end(r),
         }
@@ -1528,7 +1534,7 @@ impl Passing {
     /// What came out could not be given its name, as `e` says: it is never thrown away for that. It
     /// stays in this folder, which the next start leaves too, and the error and a notice say where.
     pub(crate) fn keep(self, e: io::Error) -> io::Error {
-        crate::spill::keep(&self.path);
+        let _ = crate::spill::keep(&self.path);
         crate::spill::whole_here(&self.path);
         io::Error::new(e.kind(), Kept(format!("{e}\n{}", crate::t!("err.kept_unnamed", "path" => self.path.display()))))
     }
@@ -1545,7 +1551,7 @@ impl Passing {
     pub(crate) fn end(self, r: io::Result<()>) -> io::Result<()> {
         // What came out is in a folder of its own in this one (a disk image's), which keeps both.
         if r.as_ref().is_err_and(|e| e.get_ref().is_some_and(|k| k.is::<Kept>())) {
-            crate::spill::keep(&self.path);
+            let _ = crate::spill::keep(&self.path);
             return r;
         }
         let r = r.map_err(|e| self.told(e));

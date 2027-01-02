@@ -4315,8 +4315,11 @@ pub(crate) fn copy_out_noting(
     let nothing = r.is_ok() && std::fs::symlink_metadata(&tmp).is_err();
     // Stopped, what came out so far gets its name, unless it all must come (a move).
     if !nothing && (r.is_ok() || (!whole && crate::stop::asked() && std::fs::symlink_metadata(&tmp).is_ok())) {
-        if let Err(e) = dir.name(crate::fs::SHORT, &tmp, &to) {
-            return Err(dir.keep(e));
+        match dir.name(crate::fs::SHORT, &tmp, &to) {
+            // Taken meanwhile: the archive still has it.
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return dir.end(r.and(Err(e))).map(|()| to),
+            Err(e) => return Err(dir.keep(e)),
+            Ok(()) => {}
         }
         *made = Some(to.clone());
     }
