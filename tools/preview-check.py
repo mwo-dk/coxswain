@@ -11,7 +11,7 @@ WebKit's inspector. Linux only.
     uv run tools/preview-check.py            # every kind
     uv run tools/preview-check.py tex md     # some
     PREVIEW_CHECK_SLOT=7 uv run tools/preview-check.py   # beside another checkout's run
-    uv run tools/preview-check.py --app target/debug/coxswain-gui --at-least 70   # as preview-check.yml
+    uv run tools/preview-check.py --app target/debug/coxswain-gui --at-least 75   # as preview-check.yml
 
 With --terminal, the terminal app's F3 on each kind instead (`TERMINAL`), in a tmux server of its
 own (nothing appears on screen), read from the screen tmux keeps; a preview in blocks is checked
