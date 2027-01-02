@@ -1109,7 +1109,7 @@ pub(crate) mod tests {
     /// The Hub spells the name in its case: the record, the folder and the settings carry that.
     #[test]
     fn the_name_is_the_one_the_hub_spells() {
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let (url, asked) = hub(vec![("Org/Tiny-E5", "aaaaaaaa11", vec![("config.json", config, false), ("tokenizer.json", tok, false), ("model.safetensors", weights, true)])]);
         let models = scratch("case");
         let (dir, r) = download_embedding_from(&url, &models, "org/tiny-e5", false, &Progress::default()).unwrap();
@@ -1127,7 +1127,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_config_with_too_few_positions_and_a_revision_that_is_no_hash_are_refused() {
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let files = |c: Vec<u8>| vec![("config.json", c, false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", weights.clone(), true)];
         let models = scratch("few");
         let few = String::from_utf8(config.clone()).unwrap().replace("\"max_position_embeddings\":32", "\"max_position_embeddings\":4").into_bytes();
@@ -1156,7 +1156,7 @@ pub(crate) mod tests {
     /// the one checked but other bytes, is not the model's, and the folder is not kept.
     #[test]
     fn the_files_kept_are_the_ones_that_were_checked() {
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let (url, _) = hub(vec![("org/stale", "aaaaaaaa11", vec![("config.json", config.clone(), false), ("tokenizer.json", tok, false), ("model.safetensors", weights, true)])]);
         let models = scratch("stale");
         let dir = models.join("hfe--org--stale--aaaaaaaa");
@@ -1180,14 +1180,14 @@ pub(crate) mod tests {
     /// same eight characters, and a folder another download holds is left alone.
     #[test]
     fn a_finished_or_busy_folder_is_left_alone() {
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let files = |c: &[u8]| vec![("config.json", c.to_vec(), false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", weights.clone(), true)];
         let models = scratch("same8");
         let (url, _) = hub(vec![("org/same", "aaaaaaaa11", files(&config))]);
         let (dir, r) = download_embedding_from(&url, &models, "org/same", false, &Progress::default()).unwrap();
         let mut longer = config.clone();
         longer.push(b' ');
-        let (config2, tok2, weights2) = tiny_bert(48, 8);
+        let (config2, tok2, weights2) = tiny_bert(48, 8, 32);
         let (url, _) = hub(vec![("org/same", "aaaaaaaa22", vec![("config.json", config2, false), ("tokenizer.json", tok2, false), ("model.safetensors", weights2, true)])]);
         assert!(download_embedding_from(&url, &models, "org/same", true, &Progress::default()).is_err());
         assert_eq!(whole(&dir).unwrap().revision, r.revision, "still whole");
@@ -1208,7 +1208,7 @@ pub(crate) mod tests {
     /// What a download takes is said first, from the listing, and nothing is fetched to say it.
     #[test]
     fn the_size_is_said_before_the_download() {
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let all = config.len() + tok.len() + weights.len();
         let (url, asked) = hub(vec![("org/tiny-e5", "aaaaaaaa11", vec![("config.json", config, false), ("tokenizer.json", tok, false), ("model.safetensors", weights, true), ("README.md", vec![0; 5000], false)])]);
         let models = scratch("notice");
