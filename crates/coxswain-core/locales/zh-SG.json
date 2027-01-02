@@ -1080,6 +1080,7 @@
  "err.tar_unsafe": "无法安全打开此 tar：其中某个文件的大小或稀疏映射互相矛盾，其他程序可能会读出不同的内容",
  "err.is_folder": "{name} 是文件夹",
  "err.key_twice": "config.toml 的 [keys] 中，{key} 同时分配给了 {a} 和 {b}",
+ "err.move_acl": "无法安全地设置 {path} 副本的 ACL，因此保留在原处",
  "err.move_check": "{path} 在移动时发生更改，或其副本不完整，因此保留在原处",
  "err.move_split": "{error}，且无法全部还原：一部分在 {to}，其余仍在 {from}",
  "err.no_application": "没有应用程序能打开此类文件",

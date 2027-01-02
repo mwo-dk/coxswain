@@ -1187,6 +1187,7 @@
  "err.tar_unsafe": "Aquest tar no es pot obrir amb seguretat: un fitxer que conté té mides o un mapa dispers que no concorden, i altres programes el podrien llegir d'una altra manera",
  "err.is_folder": "{name} és una carpeta",
  "err.key_twice": "{key} està assignada alhora a {a} i a {b} a [keys] de config.toml",
+ "err.move_acl": "No s’ha pogut assegurar l’ACL de la còpia de {path}: es queda on era",
  "err.move_check": "{path} ha canviat mentre es movia, o la còpia ha quedat curta: es queda on era",
  "err.move_split": "{error}, i no s'ha pogut tornar tot: una part és a {to} i la resta encara a {from}",
  "err.no_application": "Cap aplicació obre aquest tipus de fitxer",

@@ -1148,6 +1148,7 @@
  "err.tar_unsafe": "Seda tari ei saa turvaliselt avada: selles oleva faili suurused või hõreda faili kaart ei klapi, nii et teised programmid võiksid seda teisiti lugeda",
  "err.is_folder": "{name} on kaust",
  "err.key_twice": "{key} on failis config.toml jaotises [keys] antud nii toimingule {a} kui ka {b}",
+ "err.move_acl": "Kausta või faili {path} koopia ACL-i ei saanud kindlalt seada, nii et see jääb oma kohale",
  "err.move_check": "{path} muutus teisaldamise ajal või jäi selle koopia lühemaks, nii et see jääb oma kohale",
  "err.move_split": "{error} ja kõike ei saanud tagasi panna: osa on kohas {to}, ülejäänu endiselt kohas {from}",
  "err.no_application": "Ükski rakendus ei ava seda tüüpi faili",

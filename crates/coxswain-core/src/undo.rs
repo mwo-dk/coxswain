@@ -4280,7 +4280,7 @@ mod tests {
             assert_eq!(refused.len(), 1);
             assert!(refused[0].starts_with("/r/kept"), "{refused:?}");
         };
-        let (small, large) = (ring(2_000), ring(16_000));
+        let (small, large) = (ring(6_000), ring(48_000));
         // 8 times the files: about 8 times the work, never 64.
         crate::assert_costs_at_most(20, || check(&small), || check(&large));
     }
