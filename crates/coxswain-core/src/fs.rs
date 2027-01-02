@@ -2743,6 +2743,12 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     }
 }
 
+/// `trash` of many, each with its own result: on a Mac one call to Finder for them all.
+#[cfg(target_os = "macos")]
+pub(crate) fn trash_many(paths: &[PathBuf]) -> Vec<io::Result<()>> {
+    crate::os_bin::put_many(paths, crate::os_bin::put_list, trash)
+}
+
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
 /// nothing from another filesystem, such as the phone's storage or another ZFS dataset. A
 /// freedesktop.org bin that moves `path` into the home bin from another disk (`trash_renames`
