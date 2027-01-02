@@ -206,6 +206,8 @@ pub struct Tables {
     lines: Option<Vec<String>>,
     text_hits: Vec<u64>,
     status: String,
+    /// What the status says of the lines above a CSV's table, if any are left out.
+    left_out: String,
     /// SQL over the file, in a build that runs it for its format.
     sql: Option<Sql>,
 }
@@ -413,10 +415,16 @@ fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
         && rest.eq_ignore_ascii_case(b"sep=")
         && seps.contains(sep)
     {
-        let bytes = first + if top[first..].starts_with(b"\r\n") { 2 } else { 1 };
-        let under = top.get(bytes..).filter(|t| !t.trim_ascii().is_empty())?;
-        let (more, records) = titles(under, *sep, whole).unwrap_or_default();
-        return Some((bytes + more, 1 + records, *sep));
+        let (mut bytes, mut records) = (record(&mut &top[..], *sep, None, None).ok()? as usize, 1);
+        if let Some((more, n)) = titles(&top[bytes..], *sep, whole) {
+            return Some((bytes + more, records + n, *sep));
+        }
+        // No header is blank.
+        while matches!(top.get(bytes)?, b'\r' | b'\n') {
+            bytes += record(&mut &top[bytes..], *sep, None, None).ok()? as usize;
+            records += 1;
+        }
+        return Some((bytes, records, *sep));
     }
     let mut found = seps.iter().filter_map(|&sep| titles(top, sep, whole).map(|(bytes, records)| (bytes, records, sep)));
     found.next().filter(|_| found.next().is_none())
@@ -480,7 +488,7 @@ impl Tables {
         let mut index: Vec<Index> = vec![];
         let stop = Arc::new(AtomicBool::new(false));
         // The lines above a CSV's table, which the status line says.
-        let mut left_out = 0;
+        let mut left_out = String::new();
         let (data, tables) = match format {
             Format::Sqlite => {
                 let db = Db::open(&path, stop.clone())?;
@@ -582,7 +590,10 @@ impl Tables {
                         sep = by;
                         body = start + bytes as u64 + record(&mut file, sep, Some(&mut names), None)?;
                         heads += records as u64;
-                        left_out = top[..bytes].split(|b| matches!(b, b'\r' | b'\n')).filter(|l| !l.is_empty()).count();
+                        let lines = top[..bytes].split(|b| matches!(b, b'\r' | b'\n')).filter(|l| !l.is_empty()).count();
+                        if lines > 0 {
+                            left_out = crate::t!("sql.above", "lines" => lines);
+                        }
                     } else {
                         file.seek(SeekFrom::Start(body))?;
                     }
@@ -608,7 +619,8 @@ impl Tables {
             hits: None,
             lines: None,
             text_hits: vec![],
-            status: if left_out > 0 { crate::t!("sql.above", "lines" => left_out) } else { String::new() },
+            status: left_out.clone(),
+            left_out,
             sql: None,
         };
         let sql_format = match format {
@@ -1223,8 +1235,9 @@ impl Preview for Tables {
                     }
                 }
                 // A count cut short says why it stays "at least".
-                if self.index.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|x| x.cut) && self.status.is_empty() {
-                    self.status = crate::t!("preview.count_stopped");
+                if self.index.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|x| x.cut) && self.status == self.left_out {
+                    let why = crate::t!("preview.count_stopped");
+                    self.status = if self.left_out.is_empty() { why } else { format!("{why} · {}", self.left_out) };
                 }
                 let now: Vec<(Count, bool)> = (0..self.tables.len()).map(|t| self.count_of(t)).collect();
                 if now == self.seen && !answered {
@@ -2013,6 +2026,8 @@ mod tests {
             ("# made by x, y\ncity,amount,kind\nRome,1,a\nOslo,2,b\n", vec!["city", "amount", "kind"], 2, 1),
             ("\ncity,amount\nRome,30\nOslo,20\n", vec!["city", "amount"], 2, 0),
             ("sep=;\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 1),
+            ("sep=;\n\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 1),
+            ("sep=;\r\r\ncity;kind\r\r\nRome;a\r\r\n", vec!["city", "kind"], 1, 1),
             ("sep=;\nSales\ncity;amount\nRome;1\nOslo;2\n", vec!["city", "amount"], 2, 2),
             // The first line is the header, or may be: one column, its texts with commas or not.
             ("city\nRome\nOslo\n", vec!["city"], 2, 0),
@@ -2065,6 +2080,11 @@ mod tests {
             s.chunk(&mut a);
             let lines: Vec<&str> = a.lines.iter().map(|l| if l.is_empty() { "" } else { a.str(&a.spans[l.start as usize].text) }).collect();
             assert_eq!(lines, want, "from {from}");
+        }
+        s.index.lock().unwrap()[0].cut = true;
+        for _ in 0..2 {
+            s.event(Event::Tick).unwrap();
+            assert_eq!(s.status, format!("{} · {}", crate::t!("preview.count_stopped"), said(2)), "both are said");
         }
         drop(s);
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
