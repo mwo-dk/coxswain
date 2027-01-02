@@ -70,7 +70,7 @@ These rules hold for every contributor and every Claude session in this reposito
   other code, platform code included, is tested on every system by the nightly run and in every
   Release run, the Saturday rehearsal among them; a red nightly is fixed like a red master. The
   *Dependencies* workflow runs on a pull request only when a `Cargo.toml`, `Cargo.lock`,
-  `deny.toml`, `gui/package*.json` or `tools/bom/` changes, *Fuzz targets* only when `fuzz/` does, and *Preview check* only when `gui/` or the preview code does. A release pull
+  `deny.toml`, `gui/package*.json` or `tools/bom/` changes, *Fuzz targets* only when `fuzz/` does, and *Preview check* only when `gui/`, the code the previews read with, `Cargo.lock` or the check itself does. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
   locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours

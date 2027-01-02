@@ -22,8 +22,8 @@ like any other, by the text it must show:
     uv run tools/preview-check.py --terminal md xlsx  # some
 
 A kind that shows nothing fails the run (exit code 1), and so does any error in the page's console.
-A kind whose tool is not installed is skipped, by name; with --at-least N the run fails when fewer
-than N kinds were checked, so that skipping can never grow unseen. How long each took is printed; the time a
+In the desktop app a kind whose tool is not installed is skipped, by name; with --at-least N the run
+fails when fewer than N kinds were checked, so that skipping can never grow unseen. How long each took is printed; the time a
 kind is given is only a guard against a hang, at least `HANG` seconds, since a machine busy with
 other work (a build, another run) can take many times as long and still be right.
 """
@@ -46,7 +46,7 @@ SLOT = int(SLOT)
 PORT, DISPLAY, INSPECTOR = 8095 + SLOT, f":{15 + SLOT}", 9395 + SLOT
 # What the console says when all is well: WebKit's own PDF viewer about itself, and a page asking
 # for the picture beside it before the documents' viewer has handed it over (`html` waits for it).
-HARMLESS = re.compile(r" webkit-pdfjs-viewer://pdfjs/\S*$|status of 404 \(Not Found\) sealed://localhost/[0-9a-f]+/web/h\.png$")
+HARMLESS = re.compile(r"^(webviewerloaded:|Permission policy 'Fullscreen' check failed .*) webkit-pdfjs-viewer://pdfjs/\S*$|status of 404 \(Not Found\) sealed://localhost/[0-9a-f]+/web/h\.png$")
 # Kinds that cannot be looked at here, and why (`files`).
 SKIPPED = {}
 # Broadway has no screen resolution, which WebKitGTK turns into a negative page size (nothing
@@ -545,10 +545,10 @@ async def evaluate(expr, timeout, steps=()):
     giving a list of checks) in the app's page or the documents' viewer's frame, in turn, each
     asked again until every check of its list holds."""
     async with websockets.connect(f"ws://127.0.0.1:{INSPECTOR}/socket/1/1/WebPage", max_size=None) as ws:
-        target, n, errors, contexts = None, 0, [], []
+        target, n, errors, viewer = None, 0, [], None
 
         async def until(pred, t):
-            nonlocal target
+            nonlocal target, viewer
             while True:
                 m = json.loads(await asyncio.wait_for(ws.recv(), t))
                 if m.get("method") == "Target.targetCreated":
@@ -558,8 +558,10 @@ async def evaluate(expr, timeout, steps=()):
                         target = target or info["targetId"]
                 if m.get("method") == "Target.dispatchMessageFromTarget":
                     inner = json.loads(m["params"]["message"])
-                    if inner.get("method") == "Runtime.executionContextCreated":
-                        contexts.append(inner["params"]["context"]["id"])
+                    if inner.get("method") == "DOM.setChildNodes":
+                        for node in inner["params"]["nodes"]:
+                            if node["nodeName"] == "IFRAME" and "contentDocument" in node:
+                                viewer = node["contentDocument"]["nodeId"]
                     if inner.get("method") == "Console.messageAdded" and inner["params"]["message"].get("level") == "error":
                         said = inner["params"]["message"]
                         text = " ".join(filter(None, (said.get("text"), said.get("url"))))
@@ -575,32 +577,29 @@ async def evaluate(expr, timeout, steps=()):
             return await until(lambda i, m=n: i.get("id") == m, 120)
 
         async def run_steps(ms):
-            # The viewer's frame has no origin: the inspector reaches it by its own context.
-            await send("Runtime.enable", {})
-            try:
-                await until(lambda i: False, 1.5)
-            except asyncio.TimeoutError:
-                pass
+            # The viewer's frame has no origin, and WebKitGTK 2.52 names no context for it: the
+            # inspector reaches its document through the iframe's node, and runs the steps on that.
+            await send("DOM.getDocument", {})
+            iframe = await send("Runtime.evaluate", {"expression": "document.querySelector('.preview .docs iframe')"})
             frame = None
-            for c in reversed(contexts):
-                here = (await send("Runtime.evaluate", {"expression": "location.href", "contextId": c, "returnByValue": True})).get("result", {}).get("result", {})
-                if "/web/index.html#" in str(here.get("value")):
-                    frame = c
-                    break
-            for n, (where, step) in enumerate(steps, 1):
+            if at := iframe["result"]["result"].get("objectId"):
+                await send("DOM.requestNode", {"objectId": at})
+                if viewer:
+                    frame = (await send("DOM.resolveNode", {"nodeId": viewer}))["result"]["object"]["objectId"]
+            for i, (where, step) in enumerate(steps, 1):
                 if where == "frame" and frame is None:
                     return "no documents' viewer found", errors
-                at = {"contextId": frame} if where == "frame" else {}
+                ask = ("Runtime.callFunctionOn", {"objectId": frame, "functionDeclaration": f"function() {{ return ({step}); }}"}) if where == "frame" else ("Runtime.evaluate", {"expression": step})
                 # Asked until every check holds (a picture decodes after the page is shown); the
                 # time is only a guard against a hang.
                 end, got = time.time() + max(30, HANG), None
                 while time.time() < end:
-                    got = (await send("Runtime.evaluate", {"expression": step, "returnByValue": True, **at}))["result"]["result"].get("value")
+                    got = (await send(ask[0], {**ask[1], "returnByValue": True})).get("result", {}).get("result", {}).get("value")
                     if isinstance(got, list) and all(got):
                         break
                     await asyncio.sleep(0.25)
                 else:
-                    return f"step {n} ({where}): {got}", errors
+                    return f"step {i} ({where}): {got}", errors
             return ms, errors
 
         try:
@@ -628,8 +627,8 @@ def main():
     ap.add_argument("kinds", nargs="*", help="these kinds only (default: every kind)")
     ap.add_argument("--terminal", action="store_true", help="the terminal app's F3 instead of the desktop app")
     ap.add_argument("--app", type=Path, default=APP, help="the desktop app's program (default: the release build)")
-    ap.add_argument("--at-least", type=int, default=1, metavar="N", help="fail when fewer kinds were checked")
-    ap.add_argument("--stop-after", type=int, default=0, metavar="N", help="stop after so many failures (each waits a minute)")
+    ap.add_argument("--at-least", type=int, default=1, metavar="N", help="fail when fewer kinds were checked (desktop app)")
+    ap.add_argument("--stop-after", type=int, default=0, metavar="N", help="stop after so many failures, each of which waits a minute (desktop app)")
     opts = ap.parse_args()
     args, tui, app_path = opts.kinds, opts.terminal, opts.app.resolve()
     if not tui and not app_path.exists():
@@ -668,12 +667,13 @@ def main():
     (home / ".local/share/coxswain/state.json").write_text('{"guide_seen": true}')
     dpi = home / "dpi96.so"
     subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-x", "c", "-", "-o", str(dpi)], input=DPI, text=True, check=True)
-    broadway = subprocess.Popen(["broadwayd", "--address", "127.0.0.1", "--port", str(PORT), DISPLAY], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    said = open(home / "said.txt", "wb") # what the display and the app print, shown when the app does not open
+    broadway = subprocess.Popen(["broadwayd", "--address", "127.0.0.1", "--port", str(PORT), DISPLAY], env=env, stdout=said, stderr=said)
     time.sleep(1)
     # Its own D-Bus too: nothing reaches the session of whoever runs this. The cursor on the first
     # file; a folder (a Core ML package) would be opened, so the app starts on the folder above it.
     first = d / kinds[wanted[0]][0]
-    app = subprocess.Popen(["dbus-run-session", "--", "env", f"LD_PRELOAD={dpi}", str(app_path), str(d if first.is_dir() else first)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    app = subprocess.Popen(["dbus-run-session", "--", "env", f"LD_PRELOAD={dpi}", str(app_path), str(d if first.is_dir() else first)], env=env, stdout=said, stderr=said, start_new_session=True)
     failed, checked = [], 0
     try:
         for _ in range(60):
@@ -683,6 +683,9 @@ def main():
             except OSError:
                 pass
             time.sleep(1)
+        else:
+            print("FAILED: the app did not open. It and its display said:\n" + (home / "said.txt").read_text(errors="replace")[-4000:])
+            sys.exit(1)
         time.sleep(3)
         for kind in wanted:
             if opts.stop_after and len(failed) >= opts.stop_after:
@@ -709,6 +712,14 @@ def main():
                     failed.append(kind)
                 checked += look == "first"
                 print(f"{kind:15} {look:6} {f'{ms} ms' if ok else 'FAILED: ' + str(ms)}" + (f"  console: {errors[-3:]}" if errors else ""), flush=True)
+        # What the page logged after the last kind was looked at.
+        try:
+            late = asyncio.run(evaluate("0", 30))[1]
+        except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as e:
+            late = [f"the inspector did not answer ({type(e).__name__})"]
+        if late:
+            failed.append("the end")
+            print(f"FAILED: at the end  console: {late[-3:]}")
         for kind, why in SKIPPED.items():
             if not args or kind in args:
                 print(f"{kind:15} skipped: {why}")
@@ -717,6 +728,7 @@ def main():
             failed.append("too few")
             print(f"FAILED: at least {opts.at_least} kinds must be checked")
     finally:
+        said.close()
         os.killpg(app.pid, 15)
         broadway.terminate()
         # The search helper leaves the app's session to outlive it: find it by its home folder.

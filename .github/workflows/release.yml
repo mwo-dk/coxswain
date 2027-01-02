@@ -25,8 +25,9 @@ run-name: ${{ (github.event_name == 'schedule' || inputs.rehearsal) && 'Rehearsa
 # the rehearsal and goes ahead.
 #
 #   version ─┬─ test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos,
-#            │  test-termux, test-flatpak, test-nix, test-preview-speed
-#            │                                     (the systems' own workflows and the previews' speed gate, in parallel)
+#            │  test-termux, test-flatpak, test-nix, test-preview-speed, test-preview-check
+#            │                                     (the systems' own workflows, the previews' speed gate and the check
+#            │                                      that the desktop app draws every preview, in parallel)
 #            ├─ stage (a rehearsal: the release pull request's changes, checked)
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
 #            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd (── freebsd-start), unix-* (── macos-sign) ── verify ── publish
