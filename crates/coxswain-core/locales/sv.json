@@ -5878,7 +5878,7 @@
  "plugins.trust_confirm": "Lita på {name}? Det körs då med dina rättigheter: det kan läsa och ändra dina filer, använda nätverket och starta andra program. Lita bara på det om du litar på den som gjort det.",
  "plugins.trust_go": "Lita på det",
  "plugins.stray": "{name} körs inte: dess mapp innehåller {file}, som inte hör till insticksprogrammet. Ta bort den eller installera insticksprogrammet igen.",
- "plugins.untrusted": "{name} är ett separat program och det här systemet har ingen sandlåda för det: det körs först när du litar på det under Inställningar → Insticksprogram",
+ "plugins.untrusted": "{name} är ett separat program och det här systemet har ingen sandlåda för det: det körs inte här",
  "plugins.no_sandbox_here": "{name} kan inte köras i systemets sandlåda ({why}): det körs först när du litar på det under Inställningar → Insticksprogram",
  "plugins.sandboxed_short": "inte betrott: körs i sandlådan",
  "plugin.kind_program_sandboxed": "ett separat program: det körs i systemets sandlåda, där det bara läser sin egen mapp och filerna Coxswain ger det",

@@ -5889,7 +5889,7 @@
  "plugins.trust_confirm": "Trust {name}? It will run with your rights: it can read and change your files, use the network and start other programs. Trust it only if you trust who made it.",
  "plugins.trust_go": "Trust it",
  "plugins.stray": "{name} does not run: its folder holds {file}, which is not part of the plugin. Remove it, or install the plugin again.",
- "plugins.untrusted": "{name} is a separate program and this system has no sandbox for it: it runs only once you trust it in Settings → Plugins",
+ "plugins.untrusted": "{name} is a separate program and this system has no sandbox for it: it does not run here",
  "plugins.no_sandbox_here": "{name} cannot run in this system's sandbox ({why}): it runs only once you trust it in Settings → Plugins",
  "plugins.sandboxed_short": "not trusted: runs in the sandbox",
  "plugin.kind_program_sandboxed": "a separate program: it runs in this system's sandbox, where it reads only its own folder and the files Coxswain hands it",

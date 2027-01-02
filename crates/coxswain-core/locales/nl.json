@@ -5878,7 +5878,7 @@
  "plugins.trust_confirm": "{name} vertrouwen? Het draait dan met jouw rechten: het kan je bestanden lezen en wijzigen, het netwerk gebruiken en andere programma's starten. Vertrouw het alleen als je de maker vertrouwt.",
  "plugins.trust_go": "Vertrouwen",
  "plugins.stray": "{name} draait niet: de map bevat {file}, dat niet bij de plug-in hoort. Verwijder het of installeer de plug-in opnieuw.",
- "plugins.untrusted": "{name} is een apart programma en dit systeem heeft er geen sandbox voor: het draait pas als je het vertrouwt in Instellingen → Plug-ins",
+ "plugins.untrusted": "{name} is een apart programma en dit systeem heeft er geen sandbox voor: het draait hier niet",
  "plugins.no_sandbox_here": "{name} kan niet in de sandbox van dit systeem draaien ({why}): het draait pas als je het vertrouwt in Instellingen → Plug-ins",
  "plugins.sandboxed_short": "niet vertrouwd: draait in de sandbox",
  "plugin.kind_program_sandboxed": "een apart programma: het draait in de sandbox van het systeem, waar het alleen zijn eigen map leest en de bestanden die Coxswain het geeft",

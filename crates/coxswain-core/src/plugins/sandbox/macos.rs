@@ -290,6 +290,33 @@ pub(crate) fn footprint(pid: u32) -> Option<u64> {
     Some(children(pid as libc::pid_t).into_iter().filter(|k| theirs.is_none() || path_of(*k) != theirs).filter_map(|k| crate::process_limits::resident(k as u32)).fold(own, u64::saturating_add))
 }
 
+/// The processor time taken and the threads held by the program under the helper `pid`, and by
+/// what else it started, its watcher left out as in `footprint`.
+// `libc` would have its clock's names taken from another crate.
+#[allow(deprecated)]
+pub(crate) fn used(pid: u32) -> Option<(std::time::Duration, u64)> {
+    let theirs = path_of(pid as libc::pid_t);
+    let mut all = None;
+    for k in children(pid as libc::pid_t).into_iter().filter(|k| theirs.is_none() || path_of(*k) != theirs) {
+        // SAFETY: a struct of plain numbers of our own, and its size.
+        let mut t: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of_val(&t) as libc::c_int;
+        if unsafe { libc::proc_pidinfo(k, libc::PROC_PIDTASKINFO, 0, (&raw mut t).cast(), size) } == size {
+            let (cpu, threads) = all.unwrap_or_default();
+            all = Some((cpu + t.pti_total_user + t.pti_total_system, threads + t.pti_threadnum.max(0) as u64));
+        }
+    }
+    let (cpu, threads): (u64, u64) = all?;
+    // Its times are in the clock's ticks, 125/3 nanoseconds each on Apple silicon.
+    let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+    // SAFETY: a struct of our own.
+    if unsafe { libc::mach_timebase_info(&mut base) } != 0 || base.numer == 0 {
+        return None;
+    }
+    let ns = u128::from(cpu) * u128::from(base.numer) / u128::from(base.denom.max(1));
+    Some((std::time::Duration::from_nanos(u64::try_from(ns).unwrap_or(u64::MAX)), threads))
+}
+
 /// `pid`'s children.
 fn children(pid: libc::pid_t) -> Vec<libc::pid_t> {
     let mut kids = [0 as libc::pid_t; 16];

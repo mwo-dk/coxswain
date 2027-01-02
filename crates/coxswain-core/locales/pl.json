@@ -6066,7 +6066,7 @@
  "plugins.trust_confirm": "Zaufać {name}? Będzie działać z Twoimi uprawnieniami: może czytać i zmieniać Twoje pliki, używać sieci i uruchamiać inne programy. Ufaj mu tylko, jeśli ufasz jego autorowi.",
  "plugins.trust_go": "Zaufaj",
  "plugins.stray": "{name} nie uruchamia się: jego folder zawiera {file}, który nie należy do wtyczki. Usuń go albo zainstaluj wtyczkę ponownie.",
- "plugins.untrusted": "{name} to osobny program, a ten system nie ma dla niego piaskownicy: działa dopiero, gdy zaufasz mu w Ustawienia → Wtyczki",
+ "plugins.untrusted": "{name} to osobny program, a ten system nie ma dla niego piaskownicy: tutaj nie działa",
  "plugins.no_sandbox_here": "{name} nie może działać w piaskownicy tego systemu ({why}): działa dopiero, gdy zaufasz mu w Ustawienia → Wtyczki",
  "plugins.sandboxed_short": "niezaufany: działa w piaskownicy",
  "plugin.kind_program_sandboxed": "osobny program: działa w piaskownicy systemu, gdzie czyta tylko własny folder i pliki, które przekazuje mu Coxswain",

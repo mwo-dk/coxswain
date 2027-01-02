@@ -5975,7 +5975,7 @@
  "plugins.trust_confirm": "Důvěřovat {name}? Poběží s vašimi právy: může číst a měnit vaše soubory, používat síť a spouštět jiné programy. Důvěřujte mu, jen když důvěřujete jeho autorovi.",
  "plugins.trust_go": "Důvěřovat",
  "plugins.stray": "{name} se nespustí: jeho složka obsahuje {file}, který není součástí zásuvného modulu. Odeberte ho, nebo zásuvný modul nainstalujte znovu.",
- "plugins.untrusted": "{name} je samostatný program a tento systém pro něj nemá sandbox: běží až poté, co mu budete důvěřovat v Nastavení → Zásuvné moduly",
+ "plugins.untrusted": "{name} je samostatný program a tento systém pro něj nemá sandbox: zde neběží",
  "plugins.no_sandbox_here": "{name} nemůže běžet v sandboxu tohoto systému ({why}): běží až poté, co mu budete důvěřovat v Nastavení → Zásuvné moduly",
  "plugins.sandboxed_short": "nedůvěryhodný: běží v sandboxu",
  "plugin.kind_program_sandboxed": "samostatný program: běží v sandboxu systému, kde čte jen svou vlastní složku a soubory, které mu předá Coxswain",

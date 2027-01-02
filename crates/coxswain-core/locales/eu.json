@@ -5878,7 +5878,7 @@
  "plugins.trust_confirm": "{name}(e)z fidatu? Zure baimenekin exekutatuko da: zure fitxategiak irakurri eta aldatu, sarea erabili eta beste programa batzuk abiarazi ditzake. Fidatu soilik egileaz fidatzen bazara.",
  "plugins.trust_go": "Fidatu",
  "plugins.stray": "{name} ez da exekutatzen: bere karpetak {file} dauka, eta hori ez da pluginaren parte. Kendu, edo instalatu berriro plugina.",
- "plugins.untrusted": "{name} programa bereizia da eta sistema honek ez du isolamendurik harentzat: Ezarpenak → Pluginak atalean fidatzen zarenean bakarrik exekutatzen da",
+ "plugins.untrusted": "{name} programa bereizia da eta sistema honek ez du isolamendurik harentzat: ez da hemen exekutatzen",
  "plugins.no_sandbox_here": "{name} ezin da sistema honen isolamenduan exekutatu ({why}): Ezarpenak → Pluginak atalean fidatzen zarenean bakarrik exekutatzen da",
  "plugins.sandboxed_short": "ez fidagarria: isolamenduan exekutatzen da",
  "plugin.kind_program_sandboxed": "programa bereizia: sistemaren isolamenduan exekutatzen da, eta bere karpeta eta Coxswainek ematen dizkion fitxategiak soilik irakurtzen ditu",
