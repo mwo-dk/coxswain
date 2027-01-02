@@ -290,10 +290,15 @@ fn find_in(stores: &[PathBuf], query: &str, scope: Option<&Path>, max: usize) ->
 /// Whether `path` is a model file whose facts `facts` gives (or a pickle it names): by its
 /// ending, or as a blob of a model store. For the hint; reads nothing but a folder's name.
 pub fn is_model(path: &Path) -> bool {
+    is_named_model(path)
+        || path.parent().is_some_and(|d| d.file_name().is_some_and(|n| n == "blobs") && d.parent().is_some_and(|r| r.join("manifests").is_dir()))
+}
+
+/// `is_model` by its name alone, no disk asked.
+pub(crate) fn is_named_model(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
     matches!(ext.as_str(), "gguf" | "safetensors" | "pt" | "pth" | "ckpt")
         || path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".safetensors.index.json") || pickle_bin(path, n))
-        || path.parent().is_some_and(|d| d.file_name().is_some_and(|n| n == "blobs") && d.parent().is_some_and(|r| r.join("manifests").is_dir()))
 }
 
 /// A `.bin` that is PyTorch's: `pytorch_model*.bin`, or one in a Hugging Face snapshot.
