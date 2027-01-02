@@ -263,6 +263,7 @@ fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
 /// processor is waited for: it is drawn, and the session goes on. (One of the three hundred above
 /// was stopped at 2 seconds of the clock on a busy FreeBSD, and the session with it.)
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_picture_a_busy_machine_draws_late_is_drawn_and_the_session_goes_on() {
     let f = file("svg", r#"SAMPLE1 svg
 <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#);
