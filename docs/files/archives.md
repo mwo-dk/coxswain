@@ -593,14 +593,15 @@ the whole archive, read-only. A `.z01` part says on its facts which `.zip` it op
 
 #### An extract failed. Is anything left behind?
 
-As a rule no: the new folder goes again with what came out so far, and the status line says why it
-failed. Stopped with **Esc** or **Stop**, it keeps what came out. While it is filled the new folder is
-open to you alone (`700`; not on Windows), and it gets the usual permissions of a new folder when it is
-done or stopped, so no one else can have put a file into it that would go too. Where others could all
-the same, it stays when anything is in it, and the error names it, with *Others may have put
-something in it: left as it is.*: on ZFS when the folder extracted into hands down an ACL that lets
-others add files, on UFS when it hands any ACL down, on a Mac when its entries cannot be held back
-meanwhile. Look into it and delete it yourself.
+As a rule no. What comes out is written into a hidden folder beside the place it goes to
+(`.photos.coxswain-tmp-…`), open to you alone, and gets the archive's name (`photos`) when it is done or
+stopped. When it fails, the hidden folder goes again and the status line says why it failed. After a
+crash the next start of either app removes it, as it does [a copy's](copy.md#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
+
+Where others could have put a file into it all the same, it stays when anything is in it, and the
+error names it, with *Others may have put something in it: left as it is.*: on ZFS when the folder
+extracted into hands down an ACL that lets others add files, on UFS when it hands any ACL down, on a
+Mac when its entries cannot be held back meanwhile. Look into it and delete it yourself.
 On Windows, on a network share and on a FAT or exFAT disk it goes by its name, whoever put something in it.
 The same holds for a folder copied out of an archive with **F5** and for one copied from a cloud storage.
 

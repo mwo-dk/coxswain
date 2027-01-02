@@ -1275,7 +1275,6 @@ pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<Passing> {
                 return Passing::shut(
                     tmp,
                     within,
-                    true,
                     #[cfg(unix)]
                     &above,
                 );
@@ -1338,9 +1337,9 @@ impl Above {
 
 impl Passing {
     /// The folder just made at `path`, found again through a handle as this user's and empty, shut
-    /// where it needs it, and (`noted`) noted for the start after a crash (`spill::made`) once it is
-    /// this user's alone. Another folder there, or one with something in it, is an error, and left as it is.
-    fn shut(path: PathBuf, within: bool, noted: bool, #[cfg(unix)] above: &Above) -> io::Result<Passing> {
+    /// where it needs it, and noted for the start after a crash (`spill::made`) once it is this
+    /// user's alone. Another folder there, or one with something in it, is an error, and left as it is.
+    fn shut(path: PathBuf, within: bool, #[cfg(unix)] above: &Above) -> io::Result<Passing> {
         #[cfg(not(target_vendor = "apple"))]
         let _ = within;
         #[cfg(unix)]
@@ -1373,7 +1372,7 @@ impl Passing {
                     #[cfg(target_vendor = "apple")]
                     let s = dir.stat()?;
                     let alone = lets_none_in(&s, &f);
-                    if alone && noted {
+                    if alone {
                         crate::spill::made(&path, &s.id);
                     }
                     Ok(Passing {
@@ -1392,7 +1391,7 @@ impl Passing {
         #[cfg(windows)]
         {
             let id = Dir::own(&path).and_then(|d| Ok((d.names()?.is_empty() && d.only_mine()).then_some(d.stat()?.id)));
-            if noted && let Ok(Some(id)) = id {
+            if let Ok(Some(id)) = id {
                 crate::spill::made(&path, &id);
             }
             Ok(Passing { path })
@@ -1510,91 +1509,6 @@ impl Passing {
         }
         #[cfg(not(unix))]
         fs::remove_dir_all(&self.path)
-    }
-}
-
-/// A new folder under its own name while it is filled (`filling_dir`): shut to everyone else
-/// meanwhile, so what is in it is this user's when it goes again.
-pub(crate) struct Filling {
-    folder: Passing,
-    /// What it was made with, when it was shut by its mode.
-    #[cfg(unix)]
-    usual: Option<fs::Permissions>,
-}
-
-/// The new folder `path`, never one that is there. Not noted for the start after a crash: what came
-/// out until then stays, as its name says what it is.
-pub(crate) fn filling_dir(path: &Path) -> io::Result<Filling> {
-    #[cfg(unix)]
-    let above = Above::of(path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")));
-    fs::create_dir(path)?;
-    #[cfg(unix)]
-    let usual = shut_mode(path);
-    let folder = Passing::shut(
-        path.to_path_buf(),
-        false,
-        false,
-        #[cfg(unix)]
-        &above,
-    )?;
-    Ok(Filling {
-        folder,
-        #[cfg(unix)]
-        usual,
-    })
-}
-
-/// The folder just made at `path` with its mode's bits for others taken off; the mode it had. `None`
-/// where that is no use or costs something: with an ACL (ZFS would drop it), and in a group that is
-/// not this user's, whose bit Linux would not give back.
-#[cfg(unix)]
-fn shut_mode(path: &Path) -> Option<fs::Permissions> {
-    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(path).ok()?;
-    let m = f.metadata().ok()?;
-    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
-    if has_acl(&f) {
-        return None;
-    }
-    // SAFETY: geteuid cannot fail.
-    if m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 == 0 || m.mode() & 0o2000 != 0 && !my_group(m.gid()) {
-        return None;
-    }
-    f.set_permissions(fs::Permissions::from_mode(m.mode() & 0o7700)).ok()?;
-    Some(m.permissions())
-}
-
-/// Whether this user is in the group `gid`.
-#[cfg(unix)]
-fn my_group(gid: u32) -> bool {
-    // SAFETY: getegid cannot fail; getgroups, asked first how many there are, writes at most that many.
-    unsafe {
-        let mut all = vec![0; libc::getgroups(0, std::ptr::null_mut()).max(0) as usize];
-        let n = libc::getgroups(all.len() as libc::c_int, all.as_mut_ptr());
-        libc::getegid() == gid || all.iter().take(n.max(0) as usize).any(|g| *g == gid)
-    }
-}
-
-impl Filling {
-    /// It is filled, or stopped with what is in it kept: its usual permissions.
-    pub(crate) fn done(&self) {
-        #[cfg(unix)]
-        if let (Some(usual), Some(Ok(f))) = (&self.usual, self.folder.file()) {
-            let _ = f.set_permissions(usual.clone());
-        }
-        self.folder.opened();
-    }
-
-    /// It failed with `e`: it goes, with what is in it, or is named in the error when it stays
-    /// (`Passing::remove`).
-    pub(crate) fn failed(self, e: io::Error) -> io::Error {
-        match self.folder.remove() {
-            Err(left) => {
-                self.done();
-                left_behind(e, &self.folder.path, &left)
-            }
-            Ok(()) => e,
-        }
     }
 }
 
@@ -2112,7 +2026,7 @@ thread_local! {
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     static NOT_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// What another program does right after a copy made its passing folder there. Once.
-    static PASSING_MADE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    pub(crate) static PASSING_MADE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the passing name of a small file's copy, before
     /// it is made.
     static PASSING_FILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
@@ -6256,52 +6170,6 @@ mod tests {
         assert!(!super::passable(1001, 1001, 0o40755, 1000, p, None, || false), "a user passes only their own or root's");
         assert!(super::passable(0, 0, 0o40755, 1000, None, None, || false));
         super::PERSONAL_GID.set(None);
-    }
-
-    /// A folder filled under its own name is shut to others meanwhile, and goes when that fails only
-    /// while what is in it is surely this user's (#2101).
-    #[cfg(unix)]
-    #[test]
-    fn a_folder_that_fails_while_it_is_filled_goes_only_when_all_in_it_is_ours() {
-        use std::os::unix::fs::PermissionsExt;
-        let d = super::Scratch::named("filling");
-        let (p, usual) = (d.join("p"), d.join("usual"));
-        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode();
-        let why = || std::io::Error::other("why");
-        std::fs::create_dir(&usual).unwrap();
-        let f = super::filling_dir(&p).unwrap();
-        assert_eq!(mode(&p) & 0o077, 0);
-        f.done();
-        assert_eq!(mode(&p), mode(&usual));
-        assert_eq!(super::filling_dir(&p).err().unwrap().kind(), std::io::ErrorKind::AlreadyExists);
-        std::fs::remove_dir(&p).unwrap();
-        // All in it this user's.
-        let f = super::filling_dir(&p).unwrap();
-        std::fs::create_dir(p.join("sub")).unwrap();
-        std::fs::write(p.join("sub/x"), "x").unwrap();
-        assert_eq!(f.failed(why()).to_string(), "why");
-        assert!(!p.exists());
-        // Others could add to it: only when empty.
-        for full in [false, true] {
-            let f = super::filling_dir(&p).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o777)).unwrap();
-            if full {
-                std::fs::write(p.join("theirs"), "t").unwrap();
-            }
-            let e = f.failed(why()).to_string();
-            assert_eq!(e, if full { format!("why\n{}: {}", p.display(), crate::t!("err.not_only_ours")) } else { "why".into() });
-            assert_eq!(p.join("theirs").exists(), full);
-        }
-        std::fs::remove_dir_all(&p).unwrap();
-        // Another folder at its name.
-        let f = super::filling_dir(&p).unwrap();
-        std::fs::write(p.join("ours"), "o").unwrap();
-        std::fs::rename(&p, d.join("away")).unwrap();
-        std::fs::create_dir(&p).unwrap();
-        std::fs::write(p.join("theirs"), "t").unwrap();
-        let e = f.failed(why()).to_string();
-        assert!(e.contains(&p.display().to_string()), "{e}");
-        assert!(p.join("theirs").exists() && d.join("away/ours").exists());
     }
 
     /// A group's member list read where macOS's getgrgid_r leaves it: at an odd offset in a

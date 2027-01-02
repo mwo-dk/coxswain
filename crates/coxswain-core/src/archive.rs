@@ -2366,6 +2366,8 @@ fn extract_target(path: &Path, dest_dir: &Path) -> PathBuf {
 thread_local! {
     /// A test's other program, called once as an extract starts, with the first name free then.
     pub(crate) static STARTS: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// A test's crash: the next extract panics once everything is out, before it has its name.
+    static ENDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// `extract`, with the password of a locked archive. Stopped half way, the folder keeps what
@@ -2383,12 +2385,17 @@ pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Opti
     let k = kind(path).ok_or_else(|| not_archive(path))?;
     // Not known until this archive's total is: never the one before's.
     crate::stop::expect(0);
-    let to = extract_target(path, dest_dir);
+    let mut to = extract_target(path, dest_dir);
     std::fs::create_dir_all(dest_dir)?;
-    // Made here, never one that is there (a link to elsewhere included), and shut to others while
-    // it is filled; not a disk image's, which 7-Zip's copy gives up before it puts its own there.
-    let filling = if k == Kind::Disk { std::fs::create_dir(&to).map(|()| None) } else { crate::fs::filling_dir(&to).map(Some) };
-    let filling = filling.map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { crate::fs::exists(&to) } else { e })?;
+    if std::fs::symlink_metadata(&to).is_ok() {
+        return Err(crate::fs::exists(&to));
+    }
+    // Filled under a passing name, as a copy out is, and named at the end.
+    let dir = crate::fs::passing_dir(&to, true)?;
+    let tmp = dir.path.join(to.file_name().unwrap_or_default());
+    if let Err(e) = std::fs::create_dir(&tmp) {
+        return dir.end(Err(e)).map(|()| to);
+    }
     // A 7z or a zip is read once (a locked one with the password): no links made, nothing
     // sized by what the archive claims. A tar's files and folders as the crate unpacks them,
     // which keeps them inside; its names are read first (from the last look, when it was
@@ -2405,7 +2412,7 @@ pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Opti
         copy_out_with(
             path,
             "",
-            &to,
+            &tmp,
             password_for(path, password).as_deref(),
             Copy::default(),
         )
@@ -2416,29 +2423,28 @@ pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Opti
             crate::stop::expect(std::fs::metadata(path)?.len());
             let Kind::Tar(pack) = k else { return Err(not_archive(path)) };
             let (tar, spot) = tar_reader_noting(path, k, None, &Work::default())?;
-            unpack_tar(tar, &spot, path, pack, &to)
+            unpack_tar(tar, &spot, path, pack, &tmp)
         })
     };
+    #[cfg(test)]
+    assert!(!ENDS.take(), "a test's crash");
     // A mailbox some messages of which could not come out keeps the others; what came out
-    // before a Stop stays.
-    let keeps = crate::stop::asked() || k == Kind::Mbox && std::fs::read_dir(&to).is_ok_and(|mut d| d.next().is_some());
-    let r = match (r, filling) {
-        (Err(e), Some(filling)) if !keeps => return Err(filling.failed(e)),
-        (r, filling) => {
-            if let Some(filling) = filling {
-                filling.done();
+    // before a Stop stays. A disk image comes out whole or not at all.
+    let some = || std::fs::read_dir(&tmp).is_ok_and(|mut d| d.next().is_some());
+    let named = if r.is_ok() || (k != Kind::Disk && crate::stop::asked()) || (k == Kind::Mbox && some()) {
+        loop {
+            // Longer than a copy on Windows, where a scanner reads what was just unpacked.
+            match crate::fs::while_held(4, || dir.put_out(&tmp, &to)) {
+                // Another program took the name meanwhile: the next free one.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => to = extract_target(path, dest_dir),
+                named => break named,
             }
-            r
         }
-    };
-    if r.is_err() && k == Kind::Disk {
-        // A disk image comes out whole or not at all, and gives up the folder made above before
-        // it puts its own there: one with something in it by now is another program's.
-        let _ = std::fs::remove_dir(&to);
+        .inspect(|()| *made = Some(to.clone()))
     } else {
-        *made = Some(to.clone());
-    }
-    r.map(|_| to)
+        Ok(())
+    };
+    dir.end(r.and(named)).map(|()| to)
 }
 
 /// The permission bits an archive cannot give what comes out of it: write for the group and
@@ -8090,6 +8096,36 @@ pub(crate) mod tests {
         assert_eq!(mode(&extract(&whole, &d).unwrap()), mode(&into));
     }
 
+    /// An extract that ends half way (a panic here, as a crash) leaves nothing under the archive's
+    /// name, only the passing folder, this user's alone, that the next start removes; and one whose
+    /// name is taken meanwhile gets the next free one (#2101).
+    #[test]
+    fn an_extract_has_its_name_only_when_it_is_out() {
+        let d = crate::pictures::tests::folder("extract-name");
+        std::fs::create_dir(d.join("src")).unwrap();
+        std::fs::write(d.join("src/x"), "x").unwrap();
+        let (a, into) = (d.join("whole.zip"), d.join("into"));
+        create(&a, &[d.join("src")]).unwrap();
+        std::fs::create_dir(&into).unwrap();
+        crate::fs::PASSING_MADE.set(Some(|p| {
+            std::fs::create_dir(p.with_file_name("whole")).unwrap();
+            std::fs::write(p.with_file_name("whole").join("theirs"), "t").unwrap();
+        }));
+        let to = extract(&a, &into).unwrap();
+        assert_eq!(to, into.join("whole (2)"));
+        assert_eq!(std::fs::read(to.join("src/x")).unwrap(), b"x");
+        assert_eq!(std::fs::read(into.join("whole/theirs")).unwrap(), b"t");
+        assert_eq!(std::fs::read_dir(&into).unwrap().count(), 2, "no passing folder left");
+        std::fs::remove_dir_all(&into).unwrap();
+        std::fs::create_dir(&into).unwrap();
+        ENDS.set(true);
+        assert!(std::panic::catch_unwind(|| extract(&a, &into)).is_err());
+        let left: Vec<_> = std::fs::read_dir(&into).unwrap().map(|e| e.unwrap().path()).collect();
+        assert!(left.len() == 1 && left[0].file_name().unwrap().to_string_lossy().starts_with(".whole.coxswain-tmp-"), "{left:?}");
+        assert!(crate::spill::made_here(&left[0]), "noted for the next start");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// Nothing that is copied out lands where a link leads that is put in the new folder, or in its
     /// place, while it is filled.
     #[cfg(unix)]
@@ -8118,6 +8154,35 @@ pub(crate) mod tests {
         }
     }
 
+    /// An archive inside an archive that does not come out whole leaves no copy in the cache: one
+    /// file, and an image's folder (#2101).
+    #[cfg(unix)]
+    #[test]
+    fn an_archive_inside_that_fails_leaves_no_copy() {
+        let _alone = nested_alone();
+        let d = crate::pictures::tests::folder("nested-fails");
+        let p = d.join("outer.zip");
+        let mut z = zip::ZipWriter::new(io::Cursor::new(vec![]));
+        let plain = || zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, text) in [("nested-fails.tar.gz", "data"), ("nested-fails-image/oci-layout", "{}"), ("nested-fails-image/index.json", "data")] {
+            z.start_file(name, plain()).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        }
+        let mut b = z.finish().unwrap().into_inner();
+        for i in (0..b.len() - 4).filter(|i| &b[*i..*i + 4] == b"data").collect::<Vec<_>>() {
+            b[i] = b'D';
+        }
+        std::fs::write(&p, b).unwrap();
+        for inner in ["nested-fails.tar.gz", "nested-fails-image/index.json"] {
+            let e = list_in(&p, inner).unwrap_err().to_string();
+            assert!(e.to_lowercase().contains("checksum"), "{inner}: {e}");
+        }
+        for dir in std::fs::read_dir(run_folder("nested", false).unwrap()).unwrap().flatten() {
+            let left = std::fs::read_dir(dir.path()).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with("nested-fails"));
+            assert!(!left, "{}", dir.path().display());
+        }
+    }
+
     /// Where an ACL lets others add files to the new folder, one that fails stays and is named (ZFS,
     /// #2101): what is in it may be theirs.
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
@@ -8127,8 +8192,10 @@ pub(crate) mod tests {
         assert!(crate::fs::gives(&into, "everyone@:write_data/append_data:fd:allow"));
         let a = a_broken_zip(&d);
         let e = extract(&a, &into).unwrap_err().to_string();
-        assert!(e.contains(&format!("{}: {}", into.join("broken").display(), crate::t!("err.not_only_ours"))), "{e}");
-        assert_eq!(std::fs::read(into.join("broken/top/x")).unwrap(), b"xxxx");
+        assert!(e.contains(&crate::t!("err.not_only_ours").to_string()), "{e}");
+        let stays = std::fs::read_dir(&into).unwrap().next().unwrap().unwrap().path();
+        assert!(e.contains(&stays.display().to_string()), "{e}");
+        assert_eq!(std::fs::read(stays.join("broken/top/x")).unwrap(), b"xxxx");
         let e = copy_out(&a, "top", &into, None, false).unwrap_err().to_string();
         assert!(e.contains(&crate::t!("err.not_only_ours").to_string()), "{e}");
         crate::fs::lost_entries(&into);

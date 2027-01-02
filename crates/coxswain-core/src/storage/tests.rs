@@ -309,6 +309,11 @@ fn objects_and_folders_are_copied_out_and_nothing_remote_changes() {
     let odd = copy_out_in(&cfg, &root, &root.join("minio/media/docs"), &dest).unwrap_err();
     assert_eq!(odd.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(odd.to_string(), t!("storage.bad_keys", "n" => 2, "name" => "docs/../evil.txt"));
+    // Into a folder that is not there: an error, none is made (as it always was).
+    for what in ["minio/media/big.bin", "minio/media/docs/deep"] {
+        let e = copy_out_in(&cfg, &root, &root.join(what), &dest.join("none/x")).unwrap_err();
+        assert!(e.kind() == io::ErrorKind::NotFound && !dest.join("none").exists(), "{what}: {e}");
+    }
     let deep = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &dest).unwrap();
     assert_eq!(std::fs::read(deep.join("c.txt")).unwrap(), b"c");
     // The folder `hns`, its empty marker object left out; `both`, a file and a folder at once,

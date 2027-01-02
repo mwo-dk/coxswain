@@ -494,6 +494,18 @@ fn remove_made(path: &Path, lines: &[Line]) -> bool {
     lines.iter().filter(|l| l.made && l.path == path).filter_map(|l| l.id.as_ref()).any(|id| crate::fs::remove_noted(path, id).is_ok())
 }
 
+/// Whether this run noted the passing folder `path` as one it made.
+#[cfg(test)]
+pub(crate) fn made_here(path: &Path) -> bool {
+    use std::io::{Read, Seek};
+    let mut text = String::new();
+    let mut j = JOURNAL.lock().unwrap();
+    let f = &mut j.as_mut().unwrap().file;
+    f.seek(std::io::SeekFrom::Start(0)).unwrap();
+    f.read_to_string(&mut text).unwrap();
+    text.lines().filter_map(|l| read_line(l.as_bytes())).any(|l| l.made && l.path == path)
+}
+
 /// An unfinished copy that was left where it is, as it cannot be shown that all in it is
 /// Coxswain's own: named once in a notice (`notices`), until it is gone.
 #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
