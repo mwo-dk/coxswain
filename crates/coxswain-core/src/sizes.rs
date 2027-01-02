@@ -551,9 +551,13 @@ mod tests {
         let img = fs::File::create(d.join("disk.img")).unwrap();
         img.set_len(1 << 30).unwrap();
         std::os::unix::fs::FileExt::write_at(&img, &[1], 1 << 29).unwrap();
+        img.sync_all().unwrap();
         fs::write(d.join("small"), [1u8; 10]).unwrap();
         let tree = crate::space::Tree::scan(&d, &crate::space::Progress::default()).unwrap();
-        assert!(tree.node(0).size < 1 << 20, "{}", tree.node(0).size);
+        // A `/tmp` in memory counts the holes as held on illumos (and likely NetBSD): then so do we.
+        let blocks = std::os::unix::fs::MetadataExt::blocks(&img.metadata().unwrap());
+        let most = if (1..1 << 11).contains(&blocks) { 1 << 20 } else { (1 << 30) + 11 };
+        assert!(tree.node(0).size < most, "{} with {blocks} blocks", tree.node(0).size);
         assert!(tree.node(0).size >= 10, "a small file counts its length, not a whole block");
         assert_eq!(walk(&d, &AtomicBool::new(false)), Some(((1 << 30) + 10, 2)));
         fs::remove_dir_all(d).unwrap();

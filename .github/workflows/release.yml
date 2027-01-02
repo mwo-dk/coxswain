@@ -1057,6 +1057,7 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y rust pkgconf webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
           run: |
             set -e
+            . packaging/freebsd/ci-memory.sh
             # The header keeps DuckDB's C++ from calling a libc++ function that 14.5 has and 15.1 lacks (#2016); 14.5's libc++.a is not position-independent, so it cannot be linked in instead.
             CXXFLAGS="-include $PWD/packaging/freebsd/libcxx-19.h" cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
             mkdir out
@@ -1641,7 +1642,10 @@ jobs:
           mem: 12288 # two LTO links at once outgrow the default 6 GB (rustc was killed in the 3.0.0 release)
           prepare: sh packaging/pkg-retry.sh pkg install -y git rust oniguruma portlint
           # It tries each fetch from far away three times itself, and the build once.
-          run: sh packaging/freebsd/update-port.sh "$TAG" "$COMMIT"
+          run: |
+            set -e
+            . packaging/freebsd/ci-memory.sh
+            sh packaging/freebsd/update-port.sh "$TAG" "$COMMIT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.version.outputs.rehearsal != 'true'
         with:
