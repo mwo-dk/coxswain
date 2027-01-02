@@ -188,10 +188,10 @@ A game opens on its board, beside it the game's parts, top to bottom:
 | Beside them, when asked for | The opening tree or the book ([Opening books](#opening-books)), the engine's lines, the game's analysis, the games that reach the position ([Finding games](#finding-games)) |
 | The buttons | Each with its key where it has one ([Keys on a game](#keys-on-a-game)) |
 
-The board shows the position after the move you are on, the squares of that move marked. The
-line under the view says *Game 12 of 345*.
+The board shows the position after the move you are on, the squares of that move marked; the
+square of a king in check is red. The line under the view says *Game 12 of 345*.
 
-![The Opera Game at 15.Bxd7+ in the desktop app: the bishop's move tinted on the board, the move marked in the list, the variation 15…Qxd7 in brackets after 15…Nxd7](../screenshots/gui-chess.png)
+![The Opera Game at 15.Bxd7+ in the desktop app: the bishop's move tinted on the board and the square of the king in check red, the move marked in the list, the variation 15…Qxd7 in brackets after 15…Nxd7](../screenshots/gui-chess.png)
 
 The move tree writes the moves as in a book: move numbers, each variation in brackets after the
 move it replaces, comments, and annotation glyphs: `!`, `?`, `!!`, `??`, `!?`, `?!` on the move,
@@ -207,7 +207,7 @@ it: `[%csl Gd4,Re5]` colours squares and `[%cal Gb3f7]` draws arrows, in green (
 (a comment before the first move: the start position), and the comment shows its text without
 them. Desktop app: the squares tinted under the pieces and the arrows drawn over them, with
 heads. Terminal app: the squares tinted, and the arrows written under the board in their colours,
-`→ b3–f7`. ChessBase's annotations come in this way ([ChessBase databases](#chessbase-databases)).
+`→ b3–f7` (lighter or darker where the theme's background asks for it, so they can be read). ChessBase's annotations come in this way ([ChessBase databases](#chessbase-databases)).
 
 **ChessBase's evaluation profile.** A game ChessBase has analysed can carry `[%evp 0,53,31,…]`
 in its first comment: the engine's score of every ply of the game, in hundredths of a pawn. The

@@ -344,7 +344,7 @@ its moves, variations and comments as they are, and on each analysed move its ma
 evaluation as `{[%eval 0.35]}`, and for a move marked `?!`, `?` or `??` the engine's line as a
 variation. Other chess programs (Lichess, Scid, ChessBase) show the evaluations and marks from it.
 
-![The Opera Game analysed in the desktop app, at 15.Bxd7+: the evaluation bar beside the board almost all white, +8.72 under the board, the graph of the game below with the line at this move and ticks under the eight marked moves, the marks ?!, ? and ?? after the moves, Analyse game and Save as annotated PGN under the board, Stockfish 17.1: the game analysed, 8 moves marked](../screenshots/gui-chess-review.png)
+![The Opera Game analysed in the desktop app, at 15.Bxd7+, the square of the king in check red: the evaluation bar beside the board almost all white, +8.84 under the board, the graph of the game below with the line at this move and ticks under the eight marked moves, the marks ?!, ? and ?? after the moves, Analyse game and Save as annotated PGN under the board, Stockfish 17.1: the game analysed, 8 moves marked](../screenshots/gui-chess-review.png)
 
 ![The same in the terminal app, its pieces in block characters: Black to move, +8.80, at the top of the side column, the evaluation bar beside the board as tall as it and almost all white, the marks ?!, ? and ?? after the moves, the graph of the game across the side column, light below and dark above, with a blue line at this move and yellow and orange ticks under the marked moves, the evaluations of the first moves in a table below it, Stockfish 17.1: the game analysed, 8 moves marked, at the bottom](../screenshots/tui-chess-review.png)
 
