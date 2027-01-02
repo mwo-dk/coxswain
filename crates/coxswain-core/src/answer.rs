@@ -189,6 +189,24 @@ fn item(s: &str) -> Option<usize> {
     (mark && s[digits + 1..].starts_with([' ', '\t'])).then_some(digits + 2)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many bytes of answers were looked through on this thread, for a test of what one costs.
+    static LOOKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `s`, which is about to be looked through once: counted for a test.
+fn looked(s: &str) -> &str {
+    #[cfg(test)]
+    LOOKED.set(LOOKED.get() + s.len());
+    s
+}
+
+/// The first line of `s`, with its line break when it has one.
+fn first_line(s: &str) -> &str {
+    looked(&s[..s.find('\n').map_or(s.len(), |n| n + 1)])
+}
+
 impl<'a> Scan<'a> {
     fn of(src: &'a str, open: bool) -> Scan<'a> {
         let mut s = Scan { marked: String::with_capacity(src.len() + 16), held: vec![], cut: None };
@@ -201,13 +219,13 @@ impl<'a> Scan<'a> {
         let (mut i, mut list, mut begun) = (0, false, false);
         while i < src.len() {
             // A paragraph's start, or a line right after a code block.
-            let line = &src[i..src[i..].find('\n').map_or(src.len(), |n| i + n + 1)];
+            let line = first_line(&src[i..]);
             if line.trim().is_empty() {
                 s.marked.push_str(line);
                 i += line.len();
                 // What follows begins a block of its own, unless it belongs to the list above.
                 let next = &src[i..];
-                if begun && next.contains('\n') && !next.starts_with([' ', '\t', '\n', '\r']) && !(list && item(next).is_some()) {
+                if begun && first_line(next).ends_with('\n') && !next.starts_with([' ', '\t', '\n', '\r']) && !(list && item(next).is_some()) {
                     s.cut = Some(i);
                     return s;
                 }
@@ -217,7 +235,7 @@ impl<'a> Scan<'a> {
             // The paragraph: to the next blank line or code block.
             let (mut to, mut fence) = (i, None);
             for line in src[i..].split_inclusive('\n') {
-                if line.trim().is_empty() {
+                if looked(line).trim().is_empty() {
                     break;
                 }
                 list |= item(line.trim_start_matches(' ')).is_some();
@@ -248,7 +266,7 @@ impl<'a> Scan<'a> {
     }
 
     fn plain(&mut self, text: &str) {
-        self.marked.extend(text.chars().filter(|c| !matches!(*c, OPEN | CLOSE)));
+        self.marked.extend(looked(text).chars().filter(|c| !matches!(*c, OPEN | CLOSE)));
     }
 
     fn hold(&mut self, raw: &'a str, text: &'a str, kind: Kind) {
@@ -521,7 +539,7 @@ fn blocks(s: &Scan) -> Vec<Block> {
     let mut b = Build { held: &s.held, frames: vec![Frame::Blocks(vec![])], deeper: 0, line: vec![], bold: 0, italic: 0, strike: 0, links: vec![], rows: vec![] };
     let mut code: Option<(String, String)> = None;
     let opts = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    for (e, at) in Parser::new_ext(&s.marked, opts).into_offset_iter() {
+    for (e, at) in Parser::new_ext(looked(&s.marked), opts).into_offset_iter() {
         match e {
             Event::Start(t) => match t {
                 Tag::BlockQuote(_) | Tag::Item => b.enter(Frame::Blocks(vec![])),
@@ -793,8 +811,14 @@ mod tests {
         // Nor is the text looked through again for each blank line of it.
         let blank = |n| "\n".repeat(n);
         let after = |n| format!("- a\n{}", blank(n));
-        for text in [(blank(4_000), blank(32_000)), (after(4_000), after(32_000))] {
-            crate::assert_costs_at_most(20, || drop(read(&text.0)), || drop(read(&text.1)));
+        let looks = |text: String| {
+            LOOKED.set(0);
+            read(&text);
+            LOOKED.get()
+        };
+        for (small, large) in [(blank(4_000), blank(32_000)), (after(4_000), after(32_000)), (many.repeat(100), many.repeat(800))] {
+            let (small, large) = (looks(small), looks(large));
+            assert!(small > 0 && large <= 9 * small, "{small} {large}");
         }
     }
 

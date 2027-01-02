@@ -1,1 +1,0 @@
-| **Stop always stops on NetBSD.** A query, a Fetch or Pull or a chess engine that was stopped just as it started could go on to its end there, and Coxswain waited for it. It is now stopped again until it is gone. On every system, a list of commits or files that is cut short ends what git had started too. | [NetBSD](systems/netbsd.md#how-netbsd-differs-from-linux-here) |

@@ -1100,7 +1100,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "coxswain"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "base64 0.23.1",
  "coxswain-core",
@@ -1120,7 +1120,7 @@ dependencies = [
 
 [[package]]
 name = "coxswain-core"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -1151,6 +1151,7 @@ dependencies = [
  "image",
  "jiff",
  "jxl-oxide",
+ "kamadak-exif",
  "kqueue",
  "libc",
  "libduckdb-sys",
@@ -1207,7 +1208,7 @@ dependencies = [
 
 [[package]]
 name = "coxswain-gui"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "clipboard-rs",
  "coxswain-core",
@@ -1216,9 +1217,7 @@ dependencies = [
  "getrandom 0.4.4",
  "gtk",
  "javascriptcore-rs",
- "kamadak-exif",
  "libc",
- "lofty",
  "memchr",
  "memmap2",
  "mimalloc",

@@ -332,12 +332,31 @@ pub async fn pdf_scanned(path: PathBuf) -> bool {
 
 
 /// A media preview made without asking (`coxswain_core::convert::thumbnail`): for the
-/// thumbnails. One at a time.
+/// thumbnails. One at a time. A grid asks for its tiles in view as a batch, numbered `round` in
+/// its own `lane`: a job of an older batch of that lane whose turn comes after a newer batch
+/// was asked for starts no program, and says `convert::SUPERSEDED`.
 #[tauri::command]
-pub async fn media_thumbnail(path: PathBuf, tool: String, ctx: tauri::State<'_, crate::Ctx>) -> Res<Option<PathBuf>> {
+pub async fn media_thumbnail(path: PathBuf, tool: String, lane: Option<u64>, round: Option<u64>, ctx: tauri::State<'_, crate::Ctx>) -> Res<Option<PathBuf>> {
     crate::here(&path)?;
+    let batch = lane.zip(round);
+    if let Some((lane, round)) = batch {
+        newest(lane, round);
+    }
+    let wanted = move || batch.is_none_or(|(lane, round)| newest(lane, 0) <= round);
+    if !wanted() {
+        return Err(coxswain_core::convert::SUPERSEDED.into());
+    }
     let cfg = ctx.cfg().preview.clone();
-    tauri::async_runtime::spawn_blocking(move || coxswain_core::convert::thumbnail(&cfg, &path, &tool)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || coxswain_core::convert::thumbnail_while(&cfg, &path, &tool, &wanted)).await.map_err(|e| e.to_string())?
+}
+
+/// The newest batch of thumbnails asked for in `lane`, `round` counted first.
+fn newest(lane: u64, round: u64) -> u64 {
+    static NEWEST: Mutex<BTreeMap<u64, u64>> = Mutex::new(BTreeMap::new());
+    let mut all = NEWEST.lock().unwrap_or_else(|e| e.into_inner());
+    let n = all.entry(lane).or_default();
+    *n = (*n).max(round);
+    *n
 }
 
 
@@ -534,3 +553,21 @@ pub async fn drawio_thumbnail(path: PathBuf, ctx: tauri::State<'_, crate::Ctx>) 
     .map_err(|e| e.to_string())?
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::newest;
+
+    /// A newer batch of thumbnails in a lane makes that lane's older ones unwanted, and only
+    /// that lane's: two grids side by side do not cancel each other's.
+    #[test]
+    fn a_newer_batch_supersedes_only_its_own_lanes_older_ones() {
+        let (a, b) = (u64::MAX - 1, u64::MAX - 2);
+        assert_eq!(newest(a, 1), 1);
+        assert_eq!(newest(b, 1), 1);
+        assert_eq!(newest(a, 2), 2);
+        assert!(newest(a, 0) > 1, "batch 1 of lane a is unwanted");
+        assert_eq!(newest(b, 0), 1, "lane b's batch 1 still is");
+        assert_eq!(newest(a, 1), 2, "an older batch arriving late changes nothing");
+    }
+}

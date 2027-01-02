@@ -44,16 +44,22 @@
   const commits = $derived(!!t.history && !t.history.commit && t.history.view === "history");
   const win = $derived(Math.floor(t.top / rowH / 16) * 16);
   let graph = $state({});
+  /** The newest window asked for: a reply to an older one, come late, is dropped. */
+  let asked = 0;
   $effect(() => {
-    if (!commits) return void (graph = {});
+    // A reply still on its way is dropped too.
+    if (!commits) return void (++asked, (graph = {}));
     // Asked again when the list is read again (its graph is new then).
     t.items.listed;
-    const [dir, from] = [t.dir, Math.max(0, win - 16)];
+    const [dir, from, mine] = [t.dir, Math.max(0, win - 16), ++asked];
     // 160 rows: a tall screenful and the margin around it.
-    invoke("history_graph", { dir, from, to: from + 160 }).then((rows) => {
-      if (dir !== t.dir) return;
-      graph = Object.fromEntries(rows.map((r) => [r.id, r]));
-    });
+    invoke("history_graph", { dir, from, to: from + 160 })
+      .then((rows) => {
+        if (mine !== asked || dir !== t.dir) return;
+        graph = Object.fromEntries(rows.map((r) => [r.id, r]));
+      })
+      // No lanes then, rather than another window's.
+      .catch(() => mine === asked && (graph = {}));
   });
   /** Lanes as wide as the widest row in view, at most 12. */
   const lanes = $derived(Math.min(12, Math.max(0, ...Object.values(graph).map((r) => Math.max(r.node, ...r.up.flat(), ...r.down.flat()) + 1))));

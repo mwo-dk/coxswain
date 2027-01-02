@@ -9,14 +9,30 @@ const ENDINGS: &[&str] = &[
     "iso", "vhd", "vhdx", "vmdk", "qcow2", "vdi", "wim", "dmg", "img", "chm",
     "docx", "odt", "xlsx", "xls", "xlsb", "ods", "pptx", "odp", "epub", "html", "ipynb", "drawio",
     "eml", "msg", "dbf", "rtf", "pdf", "pgn", "parquet", "sqlite", "bin", "json", "mod", "xm", "s3m", "it",
+    "jpg", "png", "webp", "heic",
 ];
+
+/// Opens `p` as a preview shows a table, and reads its first rows.
+fn rows(p: &std::path::Path) {
+    use coxswain_core::preview::{Arena, Files, Offer, Preview, Want, tables::Tables};
+    let kind = coxswain_core::viewers::detect(p);
+    if let Ok((mut t, _)) = Tables::open(Files::path(p), kind, &Offer::terminal("en-GB", 80, 24), None) {
+        t.view(&mut Arena::default());
+        let _ = t.fetch(1, 0, Want::Rows(0..20));
+        t.chunk(&mut Arena::default());
+    }
+}
 
 fuzz_target!(|data: &[u8]| {
     let Some((_dir, path, ending)) = common::file(ENDINGS, data) else { return };
-    use coxswain_core::{chess, disk_image, extract, pictures, tables};
+    use coxswain_core::{chess, disk_image, extract, pictures};
     let p = path.as_path();
     const MAX: u64 = 1 << 20;
     let _ = coxswain_core::facts::of(p);
+    // By itself too: `facts::of` catches the panics of photo and song readers.
+    if matches!(ending, "tif" | "jpg" | "png" | "webp" | "heic") {
+        let _ = std::fs::File::open(p).ok().and_then(coxswain_core::photo_exif::fields);
+    }
     match ending {
         "psd" | "iff" | "lbm" | "pcx" | "xpm" | "tif" | "tga" | "pnm" | "dds" | "hdr" | "exr" | "qoi" | "ff" | "jxl" => {
             let _ = pictures::facts(p);
@@ -46,7 +62,7 @@ fuzz_target!(|data: &[u8]| {
         }
         "dbf" => {
             let _ = coxswain_core::dbf::search_text(p, MAX);
-            let _ = tables::of(p, 20);
+            let _ = rows(p);
         }
         "rtf" => drop(extract::rtf::text(p, MAX)),
         "pdf" => drop(extract::pdf::text(p, MAX)),
@@ -54,11 +70,12 @@ fuzz_target!(|data: &[u8]| {
             let _ = chess::games::search_text(p, 1 << 16);
             let _ = chess::read_positions(p);
         }
-        "parquet" | "sqlite" => drop(tables::of(p, 20)),
+        "parquet" | "sqlite" => drop(rows(p)),
         "bin" => {
             let _ = coxswain_core::index::Index::facts(p);
             let _ = coxswain_core::store::facts(p);
         }
+        "jpg" | "png" | "webp" | "heic" => {}
         "json" => drop(coxswain_core::state::AppState::load_from(p)),
         _ => drop(coxswain_core::music::read(p)),
     }

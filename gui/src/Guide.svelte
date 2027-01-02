@@ -85,7 +85,7 @@
       </div>
       <table class="keys">
         <tbody>
-          {#each ui.cfg.guide_keys as [label, key] (label)}<tr><td><kbd>{key}</kbd></td><td>{label}</td></tr>{/each}
+          {#each ui.cfg.guide_keys.filter(([label]) => ui.dual || label !== ui.cfg.actions.switch_panel?.[0]) as [label, key] (label)}<tr><td><kbd>{key}</kbd></td><td>{label}</td></tr>{/each}
         </tbody>
       </table>
       <p class="hint">{t("guide.panels_more")}</p>

@@ -297,6 +297,17 @@ test("ageStyle: the accent fading with age, letters readable on every chip, a th
     }
 });
 
+test("a name that is no text stays marked in every path cut from one that goes through it", async () => {
+  const { isOdd, parent, crumbs, basename } = await pick("isOdd", "basename", "parent", "crumbs");
+  const odd = "/d/a\uFFFDb\0";
+  assert.equal(parent(`${odd}/in/x.txt`), `${odd}/in`);
+  assert.equal(parent(`${odd}/in`), odd);
+  assert.ok(isOdd(parent(`${odd}/in`)) && isOdd(basename(odd)));
+  assert.equal(parent(odd), "/d", "the folder it is in is the very one");
+  assert.ok(!isOdd("/d/a\uFFFDb") && !isOdd(undefined) && !isOdd(0) && !isOdd(7));
+  assert.deepEqual(crumbs(`${odd}/in`, "/home/me").map((c) => isOdd(c.path)), [false, false, true, true]);
+});
+
 test("a change of the vectors' model is made at once only when it costs nothing", async () => {
   const { vectorsQuestion } = await pick("vectorsAsked", "vectorsQuestion");
   let made = 0;
