@@ -989,6 +989,14 @@ fn a_program_installs_runnable_and_an_exe_on_windows() {
     fs::write(p.join("foo"), b"#!/bin/sh\n").unwrap();
     fs::write(p.join("plugin.toml"), manifest("foo")).unwrap();
     let pkg = Package::read(&p).unwrap();
+    // No program on a system without a sandbox for them (#1703).
+    if !crate::plugins::sandbox::HAS {
+        let why = t!("plugins.untrusted", "name" => pkg.manifest.name);
+        assert_eq!(pkg.load().err(), Some(why.clone()));
+        assert!(pkg.asked(&PluginsConfig::default()).warnings.contains(&why));
+        let _ = fs::remove_dir_all(&src);
+        return;
+    }
     match pkg.load() {
         Err(e) if cfg!(windows) => assert!(e.contains("foo"), "{e}"),
         Ok(Loaded::Program) if !cfg!(windows) => {}
