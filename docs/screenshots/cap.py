@@ -100,14 +100,24 @@ MODS = {"Alt": 1, "Ctrl": 2, "Meta": 4, "Shift": 8}
 # page lays out at a negative size. The app is started with this (and only the app: WebKit's own
 # processes start without it).
 DPI = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
 #include <stdlib.h>
 double gdk_screen_get_resolution(void *screen) { (void)screen; return 96.0; }
+/* Broadway leaves `consumed` unset: with Ctrl's bit in what the stack held, GTK read a typed
+   a as Ctrl+A, and the next key replaced the whole line. */
+int gdk_keymap_translate_keyboard_state(void *map, unsigned code, unsigned state, int group, unsigned *key, int *to, int *level, unsigned *consumed) {
+  static int (*real)(void *, unsigned, unsigned, int, unsigned *, int *, int *, unsigned *);
+  if (!real) real = dlsym(RTLD_NEXT, "gdk_keymap_translate_keyboard_state");
+  if (consumed) *consumed = 0;
+  return real(map, code, state, group, key, to, level, consumed);
+}
 __attribute__((constructor)) static void only_here(void) { unsetenv("LD_PRELOAD"); }
 """
 
 
 def _dpi():
-    so = RUNTIME / "dpi96.so"
+    so = RUNTIME / "broadway.so"
     if not so.exists():
         subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-x", "c", "-", "-o", str(so)], input=DPI, text=True, check=True)
     return so
@@ -168,7 +178,7 @@ class Desktop:
         # on a Wayland desktop GTK takes its theme from dconf, and a picture there would change.
         quiet_bus = "GSETTINGS_BACKEND=memory GIO_USE_PROXY_RESOLVER=dummy GIO_USE_NETWORK_MONITOR=base NO_AT_BRIDGE=1"
         run = (f"{broadway} until [ -e /home/demo/{go.name} ]; do sleep 0.2; done; rm /home/demo/{go.name}; "
-               f'exec env LD_PRELOAD={RUNTIME}/dpi96.so GDK_BACKEND=broadway BROADWAY_DISPLAY={self.display} WEBKIT_DISABLE_DMABUF_RENDERER=1 {quiet_bus} WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:{self.inspector} LANG={self.lang} coxswain-gui "$@"')
+               f'exec env LD_PRELOAD={RUNTIME}/broadway.so GDK_BACKEND=broadway BROADWAY_DISPLAY={self.display} WEBKIT_DISABLE_DMABUF_RENDERER=1 {quiet_bus} WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:{self.inspector} LANG={self.lang} coxswain-gui "$@"')
         self.procs.append(subprocess.Popen([str(SANDBOX), "sh", "-c", run, "sh", *self.args], env=env, stdout=open(RUNTIME / f"gui-{self.port}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True))
         for _ in range(100):
             try:
