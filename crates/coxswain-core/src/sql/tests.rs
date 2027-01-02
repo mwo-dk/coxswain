@@ -292,7 +292,7 @@ mod with_duckdb {
         let d = dir("raw");
         let p = parquet(&d, "t.parquet", 10);
         let other = parquet(&d, "other.parquet", 10);
-        let (db, _) = open(&p, Format::Parquet).unwrap();
+        let (db, _) = open(&p, Format::Parquet, false).unwrap();
         let at = |name: &str| literal(&d.join(name).to_string_lossy());
         const OFF: &str = "disabled by configuration";
         const LOCKED: &str = "has been locked";
@@ -468,6 +468,64 @@ mod with_duckdb {
             let got = ask(&p, Format::Csv, "SELECT a, b, c FROM data").unwrap();
             assert_eq!((got.rows, got.above), (vec![vec!["1".to_string(), "2".into(), "3".into()]], above), "{text:?}");
         }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A value after the rows DuckDB takes the types from is never changed to fit them: the column
+    /// takes a type that holds it, whatever the query does with it.
+    #[test]
+    fn a_late_value_keeps_its_worth() {
+        let d = dir("late");
+        let p = d.join("t.csv");
+        let long = "n".repeat(300);
+        let mut file = |head: &str, row: &str, late: &str| std::fs::write(&p, format!("{head}\n{}{late}\n", format!("{row}\n").repeat(30_000))).unwrap();
+        let one = |sql: &str| ask(&p, Format::Csv, sql).unwrap().rows.remove(0);
+        for (row, late, kind) in [
+            ("2", "2.5", "DOUBLE"),
+            ("2", "15e-1", "DOUBLE"),
+            ("2", "3.141592653589793", "DOUBLE"),
+            ("9007199254740993", "2.5", "VARCHAR"),
+            ("-123456789012345", "2.5", "DOUBLE"),
+            ("0x1E", "2.5", "VARCHAR"),
+            ("20001", "00501", "VARCHAR"),
+            ("2026-01-02", "2026-01-03 10:30:00", "TIMESTAMP"),
+            ("2026-01-02", "2026-01-03 10:30:00+02", "VARCHAR"),
+            ("2026-01-02 10:00:00", "2026-01-03 10:30:00-05", "VARCHAR"),
+            ("2026-01-02", "2026-01-03 abc", "VARCHAR"),
+            ("2026-01-02", "infinity", "DATE"),
+            ("2026-01-02 10:00:00", "infinity", "TIMESTAMP"),
+            ("2026-01-02 10:00:00", "2026-01-03 10:30:00 UTC", "VARCHAR"),
+            ("2026-01-02 10:00:00", "2026-01-03 10:30:00 Europe/Paris", "VARCHAR"),
+            ("10:00:00", "10:30:00+02", "VARCHAR"),
+            ("10:00:00", "2026/01/03 10:30:00", "VARCHAR"),
+        ] {
+            file("k,b", &format!("x,{row}"), &format!("y,{late}"));
+            let want = if late == "15e-1" { "1.5" } else { late };
+            assert_eq!(one("SELECT b, typeof(b) FROM data WHERE k = 'y'"), [want, kind], "{row} {late}");
+            assert_eq!(one("SELECT count(*), count(b) FROM data"), ["30001", "30001"], "{row} {late}");
+        }
+        // Read as DuckDB reads them: hex, and dates and times in a format of their own.
+        std::fs::write(&p, "a,b,c\n0x1E,12-11-10 10:00:00,31/12/2026\n").unwrap();
+        assert_eq!(one("SELECT * FROM data"), ["30", "2012-11-10 10:00:00", "2026-12-31"]);
+        std::fs::write(&p, "a\n2026-01-02 10:00:00 UTC\n2026-01-03 10:00:00 UTC\n").unwrap();
+        assert_eq!(one("SELECT max(a), typeof(max(a)) FROM data"), ["2026-01-03 10:00:00", "TIMESTAMP"]);
+        // Kept from the first type: a column all of one kind, and one no late value touches.
+        file("a,b", "1,2", "1,2.5");
+        assert_eq!(one("SELECT sum(a), typeof(any_value(a)), sum(b) FROM data"), ["30001", "BIGINT", "60002.5"]);
+        assert_eq!(one("SELECT sum(TRY(b)) FROM data"), ["60002.5"], "TRY hides no late value");
+        assert!(ask(&p, Format::Csv, "SELECT CAST('x' AS BIGINT) FROM data").unwrap_err().contains("Could not convert string 'x'"), "a query's own mistake is said");
+        // No header, a title, a wider row, and names a cell would not show whole.
+        file("1,2", "1,2", "1,2.5");
+        assert_eq!(one("SELECT count(*), sum(column1) FROM data"), ["30002", "60004.5"]);
+        file("# made by x\na,b", "1,2", "1,2.5");
+        assert_eq!(one("SELECT count(*), sum(b) FROM data"), ["30001", "60002.5"]);
+        file("a,b\n1,2,3", "1,2", "1,2.5");
+        assert_eq!(one("SELECT count(*), sum(b) FROM data"), ["30002", "60004.5"]);
+        file(&format!("a,\"{long}\n\"\"\""), "1,2", "1,2.5");
+        assert_eq!(one("SELECT sum(COLUMNS(* EXCLUDE a)) FROM data"), ["60002.5"]);
+        // A text among numbers is refused, in DuckDB's words with the line.
+        file("a,b", "1,2", "1,x");
+        assert!(ask(&p, Format::Csv, "SELECT sum(b) FROM data").unwrap_err().contains("CSV Error on Line: 30002"));
         std::fs::remove_dir_all(d).unwrap();
     }
 
