@@ -65,9 +65,11 @@ An empty target cancels too. **F5** is also *Copy* in the F9 command list
   which is not copied`): a pipe would wait for ever.
 - A new folder is copied under a passing name beside the target (`.photos.coxswain-tmp-…`) and
   gets its name only when it is complete, so a copy that fails half way leaves nothing behind
-  and can simply be tried again. When the app itself is ended half way (killed, a crash, the
-  power gone), the next start of either app removes that passing copy, and only names of its
-  own made by the run that ended (noted in `staging/` in the cache folder). The same holds for a
+  and can simply be tried again. Until then no one but you can open it. When the app itself is
+  ended half way (killed, a crash, the power gone), the next start of either app removes that
+  passing copy, and only what the run that ended made (noted in `staging/` in the cache folder);
+  one it cannot be sure of [stays, and a notice names it](#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
+  The same holds for a
   file copied out of an archive, a history or a version-control export, and for one Sync folders
   brings over: each comes in under a passing name and takes its own only when whole, so a kill
   never leaves a cut-off file under the real name. A copy you stop keeps what it copied (below). A move to
@@ -216,10 +218,17 @@ links.
 On macOS a file, whatever its size, keeps the ACL entries of its own too, set once the copy has its
 name; those it inherited from its folder are not copied, as the copy inherits from the folder it goes
 into. A copy whose entries cannot be set is yours alone (`600`), but on a disk that keeps no ACLs
-(FAT, some shares) it has its permissions and no ACL. A folder's own ACL is not copied. A folder cannot be copied into one that gives what is made in it an
-entry against deleting (`everyone deny delete`, handed down): the copy fails, and the error names the
-hidden, unfinished copy that stays. On FreeBSD, the other
-BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it.
+(FAT, some shares) it has its permissions and no ACL. A folder's own ACL is not copied. A folder copied into one that gives what is made in it an
+entry against deleting (`everyone deny delete`, handed down) gets that entry once it has its name. On FreeBSD, the other
+BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it. On ZFS it keeps every
+entry that folder hands down, as with `cp`, before its original's permission bits: who the folder keeps
+out cannot read the copy either, and who it lets in can, also when the original was private. The same holds for what comes
+out of an archive, a commit or a cloud storage, for split and joined files, and for an archive written anew. A move
+takes the file's own permissions along instead. A folder that hands down an entry against deleting
+(`everyone@:delete:fd:deny`) can be copied into as any other, and a copy that is stopped or fails leaves
+nothing there; the finished copy cannot be deleted either, by **Ctrl+Z** neither, until that entry is
+taken off it. The entries are set aside for the moment a copy gets its name: after a crash right then it
+is whole but yours alone (`700`), without them.
 
 #### Can I copy files into a zip?
 
@@ -235,10 +244,36 @@ takes that away again. See [Stopping it](#stopping-it).
 
 #### The app crashed during a copy. Is a half copy left in the target?
 
-Only until the next start of either app. A copy is written under a passing name
+As a rule only until the next start of either app. A copy is written under a passing name
 (`.photos.coxswain-tmp-…`) that becomes the real name only when it is whole, and each run notes
-the folders it writes such names in. The next start removes what a run that ended without
-finishing left there: names of its own, of that run, never a file of yours.
+the folders it writes such names in and which passing folders it made. The next start removes
+what a run that ended without finishing left there: names of its own, of that run, never a file
+of yours. A disk that is not there at that start is looked at again at a later one.
+
+A passing **folder** with something in it goes only when Coxswain can show that it is the very
+folder it made and that no one else can have put anything in it. Where it cannot, the folder
+stays and a notice says so once, with its path and size: *An earlier run ended before a copy was
+finished and left it in …*. That is so:
+
+- on a network share, and on a FAT, exFAT or NTFS disk outside Windows, where the owners shown are not the real ones;
+- on a Mac disk that ignores ownership (*Ignore ownership on this volume* in Finder's Get Info, usual for external disks);
+- on Windows, when anyone but you, SYSTEM and Administrators may write to it, as in a folder made right under `D:\`, and on every disk that is not NTFS or ReFS (a FAT or exFAT stick, a network drive);
+- on ZFS on FreeBSD, NetBSD and illumos, when the folder copied into hands down an ACL that lets others add files, and on UFS there when it hands any ACL down;
+- after a crash of version 3.3.0 or older, which did not note which folder it made.
+
+When another folder is now at the place of the one copied into, nothing in it is touched: whatever has such
+a name there is named in the notice. On FAT and exFAT disks, NTFS disks outside Windows and network shares, which can give a folder
+a new number each time, half-copied files and empty passing folders are removed there too.
+
+A copy that fails while the app runs takes its passing folder away at once, also on Windows and on the
+disks above that cannot tell whose a folder is. The exception is a folder that others may have put
+something in, on a disk that can tell: it stays, and the error names it. On ZFS (FreeBSD, NetBSD,
+illumos) that is a failed copy into a folder that hands down an ACL that lets others add files; on
+UFS there, into one that hands any ACL down. A copy that succeeds leaves nothing.
+
+Its name starts with a dot, so show hidden files (**Alt+.**) to see it. Look into it, then delete
+it like any folder. The terminal app shows the notice in its status line, the desktop app under
+*Settings → Overview → What's new*.
 
 #### Why does the copy seem to do nothing for a while?
 

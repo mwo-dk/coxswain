@@ -986,7 +986,7 @@ impl Vcs for Hg {
                 #[cfg(unix)]
                 if flags.contains('x') {
                     use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))?;
+                    crate::fs::set_mode_at(&file, std::fs::Permissions::from_mode(0o755))?;
                 }
                 let _ = std::fs::OpenOptions::new().write(true).open(&file).and_then(|f| f.set_modified(when));
             }

@@ -4115,6 +4115,30 @@ mod tests {
         }
     }
 
+    /// A stopped extract whose folder cannot be given its name keeps what came out, and says so beside
+    /// the Stop (#2101).
+    #[test]
+    fn a_stopped_extract_without_its_name_keeps_what_came_out() {
+        let d = tmp("stop-extract-unnamed");
+        let items = stop_tree(&d);
+        let archive = d.join("tree.zip");
+        crate::archive::create(&archive, &items).unwrap();
+        let mut some = false;
+        for k in 2..8 {
+            let to = d.join(format!("out-{k}"));
+            fs::create_dir(&to).unwrap();
+            crate::fs::REFUSES.set(Some(|p| !p.file_name().unwrap().to_string_lossy().starts_with('.')));
+            let r = stopped_at(k, Op::Extract, std::slice::from_ref(&archive), &to);
+            crate::fs::REFUSES.set(None);
+            let Some(kept) = fs::read_dir(&to).unwrap().flatten().map(|e| e.path()).find(|p| !files(p).is_empty()) else { continue };
+            some = true;
+            assert!(r.stopped.is_some(), "{k}");
+            let said = r.failed[0].1.to_string();
+            assert!(said.contains(&kept.display().to_string()), "{k}: {said}");
+        }
+        assert!(some, "stopped with something out");
+    }
+
     /// A folder another program makes at a copy's target while it runs is not the copy's: Undo
     /// does not have it, stopped or not, from a folder and out of an archive, and a copy that
     /// fails does not remove it (#1331).

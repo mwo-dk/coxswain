@@ -790,16 +790,11 @@ fn bulk_safe(banner: &str) -> bool {
 /// written through one; 7-Zip keeps every name inside the folder. With p7zip, which makes links
 /// anyway, each file of `entries` (the image's listing) comes out on its own instead.
 pub(crate) fn copy_tree(image: &Path, inner: &str, entries: &[Entry], to: &Path) -> io::Result<()> {
-    let parent = to.parent().unwrap_or(Path::new("."));
-    let stage = parent.join(format!(
-        ".{}.{}.coxswain-tmp",
-        to.file_name().unwrap_or_default().to_string_lossy(),
-        crate::spill::run()
-    ));
-    crate::spill::staging_in(parent);
-    let _ = std::fs::remove_dir_all(&stage);
-    std::fs::create_dir(&stage)?;
-    let r = (|| -> io::Result<()> {
+    let dir = crate::fs::passing_dir(to, true)?;
+    // One below it, with the mode a new folder has: all of an image gets its name as it is.
+    let stage = dir.path.join("image");
+    let r = (|| -> io::Result<PathBuf> {
+        std::fs::create_dir(&stage)?;
         if p7zip() {
             one_by_one(image, inner, entries, &stage)?;
         } else {
@@ -827,10 +822,12 @@ pub(crate) fn copy_tree(image: &Path, inner: &str, entries: &[Entry], to: &Path)
                 crate::t!("err.not_in_the_archive", "name" => inner),
             ));
         }
-        crate::fs::while_held(crate::fs::SHORT, || crate::fs::rename_new(&from, to))
+        Ok(from)
     })();
-    let _ = std::fs::remove_dir_all(&stage);
-    r
+    match r {
+        Ok(from) => dir.finish(&from, to, Ok(())),
+        Err(e) => dir.end(Err(e)),
+    }
 }
 
 /// The entries at and below `inner` into `stage` one file at a time, at their paths inside it

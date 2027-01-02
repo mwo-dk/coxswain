@@ -6,6 +6,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use crate::pinned::dir::Dir;
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Entry {
     pub name: String,
@@ -245,7 +247,7 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         over(&tmp, path, was)
     })();
     if done.is_err() {
-        let _ = fs::remove_file(&tmp);
+        remove_passing(&tmp);
     }
     done
 }
@@ -772,6 +774,55 @@ impl Scratch {
     }
 }
 
+/// A test's folder `into`, and the one it is in, that hands down an entry against `nobody`'s reading
+/// and one against deleting; `None` on a disk without NFSv4 ACLs. In the home folder: `/tmp` is in
+/// memory on illumos, without ACLs.
+#[cfg(all(test, any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+pub(crate) fn hands_down(name: &str) -> Option<(Scratch, PathBuf)> {
+    let d = Scratch(std::env::home_dir()?.join(format!("coxswain-test-{name}-{}", std::process::id())));
+    let into = d.join("into");
+    fs::create_dir_all(&into).unwrap();
+    for entry in ["user:nobody:read_data:fd:deny", "everyone@:delete:fd:deny"] {
+        if !gives(&into, entry) {
+            eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+            return None;
+        }
+    }
+    Some((d, into))
+}
+
+/// The NFSv4 ACL entry `entry` put first on the folder `dir`; false where it takes none.
+#[cfg(all(test, any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+pub(crate) fn gives(dir: &Path, entry: &str) -> bool {
+    let ran = |c: &mut std::process::Command| c.arg(dir).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+    ran(std::process::Command::new("chmod").arg(format!("A+{entry}"))) || ran(std::process::Command::new("setfacl").args(["-a", "0", entry]))
+}
+
+/// Each file and folder in `dir`, by its path there, that has no entries from the folder above;
+/// then all ACLs are taken off, so the test's folder can be removed.
+#[cfg(all(test, any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+pub(crate) fn lost_entries(dir: &Path) -> (usize, Vec<String>) {
+    fn walk(dir: &Path, top: &Path, all: &mut usize, lost: &mut Vec<String>) {
+        let mut kids: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+        kids.sort();
+        for p in kids {
+            *all += 1;
+            let f = fs::File::open(&p).unwrap();
+            if !handed_down(&f) {
+                lost.push(p.strip_prefix(top).unwrap().to_string_lossy().into_owned());
+            }
+            if p.is_dir() {
+                walk(&p, top, all, lost);
+            }
+            HeldAcl::clear(&f).unwrap();
+        }
+    }
+    let (mut all, mut lost) = (0, vec![]);
+    walk(dir, dir, &mut all, &mut lost);
+    HeldAcl::clear(&fs::File::open(dir).unwrap()).unwrap();
+    (all, lost)
+}
+
 impl std::ops::Deref for Scratch {
     type Target = Path;
     fn deref(&self) -> &Path {
@@ -1141,7 +1192,8 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
         *made = (!folder).then(|| to.to_path_buf());
         return Ok(());
     }
-    let tmp = passing_dir(to)?;
+    let passing = passing_dir(to, false)?;
+    let tmp = passing.path.clone();
     dirs.push(MadeDir::new(&tmp, meta));
     let filled = (|| {
         for de in fs::read_dir(src)? {
@@ -1150,18 +1202,33 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
         }
         Ok(())
     })();
-    // Settled while still under the passing name, inside which no one else can change anything,
-    // then named. Stopped, it is named with what was copied so far.
+    // What is in it is settled while still under the passing name, inside which no one else can
+    // change anything; then it is named, and only then given its own mode and date, so a passing
+    // folder is shut for as long as it has that name (`Passing::remove`). A crash between the two
+    // leaves the finished copy its owner's alone, which needs no repair. Stopped, it is named with
+    // what was copied so far.
+    #[cfg(unix)]
+    let handed = || passing.file().is_some_and(|f| f.is_ok_and(|f| handed_down(&f)));
+    #[cfg(unix)]
+    let had = handed();
     let named = (filled.is_ok() || crate::stop::asked()).then(|| {
-        settle(&dirs, true);
+        settle(&dirs[1..], true);
         put(&tmp, to)
     });
     if matches!(named, Some(Ok(()))) {
+        passing.opened();
+        // Through the handle held since it was made: FAT numbers it anew with its name. One that
+        // did not get its ACL back (`put_within`) stays its owner's alone.
+        #[cfg(unix)]
+        if let Some(Ok(f)) = passing.file().filter(|_| !had || handed()) {
+            let _ = f.metadata().and_then(|m| dirs[0].give(&f, &m, Some(COPIED), Cut::Nothing));
+        }
         *made = Some(to.to_path_buf());
     } else {
-        // This user's alone again, so all of it can go.
-        settle(&dirs, false);
-        if let Err(left) = fs::remove_dir_all(&tmp) {
+        // This user's alone again, so all of it can go; not the passing folder itself, which still is,
+        // and whose ACL says whether others were let in (ZFS drops it with a change of mode).
+        settle(&dirs[1..], false);
+        if let Err(left) = passing.remove() {
             return filled.and(named.unwrap_or(Ok(()))).map_err(|e| left_behind(e, &tmp, &left));
         }
     }
@@ -1178,11 +1245,15 @@ pub(crate) fn left_behind(e: io::Error, at: &Path, why: &io::Error) -> io::Error
 
 /// A new, empty folder under a passing name beside `to`, for what is written before it gets its
 /// name: made here, never one that is there (nor a link to one), since the destination may be
-/// shared.
-pub(crate) fn passing_dir(to: &Path) -> io::Result<PathBuf> {
+/// shared. On macOS it is shut to those the folder it is in lets in (`Passing::shut`), and what is
+/// made in it gets the entries it would have got in the finished folder, or with `within`, for
+/// what is taken out of it (`Passing::put_out`), those it would have got beside it.
+pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<Passing> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     // Noted first: a crash before the rename leaves it for the next start to remove.
     crate::spill::staging_in(to.parent().unwrap_or(Path::new(".")));
+    #[cfg(unix)]
+    let above = Above::of(to.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")));
     let mut tries = 0;
     loop {
         let nanos = std::time::SystemTime::now()
@@ -1200,9 +1271,468 @@ pub(crate) fn passing_dir(to: &Path) -> io::Result<PathBuf> {
         }
         match own_dir().create(&tmp) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && tries < 8 => tries += 1,
-            r => return r.map(|()| tmp),
+            r => {
+                r?;
+                #[cfg(test)]
+                if let Some(meanwhile) = PASSING_MADE.take() {
+                    meanwhile(&tmp);
+                }
+                return Passing::shut(
+                    tmp,
+                    within,
+                    #[cfg(unix)]
+                    &above,
+                );
+            }
         }
     }
+}
+
+/// An error that names the folder in which what came out was kept (`Passing::keep`).
+#[derive(Debug)]
+struct Kept(String);
+
+impl std::fmt::Display for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Kept {}
+
+/// A folder under a passing name (`passing_dir`). What is in it is only ever taken away, by this
+/// run or by the start after a crash, while no one else can have put anything there: it is the
+/// folder made, still this user's alone (`only_mine`). Only on a disk that cannot tell whose a
+/// folder is (`Made::Untold`) is it taken away by its name.
+pub(crate) struct Passing {
+    pub(crate) path: PathBuf,
+    #[cfg(unix)]
+    held: Made,
+    /// Made as this user's alone. One that an ACL let others into never counts as that later, also
+    /// when it lost the ACL since (a change of mode on ZFS, one that could not be given back).
+    #[cfg(unix)]
+    alone: bool,
+    /// The entries it got from the folder it is in, set aside while it is filled.
+    #[cfg(target_vendor = "apple")]
+    acl: Option<MacAcl>,
+}
+
+/// The folder made, held open, by what its disk can tell; the folder it was made in says which,
+/// asked before it was made (`Above`), so no other folder put at its name can.
+#[cfg(unix)]
+enum Made {
+    /// The disk tells whose a folder is (`vouches`): found this user's, and empty.
+    Told(Dir),
+    /// It cannot tell (a share, FAT): the folder that was at the name, when it could be opened.
+    Untold(Option<Dir>),
+}
+
+/// The folder a passing one is made in, as it was before.
+#[cfg(unix)]
+struct Above {
+    dev: Option<u64>,
+    /// Its disk tells whose a folder is, or it cannot be asked: not knowing is never taken for
+    /// "cannot tell".
+    tells: bool,
+}
+
+#[cfg(unix)]
+impl Above {
+    fn of(dir: &Path) -> Above {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        // One that may be written but not read can still be asked on Linux.
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        let flags = libc::O_DIRECTORY | libc::O_PATH;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let flags = libc::O_DIRECTORY;
+        match fs::OpenOptions::new().read(true).custom_flags(flags).open(dir) {
+            Ok(f) => Above { dev: f.metadata().ok().map(|m| m.dev()), tells: vouches(&f) },
+            Err(_) => Above { dev: fs::metadata(dir).ok().map(|m| m.dev()), tells: true },
+        }
+    }
+}
+
+impl Passing {
+    /// The folder just made at `path`, found again through a handle as this user's and empty, shut
+    /// where it needs it, and noted for the start after a crash (`spill::made`) once it is this
+    /// user's alone. Another folder there, or one with something in it, is an error, and left as it is.
+    fn shut(path: PathBuf, within: bool, #[cfg(unix)] above: &Above) -> io::Result<Passing> {
+        #[cfg(not(target_vendor = "apple"))]
+        let _ = within;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let made = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY).open(&path);
+            let found = match made {
+                // A link, or no folder, put at the name: an error on any disk.
+                Err(e) if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) => Err(e),
+                // A share may refuse to have it read.
+                made if !above.tells => Ok(Passing {
+                    path: path.clone(),
+                    held: Made::Untold(made.ok().map(Dir::of)),
+                    alone: false,
+                    #[cfg(target_vendor = "apple")]
+                    acl: None,
+                }),
+                made => made.map(Dir::of).and_then(|dir| {
+                    let s = dir.stat()?;
+                    let f = dir.file()?;
+                    // A folder is made on the disk of the one it is in (a Btrfs subvolume or a ZFS
+                    // dataset is one of its own, and the folder in it has its number).
+                    // SAFETY: geteuid cannot fail.
+                    let ours = Some(s.id.dev) == above.dev && s.uid == unsafe { libc::geteuid() } && vouches(&f);
+                    if !ours || !dir.names()?.is_empty() {
+                        return Err(crate::pinned::changed());
+                    }
+                    #[cfg(target_vendor = "apple")]
+                    let acl = hand_down_only(&dir, &path, within)?;
+                    #[cfg(target_vendor = "apple")]
+                    let s = dir.stat()?;
+                    let alone = lets_none_in(&s, &f);
+                    if alone {
+                        crate::spill::made(&path, &s.id);
+                    }
+                    Ok(Passing {
+                        path: path.clone(),
+                        held: Made::Told(dir),
+                        alone,
+                        #[cfg(target_vendor = "apple")]
+                        acl,
+                    })
+                }),
+            };
+            found.map_err(|e| left_behind(e, &path, &crate::pinned::changed()))
+        }
+        // On Windows it is only noted, when it can be told to be this user's alone; else the start
+        // after a crash leaves it and names it.
+        #[cfg(windows)]
+        {
+            let id = Dir::own(&path).and_then(|d| Ok((d.names()?.is_empty() && d.only_mine()).then_some(d.stat()?.id)));
+            if let Ok(Some(id)) = id {
+                crate::spill::made(&path, &id);
+            }
+            Ok(Passing { path })
+        }
+    }
+
+    /// The folder made, by the handle held on it.
+    #[cfg(unix)]
+    fn file(&self) -> Option<io::Result<fs::File>> {
+        match &self.held {
+            Made::Told(dir) => Some(dir.file()),
+            Made::Untold(dir) => dir.as_ref().map(Dir::file),
+        }
+    }
+
+    /// It has its own name now: on macOS it gets the entries it was made with.
+    fn opened(&self) {
+        #[cfg(target_vendor = "apple")]
+        if let (Made::Told(dir), Some(acl)) = (&self.held, &self.acl) {
+            // One the disk refuses leaves it without them, its mode alone.
+            let _ = dir.file().and_then(|f| acl.give(&f));
+        }
+    }
+
+    /// `tmp`, whole in this folder, under its name `to` (`put`). A folder keeps its date, which UFS
+    /// changes with the folder it is in.
+    pub(crate) fn put_out(&self, tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(tmp).ok();
+            let dated = f.as_ref().and_then(|f| f.metadata().ok()).filter(fs::Metadata::is_dir).and_then(|m| m.modified().ok());
+            put_within(tries, tmp, to)?;
+            if let (Some(f), Some(when)) = (f, dated) {
+                let _ = f.set_modified(when);
+            }
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        put_within(tries, tmp, to)
+    }
+
+    /// `put_out`; a folder that gets its name neither so (a program holds a file in it on Windows, a
+    /// mount that renames no folders) is made there, and what is in it moved one by one. The start
+    /// after a crash on the way leaves what is still here: it is noted as kept before the first
+    /// move, and nothing is moved when that cannot be noted.
+    pub(crate) fn name(&self, tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
+        match self.put_out(tries, tmp, to) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists && fs::symlink_metadata(tmp).is_ok_and(|m| m.is_dir()) => {
+                crate::spill::keep(&self.path).map_err(|_| e)?;
+                self.move_into(tmp, to, &std::cell::Cell::new(SHORT))
+            }
+            r => r,
+        }
+    }
+
+    /// What is in the folder `from` into the new folder `to`, each renamed: it arrives or stays. All
+    /// are tried, waited for (`tries`) until one fails; the first error. With its mode and date,
+    /// and gone again when nothing arrived.
+    fn move_into(&self, from: &Path, to: &Path, tries: &std::cell::Cell<u32>) -> io::Result<()> {
+        let meta = fs::symlink_metadata(from)?;
+        let inside = fs::read_dir(from)?.collect::<io::Result<Vec<_>>>()?;
+        own_dir().create(to).map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { exists(to) } else { e })?;
+        // A read-only one would keep them.
+        #[cfg(unix)]
+        let _ = set_mode_at(from, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        let mut all = Ok(());
+        for de in inside {
+            let (at, onto) = (de.path(), to.join(de.file_name()));
+            let r = if de.file_type().is_ok_and(|t| t.is_dir()) {
+                self.put_out(0, &at, &onto).or_else(|_| self.move_into(&at, &onto, tries))
+            } else {
+                self.put_out(tries.get(), &at, &onto).inspect_err(|_| tries.set(0))
+            };
+            // Never taken for `to` itself being there.
+            all = all.and(r.map_err(|e| io::Error::other(e.to_string())));
+        }
+        if all.is_ok() {
+            let _ = fs::remove_dir(from);
+        } else {
+            #[cfg(unix)]
+            let _ = set_mode_at(from, meta.permissions());
+            if fs::remove_dir(to).is_ok() {
+                return all;
+            }
+        }
+        if let (Ok(f), Ok(when)) = (fs::File::open(to), meta.modified()) {
+            let _ = f.set_modified(when);
+        }
+        #[cfg(unix)]
+        let _ = set_mode_at(to, meta.permissions());
+        all
+    }
+
+    /// `tmp` in this folder is done, with `r`: under its name `to`, and this one goes. Whole and not
+    /// to be named, it is kept (`keep`); not when `to` was taken meanwhile: its source is still there.
+    pub(crate) fn finish(self, tmp: &Path, to: &Path, r: io::Result<()>) -> io::Result<()> {
+        match r.is_ok().then(|| self.name(SHORT, tmp, to)) {
+            Some(Err(e)) if e.kind() == io::ErrorKind::AlreadyExists => self.end(Err(e)),
+            Some(Err(e)) => Err(self.keep(e)),
+            _ => self.end(r),
+        }
+    }
+
+    /// What came out could not be given its name, as `e` says: it is never thrown away for that. It
+    /// stays in this folder, which the next start leaves too, and the error and a notice say where.
+    pub(crate) fn keep(self, e: io::Error) -> io::Error {
+        let _ = crate::spill::keep(&self.path);
+        crate::spill::whole_here(&self.path);
+        io::Error::new(e.kind(), Kept(format!("{e}\n{}", crate::t!("err.kept_unnamed", "path" => self.path.display()))))
+    }
+
+    /// `e`, from what was made in this folder, with the path it would have had beside it.
+    fn told(&self, e: io::Error) -> io::Error {
+        let passing = format!("{}{}", self.path.file_name().unwrap_or_default().to_string_lossy(), std::path::MAIN_SEPARATOR);
+        let said = e.to_string();
+        if said.contains(&passing) { io::Error::new(e.kind(), said.replace(&passing, "")) } else { e }
+    }
+
+    /// What was made in it is through, with `r`: it goes. One that cannot is said with why `r`
+    /// failed, or in a notice when it did not.
+    pub(crate) fn end(self, r: io::Result<()>) -> io::Result<()> {
+        // What came out is in a folder of its own in this one (a disk image's), which keeps both.
+        if r.as_ref().is_err_and(|e| e.get_ref().is_some_and(|k| k.is::<Kept>())) {
+            let _ = crate::spill::keep(&self.path);
+            return r;
+        }
+        let r = r.map_err(|e| self.told(e));
+        match (self.remove(), r) {
+            (Err(left), Err(e)) => Err(left_behind(e, &self.path, &left)),
+            (Err(_), Ok(())) => {
+                crate::spill::left_here(&self.path);
+                Ok(())
+            }
+            (Ok(()), r) => r,
+        }
+    }
+
+    /// Taken away, with what is left in it. Another folder at its name, and one that others may
+    /// have put something in, is left, which is an error. On a disk that cannot tell (`vouches`),
+    /// and on Windows, it goes by its name.
+    pub(crate) fn remove(&self) -> io::Result<()> {
+        // Empty, as when what it held has its name: nothing to look at.
+        if fs::remove_dir(&self.path).is_ok() {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            // The very folder made is still at its name; a disk that numbers none (0) cannot say.
+            let still = |dir: &Dir| {
+                let (here, held) = (fs::symlink_metadata(&self.path)?, dir.stat()?.id);
+                if held.ino == 0 || (here.dev(), u128::from(here.ino())) == (held.dev, held.ino) { Ok(held.dev) } else { Err(crate::pinned::changed()) }
+            };
+            match &self.held {
+                Made::Told(dir) => {
+                    let dev = still(dir)?;
+                    if self.alone && only_mine(dir) {
+                        take_out(dir, dev)?;
+                    } else if !dir.names()?.is_empty() {
+                        return Err(io::Error::other(crate::t!("err.not_only_ours")));
+                    } else {
+                        // An entry that denies deleting it goes.
+                        #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+                        let _ = dir.file().and_then(|f| HeldAcl::clear(&f));
+                    }
+                    fs::remove_dir(&self.path)
+                }
+                Made::Untold(dir) => {
+                    dir.as_ref().map(still).transpose()?;
+                    fs::remove_dir_all(&self.path)
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        fs::remove_dir_all(&self.path)
+    }
+}
+
+/// The folder `was`, noted at `path` by a run that ended (`spill::made`), taken away with what is
+/// in it: only while it is that very folder and still this user's alone.
+pub(crate) fn remove_noted(path: &Path, was: &crate::pinned::Id) -> io::Result<()> {
+    #[cfg(unix)]
+    let dir = Dir::of(std::os::unix::fs::OpenOptionsExt::custom_flags(fs::OpenOptions::new().read(true), libc::O_NOFOLLOW | libc::O_DIRECTORY).open(path)?);
+    #[cfg(windows)]
+    let (dir, only_mine) = (Dir::own(path)?, Dir::only_mine);
+    let now = dir.stat()?.id;
+    if !now.same_after_restart(was) || !only_mine(&dir) {
+        return Err(crate::pinned::changed());
+    }
+    take_out(&dir, now.dev)?;
+    drop(dir);
+    fs::remove_dir(path)
+}
+
+/// Whether the disk the open `f` is on tells whose a file is and holds others to its mode: not one
+/// that maps owners (`owners_mapped`), nor on macOS one with *Ignore ownership on this volume*,
+/// which shows each user everything as their own.
+#[cfg(unix)]
+fn vouches(f: &fs::File) -> bool {
+    #[cfg(target_vendor = "apple")]
+    {
+        // SAFETY: an open descriptor and a structure the call fills.
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        let told = unsafe { libc::fstatfs(std::os::fd::AsRawFd::as_raw_fd(f), &mut st) } == 0;
+        if told && st.f_flags & libc::MNT_IGNORE_OWNERSHIP as u32 != 0 {
+            return false;
+        }
+    }
+    !owners_mapped(f)
+}
+
+/// A folder on a disk that may number its files anew, for a test.
+#[cfg(test)]
+pub(crate) static NUMBERS_ANEW: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Whether the disk `dir` is on may give the same folder another number when it is mounted again
+/// (FAT, a share): one that cannot tell owners. Not known, and Windows, whose disks keep them: no.
+pub(crate) fn numbers_anew(dir: &Path) -> bool {
+    #[cfg(test)]
+    if NUMBERS_ANEW.lock().unwrap().as_deref() == Some(dir) {
+        return true;
+    }
+    #[cfg(unix)]
+    return fs::File::open(dir).is_ok_and(|f| owners_mapped(&f));
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        false
+    }
+}
+
+/// Whether no one but this user (and root) can have put anything in the open folder `dir`: it is
+/// this user's, its mode lets no one else in, nor does an ACL, and its disk says so itself (`vouches`).
+/// On UFS any ACL counts as letting someone in, one it inherited among them.
+#[cfg(unix)]
+fn only_mine(dir: &Dir) -> bool {
+    let (Ok(s), Ok(f)) = (dir.stat(), dir.file()) else { return false };
+    // SAFETY: geteuid cannot fail.
+    s.uid == unsafe { libc::geteuid() } && lets_none_in(&s, &f) && vouches(&f)
+}
+
+/// `only_mine`, for the folder `f` of facts `s` that is this user's, on a disk that says so.
+#[cfg(unix)]
+fn lets_none_in(s: &crate::pinned::Stat, f: &fs::File) -> bool {
+    // On ZFS the ACL says it all: its mode may show that others can look in, as the folder above
+    // handed down, which puts nothing in.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if has_acl(f) && HeldAcl::read(f).is_ok_and(|a| a.lets_none_in()) {
+        return true;
+    }
+    if s.mode & 0o077 != 0 {
+        return false;
+    }
+    // The mask of a POSIX ACL is the mode's group bits, so on Linux none lets anyone in.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let _ = f;
+        true
+    }
+    #[cfg(target_vendor = "apple")]
+    return MacAcl::of(f).is_ok_and(|a| a.is_none_or(|a| !a.lets_in()));
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    !has_acl(f)
+}
+
+/// All in the folder `dir`, which is this user's alone (`only_mine`), removed, through handles all
+/// the way. What is on another disk than `dev` (one mounted there) stops it.
+fn take_out(dir: &Dir, dev: u64) -> io::Result<()> {
+    use crate::pinned::{Kind, changed};
+    // A folder that has its original's mode already may be read-only; an entry may forbid it too.
+    #[cfg(unix)]
+    {
+        let f = dir.file()?;
+        let _ = f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        #[cfg(target_vendor = "apple")]
+        let _ = MacAcl::clear(&f);
+        #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+        let _ = HeldAcl::clear(&f);
+    }
+    for name in dir.names()? {
+        let s = dir.stat_at(&name)?;
+        if s.id.dev != dev {
+            return Err(changed());
+        }
+        if s.kind == Kind::Dir {
+            take_out(&dir.sub(&name, s.id, true)?, dev)?;
+        }
+        let gone = dir.remove(&name, &s);
+        // A file's own `deny delete`: off with it, unless the file has another name too.
+        #[cfg(any(target_vendor = "apple", target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+        let gone = gone.or_else(|e| {
+            if s.kind != Kind::File || s.nlink != 1 {
+                return Err(e);
+            }
+            #[cfg(target_vendor = "apple")]
+            MacAcl::clear(&dir.open_file(&name, s.id)?.0)?;
+            #[cfg(not(target_vendor = "apple"))]
+            HeldAcl::clear(&dir.open_file(&name, s.id)?.0)?;
+            dir.remove(&name, &s)
+        });
+        gone?;
+    }
+    Ok(())
+}
+
+/// The new, empty folder `dir` at `path` shut to those an entry it got from the folder it is in
+/// lets in, whom its mode (`0700`) does not keep out: one could move a folder of this user's into
+/// it, to be taken away with it. Its entries only hand down from now on, so what is made in it has
+/// them all the same (`within`: those of the folder it is in, as if made there). What it had, to
+/// give back. An error when something came into it meanwhile. Where the disk takes no such change it stays as it was
+/// (`only_mine` says so).
+#[cfg(target_vendor = "apple")]
+fn hand_down_only(dir: &Dir, path: &Path, within: bool) -> io::Result<Option<MacAcl>> {
+    let f = dir.file()?;
+    let parent = path.parent().filter(|_| within).map(|p| if p.as_os_str().is_empty() { Path::new(".") } else { p });
+    let above = parent.and_then(|p| MacAcl::of(&fs::File::open(p).ok()?).ok().flatten());
+    let (acl, own) = (MacAcl::of(&f)?, MacAcl::of(&f)?);
+    let Some(gives) = above.or(own) else { return Ok(None) };
+    if gives.only_hand_down().and_then(|()| gives.give(&f)).is_err() {
+        return Ok(None);
+    }
+    // Again, now that no one can add any more.
+    if dir.names()?.is_empty() { Ok(acl) } else { Err(crate::pinned::changed()) }
 }
 
 /// A maker of folders for this user alone (`0700` on unix): what a copy fills is never open
@@ -1240,12 +1770,12 @@ fn owners_mapped(f: &fs::File) -> bool {
             return false;
         }
         // NFS, SMB, CIFS, SMB2, FUSE, 9p, AFS, Coda, Ceph; FAT, exFAT, NTFS (ntfs3 and the old
-        // driver), VirtualBox's shared folders.
+        // driver), the shared folders of VirtualBox, Parallels and VMware, old Android's sdcardfs.
         #[allow(clippy::unnecessary_cast)]
         let kind = st.f_type as u32;
         matches!(
             kind,
-            0x6969 | 0x517B | 0xFF53_4D42 | 0xFE53_4D42 | 0x6573_5546 | 0x0102_1997 | 0x5346_414F | 0x7375_7245 | 0x00C3_6400 | 0x4D44 | 0x2011_BAB0 | 0x7366_746E | 0x5346_544E | 0x786F_4256
+            0x6969 | 0x517B | 0xFF53_4D42 | 0xFE53_4D42 | 0x6573_5546 | 0x0102_1997 | 0x5346_414F | 0x7375_7245 | 0x00C3_6400 | 0x4D44 | 0x2011_BAB0 | 0x7366_746E | 0x5346_544E | 0x786F_4256 | 0x7C7C_6673 | 0xBACB_ACBC | 0x5DCA_2DF5
         )
     }
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
@@ -1385,9 +1915,15 @@ impl MadeDir {
         };
         // A set-group bit the system will not let this user set (FreeBSD, outside the folder's
         // group) is left off rather than the whole mode.
-        f.set_permissions(fs::Permissions::from_mode(mode)).or_else(|e| if mode & 0o2000 != 0 { f.set_permissions(fs::Permissions::from_mode(mode & !0o2000)) } else { Err(e) })
+        let set = |mode| if mask == Some(COPIED) { set_mode(f, mode) } else { f.set_permissions(fs::Permissions::from_mode(mode)) };
+        set(mode).or_else(|e| if mode & 0o2000 != 0 { set(mode & !0o2000) } else { Err(e) })
     }
 }
+
+/// What a copied folder gets of its original's mode: permission bits and the sticky one (a shared
+/// folder whose files only their owners may remove stays so), not set-user or set-group ones.
+#[cfg(unix)]
+const COPIED: u32 = 0o1777;
 
 /// The folders a copy made given their originals' dates and permission bits (the sticky one too), the innermost
 /// first, once all is in (#1789): a read-only one would have kept its files out, and each file
@@ -1395,12 +1931,11 @@ impl MadeDir {
 /// (a failed copy's, so it can be removed). On Windows nothing is set: a folder's ACLs are left as the system
 /// made them.
 fn settle(dirs: &[MadeDir], own: bool) {
-    // Permission bits and the sticky one (a shared folder whose files only their owners may
-    // remove stays so), not set-user or set-group ones. Given back, the outermost first: a
-    // folder its original kept from its owner can then be opened again.
+    // Given back, the outermost first: a folder its original kept from its owner can then be
+    // opened again.
     #[cfg(unix)]
     if own {
-        dirs.iter().rev().for_each(|d| drop(d.set(Some(0o1777))));
+        dirs.iter().rev().for_each(|d| drop(d.set(Some(COPIED))));
     } else {
         dirs.iter().for_each(|d| drop(d.set(None)));
     }
@@ -1560,6 +2095,16 @@ thread_local! {
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// A test's disk that refuses an ACL set aside when it is given back (`put_within`).
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    static NOT_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's disk whose ACLs cannot be read (`set_mode`).
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    static NOT_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What another program does right after a copy made its passing folder there. Once.
+    /// A test's disk that renames none of those this says yes to.
+    pub(crate) static REFUSES: std::cell::Cell<Option<fn(&Path) -> bool>> = const { std::cell::Cell::new(None) };
+    pub(crate) static PASSING_MADE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the passing name of a small file's copy, before
     /// it is made.
     static PASSING_FILE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
@@ -1602,7 +2147,7 @@ fn copy_file(src: &Path, to: &Path, moving: bool) -> io::Result<Id> {
             made => made.and_then(|id| put(&tmp, to).map(|()| id)),
         };
         if r.is_err() {
-            let _ = fs::remove_file(&tmp);
+            remove_passing(&tmp);
         }
         let id = still_ours(to, r?)?;
         late.give(src, to, &id, &meta, moving);
@@ -1731,6 +2276,10 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool, late: &
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
         let out = new.open(tmp)?;
+        #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+        if moving {
+            clear_handed_down(&out);
+        }
         *late = Late::of(&from, &out, moving);
         // The data and, as the system's own copy does, extended attributes. Not
         // `COPYFILE_STAT`: it would give root's copy the original's owner and copy flags such as
@@ -1759,7 +2308,8 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool, late: &
         }
         #[cfg(unix)]
         {
-            out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, late.cut(cut))))?;
+            let mode = file_mode(meta, late.cut(cut));
+            if moving { out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))? } else { set_mode(&out, mode)? }
         }
         // Its mode on the disk too: a move deletes the original next.
         if moving {
@@ -1786,6 +2336,66 @@ fn opened_as(src: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
     Ok(f)
 }
 
+/// Whether the open `f` has entries the folder it is in handed down to it (ZFS). Not told elsewhere.
+#[cfg(unix)]
+pub(crate) fn handed_down(f: &fs::File) -> bool {
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    return HeldAcl::read(f).is_ok_and(|a| a.handed_down(0, true).is_some());
+    #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+    {
+        let _ = f;
+        false
+    }
+}
+
+/// `f`, a move's file or folder just made and still empty, without the entries its folder handed
+/// down (ZFS): one that lets someone in would do so from the first byte, whatever the mode, though
+/// neither the original nor the finished move does. UFS's are held back by the mode.
+#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+fn clear_handed_down(f: &fs::File) {
+    if has_acl(f) {
+        let _ = HeldAcl::clear(f);
+    }
+}
+
+/// `mode` given to `f`, a copy just made. On ZFS a change of mode would drop the ACL entries it has
+/// from the folder it is in (`aclmode=discard`), and let in who they keep out (#2097): they stay, and
+/// the bits are set as entries after them, as the system's own new files have them. Refused, or an ACL
+/// that cannot be read, the copy keeps its owner's bits alone. Its owner can read it in any case: it is opened once more to get its
+/// name (`set_acl_aside`).
+#[cfg(unix)]
+pub(crate) fn set_mode(f: &fs::File, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if has_acl(f) {
+        let read = HeldAcl::read(f);
+        #[cfg(test)]
+        let read = if NOT_READ.get() { Err(io::ErrorKind::Other.into()) } else { read };
+        let Ok(held) = read else { return f.set_permissions(fs::Permissions::from_mode(mode & 0o7700)) };
+        if let Some(acl) = held.handed_down(mode | 0o400, f.metadata()?.is_dir()) {
+            f.set_permissions(fs::Permissions::from_mode(mode & 0o7700))?;
+            let _ = HeldAcl::set_text(f, &acl);
+            return Ok(());
+        }
+    }
+    f.set_permissions(fs::Permissions::from_mode(mode))
+}
+
+/// `set_mode` by name, for a file or folder just made at `p`: never through a link there on ZFS. On
+/// Windows what `set_permissions` sets.
+pub(crate) fn set_mode_at(p: &Path, to: fs::Permissions) -> io::Result<()> {
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        match fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p) {
+            Ok(f) => return set_mode(&f, to.mode() & 0o7777),
+            Err(e) if fs::symlink_metadata(p)?.is_symlink() => return Err(e),
+            Err(_) => {}
+        }
+    }
+    fs::set_permissions(p, to)
+}
+
 /// A copy's mode: its original's permission bits, not its set-user or set-group ones, less what
 /// `cut` takes.
 #[cfg(unix)]
@@ -1802,6 +2412,30 @@ fn narrowed(mode: u32) -> u32 {
     mode & !0o077 | both << 3 | both
 }
 
+/// All of `from` into `out` (new, empty), a megabyte at a time with Stop looked at between them, a
+/// run of zeros skipped, not written: a sparse file stays sparse. How many bytes it is long.
+pub(crate) fn copy_with_holes(from: &mut dyn io::Read, out: &mut fs::File) -> io::Result<u64> {
+    use std::io::{Seek, Write};
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        crate::stop::check()?;
+        let n = match from.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if buf[..n].iter().all(|&b| b == 0) {
+            out.seek(io::SeekFrom::Current(n as i64))?;
+        } else {
+            out.write_all(&buf[..n])?;
+        }
+    }
+    let end = out.stream_position()?;
+    out.set_len(end)?;
+    Ok(end)
+}
+
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
 /// passing name beside it (`.name.coxswain-tmp-…`) until it is whole: a copy cut short, even
 /// by a crash, never stands under the real name.
@@ -1809,7 +2443,6 @@ fn narrowed(mode: u32) -> u32 {
 // attributes and streams, are given up for Stop; copyfile(3) and CopyFileExW with their
 // progress callbacks would keep them.
 fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late: &mut Late) -> io::Result<Id> {
-    use std::io::{Read, Seek, Write};
     let tmp = beside(to);
     let mut from = opened_as(src, meta)?;
     // For this user alone while it is written: a private file's half copy is never readable
@@ -1819,26 +2452,13 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late:
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
     let mut out = new.open(&tmp)?;
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if moving {
+        clear_handed_down(&out);
+    }
     *late = Late::of(&from, &out, moving);
     let r = (|| {
-        let mut buf = vec![0u8; 1 << 20];
-        loop {
-            crate::stop::check()?;
-            let n = match from.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
-            };
-            // A run of zeros is skipped, not written: a sparse file stays sparse.
-            if buf[..n].iter().all(|&b| b == 0) {
-                out.seek(io::SeekFrom::Current(n as i64))?;
-            } else {
-                out.write_all(&buf[..n])?;
-            }
-        }
-        let end = out.stream_position()?;
-        out.set_len(end)?;
+        copy_with_holes(&mut from, &mut out)?;
         // A move's owner, group and extended attributes, as `copy_whole` gives them.
         #[cfg(unix)]
         let cut = if moving { keep_on(meta, Some(&from), Onto::Handle(&out)) } else { Cut::Nothing };
@@ -1850,7 +2470,8 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late:
         // its read-only flag, not its other attributes (compressed, a cloud placeholder's).
         #[cfg(unix)]
         {
-            out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, late.cut(cut))))?;
+            let mode = file_mode(meta, late.cut(cut));
+            if moving { out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))? } else { set_mode(&out, mode)? }
         }
         #[cfg(not(unix))]
         {
@@ -1863,7 +2484,7 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late:
         put(&tmp, to).map(|()| id)
     })();
     if r.is_err() {
-        let _ = fs::remove_file(&tmp);
+        remove_passing(&tmp);
     }
     r
 }
@@ -1899,10 +2520,124 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     put_within(SHORT, tmp, to)
 }
 
-/// `put`, tried again `tries` times at most.
+/// `put`, tried again `tries` times at most. On ZFS and macOS an entry that denies deleting, which
+/// `tmp` has from the folder it is in, would keep its passing name from being taken away and a folder
+/// from being renamed: its ACL is set aside meanwhile, and it is its owner's alone.
 pub(crate) fn put_within(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
+    acl_aside(tmp, || named(tries, tmp, to))
+}
+
+/// `name`, which gives the passing `tmp` its name, done while its ACL is set aside (ZFS, macOS).
+pub(crate) fn acl_aside(tmp: &Path, name: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    {
+        let aside = set_acl_aside(tmp);
+        let r = name();
+        if let Some((f, acl)) = aside {
+            // Also when it got no name: a folder's says whether others were let in
+            // (`Passing::remove`). Refused, it stays its owner's alone.
+            #[cfg(test)]
+            if NOT_BACK.get() {
+                return r;
+            }
+            let _ = acl.set(&f);
+        }
+        r
+    }
+    #[cfg(target_vendor = "apple")]
+    {
+        let aside = mac_acl_aside(tmp);
+        let r = name();
+        // Also when it got no name: it may get another.
+        if let Some(aside) = aside {
+            aside.back();
+        }
+        r
+    }
+    #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris", target_vendor = "apple")))]
+    {
+        let _ = tmp;
+        name()
+    }
+}
+
+/// The ACL and mode a file or folder had, and its handle.
+#[cfg(target_vendor = "apple")]
+struct MacAside(fs::File, MacAcl, fs::Permissions);
+
+#[cfg(target_vendor = "apple")]
+impl MacAside {
+    /// Given back; refused, it stays its owner's alone.
+    fn back(self) {
+        if self.1.give(&self.0).is_ok() {
+            let _ = self.0.set_permissions(self.2);
+        }
+    }
+}
+
+/// The ACL of `p`, a file or folder of this user's under a passing name, taken off when an entry
+/// denies something, such as its deleting; meanwhile it is its owner's alone.
+#[cfg(target_vendor = "apple")]
+fn mac_acl_aside(p: &Path) -> Option<MacAside> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p).ok()?;
+    let acl = MacAcl::of(&f).ok()??;
+    if !acl.denies() {
+        return None;
+    }
+    let mode = f.metadata().ok()?.permissions();
+    f.set_permissions(fs::Permissions::from_mode(mode.mode() & 0o700)).ok()?;
+    let aside = MacAside(f, acl, mode);
+    if MacAcl::clear(&aside.0).is_err() {
+        aside.back();
+        return None;
+    }
+    Some(aside)
+}
+
+/// The NFSv4 ACL of `p` (ZFS), a file or folder of this user's under a passing name, taken off: it
+/// is its owner's alone, who may delete it also where the folder it is in denies deleting what is
+/// in it. What it had, and its handle; `None` when neither it nor that folder has an ACL.
+#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+fn set_acl_aside(p: &Path) -> Option<(fs::File, HeldAcl)> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p).ok()?;
+    let within = || p.parent().and_then(|d| fs::File::open(d).ok()).is_some_and(|d| has_acl(&d));
+    let had = (has_acl(&f) || within()).then(|| HeldAcl::read(&f).ok())??;
+    HeldAcl::clear(&f).ok()?;
+    Some((f, had))
+}
+
+/// The unfinished file `tmp` under its passing name, taken away: also one that an entry it has from
+/// the folder it is in keeps from being deleted (ZFS, macOS).
+pub(crate) fn remove_passing(tmp: &Path) {
+    let gone = fs::remove_file(tmp);
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if gone.is_err()
+        && let Some((f, acl)) = set_acl_aside(tmp)
+    {
+        let _ = fs::remove_file(tmp);
+        // The file may have another name: a whole copy whose passing name an older version left.
+        let _ = acl.set(&f);
+    }
+    #[cfg(target_vendor = "apple")]
+    if gone.is_err()
+        && let Some(aside) = mac_acl_aside(tmp)
+    {
+        let _ = fs::remove_file(tmp);
+        aside.back();
+    }
+    let _ = gone;
+}
+
+/// `put_within`, for a `tmp` whose ACL does not hold it back.
+fn named(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     meanwhile(to);
+    #[cfg(test)]
+    if REFUSES.get().is_some_and(|no| no(tmp)) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
     #[cfg(unix)]
     if !fs::symlink_metadata(tmp)?.is_dir() {
@@ -2293,6 +3028,10 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     if let (Some(from), Ok((onto, _))) = (&from, made.open()) {
         clear_inherited(from, &onto);
     }
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if let Ok((onto, _)) = made.open() {
+        clear_handed_down(&onto);
+    }
     log.made.push(to.to_path_buf());
     let mark = log.done.len();
     let filled = fs::read_dir(src)
@@ -2603,19 +3342,20 @@ unsafe extern "C" {
     fn acl_to_text_np(acl: *mut libc::c_void, len: *mut libc::ssize_t, flags: libc::c_int) -> *mut libc::c_char;
     fn acl_free(obj: *mut libc::c_void) -> libc::c_int;
     fn acl_delete_fd_np(fd: libc::c_int, kind: libc::c_int) -> libc::c_int;
+    fn acl_from_text(text: *const libc::c_char) -> *mut libc::c_void;
 }
 
 #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
 impl HeldAcl {
     const DEFAULT: libc::c_int = 3;
+    const NFS4: libc::c_int = 4;
 
     /// An NFSv4 one (ZFS), else a POSIX.1e one (UFS) after, for a folder, its default one (what
     /// is made in it gets).
     fn read(f: &fs::File) -> io::Result<Self> {
         const ACCESS: libc::c_int = 2;
-        const NFS4: libc::c_int = 4;
         let mut held = HeldAcl(Vec::new());
-        if held.add(f, NFS4).is_err() {
+        if held.add(f, Self::NFS4).is_err() {
             if f.metadata()?.is_dir() {
                 held.add(f, Self::DEFAULT)?;
             }
@@ -2645,6 +3385,29 @@ impl HeldAcl {
             acl_free(text.cast());
         }
         Ok(())
+    }
+
+    /// The NFSv4 ACL of `f` replaced by its owner's rights alone; an error where there are none (UFS).
+    fn clear(f: &fs::File) -> io::Result<()> {
+        Self::set_text(f, OWNER_ALONE)
+    }
+
+    /// The NFSv4 ACL written in `text` given to `f`.
+    fn set_text(f: &fs::File, text: &std::ffi::CStr) -> io::Result<()> {
+        // SAFETY: a NUL-ended text; the ACL it gives is freed on drop.
+        let acl = unsafe { acl_from_text(text.as_ptr()) };
+        if acl.is_null() { Err(io::Error::last_os_error()) } else { HeldAcl(vec![(Self::NFS4, acl, Vec::new())]).set(f) }
+    }
+
+    /// `nfs4_handed_down`, of an NFSv4 ACL.
+    fn handed_down(&self, mode: u32, dir: bool) -> Option<std::ffi::CString> {
+        let [(Self::NFS4, _, text)] = &self.0[..] else { return None };
+        nfs4_handed_down(&String::from_utf8_lossy(text), mode, dir)
+    }
+
+    /// `nfs4_lets_none_in`, of an NFSv4 ACL.
+    fn lets_none_in(&self) -> bool {
+        matches!(&self.0[..], [(Self::NFS4, _, text)] if nfs4_lets_none_in(&String::from_utf8_lossy(text)))
     }
 
     /// Whether a folder's default ACL has entries.
@@ -2700,6 +3463,7 @@ unsafe extern "C" {
     fn facl_get(fd: libc::c_int, flag: libc::c_int, aclp: *mut *mut libc::c_void) -> libc::c_int;
     fn facl_set(fd: libc::c_int, acl: *mut libc::c_void) -> libc::c_int;
     fn acl_totext(acl: *mut libc::c_void, flags: libc::c_int) -> *mut libc::c_char;
+    fn acl_fromtext(text: *const libc::c_char, aclp: *mut *mut libc::c_void) -> libc::c_int;
     fn acl_free(acl: *mut libc::c_void);
 }
 
@@ -2707,8 +3471,8 @@ unsafe extern "C" {
 impl HeldAcl {
     fn read(f: &fs::File) -> io::Result<Self> {
         use std::os::fd::AsRawFd;
-        /// Ids as numbers, not looked up.
-        const ACL_NORESOLVE: libc::c_int = 0x4;
+        /// Rights and flags as letters, as `ls -V` shows them, and ids as numbers, not looked up.
+        const SHORT: libc::c_int = 0x2 | 0x4;
         let mut acl = std::ptr::null_mut();
         // SAFETY: an open handle and a place for the ACL got, freed on drop; its text freed here.
         unsafe {
@@ -2716,7 +3480,7 @@ impl HeldAcl {
                 return Err(io::Error::last_os_error());
             }
             let mut held = HeldAcl(acl, Vec::new());
-            let text = acl_totext(acl, ACL_NORESOLVE);
+            let text = acl_totext(acl, SHORT);
             if text.is_null() {
                 return Err(io::Error::last_os_error());
             }
@@ -2724,6 +3488,31 @@ impl HeldAcl {
             libc::free(text.cast());
             Ok(held)
         }
+    }
+
+    /// The ACL of `f` on ZFS replaced by its owner's rights alone.
+    fn clear(f: &fs::File) -> io::Result<()> {
+        Self::set_text(f, OWNER_ALONE)
+    }
+
+    /// `nfs4_handed_down`, of an NFSv4 ACL.
+    fn handed_down(&self, mode: u32, dir: bool) -> Option<std::ffi::CString> {
+        nfs4_handed_down(&String::from_utf8_lossy(&self.1), mode, dir)
+    }
+
+    /// The NFSv4 ACL written in `text` given to `f`.
+    fn set_text(f: &fs::File, text: &std::ffi::CStr) -> io::Result<()> {
+        let mut acl = std::ptr::null_mut();
+        // SAFETY: a NUL-ended text and a place for the ACL it gives, freed on drop.
+        if unsafe { acl_fromtext(text.as_ptr(), &mut acl) } != 0 || acl.is_null() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        HeldAcl(acl, Vec::new()).set(f)
+    }
+
+    /// `nfs4_lets_none_in`, of an NFSv4 ACL.
+    fn lets_none_in(&self) -> bool {
+        nfs4_lets_none_in(&String::from_utf8_lossy(&self.1))
     }
 
     fn set(&self, f: &fs::File) -> io::Result<()> {
@@ -2746,6 +3535,55 @@ impl Drop for HeldAcl {
         // SAFETY: got in `read`, freed once.
         unsafe { acl_free(self.0) };
     }
+}
+
+/// An NFSv4 ACL of its owner's rights alone, as text.
+#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+const OWNER_ALONE: &std::ffi::CStr = c"owner@:rwxpdDaARWcCos:-------:allow";
+
+/// Whether the NFSv4 ACL of a folder, as text in short form (an entry a line or parted by commas,
+/// each `who:rights:flags:allow`), lets no one but its owner put anything in it: no other entry
+/// allows adding files or folders, or changing its ACL or owner, but one only handed down (`i`).
+/// False for one that is no such ACL (UFS).
+#[cfg(any(test, target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+fn nfs4_lets_none_in(text: &str) -> bool {
+    let mut entries = text.split(['\n', ',']).map(str::trim).filter(|e| !e.is_empty() && !e.starts_with('#')).peekable();
+    entries.peek().is_some()
+        && entries.all(|e| {
+            let mut from_end = e.rsplitn(4, ':');
+            let (Some(kind), Some(flags), Some(rights), Some(who)) = (from_end.next(), from_end.next(), from_end.next(), from_end.next()) else { return false };
+            match kind {
+                "deny" => true,
+                "allow" => who == "owner@" || flags.contains('i') || !rights.contains(['w', 'p', 'C', 'o']),
+                _ => false,
+            }
+        })
+}
+
+/// The entries of the NFSv4 ACL `text` that came from the folder above (`I`), then `mode`'s
+/// permission bits as entries, in the form ZFS gives them itself; `None` when none came from there.
+#[cfg(any(test, target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+fn nfs4_handed_down(text: &str, mode: u32, dir: bool) -> Option<std::ffi::CString> {
+    let from_above = |e: &&str| e.rsplit(':').nth(1).is_some_and(|flags| flags.contains('I'));
+    let from_above: Vec<String> = text.split(['\n', ',']).map(str::trim).filter(from_above).map(str::to_string).collect();
+    if from_above.is_empty() {
+        return None;
+    }
+    let rights = |bits: u32, rest: &str| {
+        let on = |bit, c| if bits & bit != 0 { c } else { '-' };
+        let child = if dir { on(2, 'D') } else { '-' };
+        format!("{}{}{}{}-{child}{rest}", on(4, 'r'), on(2, 'w'), on(1, 'x'), on(2, 'p'))
+    };
+    let (owner, group, others) = (mode >> 6 & 7, mode >> 3 & 7, mode & 7);
+    // What a later entry would let in, and the bits do not, is denied before all; the owner, whom
+    // the group's refusal may hit too, is let in before that.
+    let first = [("owner@", owner & others & !group, "allow"), ("owner@", (group | others) & !owner, "deny"), ("group@", others & !group, "deny")];
+    let mut entries: Vec<String> = first.iter().filter(|(_, bits, _)| *bits != 0).map(|(who, bits, kind)| format!("{who}:{}:-------:{kind}", rights(*bits, "--------"))).collect();
+    entries.extend(from_above);
+    for (who, bits, rest) in [("owner@", owner, "aARWcCos"), ("group@", group, "a-R-c--s"), ("everyone@", others, "a-R-c--s")] {
+        entries.push(format!("{who}:{}:-------:allow", rights(bits, rest)));
+    }
+    std::ffi::CString::new(entries.join(if cfg!(any(target_os = "illumos", target_os = "solaris")) { "," } else { "\n" })).ok()
 }
 
 /// An NFSv4 client's ACL (`system.nfs4_acl`) read from an open file or folder, to set on another.
@@ -2991,6 +3829,8 @@ unsafe extern "C" {
     fn acl_init(count: libc::c_int) -> *mut libc::c_void;
     fn acl_get_entry(acl: *mut libc::c_void, which: libc::c_int, entry: *mut *mut libc::c_void) -> libc::c_int;
     fn acl_to_text(acl: *mut libc::c_void, len: *mut libc::ssize_t) -> *mut libc::c_char;
+    fn acl_get_flagset_np(entry: *mut libc::c_void, flags: *mut *mut libc::c_void) -> libc::c_int;
+    fn acl_add_flag_np(flags: *mut libc::c_void, flag: libc::c_int) -> libc::c_int;
 }
 
 #[cfg(target_vendor = "apple")]
@@ -3039,6 +3879,40 @@ impl MacAcl {
         }
         let _ = Self::clear(onto);
         Err(io::ErrorKind::Unsupported.into())
+    }
+
+    /// Its entries made to count only for what is made in the folder that has them, not for itself.
+    fn only_hand_down(&self) -> io::Result<()> {
+        // `ACL_FIRST_ENTRY`, then `ACL_NEXT_ENTRY`; past the last one the call fails.
+        let (mut which, mut entry, mut flags) = (0, std::ptr::null_mut(), std::ptr::null_mut());
+        // SAFETY: an ACL not freed yet, its entry just got, and the flags inside that entry.
+        unsafe {
+            while acl_get_entry(self.0, which, &mut entry) == 0 {
+                // `ACL_ENTRY_ONLY_INHERIT`
+                if acl_get_flagset_np(entry, &mut flags) != 0 || acl_add_flag_np(flags, 1 << 8) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                which = -1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an entry allows someone something on the folder itself.
+    fn lets_in(&self) -> bool {
+        self.any(|flags| !flags.contains(&"deny") && !flags.contains(&"only_inherit"))
+    }
+
+    /// Whether an entry denies something.
+    fn denies(&self) -> bool {
+        self.any(|flags| flags.contains(&"deny"))
+    }
+
+    /// Whether `is` takes one of its entries, by its kind and flags (`allow`, `inherited` …). One
+    /// whose words cannot be had counts.
+    fn any(&self, is: impl Fn(&[&str]) -> bool) -> bool {
+        let Some(text) = self.text() else { return true };
+        String::from_utf8_lossy(&text).lines().skip(1).any(|l| l.split(':').nth(4).is_none_or(|f| is(&f.split(',').collect::<Vec<_>>())))
     }
 
     /// Its own entries in words, without those it inherited (`…:deny,inherited:read`).
@@ -5500,6 +6374,15 @@ mod tests {
         super::PERSONAL_GID.set(None);
     }
 
+    /// An error from inside a passing folder names the path it would have had, not the hidden one.
+    #[test]
+    fn an_error_from_a_passing_folder_names_the_final_path() {
+        let d = super::Scratch::named("told");
+        let dir = super::passing_dir(&d.join("x"), true).unwrap();
+        let e = std::io::Error::other(format!("{}: why", dir.path.join("x").join("sub").display()));
+        assert_eq!(dir.end(Err(e)).unwrap_err().to_string(), format!("{}: why", d.join("x").join("sub").display()));
+    }
+
     /// A group's member list read where macOS's getgrgid_r leaves it: at an odd offset in a
     /// byte buffer (a debug build stops on a misaligned read).
     #[cfg(unix)]
@@ -5595,6 +6478,209 @@ mod tests {
         let c = super::canonical(&d).unwrap();
         assert!(!c.to_string_lossy().starts_with(r"\\?\"), "{}", c.display());
         assert_eq!(std::fs::canonicalize(&c).unwrap(), std::fs::canonicalize(&*d).unwrap());
+    }
+
+    /// A folder being copied is shut, and noted as the one made, until it has its name; only then
+    /// has it its original's mode. One taken away goes whole, read-only folders in it too, but never
+    /// another folder put at its name.
+    #[test]
+    #[cfg(unix)]
+    fn a_passing_folder_is_shut_until_named_and_only_it_is_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let d = super::Scratch::named("passing-shut");
+        let from = d.join("from");
+        // No file in it: the hook below is for the folder's own name.
+        std::fs::create_dir_all(from.join("sub")).unwrap();
+        for p in ["sub", ""] {
+            std::fs::set_permissions(from.join(p), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        super::MEANWHILE.set(Some(|to| {
+            let passing = std::fs::read_dir(to.parent().unwrap()).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().contains(".coxswain-tmp-")).unwrap();
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+            assert_eq!((mode(&passing), mode(&passing.join("sub"))), (0o700, 0o755));
+            std::fs::write(to.with_file_name("looked"), "").unwrap();
+        }));
+        super::copy(&from, &d.join("to")).unwrap();
+        super::MEANWHILE.set(None);
+        assert!(d.join("looked").exists());
+        assert_eq!((mode(&d.join("to")), mode(&d.join("to/sub"))), (0o755, 0o755));
+
+        // Something put in it before it was looked at: refused, and that stays.
+        super::PASSING_MADE.set(Some(|p| std::fs::write(p.join("theirs"), "t").unwrap()));
+        let e = super::copy(&from, &d.join("no")).unwrap_err().to_string();
+        assert!(super::PASSING_MADE.take().is_none() && !d.join("no").exists());
+        let at = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().path()).find(|p| p.join("theirs").exists()).unwrap();
+        assert!(e.contains(&*at.to_string_lossy()), "{e}");
+
+        // A link put at its name: refused, and what it leads to stays as it is.
+        std::fs::create_dir(d.join("elsewhere")).unwrap();
+        super::PASSING_MADE.set(Some(|p| {
+            std::fs::rename(p, p.with_file_name("moved")).unwrap();
+            std::os::unix::fs::symlink(p.with_file_name("elsewhere"), p).unwrap();
+        }));
+        super::copy(&from, &d.join("no")).unwrap_err();
+        assert!(super::PASSING_MADE.take().is_none() && !d.join("no").exists());
+        assert!(std::fs::read_dir(d.join("elsewhere")).unwrap().next().is_none());
+
+        // The disk is told by the folder it is made in, also one that cannot be read and one that
+        // a relative path leaves out: neither is ever taken for a disk that cannot tell.
+        let tells = |p: &Path| super::vouches(&std::fs::File::open(p).unwrap());
+        let closed = d.join("closed");
+        std::fs::create_dir(&closed).unwrap();
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o300)).unwrap();
+        for (to, tells) in [(closed.join("a"), tells(&d)), (PathBuf::from(format!("coxswain-relative-{}", std::process::id())), tells(Path::new(".")))] {
+            let passing = super::passing_dir(&to, true).unwrap();
+            assert_eq!(matches!(passing.held, super::Made::Told(_)), tells, "{}", to.display());
+            std::fs::write(passing.path.join("x"), "x").unwrap();
+            passing.remove().unwrap();
+            assert!(!passing.path.exists());
+        }
+
+        // Opened to others meanwhile: nothing of it goes.
+        let passing = super::passing_dir(&d.join("a"), true).unwrap();
+        std::fs::write(passing.path.join("x"), "x").unwrap();
+        std::fs::set_permissions(&passing.path, std::fs::Permissions::from_mode(0o770)).unwrap();
+        assert_eq!(passing.remove().is_err(), tells(&d));
+        assert_eq!(passing.path.join("x").exists(), tells(&d));
+
+        for swapped in [false, true] {
+            let passing = super::passing_dir(&d.join("a"), true).unwrap();
+            std::fs::create_dir(passing.path.join("sub")).unwrap();
+            std::fs::write(passing.path.join("sub/x"), "x").unwrap();
+            std::fs::set_permissions(passing.path.join("sub"), std::fs::Permissions::from_mode(0o500)).unwrap();
+            if swapped {
+                std::fs::rename(&passing.path, d.join("aside")).unwrap();
+                std::fs::create_dir(&passing.path).unwrap();
+                std::fs::write(passing.path.join("mine"), "m").unwrap();
+            }
+            assert_eq!(passing.remove().is_err(), swapped);
+            assert_eq!(passing.path.join("mine").exists(), swapped);
+            assert_eq!(passing.path.exists(), swapped);
+        }
+        std::fs::set_permissions(d.join("aside/sub"), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    /// On macOS a folder may hand down an entry that lets anyone add folders. No one gets into a
+    /// passing folder by it, a folder of this user's moved into one before it was shut stays, and
+    /// what is copied or taken out of an archive has the entries it would have had, made there,
+    /// `deny delete` among them.
+    #[test]
+    #[cfg(target_vendor = "apple")]
+    fn a_macs_passing_folder_lets_no_one_in_and_hands_down_the_same() {
+        // SAFETY: geteuid cannot fail. No ACL holds root back.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let d = super::Scratch::named("mac-shut");
+        let chmod = |args: &[&str], p: &Path| assert!(std::process::Command::new("/bin/chmod").args(args).arg(p).status().unwrap().success());
+        let seen = |p: &Path| {
+            let out = std::process::Command::new("/bin/ls").arg("-lde").arg(p).output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let mode = text.chars().take(10).collect::<String>();
+            (mode, text.lines().skip(1).map(|l| l.trim().to_string()).collect::<Vec<_>>())
+        };
+        let lets_in = |p: &Path| super::MacAcl::of(&std::fs::File::open(p).unwrap()).unwrap().is_some_and(|a| a.lets_in());
+        // Every passing name below it, at any depth.
+        fn left(p: &Path) -> Vec<PathBuf> {
+            let mut all = vec![];
+            for e in std::fs::read_dir(p).unwrap() {
+                let p = e.unwrap().path();
+                if p.file_name().unwrap().to_string_lossy().contains(".coxswain-tmp-") {
+                    all.push(p.clone());
+                }
+                if p.is_dir() && !p.is_symlink() {
+                    all.extend(left(&p));
+                }
+            }
+            all
+        }
+        // What is there, with entries and the number of names, and why what was left cannot go.
+        let told = |p: &Path| {
+            let out = std::process::Command::new("/bin/ls").arg("-laeiR").arg(p).output().unwrap();
+            let why: Vec<_> = left(p).iter().map(|p| (p.clone(), if p.is_dir() { std::fs::remove_dir(p) } else { std::fs::remove_file(p) })).collect();
+            format!("{}\n{why:?}", String::from_utf8_lossy(&out.stdout))
+        };
+        let from = d.join("whole");
+        std::fs::create_dir_all(from.join("sub")).unwrap();
+        std::fs::write(from.join("sub/in"), "i").unwrap();
+        let zip = d.join("z.zip");
+        crate::archive::create(&zip, &[from.clone()]).unwrap();
+        for (n, deny) in [false, true].into_iter().enumerate() {
+            let giving = d.join(format!("giving{n}"));
+            std::fs::create_dir(&giving).unwrap();
+            for entry in [
+                "everyone allow add_subdirectory,delete_child,file_inherit,directory_inherit",
+                "everyone allow readattr,file_inherit",
+                "everyone allow readextattr,directory_inherit,limit_inherit",
+            ] {
+                chmod(&["+a", entry], &giving);
+            }
+            if deny {
+                chmod(&["+a", "everyone deny delete,file_inherit,directory_inherit"], &giving);
+            }
+            std::fs::create_dir_all(giving.join("made/sub")).unwrap();
+            std::fs::write(giving.join("made/sub/in"), "i").unwrap();
+            std::fs::write(giving.join("alone"), "i").unwrap();
+            assert!(lets_in(&giving.join("made")), "without `shut` they get in");
+            for within in [false, true] {
+                let dir = super::passing_dir(&giving.join("x"), within).unwrap();
+                assert!(!lets_in(&dir.path));
+                std::fs::create_dir(dir.path.join("x")).unwrap();
+                assert_eq!(seen(&dir.path.join("x")).1, seen(&giving.join(if within { "made" } else { "made/sub" })).1, "{within}");
+                dir.remove().unwrap();
+            }
+            for (src, to, like) in [(from.clone(), "copied", "made"), (zip.join("whole"), "unpacked", "made"), (zip.join("whole/sub/in"), "file", "alone")] {
+                super::copy(&src, &giving.join(to)).unwrap_or_else(|e| panic!("{to} {deny}: {e}\n{}", told(&giving)));
+                assert!(left(&giving).is_empty(), "{to} {deny}: {}", told(&giving));
+                for i in ["", "sub", "sub/in"].iter().take(if like == "made" { 3 } else { 1 }) {
+                    let at = |n: &str| if i.is_empty() { giving.join(n) } else { giving.join(n).join(i) };
+                    assert_eq!(seen(&at(to)), seen(&at(like)), "{to} {i} {deny}");
+                }
+            }
+            if deny {
+                // A file by itself in a passing folder, where only the file's own entry holds it: under
+                // its name with its entries, and one that fails goes.
+                let dir = super::passing_dir(&giving.join("x"), true).unwrap();
+                let [one, two, probe] = ["one", "two", "probe"].map(|n| super::beside(&dir.path.join(n)));
+                for p in [&one, &two, &probe] {
+                    std::fs::write(p, "i").unwrap();
+                }
+                let held = std::fs::remove_file(&probe);
+                super::put(&one, &giving.join("one")).unwrap_or_else(|e| panic!("{e}, deleting said {held:?}\n{}", told(&giving)));
+                assert_eq!(seen(&giving.join("one")), seen(&giving.join("alone")));
+                super::remove_passing(&two);
+                super::remove_passing(&probe);
+                assert!(!one.exists() && !two.exists() && !probe.exists(), "deleting said {held:?}\n{}", told(&giving));
+                dir.remove().unwrap_or_else(|e| panic!("{e}\n{}", told(&giving)));
+                // A whole Extract.
+                let out = crate::archive::extract(&zip, &giving).unwrap_or_else(|e| panic!("{e}\n{}", told(&giving)));
+                assert!(left(&giving).is_empty() && out.join("whole/sub/in").is_file(), "{}", told(&giving));
+                // One whose name is taken keeps its entries and mode for the next name.
+                let dir = super::passing_dir(&giving.join("x"), true).unwrap();
+                let tmp = dir.path.join("x");
+                std::fs::create_dir(&tmp).unwrap();
+                let before = seen(&tmp);
+                assert_eq!(dir.put_out(0, &tmp, &giving.join("made")).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+                assert_eq!(seen(&tmp), before);
+                dir.put_out(0, &tmp, &giving.join("x")).unwrap();
+                assert_eq!(seen(&giving.join("x")), before);
+                dir.remove().unwrap();
+                // Lets the test's own folder go again.
+                chmod(&["-R", "-N"], &giving);
+                continue;
+            }
+            let theirs = giving.join("theirs");
+            for (n, (src, to)) in [(from.clone(), "c"), (zip.join("whole"), "u")].into_iter().enumerate() {
+                std::fs::create_dir(&theirs).unwrap();
+                std::fs::write(theirs.join("kept"), "k").unwrap();
+                super::PASSING_MADE.set(Some(|p| std::fs::rename(p.with_file_name("theirs"), p.join("theirs")).unwrap()));
+                let e = super::copy(&src, &giving.join(to)).unwrap_err().to_string();
+                assert!(super::PASSING_MADE.take().is_none() && !giving.join(to).exists());
+                assert!(e.contains(".coxswain-tmp-"), "{e}");
+                assert_eq!(left(&giving).iter().filter(|p| p.join("theirs/kept").exists()).count(), n + 1);
+            }
+        }
     }
 
     /// A passing name for a file whose name is as long as names may be stays within 255
@@ -6185,9 +7271,8 @@ mod tests {
         // Before any check, so the scratch folder can go.
         chmod(&["-R", "-N"], &d);
         assert!(done.iter().all(Result::is_ok), "{done:?}");
-        let failed = failed.unwrap_err().to_string();
-        let left = seen.3.first().expect("the unfinished copy");
-        assert!(left.starts_with(".whole.coxswain-tmp-") && failed.contains(left), "{failed}");
+        // The unfinished copy went, its files' `deny delete` with it.
+        assert!(failed.is_err() && seen.3.is_empty(), "{failed:?} {:?}", seen.3);
         let two = vec!["large".to_string(), "small".to_string()];
         assert_eq!((seen.0, seen.1, seen.2), (two.clone(), vec!["bare".into(), "large".into(), "moved".into(), "small".into()], two));
         assert_eq!(had.len(), 2, "{had:?}");
@@ -6580,6 +7665,322 @@ mod tests {
             assert!(run("chmod", &["A-"]) || run("setfacl", &["-b"]));
         }
         assert_eq!(std::fs::read_to_string(if d.join("team").exists() { d.join("team/a.txt") } else { into.join("team/a.txt") }).unwrap(), "a");
+    }
+
+    /// Into a folder that hands down an entry against deleting (ZFS, #2095): files and folders are
+    /// copied and moved, and what fails or is stopped goes, each without a passing name left.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_folder_that_hands_down_no_deleting_gets_copies_and_keeps_no_passing_name() {
+        use std::process::Command;
+        // In the home folder: `/tmp` is in memory on illumos, without ACLs.
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-hands-down-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        std::fs::write(d.join("small"), "12345").unwrap();
+        std::fs::File::create(d.join("large")).unwrap().set_len(super::STEP + 1).unwrap();
+        std::fs::create_dir_all(d.join("team/sub")).unwrap();
+        std::fs::write(d.join("team/sub/a.txt"), "a").unwrap();
+        // Any ACL taken off, so the test's folder can be removed.
+        let bare = |p: &std::path::Path| {
+            let ran = |c: &mut Command| c.stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+            assert!(ran(Command::new("chmod").arg("-R").arg("A-").arg(p)) || ran(Command::new("find").arg(p).args(["-exec", "setfacl", "-b", "{}", "+"])));
+        };
+        let names = |p: &std::path::Path| {
+            let mut n: Vec<_> = std::fs::read_dir(p).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            n.sort();
+            n
+        };
+        for (deny, bsd) in [("A+everyone@:delete:fd:deny", "everyone@:delete:fd:deny"), ("A+everyone@:delete/delete_child:fd:deny", "everyone@:delete/delete_child:fd:deny")] {
+            let into = d.join("into");
+            std::fs::create_dir(&into).unwrap();
+            let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+            if !(given(Command::new("chmod").arg(deny)) || given(Command::new("setfacl").args(["-a", "0", bsd]))) {
+                eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+                return;
+            }
+            for name in ["small", "large", "team"] {
+                super::copy(&d.join(name), &into).unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
+            assert_eq!(names(&into), ["large", "small", "team"], "{deny}");
+            assert_eq!(std::fs::read_to_string(into.join("team/sub/a.txt")).unwrap(), "a");
+            // Failed half way: what is in the folder cannot be read.
+            let bad = d.join("bad");
+            std::fs::create_dir_all(bad.join("sub")).unwrap();
+            std::fs::write(bad.join("sub/a"), "a").unwrap();
+            std::fs::set_permissions(bad.join("sub/a"), std::os::unix::fs::PermissionsExt::from_mode(0)).unwrap();
+            if std::fs::File::open(bad.join("sub/a")).is_err() {
+                assert!(super::copy(&bad, &into).is_err());
+                assert_eq!(names(&into), ["large", "small", "team"], "{deny}");
+            }
+            // illumos does not let the standard library take away a folder with an unreadable file in it.
+            std::fs::set_permissions(bad.join("sub/a"), std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+            std::fs::remove_dir_all(&bad).unwrap();
+            // Stopped in a large file.
+            let meta = std::fs::metadata(d.join("large")).unwrap();
+            let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let r = crate::stop::during(&stop, || super::copy_in_steps(&d.join("large"), &into.join("stopped"), &meta, false, &mut super::Late::default()));
+            assert!(r.is_err());
+            assert_eq!(names(&into), ["large", "small", "team"], "{deny}");
+            // A second name an older version left goes, and the copy keeps what the folder gave it.
+            std::fs::write(into.join("whole"), "w").unwrap();
+            std::fs::hard_link(into.join("whole"), into.join(".second")).unwrap();
+            super::remove_passing(&into.join(".second"));
+            assert_eq!(names(&into), ["large", "small", "team", "whole"], "{deny}");
+            assert!(super::acl(&into.join("whole")));
+            bare(&into);
+            std::fs::remove_dir_all(&into).unwrap();
+        }
+    }
+
+    /// A copy keeps what the folder it goes into hands down (ZFS, #2097), and has its original's bits:
+    /// the very ACL the system's own `cp` gives a file there.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_copy_keeps_what_its_folder_hands_down() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-handed-down-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let (into, cps) = (d.join("into"), d.join("cp"));
+        for p in [&into, &cps] {
+            std::fs::create_dir(p).unwrap();
+            for entry in ["user:daemon:read_data/execute:fd:allow", "group@:read_data/write_data:fd:allow", "user:nobody:read_data:fd:deny"] {
+                let ran = |c: &mut Command| c.arg(p).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+                if !(ran(Command::new("chmod").arg(format!("A+{entry}"))) || ran(Command::new("setfacl").args(["-a", "0", entry]))) {
+                    eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+                    return;
+                }
+            }
+        }
+        let acl = |p: &std::path::Path| {
+            let held = super::HeldAcl::read(&std::fs::File::open(p).unwrap()).unwrap();
+            #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
+            let text = &held.0[0].2;
+            #[cfg(not(any(target_os = "freebsd", target_os = "netbsd")))]
+            let text = &held.1;
+            String::from_utf8(text.clone()).unwrap()
+        };
+        for mode in [0o644, 0o600, 0o755, 0o444, 0o604, 0o455] {
+            let src = d.join(format!("{mode:o}"));
+            std::fs::write(&src, "a").unwrap();
+            std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert!(Command::new("cp").arg(&src).arg(&cps).status().unwrap().success());
+            let (to, cp) = (super::copy(&src, &into).unwrap(), cps.join(src.file_name().unwrap()));
+            assert_eq!(acl(&to), acl(&cp), "{mode:o}");
+            assert_eq!(std::fs::metadata(&to).unwrap().permissions(), std::fs::metadata(&cp).unwrap().permissions(), "{mode:o}");
+        }
+        std::fs::File::create(d.join("large")).unwrap().set_len(super::STEP + 1).unwrap();
+        std::fs::create_dir_all(d.join("team/sub")).unwrap();
+        std::fs::write(d.join("team/sub/a"), "a").unwrap();
+        std::fs::set_permissions(d.join("team"), std::fs::Permissions::from_mode(0o1750)).unwrap();
+        std::fs::set_permissions(d.join("team/sub/a"), std::fs::Permissions::from_mode(0o640)).unwrap();
+        super::copy(&d.join("large"), &into).unwrap();
+        super::copy(&d.join("team"), &into).unwrap();
+        for name in ["large", "team", "team/sub", "team/sub/a"] {
+            let text = acl(&into.join(name));
+            // Numbers, so `nobody` is found by what it is denied.
+            assert!(text.split(['\n', ',']).any(|e| e.trim().starts_with("user:") && e.contains(":r---") && e.ends_with(":deny")), "{name}: {text}");
+        }
+        assert_eq!(std::fs::metadata(into.join("team")).unwrap().permissions().mode() & 0o7707, 0o1700);
+        // A move takes the file as it is along.
+        super::move_across(&d.join("644"), &into.join("moved"), &mut super::Moved::default()).unwrap();
+        assert!(!super::acl(&into.join("moved")));
+    }
+
+    /// A copied folder whose ACL the disk does not take back once it has its name stays its owner's
+    /// alone: not open to those the lost entries kept out (ZFS).
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_copied_folder_that_lost_its_acl_stays_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-not-back-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let (from, into) = (d.join("from"), d.join("into"));
+        for p in [&from, &into] {
+            std::fs::create_dir(p).unwrap();
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        let entry = "user:nobody:read_data:fd:deny";
+        if !(given(Command::new("chmod").arg(format!("A+{entry}"))) || given(Command::new("setfacl").args(["-a", "0", entry]))) {
+            eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+            return;
+        }
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let whole = super::copy(&from, &into).unwrap();
+        assert!(super::acl(&whole) && mode(&whole) == 0o755);
+        std::fs::remove_dir(&whole).unwrap();
+        super::NOT_BACK.set(true);
+        let to = super::copy(&from, &into);
+        super::NOT_BACK.set(false);
+        assert_eq!(mode(&to.unwrap()), 0o700);
+        // One that cannot be read either, for a file: it is copied, for its owner alone.
+        let file = d.join("file");
+        std::fs::write(&file, "x").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        super::NOT_READ.set(true);
+        let to = super::copy(&file, &into);
+        super::NOT_READ.set(false);
+        assert_eq!(mode(&to.unwrap()), 0o600);
+    }
+
+    /// What is moved into a folder that hands down a right to read (ZFS) gives no one that right
+    /// while it is written, as neither its original nor the finished move does.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_move_lets_no_one_in_while_it_is_written() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-moving-in-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let into = d.join("into");
+        std::fs::create_dir(&into).unwrap();
+        let entry = "user:daemon:read_data/execute:fd:allow";
+        let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        if !(given(Command::new("chmod").arg(format!("A+{entry}"))) || given(Command::new("setfacl").args(["-a", "0", entry]))) {
+            eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+            return;
+        }
+        std::fs::create_dir(d.join("team")).unwrap();
+        for p in ["large", "team/large"] {
+            std::fs::File::create(d.join(p)).unwrap().set_len(super::STEP + 1).unwrap();
+            std::fs::set_permissions(d.join(p), std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        std::fs::write(d.join("small"), "s").unwrap();
+        // At each look for Stop: between the steps of a large file, and before each item.
+        fn all(p: &Path, found: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(p).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    all(&p, found);
+                }
+                found.push(p);
+            }
+        }
+        let (at, seen) = (into.clone(), std::rc::Rc::new(std::cell::Cell::new(0)));
+        let count = seen.clone();
+        crate::stop::LOOK.set(Some(Box::new(move || {
+            let mut found = vec![];
+            all(&at, &mut found);
+            for p in found {
+                assert!(!super::handed_down(&std::fs::File::open(&p).unwrap()), "{}", p.display());
+                count.set(count.get() + 1);
+            }
+        })));
+        for name in ["large", "small", "team"] {
+            super::move_across(&d.join(name), &into.join(name), &mut super::Moved::default()).unwrap();
+        }
+        crate::stop::LOOK.set(None);
+        assert!(seen.get() > 10 && !super::acl(&into.join("team/large")));
+    }
+
+    /// What came from the folder above goes first, then the bits, as `cp` has them on OmniOS.
+    #[test]
+    fn handed_down_entries_stay_before_the_bits() {
+        let text = "user:60001:r-------------:------I:deny,owner@:rw-p--aARWcCos:-------:allow,group@:------a-R-c--s:-------:allow,everyone@:------a-R-c--s:-------:allow";
+        let to = |mode, dir| super::nfs4_handed_down(text, mode, dir).map(|t| t.into_string().unwrap().replace('\n', ","));
+        assert_eq!(to(0o644, false).unwrap(), "user:60001:r-------------:------I:deny,owner@:rw-p--aARWcCos:-------:allow,group@:r-----a-R-c--s:-------:allow,everyone@:r-----a-R-c--s:-------:allow");
+        assert_eq!(to(0o705, true).unwrap(), "owner@:r-x-----------:-------:allow,group@:r-x-----------:-------:deny,user:60001:r-------------:------I:deny,owner@:rwxp-DaARWcCos:-------:allow,group@:------a-R-c--s:-------:allow,everyone@:r-x---a-R-c--s:-------:allow");
+        assert_eq!(super::nfs4_handed_down("owner@:rw-p--aARWcCos:-------:allow", 0o644, false), None);
+    }
+
+    /// What another user puts into a passing folder that the folder above lets them into (ZFS) stays
+    /// when the copy fails, also once the passing folder has lost the ACL that let them.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn what_others_put_into_a_passing_folder_stays_when_the_copy_fails() {
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-theirs-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let (from, into) = (d.join("from"), d.join("into"));
+        for p in [&from, &into] {
+            std::fs::create_dir(p).unwrap();
+        }
+        std::fs::write(from.join("a"), "a").unwrap();
+        std::fs::write(from.join("b"), "b").unwrap();
+        let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        let entry = "user:daemon:read_data/write_data/append_data/execute:fd:allow";
+        if !(given(Command::new("chmod").arg(format!("A+{entry}"))) || given(Command::new("setfacl").args(["-a", "0", entry]))) {
+            eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+            return;
+        }
+        fn theirs(to: &std::path::Path) {
+            let passing = to.parent().unwrap();
+            assert!(super::acl(passing));
+            std::fs::create_dir(passing.join("theirs")).unwrap();
+            std::fs::write(passing.join("theirs/x"), "x").unwrap();
+        }
+        fn and_no_acl(to: &std::path::Path) {
+            theirs(to);
+            std::fs::set_permissions(to.parent().unwrap(), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        }
+        for meanwhile in [theirs as fn(&std::path::Path), and_no_acl] {
+            super::MEANWHILE.set(Some(meanwhile));
+            // The second of its two files finds the disk full.
+            super::FULL.set(1 << 2);
+            super::COPIES.set(0);
+            let e = super::copy(&from, &into).unwrap_err().to_string();
+            super::MEANWHILE.set(None);
+            super::FULL.set(0);
+            let left: Vec<_> = std::fs::read_dir(&into).unwrap().map(|e| e.unwrap().path()).collect();
+            assert_eq!(left.len(), 1, "{left:?}");
+            assert_eq!(std::fs::read_to_string(left[0].join("theirs/x")).unwrap(), "x");
+            assert!(e.contains(&*left[0].to_string_lossy()), "{e}");
+            std::fs::remove_dir_all(&left[0]).unwrap();
+        }
+    }
+
+    /// Where the folder above only lets others look in (ZFS), which its passing folder's mode shows
+    /// too, a copy that fails leaves nothing.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_failed_copy_goes_where_others_may_only_look_in() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-look-in-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let (from, into) = (d.join("from"), d.join("into"));
+        for p in [&from, &into] {
+            std::fs::create_dir(p).unwrap();
+        }
+        std::fs::write(from.join("a"), "a").unwrap();
+        std::fs::write(from.join("b"), "b").unwrap();
+        for entry in ["user:daemon:read_data/execute:fd:allow", "group@:read_data/execute:fd:allow"] {
+            let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+            if !(given(Command::new("chmod").arg(format!("A+{entry}"))) || given(Command::new("setfacl").args(["-a", "0", entry]))) {
+                eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+                return;
+            }
+        }
+        super::MEANWHILE.set(Some(|to| {
+            let passing = to.parent().unwrap();
+            assert!(super::acl(passing));
+            assert_ne!(std::fs::metadata(passing).unwrap().permissions().mode() & 0o077, 0);
+            std::fs::write(passing.with_file_name("looked"), "").unwrap();
+        }));
+        // The second of its two files finds the disk full.
+        super::FULL.set(1 << 2);
+        super::COPIES.set(0);
+        let r = super::copy(&from, &into);
+        super::MEANWHILE.set(None);
+        super::FULL.set(0);
+        assert!(r.is_err());
+        let left: Vec<_> = std::fs::read_dir(&into).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["looked"]);
+    }
+
+    /// Whom an NFSv4 ACL lets put something in a folder, as both systems write it.
+    #[test]
+    fn an_nfs4_acl_tells_whether_others_are_let_in() {
+        let none_in = super::nfs4_lets_none_in;
+        // FreeBSD, an entry a line; illumos, parted by commas.
+        assert!(none_in("         everyone@:-----d--------:fd----I:deny\n            owner@:rwxp--aARWcCos:-------:allow\n         everyone@:------a-R-c--s:-------:allow\n"));
+        assert!(none_in("everyone@:-----d--------:fd----I:deny,owner@:rwxp--aARWcCos:-------:allow,user:1001:r-x-----------:fd----I:allow"));
+        assert!(none_in("user:1001:rwxp----------:fdi---I:allow,owner@:rwxp--aARWcCos:-------:allow"));
+        for let_in in ["user:1001:rwxp----------:fd----I:allow", "group@:---p----------:-------:allow", "everyone@:-----------C--:-------:allow", "group:7:------------o-:-------:allow", "owner@:rwx:-------:audit", "user::rwx,group::---", ""] {
+            assert!(!none_in(let_in), "{let_in}");
+        }
     }
 
     /// A folder whose ACL gave its owner back the right to write, as it was opened for the move,

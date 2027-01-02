@@ -608,7 +608,7 @@ impl Staged {
             Err(no("propose.no_name"))
         })();
         if let Err(e) = written {
-            let _ = std::fs::remove_file(&tmp);
+            crate::fs::remove_passing(&tmp);
             return Err(e);
         }
         let mut record = Record::new(Kind::New);

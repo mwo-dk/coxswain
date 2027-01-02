@@ -7,7 +7,7 @@
 //! or a file system in user mode, opens by path and could follow a junction swapped in there.
 //! The same calls as `dir.rs` on Unix.
 
-use super::imp::{DELETE, GENERIC_READ, GENERIC_WRITE, LIST_DIRECTORY, READ_ATTRIBUTES, SHARE_ALL, SYNCHRONIZE, WRITE_ATTRIBUTES, basic, create_in, local_disk, nt, open_in};
+use super::imp::{DELETE, GENERIC_READ, GENERIC_WRITE, LIST_DIRECTORY, READ_ATTRIBUTES, READ_CONTROL, SHARE_ALL, SYNCHRONIZE, WRITE_ATTRIBUTES, basic, create_in, local_disk, nt, open_in};
 use super::{Id, Kind, Stat, changed, other, stat_of};
 use crate::t;
 use std::ffi::{OsStr, OsString};
@@ -297,6 +297,22 @@ impl Dir {
             return Err(other(t!("pinned.remote")));
         }
         Ok(d)
+    }
+
+    /// The folder at `path` itself, when it is one (no link, no junction) on a local disk, to be
+    /// asked whether it is this user's alone (`only_mine`).
+    pub(crate) fn own(path: &Path) -> std::io::Result<Dir> {
+        let h = std::fs::OpenOptions::new().access_mode(LIST_DIRECTORY | TRAVERSE | READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE).share_mode(SHARE_ALL).custom_flags(FLAGS).open(path)?;
+        let d = Dir { h };
+        if d.stat()?.kind != Kind::Dir || !local_disk(raw(&d.h)) {
+            return Err(changed());
+        }
+        Ok(d)
+    }
+
+    /// Whether no one but this user, SYSTEM and Administrators can have put anything in it.
+    pub(crate) fn only_mine(&self) -> bool {
+        super::imp::only_mine(&self.h)
     }
 
     /// The same folder, a handle of its own.
