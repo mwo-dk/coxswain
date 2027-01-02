@@ -40,7 +40,7 @@ other game in the end: plugins bring that knowledge, and Coxswain hosts them.
 |---|---|---|
 | What it is | One `.wasm` file | A program Coxswain starts |
 | Runs on | Every system, the same file | The systems its author builds it for |
-| Sandbox | Sealed: no files, network or processes except what Coxswain hands it | The OS sandbox where the system has one; or none, when the user trusts it ([below](#trusted-programs-and-services)) |
+| Sandbox | Sealed: no files, network or processes except what Coxswain hands it | The OS sandbox; or none, when the user trusts it. On a system without one (NetBSD, illumos, Android) no program runs ([below](#trusted-programs-and-services)) |
 | Talks over | The `.wit` interface, called directly | The same interface as JSON messages over stdin/stdout, or HTTP or gRPC |
 | For | Rust, C/C++, Go (TinyGo), JavaScript/TypeScript, Python, C# | Languages that do not target WebAssembly well (Java, Julia), and existing programs such as UCI chess engines |
 | When installed | The manifest is shown | The manifest is shown, with a clear trust warning |

@@ -101,7 +101,7 @@ A field that has no column (a key only some lines have) shows after the columns 
 
 ## Levels
 
-A line is coloured by its level, in the theme's colours:
+A line is coloured by its level, in the theme's colours but for errors, which have a red of their own:
 
 | Level | Colour | From |
 |---|---|---|

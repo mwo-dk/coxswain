@@ -145,7 +145,7 @@ middle (a crash, the power), the next start removes the hidden files that run le
 only those: never another file ending in `.coxswain-tmp`.
 
 On every system but Windows the new archive has the old one's owner, group, permissions, access
-rules (an ACL) and extended attributes, and is yours alone while it is written. What you may not give it, such as a group you
+rules (an ACL) and extended attributes (not on illumos), and is yours alone while it is written. What you may not give it, such as a group you
 are not in, or what the disk refuses, is left out, and the rights it stood for with it. The
 set-user, set-group and sticky bits are not kept. Where access rules are no extended attributes
 (ZFS, UFS, macOS, an NFSv4 share) they come right after the rename: the power going just then
@@ -601,20 +601,23 @@ the whole archive, read-only. A `.z01` part says on its facts which `.zip` it op
 #### An extract failed. Is anything left behind?
 
 As a rule no. What comes out is written into a hidden folder beside the place it goes to
-(`.photos.coxswain-tmp-…`), open to you alone, and gets the archive's name (`photos`) when it is done or
+(`.photos.coxswain-tmp-…`), open to you alone (on Windows it has the access rights of the folder it is in), and gets the archive's name (`photos`) when it is done or
 stopped. When it fails, the hidden folder goes again and the status line says why it failed. After a
-crash the next start of either app removes it, as it does [a copy's](copy.md#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
+crash the next start of either app removes it only when Coxswain can show that it is the very folder it
+made and that no one else can have put anything in it. Where it cannot, as on a network share or a FAT
+disk, a folder with something in it stays and a notice names it, as with
+[a copy's](copy.md#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
 
 What came out is never thrown away because its folder cannot be given its name (a program holds a file
 in it on Windows, or a mount such as rclone's renames no folders). Its files are then moved into `photos`
 one by one, and what cannot be moved either stays in the hidden folder beside it, which the error and a
 notice name and no later start removes: move it from there yourself.
 
-Where others could have put a file into it all the same, it stays when anything is in it, and the
+Where others could have put a file into it all the same, a failed extract leaves it when anything is in it, and the
 error names it, with *Others may have put something in it: left as it is.*: on ZFS when the folder
 extracted into hands down an ACL that lets others add files, on UFS when it hands any ACL down, on a
 Mac when its entries cannot be held back meanwhile. Look into it and delete it yourself.
-On Windows, on a network share and on a FAT or exFAT disk it goes by its name, whoever put something in it.
+On Windows, on a network share and on a FAT or exFAT disk a failed extract removes it by its name, whoever put something in it.
 The same holds for a folder copied out of an archive with **F5** and for one copied from a cloud storage.
 
 #### Why does a 7z say its list of contents is too large?

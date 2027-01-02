@@ -282,7 +282,9 @@ columns: as many fields as the table, each starting with a letter. So where the 
 and have another number of fields than a header such as `#id,name,note`, a query takes the first row
 for the names, and the status line says that a line was left out. With a blank after the `#` it is a comment, but the
 header (`# id, name`) when it stands right above rows with as many fields, or has more fields than
-the rows and no other line below can name the columns. The preview's table has the same
+the rows and no other line below can name the columns. A comment as wide as the table (`# by, me` over
+two columns) is taken for the header above a blank line too, where the table has no column of numbers:
+delete such a line. The preview's table has the same
 header then; a title or a comment that it is not sure of it keeps, where a query leaves it out.
 
 Where the rows have different numbers of fields, a short row's missing fields are NULL, and a

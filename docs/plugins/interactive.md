@@ -252,7 +252,8 @@ preview does not keep it wherever the focus is (Tab, Enter, Backspace, the arrow
 Esc, the function keys and the menu key, `preview_keys::reserved`); Ctrl+S, which saves a proposed
 change, no button may have (`preview_keys::saves`), and a plugin's view that suggests it is refused. Keys a block has only where
 it uses them (s, /, n, g, l, w, p, Page Up and Down, `preview_keys::taken_by`) may be a
-button's too: a press goes to the focused block when it uses the key, else to the button. The
+button's too: a press goes to the focused block when it uses the key, else to the button (a grid leaves
+Page Up and Down to a button that has them). The
 key is shown beside the label and in a "This preview" part of F1, which lists the session's
 buttons and keys (F1's own texts stay fixed locale keys). Esc closes the view; only a built-in
 session's button may have Esc (going back, as a game's *Games* does), so a plugin can never keep
@@ -333,8 +334,9 @@ Picking is how any thing in a view is acted on, and it works the same for every 
 
 An option of a question may name a symbol (`chess:wQ`); Coxswain draws it as in the grid. A Go
 move is one pick: the target is the point itself. A grid says what its arrow keys do
-(`grid-keys`). With `cursor` a grid has a cursor: the arrows move it while the grid has the
-focus, and Enter picks. With `step` the arrows walk the session's line, as a game's board has
+(`grid-keys`). With `cursor` a grid has a cursor: while the grid has the focus the arrows move it, Home and End
+take it to the ends of its row, Page Up and Page Down to the top and the bottom of its column (unless a
+button has that key), and Enter picks. With `step` the arrows walk the session's line, as a game's board has
 them: ← → step back and on, Home and End go to the ends, ↑ ↓ ask for another variation
 (`step.aside`), and Enter picks the position shown (`pick` with the target `item` 0; a game
 plays the engine line stepped through). No cursor is drawn, and a click still picks a cell. A session with a play or
