@@ -1148,6 +1148,7 @@
  "err.tar_unsafe": "Deze tar kan niet veilig worden geopend: een bestand erin heeft groottes of een sparse-kaart die niet kloppen, dus andere programma's kunnen het anders lezen",
  "err.is_folder": "{name} is een map",
  "err.key_twice": "{key} is in [keys] van config.toml aan zowel {a} als {b} gegeven",
+ "err.move_acl": "De ACL van de kopie van {path} kon niet veilig worden ingesteld, dus het blijft waar het was",
  "err.move_check": "{path} veranderde tijdens het verplaatsen, of de kopie is te kort, dus het blijft waar het was",
  "err.move_split": "{error}, en niet alles kon worden teruggezet: een deel staat in {to}, de rest nog in {from}",
  "err.no_application": "Geen programma opent dit soort bestand",

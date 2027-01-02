@@ -1187,6 +1187,7 @@
  "err.tar_unsafe": "Ce tar ne peut pas être ouvert sans risque : un fichier qu'il contient a des tailles ou une carte de fichier creux qui ne concordent pas, et d'autres programmes pourraient le lire autrement",
  "err.is_folder": "{name} est un dossier",
  "err.key_twice": "{key} est attribuée à la fois à {a} et à {b} dans [keys] de config.toml",
+ "err.move_acl": "L’ACL de la copie de {path} n’a pas pu être définie de façon sûre : il reste où il était",
  "err.move_check": "{path} a changé pendant le déplacement, ou sa copie est trop courte : il reste où il était",
  "err.move_split": "{error}, et tout n’a pas pu être remis en place : une partie est dans {to}, le reste encore dans {from}",
  "err.no_application": "Aucune application n’ouvre ce type de fichier",

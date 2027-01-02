@@ -1,7 +1,10 @@
 //! ZFS from end to end, on a pool of its own in a file: a dataset, two snapshots, the list of
 //! snapshots, a file as a snapshot has it, its diff against now, a copy restored out of it, and
-//! the refusals to write there; moves and copies that want one name at once. Needs root and ZFS, so it runs only when COXSWAIN_ZFS_E2E=1
+//! the refusals to write there; moves and copies that want one name at once; a tree with NFSv4 ACLs
+//! moved to another dataset. Needs root and ZFS, so it runs only when COXSWAIN_ZFS_E2E=1
 //! (the FreeBSD and illumos jobs in CI set it); otherwise it passes at once.
+
+#![cfg(unix)]
 
 use coxswain_core::{flags, fs as cfs, zfs};
 use std::path::{Path, PathBuf};
@@ -120,6 +123,7 @@ fn zfs_snapshots_end_to_end() {
     assert!(zfs::is_read_only(&zfs::path(&docs)));
 
     moved_at_once(&home);
+    acls_come_over(&root, &home);
 
     // File flags, where the system has them.
     if cfg!(any(target_os = "freebsd", target_os = "macos")) {
@@ -141,6 +145,36 @@ fn zfs_snapshots_end_to_end() {
     }
     drop(pool);
     let _ = std::fs::remove_dir_all(Path::new(&base));
+}
+
+/// A folder with an entry its files inherit, moved to another dataset, keeps its ACL and mode, and
+/// so does the file in it; closed to writing too, which root moves without opening it (#1922).
+fn acls_come_over(from: &Path, home: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let illumos = cfg!(target_os = "illumos");
+    let state = |p: &Path| {
+        let out = if illumos { Command::new("ls").arg("-dV").arg(p).output() } else { Command::new("getfacl").arg("-qn").arg(p).output() }.unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let entries = text.lines().skip(usize::from(illumos)).map(str::to_string).collect::<Vec<_>>();
+        assert!(entries.iter().any(|e| e.contains("4242") && e.contains("deny")), "{text}");
+        (std::fs::metadata(p).unwrap().permissions().mode(), entries)
+    };
+    for mode in [0o755, 0o555] {
+        let (src, to) = (from.join(format!("team{mode:o}")), home.join(format!("team{mode:o}")));
+        std::fs::create_dir(&src).unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
+        let dir = src.to_str().unwrap();
+        if illumos {
+            run("chmod", &["A+user:4242:read_data:file_inherit/dir_inherit:deny", dir]);
+        } else {
+            run("setfacl", &["-a", "0", "u:4242:read_data:fd:deny", dir]);
+        }
+        std::fs::write(src.join("a.txt"), "a").unwrap();
+        let before = [state(&src), state(&src.join("a.txt"))];
+        cfs::rename(&src, &to).unwrap();
+        assert!(!src.exists());
+        assert_eq!([state(&to), state(&to.join("a.txt"))], before);
+    }
 }
 
 /// Two moves, and two copies of a folder, to one free name at the same moment, over and over: all

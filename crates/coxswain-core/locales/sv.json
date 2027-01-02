@@ -1148,6 +1148,7 @@
  "err.tar_unsafe": "Den här tar-filen kan inte öppnas säkert: en fil i den har storlekar eller en gles karta som inte stämmer överens, så andra program kan läsa den annorlunda",
  "err.is_folder": "{name} är en mapp",
  "err.key_twice": "{key} är tilldelad både {a} och {b} i [keys] i config.toml",
+ "err.move_acl": "ACL:en på kopian av {path} kunde inte ställas in säkert, så den stannar där den var",
  "err.move_check": "{path} ändrades medan den flyttades, eller så blev kopian för kort, så den stannar där den var",
  "err.move_split": "{error}, och allt kunde inte flyttas tillbaka: en del finns i {to}, resten fortfarande i {from}",
  "err.no_application": "Inget program öppnar den här typen av fil",

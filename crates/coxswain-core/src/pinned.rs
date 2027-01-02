@@ -444,7 +444,7 @@ pub mod dir;
 #[path = "pinned/dir_windows.rs"]
 pub mod dir;
 #[cfg(unix)]
-pub use imp::{extra_permissions, foreign_flags};
+pub use imp::{extra_permissions, foreign_flags, give_birth};
 
 #[cfg(unix)]
 mod imp {
@@ -703,6 +703,33 @@ mod imp {
         fstat(f.as_raw_fd())
     }
 
+    /// The creation date `born` of the file that the new file `f` is written to take the place
+    /// of, given to `f` where the system lets one be set (#1906): macOS by its creation time;
+    /// FreeBSD and NetBSD by giving it first as the time of last write, which they also take as
+    /// the birth time when it is older, then the real time of last write again. Elsewhere (Linux,
+    /// OpenBSD, illumos, where `born` is none or cannot be set), and on a disk that keeps no
+    /// birth time or refuses, the new file keeps its own.
+    pub fn give_birth(f: &std::fs::File, born: Option<(i64, u32)>) {
+        let Some((secs, nanos)) = born else { return };
+        #[cfg(target_os = "macos")]
+        if let Ok(secs) = u64::try_from(secs) {
+            use std::os::macos::fs::FileTimesExt;
+            let then = std::time::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
+            let _ = f.set_times(std::fs::FileTimes::new().set_created(then));
+        }
+        #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
+        {
+            let Ok(written) = f.metadata().and_then(|m| m.modified()) else { return };
+            let Ok(secs) = u64::try_from(secs) else { return };
+            let then = std::time::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
+            if then < written && f.set_modified(then).is_ok() {
+                let _ = f.set_modified(written);
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "freebsd", target_os = "netbsd")))]
+        let _ = (f, secs, nanos);
+    }
+
     /// The folder at `path`, opened as itself: its real path (a link on the way resolved once,
     /// here), opened as a folder without following a link at its end.
     fn open_dir(path: &Path) -> std::io::Result<Held> {
@@ -918,6 +945,8 @@ mod imp {
                     return Err(other(t!("pinned.extra")));
                 }
                 std::io::copy(from, &mut f)?;
+                // Its creation date: the old file's, not this write's (#1906).
+                give_birth(&f, old.id.born);
                 // The flags it had that a user may set (nodump, hidden; ZFS sets archive by itself).
                 #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly"))]
                 // SAFETY: the file just made, and flags.
@@ -1988,6 +2017,29 @@ mod tests {
         assert!(p.rewrite(&p.stat().unwrap(), b"ours").is_err());
         assert_eq!(std::fs::read_to_string(&a).unwrap(), "before");
         std::fs::set_permissions(&a, was).unwrap();
+    }
+
+    /// A file Find and replace writes anew keeps its creation date (#1906), where the system can
+    /// set one; skipped on a disk that keeps no birth time.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "macos"))]
+    #[test]
+    fn a_file_written_anew_keeps_its_creation_date() {
+        use std::os::unix::fs::MetadataExt;
+        let d = crate::fs::Scratch::named("pinned-keeps-born");
+        let a = d.join("a");
+        std::fs::write(&a, "before").unwrap();
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::options().write(true).open(&a).unwrap().set_modified(old).unwrap();
+        let before = std::fs::metadata(&a).unwrap();
+        if before.created().ok() != Some(old) {
+            eprintln!("this disk keeps no birth time that can be set: skipped");
+            return;
+        }
+        let p = place(&a).unwrap();
+        p.rewrite(&p.stat().unwrap(), b"ours").unwrap();
+        let after = std::fs::metadata(&a).unwrap();
+        assert_ne!(after.ino(), before.ino(), "written anew");
+        assert_eq!(after.created().unwrap(), old);
     }
 
     /// Where the rename with POSIX semantics fails, the plain one does it, with our own handle let go;

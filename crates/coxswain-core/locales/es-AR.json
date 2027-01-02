@@ -1187,6 +1187,7 @@
  "err.tar_unsafe": "Este tar no se puede abrir con seguridad: un archivo que contiene tiene tamaños o un mapa disperso que no coinciden, y otros programas podrían leerlo de otra manera",
  "err.is_folder": "{name} es una carpeta",
  "err.key_twice": "{key} está asignada a {a} y a {b} a la vez en [keys] de config.toml",
+ "err.move_acl": "No se pudo asegurar la ACL de la copia de {path}, así que se queda donde estaba",
  "err.move_check": "{path} cambió mientras se movía, o su copia quedó corta, así que se queda donde estaba",
  "err.move_split": "{error}, y no se pudo devolver todo: una parte está en {to} y el resto sigue en {from}",
  "err.no_application": "Ninguna aplicación abre este tipo de archivo",

@@ -1148,6 +1148,7 @@
  "err.tar_unsafe": "Tar hau ezin da modu seguruan ireki: barruko fitxategi batek bat ez datozen tamainak edo mapa barreiatua ditu, eta beste programa batzuek beste modu batean irakur dezakete",
  "err.is_folder": "{name} karpeta bat da",
  "err.key_twice": "{key} {a} eta {b} ekintzei emanda dago config.toml-eko [keys] atalean",
+ "err.move_acl": "Ezin izan da {path} elementuaren kopiaren ACLa segurtasunez ezarri; dagoen tokian geratzen da",
  "err.move_check": "{path} aldatu egin da mugitzen ari zela, edo kopia laburregia da; dagoen tokian geratzen da",
  "err.move_split": "{error}, eta ezin izan da dena itzuli: zati bat {to} karpetan dago, gainerakoa oraindik {from} karpetan",
  "err.no_application": "Ez dago fitxategi mota hau irekitzen duen aplikaziorik",
