@@ -65,7 +65,8 @@ An empty target cancels too. **F5** is also *Copy* in the F9 command list
   which is not copied`): a pipe would wait for ever.
 - A new folder is copied under a passing name beside the target (`.photos.coxswain-tmp-…`) and
   gets its name only when it is complete, so a copy that fails half way leaves nothing behind
-  and can simply be tried again. Until then no one but you can open it. When the app itself is
+  and can simply be tried again. Until then others are kept out of it where the system allows that; on
+  Windows it has the access rights of the folder it is in. When the app itself is
   ended half way (killed, a crash, the power gone), the next start of either app removes that
   passing copy, and only what the run that ended made (noted in `staging/` in the cache folder);
   one it cannot be sure of [stays, and a notice names it](#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
@@ -223,8 +224,9 @@ entry against deleting (`everyone deny delete`, handed down) gets that entry onc
 BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it. On ZFS it keeps every
 entry that folder hands down, as with `cp`, before its original's permission bits: who the folder keeps
 out cannot read the copy either, and who it lets in can, also when the original was private. The same holds for what comes
-out of an archive, a commit or a cloud storage, for split and joined files, and for an archive written anew. A move
-takes the file's own permissions along instead. A folder that hands down an entry against deleting
+out of an archive, a commit or a cloud storage, for split and joined files, and for a new archive. An archive that is
+changed keeps its own access rules instead ([What changes, and how safely](archives.md#what-changes-and-how-safely)),
+and a move takes the file's own permissions along. A folder that hands down an entry against deleting
 (`everyone@:delete:fd:deny`) can be copied into as any other, and a copy that is stopped or fails leaves
 nothing there; the finished copy cannot be deleted either, by **Ctrl+Z** neither, until that entry is
 taken off it. The entries are set aside for the moment a copy gets its name: after a crash right then it
@@ -259,7 +261,11 @@ finished and left it in …*. That is so:
 - on a Mac disk that ignores ownership (*Ignore ownership on this volume* in Finder's Get Info, usual for external disks);
 - on Windows, when anyone but you, SYSTEM and Administrators may write to it, as in a folder made right under `D:\`, and on every disk that is not NTFS or ReFS (a FAT or exFAT stick, a network drive);
 - on ZFS on FreeBSD, NetBSD and illumos, when the folder copied into hands down an ACL that lets others add files, and on UFS there when it hands any ACL down;
-- after a crash of version 3.3.0 or older, which did not note which folder it made.
+- after a crash of version 3.4.0 or older, which did not note which folder it made.
+
+Update both apps together. After a newer app crashed, one of version 3.4.0 or older cannot read its note of
+what it was writing, and deletes the note when it starts: the unfinished copy can then stay, hidden, with no
+notice.
 
 When another folder is now at the place of the one copied into, nothing in it is touched: whatever has such
 a name there is named in the notice. On FAT and exFAT disks, NTFS disks outside Windows and network shares, which can give a folder

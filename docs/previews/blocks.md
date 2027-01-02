@@ -62,7 +62,7 @@ with `--features plugins`.
 | Key | What it does |
 |---|---|
 | **Tab** / **Shift+Tab** | The next or the previous part |
-| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; what **←** **→** do depends on the part with the focus. In a table **←** **→** move it sideways a column at a time (the key line says so while a table has the focus; the desktop app also has **‹** **›** at the header's right end); in a text or a hex dump **←** **→** scroll long lines sideways (the key line says *← → Scroll long lines sideways* while lines are cut at the edge, once the lines on screen have been read; the desktop app also has a scroll bar under the lines, and the wheel turned sideways or with **Shift** scrolls them); in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
+| **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; what **←** **→** do depends on the part with the focus. In a table **←** **→** move it sideways a column at a time (the key line says so while a table has the focus; the desktop app also has **‹** **›** at the header's right end); in a text or a hex dump **←** **→** scroll long lines sideways (the key line says *← → Scroll long lines sideways* while lines are cut at the edge, once the lines on screen have been read; the desktop app also has a scroll bar under the lines, and the wheel turned sideways or with **Shift** scrolls them); in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** and **↑** **↓** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
 | **PgUp** / **PgDn** | A screen up or down (a page in a pager). On a board with a cursor, the top or the bottom of its column, unless a button has the key |
 | **Home** / **End** | The first or the last; on a board with a cursor, the ends of its row |
 | **Enter** | Pick, open the link on the cursor's line, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
@@ -88,7 +88,8 @@ status line says the preview has none.
 the function keys and the menu key are the preview's (or the app's) wherever the focus is.
 **S**, **/**, **N**, **G**, **L**, **W**, **P**, **PgUp** and **PgDn** are a part's only where
 it uses them, as the table above says: a button may have one of them too. Which one a press
-reaches depends on the part with the focus: the part, when it uses the key; else the button. So
+reaches depends on the part with the focus: the part, when it uses the key; else the button. Only on a
+board with a cursor does a button with **PgUp** or **PgDn** come first. So
 on a game, **S** saves the line and **PgDn** is the next game while the board has the focus, but
 **PgDn** goes a screen down while the moves have it. F1's *This preview* says so in a line of
 its own, and each button shows its key whichever part has the focus.

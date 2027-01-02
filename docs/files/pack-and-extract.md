@@ -152,7 +152,8 @@ anywhere; its files, hard links and folders come out), nor on Windows names that
 there (`NUL`, `CON`, `COM1` …), and a tar whose name records are made to fill the memory is refused
 (`a name in this tar is too long`). It is unpacked into a hidden `.….coxswain-tmp` folder beside its final place, which gets the
 archive's name when everything is out (or you stop it), so a folder by that name is never half full while it
-runs. If extracting fails half-way, the hidden folder is removed again, after a crash at the next start:
+runs. If extracting fails half-way, the hidden folder is removed again. After a crash the next start removes it
+where Coxswain can be sure that all in it is its own; elsewhere it stays, and a notice names it:
 [An extract failed. Is anything left behind?](archives.md#an-extract-failed-is-anything-left-behind)
 
 ## Settings and config.toml
