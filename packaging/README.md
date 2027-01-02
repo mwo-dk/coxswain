@@ -15,6 +15,8 @@ leaves a notice.
 | crates.io | `coxswain-core`, then `coxswain` (`cargo install coxswain`), then `coxswain-plugin` (the Rust plugin SDK, from `plugins/`) | `CARGO_REGISTRY_TOKEN` |
 | WinGet | `mwo-dk.Coxswain` (desktop installer) and `mwo-dk.Coxswain.Terminal` (portable zip) in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs), as pull requests opened by Komac | `WINGET_TOKEN` |
 | Homebrew | `coxswain` formula (terminal) and `coxswain-gui` cask (desktop: .dmg on macOS, AppImage on Linux) in [mwo-dk/homebrew-coxswain](https://github.com/mwo-dk/homebrew-coxswain) | `TAP_TOKEN` |
+| PyPI | `coxswain-plugin`, the Python plugin kit (`plugins/sdk-python/`) | none: trusted publishing |
+| npm | `coxswain-plugin`, the JavaScript plugin kit (`plugins/sdk-js/`) | none: trusted publishing |
 
 The AUR packages in `aur/` are kept, but not published while AUR registration is closed.
 
@@ -52,7 +54,7 @@ terminal app's zip, both apps started with Microsoft's C++ runtime moved aside
 (`tools/selftest/windows.ps1`) and every DLL they import checked (`tools/windows-imports.py`). It checks the version each prints, the manual page
 and the service file, the release's files against `release-assets.sh` and every checksum against
 `SHA256SUMS`, and every channel: the three crates on crates.io, the version in the Homebrew formula and
-cask, for each package WinGet lists (`winget-listed.sh`) an open or merged winget-pkgs pull
+cask, the plugin kits on PyPI and npm (a warning while a registry is not set up), for each package WinGet lists (`winget-listed.sh`) an open or merged winget-pkgs pull
 request for a release no more than 8 days old or newer (WinGet is filed weekly), and the Release run's `freebsd-port` artifact. It runs after every Release
 run, whatever its result (it finds nothing to check when the run published nothing), and by hand
 (*Actions → Release check → Run workflow*, a tag or `latest`). Nothing waits for it: a red run
@@ -102,6 +104,32 @@ Microsoft before it is listed, usually within a day.
 **Homebrew:** make a fine-grained token at <https://github.com/settings/personal-access-tokens>
 limited to `mwo-dk/homebrew-coxswain`, with *Contents: read and write*, then
 `gh secret set TAP_TOKEN -R mwo-dk/coxswain`.
+
+**PyPI and npm** (the Python and JavaScript plugin kits, `coxswain-plugin` on both): `kits.sh` packs
+them, CI builds both samples with the packed files (`plugins/kits-try.sh`), and the Release run's `pypi` and
+`npm` jobs publish them after the GitHub release, by trusted publishing: the registry trusts the
+repository `mwo-dk/coxswain`, the workflow file `release.yml` and the environment `pypi` or `npm`,
+and no secret is stored. Renaming any of these breaks it. `kits-state.sh` says where each registry stands:
+
+- `absent`, `unproven`: not set up. The release goes out without it, and *preflight*, the
+  registry's job and `release-check.yml` each leave a warning. Nothing is red.
+- `missing`: a release has published there before, and this version is not there: red.
+- `published`: there. The job leaves it alone, so a rerun does no harm.
+
+Set up once, by the owner:
+
+- PyPI takes a *pending publisher* for a project that does not exist yet (*Your account →
+  Publishing*); the first release makes the project. It does not reserve the name until then.
+- npm adds a trusted publisher only to a package that exists, so its first version is published by
+  hand: `npm login`, then `npm publish` of the file `kits.sh` packs. Then *the package → Settings →
+  Trusted publishing*, with *npm publish* allowed. It expires unless a release publishes through it
+  within 2 days, so add it just before a release, one whose version is not on npm; an expired one is deleted and
+  added again. Last, *Publishing access → Require two-factor authentication and disallow tokens*.
+- On GitHub, *Settings → Environments*: `pypi` and `npm`, each with *Deployment branches* limited
+  to `master`, so no other branch's `release.yml` can publish.
+
+A registry set up after a release: `gh run rerun --job <id>` of that run's `pypi` or `npm` job, within
+30 days, publishes that version.
 
 ## Submitting by hand
 

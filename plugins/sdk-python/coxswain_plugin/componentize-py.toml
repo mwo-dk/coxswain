@@ -1,0 +1,2 @@
+# componentize-py finds the contract here by itself: a plugin's build needs no `-d`.
+wit_directory = "wit"

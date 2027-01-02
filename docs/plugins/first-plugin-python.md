@@ -9,8 +9,8 @@
 
 This page takes you from nothing to a plugin that shows CSV files as a table whose rows Coxswain
 fetches as you scroll, with a Reverse button, tested with `coxswain --plugin test` and installed.
-It uses the Python SDK, the package `coxswain_plugin` in the repository's `plugins/sdk-python/`,
-and [componentize-py](https://github.com/bytecodealliance/componentize-py), which turns a Python
+It uses the Python SDK, [`coxswain-plugin`](https://pypi.org/project/coxswain-plugin/) on PyPI
+(the repository's `plugins/sdk-python/`), and [componentize-py](https://github.com/bytecodealliance/componentize-py), which turns a Python
 program into a WebAssembly component with a whole Python inside.
 
 ## Contents
@@ -29,21 +29,24 @@ program into a WebAssembly component with a whole Python inside.
 
 | Tool | Why | How |
 |---|---|---|
-| A clone of Coxswain | Holds the Python SDK (`plugins/sdk-python/`) and the contract (`crates/coxswain-core/wit/preview.wit`) | `git clone https://github.com/mwo-dk/coxswain`; `$COXSWAIN` below is that folder |
 | Python 3.11 or later | Runs componentize-py | Your system's packages |
-| componentize-py 0.26.0 | Builds the component | `python3 -m venv .venv && .venv/bin/pip install --require-hashes -r $COXSWAIN/plugins/sdk-python/requirements.txt` (componentize-py 0.26.0, with its hashes) |
-| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in the clone; `coxswain` below is its `target/release/coxswain` (an installed release answers that it is built without plugins) |
+| The SDK, `coxswain-plugin` | The session class, the builders and the contract | `pip install coxswain-plugin`, in step 1 |
+| componentize-py 0.26.0 | Builds the component | `pip install componentize-py==0.26.0`, in step 1 |
+| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in a clone of Coxswain; `coxswain` below is its `target/release/coxswain` (an installed release answers that it is built without plugins) |
 
 ## 1. Make the folder
 
 ```
 mkdir -p csv-preview/package
 cd csv-preview
-cp "$COXSWAIN/crates/coxswain-core/wit/preview.wit" .
+python3 -m venv .venv
+. .venv/bin/activate
+pip install coxswain-plugin componentize-py==0.26.0
 ```
 
-The plugin is one file, `app.py`. The SDK is not on PyPI: componentize-py takes it from the clone
-with `-p` (step 3).
+The prompt then starts with `(.venv)`: keep that environment active for step 3, since
+componentize-py finds the SDK through it (in a new terminal, run the `activate` line again; on
+Windows it is `.venv\Scripts\activate`). The plugin is one file, `app.py`.
 
 ## 2. Write the session
 
@@ -127,11 +130,11 @@ export(Table)
 ## 3. Build the component
 
 ```
-.venv/bin/componentize-py -d preview.wit -w previewer componentize \
-  -p . -p "$COXSWAIN/plugins/sdk-python" app -o package/csv-preview.wasm
+componentize-py -w previewer componentize app -o package/csv-preview.wasm
 ```
 
-This is the build of a plugin without `Parallel`. componentize-py generates the contract's Python bindings from `preview.wit` itself, and bundles
+This is the build of a plugin without `Parallel`. componentize-py generates the contract's Python bindings itself, from the
+`preview.wit` the SDK carries (so give it no `-d`, which would add the contract twice), and bundles
 `app.py`, the SDK and the parts of Python's standard library they use. The component is about
 18 MB. It imports WASI, which Coxswain gives [sealed](security.md#the-sealed-wasi).
 
@@ -227,8 +230,7 @@ byte ranges of `File.input()`, in order and not overlapping) and `work(kind, off
 cursor)` (one chunk's text read with `File.input().read_at`, and the next cursor, `None` at the
 chunk's end), and call `export_parallel(Lines)` at the end of `app.py`, beside `export`. Each
 chunk may run in another instance, so `work` cannot see what `split` or `open` kept. Build
-against the world that has both: put `preview.wit`, `parallel.wit` and the SDK's
-`wit/world.wit` in one folder and pass `-d` that folder and `-w previewer-threads`.
+against the world that has both, with `-w previewer-threads`.
 Coxswain joins the chunks' texts in order. `plugins/samples/python/` cuts a file after line ends.
 #### Can a plugin switch between its web view and blocks while the preview is open?
 
@@ -243,7 +245,7 @@ and its package has a `web/` folder. Where the desktop app gives plugins a web v
 other BSDs and Linux), its *Web view* button switches to a page of the file, and the page's
 *Table* button sends the message `blocks`, which switches back. In the terminal app, and in the
 desktop app on macOS and Windows, the switch is refused and the table stays. Its `switch_tests.py` is
-for Coxswain's own tests only: leave it out of yours. Build with `-w switcher` instead of `-w previewer` (`-w switcher-threads` with `Parallel` too; the world is in the SDK's `wit/world.wit`); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
+for Coxswain's own tests only: leave it out of yours. Build with `-w switcher` instead of `-w previewer` (`-w switcher-threads` with `Parallel` too); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
 view](contract.md#switching-the-kind-of-view).
 
 #### Why is the component 18 MB?
@@ -253,9 +255,27 @@ Coxswain compiles it once, when you install it, and keeps the compiled code
 ([Compiled once, and kept](security.md#compiled-once-and-kept)). A plugin in
 [Rust](first-plugin-rust.md) is far smaller.
 
-#### Can I use packages from PyPI?
+#### Which version of the package do I take?
 
-Pure-Python ones: put their folder on a `-p` path and componentize-py bundles them. Packages with C extensions need a
+The one with your Coxswain's version: each release publishes the package with its own number.
+Until the contract is 1.0 it can change between minors, so stay on one minor and build your plugin
+again when you move ([The contract](contract.md)).
+
+#### The package cannot be found. What now?
+
+The first release after the registry was set up brings it. Until then, or for a version between
+releases, install it from a clone of Coxswain: `pip install ./coxswain/plugins/sdk-python`. The rest of this page
+is the same.
+
+#### Who publishes the package?
+
+Coxswain's Release run on GitHub, after the release itself, from the release's commit. No
+registry password or token is kept: PyPI trusts that one workflow for a few minutes, and shows with each
+file which commit and workflow it came from.
+
+#### Can I use other packages from PyPI?
+
+Pure-Python ones: `pip install` them in the same environment and componentize-py bundles what you import. Packages with C extensions need a
 build for WASI, and anything that opens files, sockets or the clock finds nothing there: the
 plugin reads only the files Coxswain hands in, through `File`.
 
