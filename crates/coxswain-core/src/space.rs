@@ -4,11 +4,13 @@
 //! coloured by its kind (`Family`). The apps only draw the rectangles. Beside it: the bytes by
 //! extension (`Tree::types`) and the largest files (`Tree::largest`).
 //!
-//! The walk counts what the folder sizes count (`sizes::walk`): files by their length, symbolic
-//! links as links, never followed; unreadable folders, other apps' data on a Mac, `/proc`,
-//! `/sys`, `/dev` and `/run` skipped. Two differences, as this is about the disk: a file only in
-//! the cloud counts 0 bytes (that is what it takes here; it is never read, so never
-//! downloaded), and a cloud mount whose files the settings do not read is not walked.
+//! The walk counts what the folder sizes count (`sizes::walk`): symbolic links as links, never
+//! followed; a file with several names (hard links) once; unreadable folders, other apps' data
+//! on a Mac, `/proc`, `/sys`, `/dev` and `/run` skipped; it stays on one disk, and a cloud mount
+//! whose files the settings do not read is not walked. Two differences, as this is about the
+//! disk: a file counts the bytes the disk holds of it (less than its length when it is sparse
+//! or compressed), and a file only in the cloud counts 0 bytes (that is what it takes here; it
+//! is never read, so never downloaded).
 
 use rayon::prelude::*;
 use serde::Serialize;
@@ -51,8 +53,9 @@ pub fn worth_it(dir: &Path, size: Option<u64>) -> bool {
         return true;
     };
     static LAST: std::sync::Mutex<Option<(PathBuf, bool)>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((p, top)) = &*last
+    // Never held while the disk is asked: one that does not answer would keep every folder waiting.
+    let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((p, top)) = &*last()
         && p == dir
     {
         return *top;
@@ -70,7 +73,7 @@ pub fn worth_it(dir: &Path, size: Option<u64>) -> bool {
         let _ = up;
         false
     };
-    *last = Some((dir.to_path_buf(), top));
+    *last() = Some((dir.to_path_buf(), top));
     top
 }
 
@@ -132,8 +135,8 @@ impl Tree {
             Ok(m) if m.is_dir() => {
                 let w = Walk {
                     p,
-                    #[cfg(unix)]
-                    dev: std::os::unix::fs::MetadataExt::dev(&m),
+                    dev: crate::sizes::dev_of(&m),
+                    seen: crate::sizes::Seen::default(),
                     // On Linux every file of a cloud mount is only in the cloud: decided once.
                     #[cfg(target_os = "linux")]
                     cloud: crate::cloud::mount_of(root).is_some(),
@@ -441,22 +444,23 @@ fn pool() -> &'static rayon::ThreadPool {
 struct Walk<'a> {
     p: &'a Progress,
     /// The disk it stays on: a folder on another one is a mount, not walked.
-    #[cfg(unix)]
-    dev: u64,
+    dev: Option<u64>,
+    /// The files with several names counted so far: the next name of one counts 0 bytes.
+    seen: crate::sizes::Seen,
     #[cfg(target_os = "linux")]
     cloud: bool,
 }
 
 impl Walk<'_> {
     /// The folder `path` and what is below it, staying on one disk. Symbolic links are counted,
-    /// not followed. Each entry is looked at through the folder's listing (`DirEntry`), which on
-    /// Windows opens nothing, so a file only in the cloud is never downloaded.
+    /// not followed. Each entry is looked at through the folder's listing (`sizes::items`), which
+    /// on Windows opens nothing, so a file only in the cloud is never downloaded.
     fn dir(&self, path: &Path, name: Box<OsStr>) -> Option<Found> {
         if self.p.stop.load(Ordering::Relaxed) {
             return None;
         }
-        let entries: Vec<_> = crate::fs::read_dir(path).map(|rd| rd.flatten().collect()).unwrap_or_default();
-        let kids = entries.par_iter().map(|de| self.entry(de)).collect::<Option<Vec<_>>>()?;
+        let items = crate::sizes::items(path);
+        let kids = items.par_iter().map(|it| self.entry(path, it)).collect::<Option<Vec<_>>>()?;
         Some(Found {
             size: kids.iter().map(|k| k.size).sum(),
             files: kids.iter().map(|k| k.files).sum(),
@@ -468,32 +472,30 @@ impl Walk<'_> {
         })
     }
 
-    fn entry(&self, de: &fs::DirEntry) -> Option<Found> {
-        let name: Box<OsStr> = de.file_name().into_boxed_os_str();
+    fn entry(&self, parent: &Path, it: &crate::sizes::Item) -> Option<Found> {
+        let name: Box<OsStr> = it.name.clone().into_boxed_os_str();
         let found = |size: u64, files: u32, online: bool, mount: bool| Found { name: name.clone(), size, files, online: online as u64, mount, mounts: mount as u32, kids: None };
-        let meta = de.metadata();
-        if de.file_type().is_ok_and(|t| t.is_dir()) {
-            #[cfg(unix)]
-            if meta.as_ref().is_ok_and(|m| std::os::unix::fs::MetadataExt::dev(m) != self.dev) {
+        if it.dir {
+            if it.known && self.dev.is_some_and(|d| it.dev != Some(d)) {
                 return Some(found(0, 0, false, true));
             }
             // Below the folder asked for: what is never walked is an empty folder here.
-            let path = de.path();
+            let path = parent.join(&it.name);
             if crate::sizes::not_on_disk(&path) || crate::fs::protected_for_space(&path) || crate::cloud::unread_mount(&path) {
                 return Some(Found { name, size: 0, files: 0, online: 0, mount: false, mounts: 0, kids: Some(vec![]) });
             }
             return self.dir(&path, name);
         }
-        let Ok(meta) = meta else {
-            self.p.files.fetch_add(1, Ordering::Relaxed);
+        self.p.files.fetch_add(1, Ordering::Relaxed);
+        if !it.known {
             return Some(found(0, 1, false, false));
-        };
+        }
         #[cfg(target_os = "linux")]
         let online = self.cloud;
         #[cfg(not(target_os = "linux"))]
-        let online = crate::cloud::online_meta(&meta, &de.path());
-        let size = if online { 0 } else { meta.len() };
-        self.p.files.fetch_add(1, Ordering::Relaxed);
+        let online = it.online;
+        // What the disk holds of it, once however many names it has.
+        let size = if online { 0 } else { self.seen.bytes(it, it.held) };
         self.p.bytes.fetch_add(size, Ordering::Relaxed);
         Some(found(size, 1, online, false))
     }

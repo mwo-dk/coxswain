@@ -38,8 +38,9 @@ openscad = []
 kicad = []
 # Certificates (x509-parser) and property lists (plist) too.
 data = ["dep:parquet", "dep:bytes", "dep:brotli", "dep:lz4_flex", "dep:snap", "dep:x509-parser", "dep:plist"]
-# lofty: the length of a recording, for Transcribe too.
-media = ["dep:lofty"]
+# lofty: the length of a recording, for Transcribe too, and a song's tags; kamadak-exif: a
+# photo's EXIF.
+media = ["dep:lofty", "dep:kamadak-exif"]
 old_formats = ["dep:jxl-oxide", "image/tiff", "image/tga", "image/pnm", "image/dds", "image/hdr", "image/exr", "image/qoi", "image/ff"]
 geodata = []
 neural_networks = []
@@ -83,8 +84,9 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 # ureq 3.6's default TLS provider is aws-lc-rs (C, and bindgen on the BSDs); we keep ring and hand it over
 # in `meaning::read_tls`, so ureq's defaults are off and its parts named. No gzip: nothing is decoded
 # on the way, so an object stored with `Content-Encoding: gzip` is copied out of a cloud store as the
-# bytes it is (`storage`).
-ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "platform-verifier"] }
+# bytes it is (`storage`). `~3.6`: a newer minor may move to another rustls than the one below, whose
+# ring we hand it; raise both together.
+ureq = { version = "~3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "platform-verifier"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 zip = { version = "9.7", default-features = false, features = ["deflate-flate2-zlib-rs", "aes-crypto"] }
 tar = "0.4.46"
@@ -102,6 +104,7 @@ encoding_rs = "0.8.42"
 pdf-extract = { version = "0.12.1", optional = true }
 hayro = { version = "0.10.0", optional = true }
 # The length of a song or a recording, for the hours Transcribe asks about (pure Rust).
+kamadak-exif = { version = "0.6.1", optional = true }
 lofty = { version = "0.26.0", optional = true }
 candle-core = "0.11.1"
 candle-nn = "0.11.1"
@@ -159,10 +162,11 @@ rules-chess = { version = "=0.1.2", optional = true }
 rules-backgammon = { version = "=0.2.1", optional = true }
 # Names sort by the language's alphabet: ICU4X's collator, pure Rust, with the tables of only
 # Coxswain's languages baked in (`src/collate/data`, made by tools/collation-data.sh).
-icu_collator = { version = "2.3.1", default-features = false }
-icu_collections = "2.3"
-icu_locale = { version = "2.3", default-features = false, features = ["compiled_data"] }
-icu_normalizer = "2.3"
+# `~2.3`: those tables compile with 2.3 only; a newer version needs them made again with it (that script).
+icu_collator = { version = "~2.3.1", default-features = false }
+icu_collections = "~2.3"
+icu_locale = { version = "~2.3", default-features = false, features = ["compiled_data"] }
+icu_normalizer = "~2.3"
 icu_provider = { version = "2.3", features = ["baked"] }
 zerovec = "0.11"
 # Compare files (`compare`): patience diffs of line hashes and of the words in a changed line.

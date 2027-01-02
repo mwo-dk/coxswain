@@ -81,8 +81,8 @@ pub const MOST_ROWS: usize = 100_000;
 pub const MOST_CELLS: usize = 2_000_000;
 pub const MOST_BYTES: usize = 64 << 20;
 
-/// Characters shown of a value.
-const CELL: usize = 200;
+/// Characters shown of a value, here and in the table previews.
+pub(crate) const CELL: usize = 200;
 
 /// The longest query the child reads.
 const MAX_SQL: usize = 1 << 20;
@@ -146,6 +146,10 @@ pub struct Answer {
     pub rows: Vec<Vec<String>>,
     /// More rows came than [`MOST_ROWS`] or [`MOST_CELLS`] keep.
     pub cut: bool,
+    /// The lines above a CSV's table (a title, comments) that no query sees.
+    pub above: usize,
+    /// A CSV whose lines end both in LF and in CRLF, read by Coxswain (`ends`).
+    pub mixed_ends: bool,
 }
 
 /// How the apps start a query's child: themselves, with `ARG`. None in a program that has not
@@ -239,10 +243,10 @@ impl Drop for Query {
     }
 }
 
-/// A value as a cell shows it: on one line, cut to `CELL` characters. No tab or newline is left
-/// in it, which the child's answer relies on.
-#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
-fn cell(s: &str) -> String {
+/// A value as a cell shows it, here and in the table previews (`preview::tables`): on one line,
+/// cut to `CELL` characters. No tab or newline is left in it, which the child's answer relies on.
+#[cfg_attr(not(any(feature = "data", all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))), allow(dead_code))]
+pub(crate) fn cell(s: &str) -> String {
     let mut out: String = s.chars().take(CELL + 1).map(|c| if c.is_control() { ' ' } else { c }).collect();
     if out.chars().count() > CELL {
         out = out.chars().take(CELL - 1).chain(['…']).collect();
@@ -251,8 +255,8 @@ fn cell(s: &str) -> String {
 }
 
 /// A text as an SQL string literal.
-#[cfg_attr(not(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris")))), allow(dead_code))]
-fn literal(s: &str) -> String {
+#[cfg_attr(not(any(feature = "data", all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))), allow(dead_code))]
+pub(crate) fn literal(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
@@ -408,11 +412,14 @@ fn parse(out: &[u8]) -> Option<Answer> {
     let at = out.windows(MARK.len()).position(|w| w == MARK)? + MARK.len();
     let text = std::str::from_utf8(&out[at..]).ok()?;
     let mut lines = text.strip_suffix('\n')?.split('\n');
-    let cut = match lines.next()? {
+    let mut facts = lines.next()?.split(' ');
+    let cut = match facts.next()? {
         "cut" => true,
         "whole" => false,
         _ => return None,
     };
+    let above = facts.next()?.parse().ok()?;
+    let mixed_ends = facts.next() == Some("mixed");
     // The child is not trusted: no more columns, rows or cells than it may send, each cell shown
     // as `cell` shows it.
     let columns: Vec<String> = lines.next()?.split('\t').map(cell).collect();
@@ -430,14 +437,14 @@ fn parse(out: &[u8]) -> Option<Answer> {
         }
         rows.push(row);
     }
-    Some(Answer { columns, rows, cut })
+    Some(Answer { columns, rows, cut, above, mixed_ends })
 }
 
-/// The answer as the child writes it: `MARK`, `cut` or `whole`, the columns, then a line a row,
-/// tabs between the cells (a cell holds neither).
+/// The answer as the child writes it: `MARK`, `cut` or `whole` and the lines left out above (and
+/// `mixed`), the columns, then a line a row, tabs between the cells (a cell holds neither).
 fn write(out: &mut impl Write, a: &Answer) -> std::io::Result<()> {
     out.write_all(MARK)?;
-    writeln!(out, "{}", if a.cut { "cut" } else { "whole" })?;
+    writeln!(out, "{} {}{}", if a.cut { "cut" } else { "whole" }, a.above, if a.mixed_ends { " mixed" } else { "" })?;
     writeln!(out, "{}", a.columns.join("\t"))?;
     for r in &a.rows {
         writeln!(out, "{}", r.join("\t"))?;
@@ -645,11 +652,37 @@ fn duck_answer(_: &Path, _: Format, _: &str) -> Result<Answer, Refusal> {
     Err(Refusal::Duck(crate::t!("sql.not_built")))
 }
 
-/// The query over a file DuckDB reads, in the child: DuckDB opened by [`open`], the SQL found to
-/// be one `SELECT` by DuckDB's parser, then run as [`statement`] makes it.
+/// The query over a file DuckDB reads, in the child. A CSV's types are DuckDB's guess from its
+/// first rows, and a later value may not fit: the query is stopped at it (or by a value that is
+/// no such type at all) and run again with types that fit the whole file ([`csv_view`]). SQL's
+/// `TRY` does not catch the stop. A CSV DuckDB then refuses, and which [`ends::mixed`] finds clean
+/// but for its line ends, is read by Coxswain instead; what breaks CSV's rules stays refused.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn duck_answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
-    let db = open(path, format)?;
+    let mut got = duck_read(path, format, sql, false, None);
+    if format != Format::Csv {
+        return got;
+    }
+    if matches!(&got, Err(Refusal::Duck(e)) if e.contains(LATE) || e.starts_with("Conversion Error")) {
+        got = duck_read(path, format, sql, true, None);
+    }
+    match got {
+        Err(Refusal::Duck(e)) if ["Invalid Input Error", "Conversion Error", "Not implemented Error"].iter().any(|k| e.starts_with(k)) => match ends::mixed(path) {
+            Some(clean) => match duck_read(path, format, sql, true, Some(&clean)) {
+                Err(Refusal::Duck(u)) if u == ends::UNSURE => Err(Refusal::Duck(e)),
+                got => got.map(|a| Answer { mixed_ends: true, ..a }),
+            },
+            None => Err(Refusal::Duck(e)),
+        },
+        got => got,
+    }
+}
+
+/// DuckDB opened by [`open`], the SQL found to be one `SELECT` by DuckDB's parser, then run as
+/// [`statement`] makes it.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn duck_read(path: &Path, format: Format, sql: &str, whole: bool, mixed: Option<&ends::Clean>) -> Result<Answer, Refusal> {
+    let (db, above) = open(path, format, whole, mixed)?;
     if !db.prepare_one(sql)?.is_select() {
         return Err(Refusal::NotSelect);
     }
@@ -662,6 +695,7 @@ fn duck_answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal
     let mut columns = vec![];
     q.run(&mut columns, |row| gather.take(row)).map_err(unwrapped)?;
     gather.answer.columns = columns;
+    gather.answer.above = above;
     Ok(gather.answer)
 }
 
@@ -682,9 +716,10 @@ fn unwrapped(r: Refusal) -> Refusal {
 /// the only way Coxswain opens DuckDB for a query. Every setting is set before the view is made
 /// and locked after, so the user's SQL reads this file and nothing else (a workbook: nothing at
 /// all, its cells are in memory), reaches no network, loads no extension, writes nothing to disk
-/// and cannot change any of that.
+/// and cannot change any of that. `whole`: a CSV's types are to fit every row ([`csv_view`]).
+/// `mixed`: a CSV that [`ends::mixed`] passed, whose rows Coxswain reads as it does a workbook's.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
-fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
+fn open(path: &Path, format: Format, whole: bool, mixed: Option<&ends::Clean>) -> Result<(duck::Db, usize), String> {
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4));
     let db = duck::Db::open(&[
         ("autoinstall_known_extensions", "false"),
@@ -698,24 +733,260 @@ fn open(path: &Path, format: Format) -> Result<duck::Db, String> {
         ("async_threads", &threads.to_string()),
     ])?;
     let file = literal(&path.to_string_lossy());
-    let read = match format {
-        Format::Parquet => Some(format!("read_parquet({file})")),
-        Format::Csv => Some(format!("read_csv({file})")),
-        Format::Workbook { .. } | Format::Sqlite => None,
-    };
-    // A workbook's cells are read by Coxswain, not DuckDB: DuckDB may open no file at all.
-    let allowed = if read.is_some() { format!("SET allowed_paths = [{file}]") } else { "SET allowed_paths = []".to_string() };
+    // What Coxswain reads itself, DuckDB does not: it may open no file at all.
+    let allowed = if matches!(format, Format::Parquet | Format::Csv) { format!("SET allowed_paths = [{file}]") } else { "SET allowed_paths = []".to_string() };
     for s in ["SET temp_directory = ''".to_string(), allowed, "SET enable_external_access = false".to_string()] {
         db.exec(&s)?;
     }
-    match (read, format) {
-        (Some(read), _) => db.exec(&format!("CREATE VIEW {VIEW} AS SELECT * FROM {read}"))?,
-        (None, Format::Workbook { header }) => book::load(&db, path, header)?,
-        (None, _) => return Err("DuckDB reads no database".into()),
+    let mut above = 0;
+    let view = |select: String| db.exec(&format!("CREATE VIEW {VIEW} AS {select}"));
+    match format {
+        Format::Parquet => view(format!("SELECT * FROM read_parquet({file})"))?,
+        Format::Csv if mixed.is_none() => {
+            let (options, left_out) = csv_options(&db, path, &file);
+            above = left_out;
+            view(csv_view(&db, &file, &options, whole)?)?
+        }
+        Format::Csv => mixed.map_or(Ok(()), |clean| ends::load(&db, path, clean))?,
+        Format::Workbook { header } => book::load(&db, path, header)?,
+        Format::Sqlite => return Err("DuckDB reads no database".into()),
     }
     db.exec("SET lock_configuration = true")?;
-    Ok(db)
+    Ok((db, above))
 }
+
+/// A column as DuckDB's sniffer finds it, and what it finds for the file.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+struct Sniffed {
+    /// Whether the first row names the columns: `true` or `false`.
+    header: String,
+    /// The separator's code.
+    delim: String,
+    /// The formats of dates and of times, empty where none is set.
+    date: String,
+    time: String,
+    /// None: no UTF-8.
+    name: Option<String>,
+    kind: String,
+}
+
+/// The columns DuckDB finds in a CSV read with `options`; None when it refuses the file.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn sniffed(db: &duck::Db, file: &str, options: &str) -> Option<Vec<Sniffed>> {
+    // A cell of an answer is cut at `CELL` and shows no line end: a name comes in hex, in pieces.
+    let facts = format!(
+        "WITH s AS (SELECT HasHeader AS h, ascii(Delimiter) AS d, coalesce(DateFormat, '') AS f, coalesce(TimestampFormat, '') AS g, Columns AS cs FROM sniff_csv({file}, {options})),
+        c AS (SELECT h, d, f, g, i, hex(cs[i].name) AS n, cs[i].type AS t FROM s, unnest(range(1, len(cs) + 1)) AS u(i))
+        SELECT CAST(h AS VARCHAR), CAST(f AS VARCHAR), CAST(t AS VARCHAR), CAST(i AS VARCHAR), substr(n, k * {CELL} + 1, {CELL}), CAST(g AS VARCHAR), CAST(d AS VARCHAR)
+        FROM c, unnest(range(0, length(n) // {CELL} + 1)) AS v(k) ORDER BY i, k"
+    );
+    let mut found: Vec<Vec<String>> = vec![];
+    let looked = db.prepare_one(&facts).and_then(|q| {
+        q.run(&mut vec![], |row| {
+            match found.last_mut().filter(|last| last[3] == row[3]) {
+                Some(last) => last[4].push_str(&row[4]),
+                None => found.push(row),
+            }
+            true
+        })
+    });
+    let name = |hex: &str| String::from_utf8((0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect::<Option<_>>()?).ok();
+    let columns = found.into_iter().map(|mut r| {
+        let mut take = |i: usize| std::mem::take(&mut r[i]);
+        Sniffed { header: take(0), date: take(1), kind: take(2), name: name(&take(4)), time: take(5), delim: take(6) }
+    });
+    Some(columns.collect::<Vec<_>>()).filter(|c| looked.is_ok() && !c.is_empty())
+}
+
+/// The error that stops a query at a value its column's type would change.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+const LATE: &str = "coxswain: a value that its column's type would change";
+
+/// The CSV read so that no value changes without a word. DuckDB takes the types from about the
+/// first 20,000 rows and casts the rest to them: a later `2.5` in a column of whole numbers would
+/// be 3, a date lose its time of day, a time its zone. Such columns are read as text and cast
+/// here, which a value that would lose something stops ([`LATE`]). With `whole`, every row is
+/// looked at first and each such column read with a type that holds them all: `DOUBLE` for whole
+/// numbers (text when one is too long for it, starts with 0 or is hex), `TIMESTAMP` for dates, else text.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn csv_view(db: &duck::Db, file: &str, options: &str, whole: bool) -> Result<String, String> {
+    let plain = format!("SELECT * FROM read_csv({file}, {options})");
+    let Some(found) = sniffed(db, file, options) else {
+        return Ok(plain); // The view says what is wrong with the file.
+    };
+    let header = &found[0].header;
+    // As found with the types: with text alone every first line looks like a header.
+    let header = if options.contains("header = ") { String::new() } else { format!(", header = {header}") };
+    // For each column at risk: its name, type, and what is true of a value the type would change.
+    let whole_day = |c: &str, time: &str| format!("regexp_full_match(trim({c}), '([0-9]{{4,}}-[0-9]{{1,2}}-[0-9]{{1,2}}{time}|-?infinity|epoch)', 'i')");
+    let zone = |c: &str| format!("((regexp_matches({c}, '[A-SU-Za-su-z+]') OR contains(substr({c}, 11), '-')) AND NOT {})", whole_day(c, ""));
+    // `00501` is a code, which the sample would have made text; `0x1E` a whole number.
+    let code = |c: &str| format!("(starts_with({c}, '0') AND regexp_full_match({c}, '[0-9]{{2,}}'))");
+    let risky: Vec<(String, &str, String)> = found
+        .iter()
+        .filter_map(|r| {
+            let c = ident(r.name.as_ref()?);
+            let changes = match r.kind.as_str() {
+                "BIGINT" => format!("((contains({c}, '.') OR contains({c}, 'e') OR contains({c}, 'E') OR {}) AND NOT contains(lower({c}), 'x'))", code(&c)),
+                // A date or time written another way is read by its format, and refuses any other.
+                "DATE" if r.date == "%Y-%m-%d" => format!("NOT {}", whole_day(&c, "")),
+                "TIMESTAMP" if r.time.is_empty() => zone(&c),
+                "TIME" => format!("regexp_matches(trim({c}), '[A-Za-z+/ -]')"),
+                _ => return None,
+            };
+            Some((r.name.clone()?, r.kind.as_str(), changes))
+        })
+        .collect();
+    if risky.is_empty() {
+        return Ok(plain);
+    }
+    let read = |types: &[(&str, &str)]| {
+        let list: Vec<String> = types.iter().map(|(n, t)| format!("{}: '{t}'", literal(n))).collect();
+        format!("read_csv({file}, {options}{header}, types = {{{}}})", list.join(", "))
+    };
+    if !whole {
+        let casts: Vec<String> = risky.iter().map(|(n, t, changes)| format!("CASE WHEN {changes} THEN error({}) ELSE CAST({c} AS {t}) END AS {c}", literal(LATE), c = ident(n))).collect();
+        let text: Vec<(&str, &str)> = risky.iter().map(|(n, ..)| (n.as_str(), "VARCHAR")).collect();
+        return Ok(format!("SELECT * REPLACE ({}) FROM {}", casts.join(", "), read(&text)));
+    }
+    let held: Vec<String> = risky
+        .iter()
+        .map(|(n, t, changes)| {
+            let c = ident(n);
+            let (wide, beyond) = match *t {
+                "BIGINT" => ("DOUBLE", format!("length(ltrim(split_part({c}, '.', 1), ' +-')) > 15 OR regexp_matches({c}, '[xXbB]') OR {}", code(&c))),
+                "DATE" => ("TIMESTAMP", format!("NOT {}", whole_day(&c, "([ T][0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?)?"))),
+                // UTC at every time, as some databases write them, is no loss.
+                "TIMESTAMP" => ("TIMESTAMP", format!("NOT ends_with(trim({c}), ' UTC')")),
+                _ => ("VARCHAR", "false".into()),
+            };
+            format!("CASE WHEN NOT coalesce(bool_or({changes}), false) THEN '' WHEN bool_or({beyond}) THEN 'VARCHAR' ELSE '{wide}' END")
+        })
+        .collect();
+    // Every column as text: a value of another column that does not fit its type is no fault here.
+    let look = format!("SELECT {} FROM read_csv({file}, {options}{header}, all_varchar = true)", held.join(", "));
+    let mut wide = vec![];
+    db.prepare_one(&look).and_then(|q| q.run(&mut vec![], |row| {
+        wide = row;
+        false
+    }))
+    .map_err(|r| if let Refusal::Duck(e) = r { e } else { "the file could not be looked through".into() })?;
+    let types: Vec<(&str, &str)> = risky.iter().zip(&wide).filter(|(_, w)| !w.is_empty()).map(|((n, ..), w)| (n.as_str(), w.as_str())).collect();
+    Ok(if types.is_empty() { plain } else { format!("SELECT * FROM {}", read(&types)) })
+}
+
+/// The `read_csv` options that leave no row out without a word, and how many lines above the table
+/// they leave out, which the answer says. DuckDB finds a CSV's dialect by itself, and two of its
+/// guesses drop rows: that a line starting with `#` is a comment (off here), and that the lines
+/// above the first one as wide as the widest are no part of the table. Where it leaves lines out,
+/// or finds one column where the file has more, the top is looked at here ([`notes`]): a title or
+/// comments are left out, anything else is a row, short rows filled with NULL.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
+    const NO_COMMENTS: &str = "comment = ''";
+    // What DuckDB finds with these options: the lines it leaves out, the columns, the separator.
+    let sniff = |options: &str| -> Option<(usize, usize, u8)> {
+        let sql = format!("SELECT CAST(SkipRows AS VARCHAR), CAST(len(Columns) AS VARCHAR), CAST(ascii(Delimiter) AS VARCHAR) FROM sniff_csv({file}{options})");
+        let mut found = None;
+        let q = db.prepare_one(&sql).ok()?;
+        q.run(&mut vec![], |row| {
+            found = (|| Some((row[0].parse().ok()?, row[1].parse().ok()?, row[2].parse().ok()?)))();
+            false
+        })
+        .ok()?;
+        found
+    };
+    let plain = (NO_COMMENTS.to_string(), 0);
+    let mut head = vec![];
+    let read = std::fs::File::open(path).and_then(|f| f.take(1 << 16).read_to_end(&mut head));
+    if read.is_err() {
+        return plain; // The view says what is wrong with the file.
+    }
+    // None: `#` lines alone may stand in DuckDB's way.
+    let found = sniff(&format!(", {NO_COMMENTS}"));
+    let (skipped, width, delim) = found.unwrap_or_default();
+    let lines = lines(head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head));
+    let blank = lines.iter().take_while(|l| l.is_empty()).count();
+    if width > 1 && skipped <= blank {
+        return plain; // Blank lines above the header are no rows.
+    }
+    let sep = crate::preview::tables::separator(path, &head);
+    // The table's separator and width, best known where `#` lines are left aside.
+    let (sep, wide) = match sniff("") {
+        Some((_, w, d)) if w > 1 => (d, w),
+        _ if width > 1 => (delim, width),
+        _ if found.is_some() && lines[0].contains(&sep) => (sep, fields(lines[0], sep)),
+        _ => return plain,
+    };
+    let top = notes(&lines, sep, wide);
+    let above = lines[..top].iter().filter(|l| !l.is_empty()).count();
+    // A quoted title over two lines is one line to DuckDB, or two: a skip told to it may be wrong.
+    let odd = lines[..top].iter().filter(|l| l.iter().filter(|b| **b == b'"').count() % 2 == 1).count();
+    if width > 1 && (skipped == top || skipped == top - odd / 2) {
+        return (NO_COMMENTS.into(), above);
+    }
+    let all = format!("{NO_COMMENTS}, delim = {}", literal(&char::from(sep).to_string()));
+    let under = format!("{all}, skip = {top}");
+    if odd == 0 && sniff(&format!(", {under}")).is_some_and(|(s, w, _)| w > 1 && s == top) {
+        return (under, above);
+    }
+    // In parallel DuckDB refuses padding where a quoted value holds a line end. The quote is the
+    // preview's; where a stray one stands in the way, DuckDB finds its own. Told to skip, DuckDB
+    // takes no row wider than the first: then the top is read too, its first line the names.
+    let pad = "null_padding = true, parallel = false";
+    let (header, quote) = (", header = true", ", quote = '\"'");
+    let whole = format!("{all}, {pad}{}", if blank == 0 { header } else { "" });
+    let under = format!("{under}, {pad}{header}");
+    let mut tries = vec![(format!("{whole}{quote}"), 0)];
+    if above > 0 && odd == 0 {
+        tries.splice(..0, [(format!("{under}{quote}"), above), (under, above)]);
+    }
+    tries.into_iter().find(|t| sniff(&format!(", {}", t.0)).is_some_and(|f| f.1 > 1)).unwrap_or(if found.is_some() { (whole, 0) } else { plain })
+}
+
+/// The lines of `text`, without their ends (LF, CRLF or CR).
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn lines(text: &[u8]) -> Vec<&[u8]> {
+    let mut at = 0;
+    let mut out = vec![];
+    while let Some(n) = text[at..].iter().position(|b| matches!(b, b'\r' | b'\n')) {
+        out.push(&text[at..at + n]);
+        at += n + if text[at + n..].starts_with(b"\r\n") { 2 } else { 1 };
+    }
+    out.push(&text[at..]);
+    out
+}
+
+/// How many fields the preview's reader finds in a line.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn fields(mut line: &[u8], sep: u8) -> usize {
+    let mut cells = vec![];
+    let _ = crate::preview::tables::record(&mut line, sep, Some(&mut cells), None);
+    cells.len()
+}
+
+/// The lines at the top that are a title or comments over a table `width` wide: blank, of one
+/// field, Excel's `sep=;`, or starting with `#`. A `#` line is a row where it is as wide as the
+/// table, or as the first line after it without one; but `# ` with a blank starts a comment, or
+/// a header right above rows as wide.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn notes(lines: &[&[u8]], sep: u8, width: usize) -> usize {
+    let row = |at: usize| {
+        let n = fields(lines[at], sep);
+        let after = || lines[at..].iter().find(|l| !l.is_empty() && !l.starts_with(b"#")).map(|l| fields(l, sep));
+        let note = match lines[at] {
+            [b'#', b' ' | b'#', ..] if lines.get(at + 1).is_none_or(|l| l.starts_with(b"#") || fields(l, sep) != n) => true,
+            [b'#', ..] => n != width && after() != Some(n),
+            l => l.get(..4).is_some_and(|l| l.eq_ignore_ascii_case(b"sep=")),
+        };
+        n > 1 && !note
+    };
+    // None found: no table in what is read of the file.
+    (0..lines.len()).find(|&at| row(at)).unwrap_or(0)
+}
+
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+mod ends;
 
 /// A workbook's sheets as DuckDB tables, in the child.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
@@ -738,9 +1009,11 @@ mod book {
     /// What a value of a column looks like, read strictly: a type is given only when no value of
     /// the column would change by it.
     #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Kind {
+    pub(super) enum Kind {
         /// Digits, a sign before them, no leading zero, within 64 bits.
         Whole,
+        /// The same with more than 15 digits, which a decimal number cannot hold.
+        Long,
         /// A number with a point or an exponent (or a whole one of the above).
         Number,
         /// `2026-03-14`, a real day.
@@ -752,13 +1025,18 @@ mod book {
         Text,
     }
 
-    fn kind(v: &str) -> Kind {
+    pub(super) fn kind(v: &str) -> Kind {
         let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
         let unsigned = v.strip_prefix(['+', '-']).unwrap_or(v);
         if digits(unsigned) {
             // `02134` is a code, not a number; past 64 bits an id would lose its digits.
             let leading = unsigned.len() > 1 && unsigned.starts_with('0');
-            return if !leading && v.parse::<i64>().is_ok() { Kind::Whole } else { Kind::Text };
+            return match v.parse::<i64>() {
+                Ok(_) if leading => Kind::Text,
+                Ok(_) if unsigned.len() > 15 => Kind::Long,
+                Ok(_) => Kind::Whole,
+                Err(_) => Kind::Text,
+            };
         }
         if v.eq_ignore_ascii_case("true") || v.eq_ignore_ascii_case("false") {
             return Kind::Bool;
@@ -811,9 +1089,9 @@ mod book {
     }
 
     /// The type a column of these kinds takes, the first that every value fits: else text.
-    fn column_type(kinds: &[Kind]) -> &'static str {
+    pub(super) fn column_type(kinds: &[Kind]) -> &'static str {
         let all = |ok: &[Kind]| !kinds.is_empty() && kinds.iter().all(|k| ok.contains(k));
-        if all(&[Kind::Whole]) {
+        if all(&[Kind::Whole, Kind::Long]) {
             "BIGINT"
         } else if all(&[Kind::Whole, Kind::Number]) {
             "DOUBLE"
@@ -825,6 +1103,18 @@ mod book {
             "BOOLEAN"
         } else {
             "VARCHAR"
+        }
+    }
+
+    /// Whether a column of type `t` ([`column_type`]) holds `v` unchanged.
+    pub(super) fn fits(v: &str, t: &str) -> bool {
+        match t {
+            "BIGINT" => matches!(kind(v), Kind::Whole | Kind::Long),
+            "DOUBLE" => matches!(kind(v), Kind::Whole | Kind::Number),
+            "DATE" => kind(v) == Kind::Date,
+            "TIMESTAMP" => matches!(kind(v), Kind::Date | Kind::Stamp),
+            "BOOLEAN" => kind(v) == Kind::Bool,
+            _ => true,
         }
     }
 
@@ -938,6 +1228,8 @@ mod book {
         let t = |vals: &[&str]| column_type(&vals.iter().map(|v| kind(v)).collect::<Vec<_>>());
         assert_eq!(t(&["3", "-4"]), "BIGINT");
         assert_eq!(t(&["3", "4.5", "1e3"]), "DOUBLE");
+        assert_eq!(t(&["9007199254740993", "3"]), "BIGINT");
+        assert_eq!(t(&["9007199254740993", "4.5"]), "VARCHAR", "a DOUBLE would round the id");
         assert_eq!(t(&["02134", "7"]), "VARCHAR", "a leading zero is a code");
         assert_eq!(t(&["123456789012345678901", "1"]), "VARCHAR", "past 64 bits an id keeps its digits");
         assert_eq!(t(&["2026-03-14", "2024-02-29"]), "DATE");

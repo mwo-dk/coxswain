@@ -25,6 +25,15 @@ pub(super) fn ready() -> Result<(), String> {
     if r != 0 || on == 0 {
         return Err("this FreeBSD kernel has no Capsicum".into());
     }
+    // Its memory is held to its cap by looking at its maps and handles (`watched`), which this
+    // setting, one the installer offers, keeps from everyone but root.
+    let mut look: libc::c_int = 1;
+    let mut len = std::mem::size_of::<libc::c_int>();
+    // SAFETY: as above.
+    let r = unsafe { libc::sysctlbyname(c"security.bsd.unprivileged_proc_debug".as_ptr(), (&raw mut look).cast(), &mut len, std::ptr::null(), 0) };
+    if r == 0 && look == 0 {
+        return Err("security.bsd.unprivileged_proc_debug is 0, so Coxswain cannot see how much memory a program holds".into());
+    }
     if !Path::new(RTLD).is_file() {
         return Err(format!("{RTLD} is missing"));
     }

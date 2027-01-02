@@ -4,8 +4,11 @@
 //! the sync apps and the mounts. Coxswain never logs in to a cloud or asks one anything.
 
 use crate::bsd::Place;
+use std::borrow::Borrow;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// `places`, or none when it takes longer than `wait`: a FUSE mount whose server has gone
@@ -13,24 +16,123 @@ use std::time::Duration;
 /// the app with it. A look still hanging is not started again: none until it is back.
 pub fn places_within(wait: Duration) -> Option<Vec<Place>> {
     static LOOKING: AtomicBool = AtomicBool::new(false);
-    within(&LOOKING, wait, places)
+    within(&LOOKING, wait, |_| places(), |_| ())
 }
 
+/// `look`, on a thread of its own, or none when it does not answer for `wait`; none at once
+/// while an earlier look with the same `busy` is still under way. A long look counts its steps:
+/// while they go on it is answering, and is waited for. `then` hears what it found, however
+/// late, once nothing is busy any more.
 pub(crate) fn within<T: Send + 'static>(
-    busy: &'static AtomicBool,
+    busy: impl Borrow<AtomicBool> + Send + 'static,
     wait: Duration,
-    look: fn() -> T,
+    look: impl FnOnce(&AtomicUsize) -> T + Send + 'static,
+    then: impl FnOnce(&T) + Send + 'static,
 ) -> Option<T> {
-    if busy.swap(true, Ordering::AcqRel) {
+    if busy.borrow().swap(true, Ordering::AcqRel) {
         return None;
     }
+    /// Not busy any more, however the look ends: a panic too, or no thread for it.
+    struct Ending<B: Borrow<AtomicBool>>(B);
+    impl<B: Borrow<AtomicBool>> Drop for Ending<B> {
+        fn drop(&mut self) {
+            self.0.borrow().store(false, Ordering::Release);
+        }
+    }
+    let ending = Ending(busy);
+    let steps = Arc::new(AtomicUsize::new(0));
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let found = look();
-        busy.store(false, Ordering::Release);
+    let counted = steps.clone();
+    let looking = std::thread::Builder::new().spawn(move || {
+        let found = look(&counted);
+        drop(ending);
+        then(&found);
         let _ = tx.send(found);
     });
-    rx.recv_timeout(wait).ok()
+    looking.ok()?;
+    while_it_answers(&rx, wait, || steps.load(Ordering::Relaxed))
+}
+
+/// What `rx` brings, or none once `steps` stood still for `wait`.
+fn while_it_answers<T>(rx: &Receiver<T>, wait: Duration, mut steps: impl FnMut() -> usize) -> Option<T> {
+    let mut seen = 0;
+    loop {
+        match rx.recv_timeout(wait) {
+            Ok(found) => return Some(found),
+            Err(RecvTimeoutError::Timeout) => match steps() {
+                n if n != seen => seen = n,
+                _ => return None,
+            },
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}
+
+/// What a look at entries is for: a slow one for the key line keeps none back from the menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookFor {
+    /// The action menu and the hints.
+    Menu,
+    /// What Enter does, on the terminal app's key line.
+    KeyLine,
+}
+
+impl LookFor {
+    /// How long a disk may say nothing. The key line takes a late answer when it comes.
+    fn wait(self) -> Duration {
+        match self {
+            LookFor::Menu => Duration::from_secs(1),
+            LookFor::KeyLine => Duration::from_millis(50),
+        }
+    }
+}
+
+/// The folders whose last look did not answer in time, each with whether it still looks.
+static SILENT: Mutex<Vec<(LookFor, Vec<PathBuf>, Arc<AtomicBool>)>> = Mutex::new(Vec::new());
+
+/// `look` at entries in `folders`, away from the caller's thread (`within`), or none when the
+/// disk does not answer: a menu then opens with what the names tell. While that look hangs, the
+/// next one there is none at once, so a share that is gone costs one wait and one thread, not
+/// one at each move of the cursor; other folders are looked at as ever.
+pub fn answered<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static) -> Option<T> {
+    answered_then(what, folders, look, |_| ())
+}
+
+/// `answered`; `then` hears the answer, a late one too, when the next look there may start.
+pub fn answered_then<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static, then: impl FnOnce(&T) + Send + 'static) -> Option<T> {
+    // A test's disk answers, however slow its machine; `silence` is one that does not.
+    #[cfg(any(test, feature = "test-helpers"))]
+    let wait = crate::test_limit(what.wait());
+    #[cfg(not(any(test, feature = "test-helpers")))]
+    let wait = what.wait();
+    answered_in(what, folders, wait, look, then)
+}
+
+pub(crate) fn answered_in<T: Send + 'static>(what: LookFor, folders: Vec<PathBuf>, wait: Duration, look: impl FnOnce(&AtomicUsize) -> T + Send + 'static, then: impl FnOnce(&T) + Send + 'static) -> Option<T> {
+    let silent = || SILENT.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut all = silent();
+        all.retain(|(_, _, looks)| looks.load(Ordering::Acquire));
+        if all.iter().any(|(w, f, _)| *w == what && *f == folders) {
+            return None;
+        }
+    }
+    let looks = Arc::new(AtomicBool::new(false));
+    let found = within(looks.clone(), wait, look, then);
+    if found.is_none() {
+        silent().push((what, folders, looks));
+    }
+    found
+}
+
+/// For tests: `folder` on a disk that does not answer (`answered`), until the flag is cleared.
+#[cfg(any(test, feature = "test-helpers"))]
+#[doc(hidden)]
+pub fn silence(folder: &Path) -> Arc<AtomicBool> {
+    let looks = Arc::new(AtomicBool::new(true));
+    let all = [LookFor::Menu, LookFor::KeyLine].map(|what| (what, vec![folder.to_path_buf()], looks.clone()));
+    SILENT.lock().unwrap_or_else(|e| e.into_inner()).extend(all);
+    looks
 }
 
 /// The cloud accounts, as places of kind `cloud`, sorted by name, each folder once.
@@ -362,20 +464,45 @@ mod tests {
         static BUSY: AtomicBool = AtomicBool::new(false);
         // The look hangs until it is let go, so a slow machine cannot make it finish in time.
         static GO: AtomicBool = AtomicBool::new(false);
-        let slow = || {
+        let slow = |_: &AtomicUsize| {
             while !GO.load(std::sync::atomic::Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(10));
             }
         };
-        assert_eq!(within(&BUSY, Duration::from_millis(50), slow), None, "gave up");
-        assert_eq!(within(&BUSY, Duration::from_secs(5), || ()), None, "the first still looks");
+        assert_eq!(within(&BUSY, Duration::from_millis(50), slow, |_| ()), None, "gave up");
+        assert_eq!(within(&BUSY, Duration::from_secs(5), |_| (), |_| ()), None, "the first still looks");
         GO.store(true, std::sync::atomic::Ordering::SeqCst);
         let until = std::time::Instant::now() + crate::test_limit(Duration::from_secs(30));
         while BUSY.load(std::sync::atomic::Ordering::SeqCst) && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(within(&BUSY, crate::test_limit(Duration::from_secs(5)), || 7), Some(7), "back once it is done");
+        assert_eq!(within(&BUSY, crate::test_limit(Duration::from_secs(5)), |_| 7, |_| ()), Some(7), "back once it is done");
         assert!(places_within(crate::test_limit(Duration::from_secs(30))).is_some());
+    }
+
+    #[test]
+    fn a_long_look_is_waited_for_while_it_goes_on() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut n = 0;
+        let four_steps = || {
+            n += 1;
+            if n == 4 {
+                tx.send("all").unwrap();
+            }
+            n
+        };
+        assert_eq!(while_it_answers(&rx, Duration::ZERO, four_steps), Some("all"));
+        assert_eq!(while_it_answers(&rx, Duration::ZERO, || 0), None, "not one step");
+    }
+
+    #[test]
+    fn a_look_that_panics_leaves_nothing_busy() {
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        let limit = crate::test_limit(Duration::from_secs(5));
+        assert_eq!(within(&BUSY, limit, |_| -> u32 { panic!("on purpose") }, |_| ()), None);
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert_eq!(within(&BUSY, limit, |_| 7, move |n| tx.send((*n, BUSY.load(Ordering::SeqCst))).unwrap()), Some(7));
+        assert_eq!(rx.recv_timeout(limit).unwrap(), (7, false), "told once the next may look");
     }
 
     #[test]

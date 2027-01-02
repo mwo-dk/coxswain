@@ -51,6 +51,7 @@ mod sealed;
 mod sealed_check;
 #[cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
 mod media_limits;
+mod names;
 mod tabs;
 mod viruses;
 
@@ -59,6 +60,8 @@ pub struct Ctx {
     cfg: std::sync::RwLock<Config>,
     index: Arc<Client>,
     start: [PathBuf; 2],
+    /// `start` was named on the command line, not taken from where the app was started.
+    start_named: bool,
     /// `--duplicates <folders>`: open the duplicate finder on these folders at start.
     duplicates: Option<Vec<PathBuf>>,
     /// `--settings[=section]`: open the Settings window at start, at that section ("" for the top).
@@ -245,10 +248,12 @@ struct UiConfig {
 /// are. Sent
 /// once; the page keeps it.
 #[derive(Serialize)]
+#[cfg_attr(test, derive(Default))]
 struct UiFixed {
     /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
     builtin_themes: Vec<(&'static str, &'static str)>,
     start: [PathBuf; 2],
+    start_named: bool,
     duplicates: Option<Vec<PathBuf>>,
     /// Pick mode: what is asked for, its status line, and the actions it refuses.
     pick: Option<coxswain_core::pick::Request>,
@@ -315,6 +320,19 @@ struct UiFixed {
     plugins: bool,
 }
 
+impl UiFixed {
+    /// Its paths as the page gets them (`names`): one that is no text would keep the whole config
+    /// from being sent.
+    fn marked(mut self) -> Self {
+        let pick = self.pick.iter_mut().flat_map(|r| r.start.iter_mut().chain(&mut r.out));
+        let kept = self.paths.iter_mut().filter_map(|(_, p)| p.as_mut());
+        for p in self.start.iter_mut().chain(self.duplicates.iter_mut().flatten()).chain(pick).chain(kept).chain(&mut self.config_path).chain([&mut self.home]) {
+            *p = names::path(p);
+        }
+        self
+    }
+}
+
 fn css(c: &str) -> Option<String> {
     color_to_rgb(c).map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
 }
@@ -349,6 +367,7 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
     ui_from(&cfg, ctx.pick.as_ref(), coxswain_core::i18n::language(), language_was, || UiFixed {
         builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
         start: ctx.start.clone(),
+        start_named: ctx.start_named,
         duplicates: ctx.duplicates.clone(),
         pick: ctx.pick.clone(),
         pick_key: coxswain_core::pick::SHOW_ALL_KEY,
@@ -431,8 +450,8 @@ fn ui_from(cfg: &Config, pick: Option<&coxswain_core::pick::Request>, language: 
         guide_steps: coxswain_core::guide::plan(&cfg),
         ask_name: coxswain_core::chat::shown(&cfg.search.ask_model),
         strings: texts(language, language_was),
+        fixed: language_was.is_none().then(|| fixed().marked()),
         media_missing: (language_was != Some(language)).then(coxswain_core::tools::media_missing),
-        fixed: language_was.is_none().then(fixed),
     })
 }
 
@@ -542,21 +561,60 @@ async fn search_level(level: coxswain_core::settings::Level, ctx: tauri::State<'
 
 // ---------------------------------------------------------------- action menu and hints
 
-/// The action menu for what is under the cursor: each heading with its actions' names.
-#[tauri::command]
-fn action_menu(mut subject: coxswain_core::menu::Subject, ctx: tauri::State<Ctx>) -> Vec<(String, Vec<&'static str>)> {
-    subject.jump = ctx.cfg().type_to_jump(true);
-    coxswain_core::menu::actions(&subject, true).into_iter().map(|(g, v)| (g.label(), v.into_iter().map(Action::name).collect())).collect()
+/// The entry under the cursor, sent with the page's subject when nothing is marked.
+#[derive(serde::Deserialize)]
+struct Cursor {
+    path: PathBuf,
+    is_dir: bool,
 }
 
-/// The hint for what is under the cursor: its id and text. `last`: the subject the hint on show
-/// was picked for, and its id.
+/// The action menu's subject: `counted`, with marks that were counted while their disk did not
+/// answer counted again (`marks`).
+fn menu_subject(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>, marks: impl FnOnce() -> Option<coxswain_core::menu::Subject>) -> coxswain_core::menu::Subject {
+    let again = subject.by_name && subject.marked > 0 && cursor.is_none();
+    match again.then(marks).flatten() {
+        Some(now) => subject.with_counts(now),
+        None => counted(subject, cursor),
+    }
+}
+
+/// The page's subject (where it is, the marked entries' counts), with the entry under the cursor
+/// counted here as marked ones are (`Subject::counting`): a disk image, a Polyglot book or a
+/// model's blob is known by its bytes, so this runs on a blocking thread.
+fn counted(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>) -> coxswain_core::menu::Subject {
+    match cursor {
+        Some(c) => subject.counting(&[&Entry { path: c.path, is_dir: c.is_dir, ..Default::default() }]),
+        None => subject,
+    }
+}
+
+/// The action menu for what is under the cursor: each heading with its actions' names.
 #[tauri::command]
-async fn hint(subject: coxswain_core::menu::Subject, last: Option<(coxswain_core::menu::Subject, String)>, app: tauri::AppHandle) -> Res<Option<(&'static str, String)>> {
+async fn action_menu(tab: u64, subject: coxswain_core::menu::Subject, cursor: Option<Cursor>, app: tauri::AppHandle) -> Res<Vec<(String, Vec<&'static str>)>> {
+    let tabs = app.clone();
     with_ctx(app, move |ctx| {
+        let mut subject = menu_subject(subject, cursor, || tabs.state::<tabs::Tabs>().marked_subject(tab));
+        subject.jump = ctx.cfg().type_to_jump(true);
+        Ok(coxswain_core::menu::actions(&subject, true).into_iter().map(|(g, v)| (g.label(), v.into_iter().map(Action::name).collect())).collect())
+    })
+    .await
+}
+
+/// The hint for what is under the cursor: its id and text, and the subject as counted, which the
+/// page sends back as `last` with the id of the hint on show.
+#[tauri::command]
+async fn hint(
+    subject: coxswain_core::menu::Subject,
+    cursor: Option<Cursor>,
+    last: Option<(coxswain_core::menu::Subject, String)>,
+    app: tauri::AppHandle,
+) -> Res<(Option<(&'static str, String)>, coxswain_core::menu::Subject)> {
+    with_ctx(app, move |ctx| {
+        let subject = counted(subject, cursor);
         // The counts in memory, shared with `hint_once`: state.json is read and written only when
         // one changes (or another app wrote it), not each time the cursor moves.
-        Ok(coxswain_core::menu::hint(&subject, &ctx.cfg(), last.as_ref().map(|(s, id)| (s, id.as_str()))))
+        let h = coxswain_core::menu::hint(&subject, &ctx.cfg(), last.as_ref().map(|(s, id)| (s, id.as_str())));
+        Ok((h, subject))
     })
     .await
 }
@@ -729,7 +787,11 @@ async fn tips_silenced(app: tauri::AppHandle) -> Res<Vec<(String, String)>> {
 
 #[tauri::command]
 async fn hints_reset(app: tauri::AppHandle) -> Res<()> {
-    with_ctx(app, move |ctx| ctx.edit(|st| st.hints_shown.clear())).await
+    with_ctx(app, move |ctx| {
+        coxswain_core::menu::forget();
+        ctx.edit(|st| st.hints_shown.clear())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------- listing
@@ -886,7 +948,8 @@ async fn dir_summary(dir: PathBuf, show_hidden: bool) -> Res<bfs::Summary> {
 }
 
 /// The entries as the page gets them: with their icon and tag, and without the path when it
-/// is `prefix` and the name (see `tabs::Rows::prefix`).
+/// is `prefix` and the name (see `tabs::Rows::prefix`). A name that is no text comes marked, so
+/// that it is never taken for the file it looks like (`names`).
 fn to_page(dir: &Path, entries: Vec<Entry>, tag: impl Fn(&Path) -> Option<String>, plain: Option<&Glyphs>) -> (String, Vec<Item>) {
     let joined = dir.join("x").to_string_lossy().into_owned();
     let prefix = joined.strip_suffix('x').unwrap_or_default().to_string();
@@ -894,10 +957,16 @@ fn to_page(dir: &Path, entries: Vec<Entry>, tag: impl Fn(&Path) -> Option<String
         .into_iter()
         .map(|mut e| {
             let tag = tag(&e.path);
+            let icon = icons::entry(&e.name, e.is_dir, e.is_symlink, plain);
+            if names::odd(&e.path) {
+                e.name.push('\0');
+            }
+            e.path = names::path(&e.path);
+            e.origin = names::path(&e.origin);
             if e.path.to_str().and_then(|p| p.strip_prefix(prefix.as_str())) == Some(e.name.as_str()) {
                 e.path = PathBuf::new();
             }
-            Item { icon: icons::entry(&e.name, e.is_dir, e.is_symlink, plain), tag, entry: e }
+            Item { icon, tag, entry: e }
         })
         .collect();
     (prefix, items)
@@ -1059,7 +1128,7 @@ async fn terminals() -> Res<(Option<String>, Vec<(&'static str, &'static str)>)>
 
 /// The statuses of `dir`'s entries, from git's alone: the folder is not read again.
 fn children(s: &git::Status, dir: &Path) -> (BTreeMap<String, git::FileStatus>, Option<git::FileStatus>) {
-    let files = s.files.iter().filter(|(p, _)| p.parent() == Some(dir)).filter_map(|(p, st)| Some((p.file_name()?.to_string_lossy().into_owned(), *st))).collect();
+    let files = s.files.iter().filter(|(p, _)| p.parent() == Some(dir)).filter_map(|(p, st)| Some((names::name(p.file_name()?), *st))).collect();
     let all = s.get(dir).filter(|st| matches!(st.kind, git::Kind::Untracked | git::Kind::Ignored));
     (files, all)
 }
@@ -1633,8 +1702,8 @@ async fn models_action(what: String, id: String, said: Option<String>, app: taur
             said
         }
         "unload" => {
-            index.unload();
-            Ok(coxswain_core::t!("models.unloaded", "model" => all.iter().find(|e| e.id == id).map_or(id.as_str(), |e| e.name.as_str())))
+            let now = blocking(move || Ok(index.unload())).await?;
+            Ok(models::unloaded_text(all.iter().find(|e| e.id == id).map_or(id.as_str(), |e| e.name.as_str()), now))
         }
         "unused" => {
             let gone: Vec<models::Entry> = all.into_iter().filter(|e| !e.in_use).collect();
@@ -1874,6 +1943,19 @@ async fn setup_speed(server: coxswain_core::setup::Found, ctx: tauri::State<'_, 
     .await
 }
 
+/// What downloading the model for search by meaning typed takes, and from where, to say before
+/// anything is fetched; none when it is downloaded already. Without a name, the one the settings
+/// name, whose download is gone.
+#[tauri::command]
+async fn meaning_named_notice(repo: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+    let key = ctx.cfg().search.meaning_builtin.clone();
+    blocking(move || match repo {
+        Some(repo) => coxswain_core::hub_models::embedding_download_notice(&repo),
+        None => coxswain_core::hub_models::embedding_again_notice(&key),
+    })
+    .await
+}
+
 /// Download a model for search by meaning from Hugging Face by the name typed, beside what is
 /// there, and give back the name the settings hold it by (`owner/repository@revision`). It
 /// changes no setting: choosing it is the change that says first what is read again
@@ -1882,7 +1964,7 @@ async fn setup_speed(server: coxswain_core::setup::Found, ctx: tauri::State<'_, 
 async fn meaning_named(repo: String, ctx: tauri::State<'_, Ctx>) -> Res<String> {
     // One download at a time: the one under way keeps its progress and its Cancel.
     let Some(p) = (if ctx.chat.now().is_none() { ctx.meaning.begin(&repo) } else { None }) else {
-        return Err(coxswain_core::t!("models.hub_refused", "file" => repo.as_str(), "why" => "another download is under way"));
+        return Err(coxswain_core::t!("models.hub_refused", "file" => repo.as_str(), "why" => coxswain_core::t!("models.why_busy")));
     };
     blocking(move || {
         let done = coxswain_core::hub_models::embedding_key(&repo, &p);
@@ -2073,8 +2155,12 @@ async fn find(query: String, scope: Option<PathBuf>, chip: coxswain_core::find::
         let rows = rows
             .iter()
             .map(|r| {
-                let mut v = serde_json::to_value(r).unwrap_or_default();
-                match r {
+                let mut r = r.clone();
+                if let find::Row::Hit { hit, .. } = &mut r {
+                    hit.path = names::path(&hit.path);
+                }
+                let mut v = serde_json::to_value(&r).unwrap_or_default();
+                match &r {
                     find::Row::Ask { off: Some(off) } | find::Row::Off { off, .. } => {
                         v["text"] = off.text().into();
                         v["step"] = off.step().into();
@@ -2134,6 +2220,14 @@ enum AskEvent {
     Piece { text: String, view: Option<(usize, Vec<coxswain_core::answer::Block>)> },
 }
 
+impl AskEvent {
+    /// The sources, their paths as the page gets them (`names`): one that is no text would keep
+    /// all of them from being sent.
+    fn sources(paths: &[PathBuf], similar: Vec<usize>, read: String, away: Vec<Option<(coxswain_core::store::Away, String)>>) -> Self {
+        AskEvent::Sources { paths: paths.iter().map(|p| names::path(p)).collect(), similar, read, away }
+    }
+}
+
 /// Ask: `question` answered by the user's chat model from the closest excerpts (an overview of
 /// the folder too, `here` without a scope, for a question about it as a whole), with the
 /// questions and answers `earlier` in this Find file. Nothing is kept.
@@ -2149,7 +2243,7 @@ async fn ask(question: String, earlier: Vec<(String, String)>, scope: Option<Pat
         let (sources, similar, failed) = coxswain_core::ask::sources(|q, s, b| index.passages(q, s, b, away), &cfg, &earlier, &question, scope.as_deref(), &here)?;
         let paths: Vec<PathBuf> = sources.iter().map(|(p, _)| p.clone()).collect();
         let away = index.away(&paths).into_iter().map(|a| a.map(|a| { let mark = a.mark(); (a, mark) })).collect();
-        let _ = on_event.send(AskEvent::Sources { paths, similar, read: coxswain_core::ask::read(&sources, failed.as_deref()), away });
+        let _ = on_event.send(AskEvent::sources(&paths, similar, coxswain_core::ask::read(&sources, failed.as_deref()), away));
         // Stopped while searching: the model is not asked (a request it would work on alone).
         if asking.load(Ordering::SeqCst) != me {
             return Ok(());
@@ -2446,6 +2540,7 @@ async fn undo(ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::undo::Undone> {
     let mut u = u?;
     ctx.undo.lock().map_err(|e| e.to_string())?.undone(&mut u);
     ctx.changed(&u.touched);
+    u.back.iter_mut().chain(&mut u.touched).for_each(|p| *p = names::path(p));
     Ok(u)
 }
 
@@ -2809,7 +2904,13 @@ fn to_clip(p: &Path) -> String {
 
 fn from_clip(s: &str) -> PathBuf {
     let Some(rest) = s.strip_prefix("file://") else { return PathBuf::from(s) };
-    PathBuf::from(String::from_utf8_lossy(&coxswain_core::fs::percent_decode(rest.as_bytes())).into_owned())
+    let bytes = coxswain_core::fs::percent_decode(rest.as_bytes());
+    // Its very bytes: read as text, a name that is none would be another file's.
+    #[cfg(unix)]
+    let name = <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(bytes);
+    #[cfg(not(unix))]
+    let name = String::from_utf8_lossy(&bytes).into_owned();
+    PathBuf::from(name)
 }
 
 fn os_clipboard() -> Option<clipboard_rs::ClipboardContext> {
@@ -2829,12 +2930,23 @@ fn clip_set(paths: Vec<PathBuf>, cut: bool, ctx: tauri::State<Ctx>) -> Res<()> {
     Ok(())
 }
 
+/// The name `p` is pasted under. One that is no text is refused: it would come out changed.
+fn paste_name(p: &Path) -> std::io::Result<&str> {
+    p.file_name().unwrap_or_default().to_str().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, coxswain_core::t!("err.odd_path")))
+}
+
 /// Paste into `dir`: files from the system clipboard, else what Coxswain copied. Moves when
 /// Coxswain cut exactly those files. A name that is taken becomes `name (2)`.
 #[tauri::command]
 async fn paste(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<(usize, bool)> {
     use clipboard_rs::Clipboard;
     let os: Vec<PathBuf> = os_clipboard().and_then(|c| c.get_files().ok()).unwrap_or_default().iter().map(|s| from_clip(s)).collect();
+    // A program that put a name there as its bytes, not in `%` codes: it came changed, as in a drop.
+    let os = blocking(move || {
+        let text: Vec<PathBuf> = os.iter().filter(|p| p.to_str().is_some()).cloned().collect();
+        coxswain_core::drag::sure(&text).map(|()| os)
+    })
+    .await?;
     let (paths, cut) = {
         let mut clip = ctx.clip.lock().map_err(|e| e.to_string())?;
         let cut = clip.1 && (os.is_empty() || os == clip.0);
@@ -2855,7 +2967,7 @@ async fn paste(dir: PathBuf, ctx: tauri::State<'_, Ctx>) -> Res<(usize, bool)> {
         if cut && p.parent() == Some(dir.as_path()) {
             return Ok(()); // cut and pasted in place
         }
-        let to = bfs::free_name(&dir, &p.file_name().unwrap_or_default().to_string_lossy());
+        let to = bfs::free_name(&dir, paste_name(p)?);
         sizer.forget(&to);
         if cut {
             sizer.forget(p);
@@ -2935,6 +3047,12 @@ fn native_drag(window: &tauri::Window, paths: Vec<PathBuf>, image: Vec<u8>, scal
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 fn native_drag(window: &tauri::Window, paths: Vec<PathBuf>, image: Vec<u8>, _scale: i32) -> bool {
     drag::start_drag(window, drag::DragItem::Files(paths), drag::Image::Raw(image), |_, _| {}, drag::Options::default()).is_ok()
+}
+
+/// Whether the files of a drop are surely the ones dropped (`drag::sure`), else why not.
+#[tauri::command]
+async fn drop_sure(paths: Vec<PathBuf>) -> Res<()> {
+    blocking(move || coxswain_core::drag::sure(&paths)).await
 }
 
 /// The keys held at a drop on a pane: copy (Ctrl; Option on macOS) or move (Shift; Command on
@@ -3057,7 +3175,7 @@ fn start_watcher(app: &tauri::AppHandle) -> Option<coxswain_core::DirWatcher> {
 async fn dupes_scan(options: coxswain_core::dupes::Options, ctx: tauri::State<'_, Ctx>) -> Res<coxswain_core::dupes::Report> {
     let p = Arc::new(coxswain_core::dupes::Progress::default());
     *ctx.dupes.lock().map_err(|e| e.to_string())? = Some(p.clone());
-    let report = tauri::async_runtime::spawn_blocking(move || coxswain_core::dupes::scan(&options, &p)).await.map_err(|e| e.to_string());
+    let report = tauri::async_runtime::spawn_blocking(move || names::text_only(coxswain_core::dupes::scan(&options, &p))).await.map_err(|e| e.to_string());
     let cancelled = ctx.dupes.lock().map_err(|e| e.to_string())?.take().is_some_and(|p| p.cancel.load(std::sync::atomic::Ordering::Relaxed));
     if cancelled { Err(coxswain_core::t!("err.cancelled")) } else { report }
 }
@@ -3211,7 +3329,7 @@ async fn space_view(zoom: u32, w: f32, h: f32, ctx: tauri::State<'_, Ctx>) -> Re
             Some((z, ty, l)) if *z == zoom => (ty.clone(), l.clone()),
             _ => {
                 let ty = Arc::new(t.types(zoom));
-                let l: Arc<Largest> = Arc::new(t.largest(zoom, 100).into_iter().map(|i| (i, t.node(i).size, t.path(i), Some(t.label(i)).filter(|l| *l != t.node(i).label()).map(|l| l.into_owned()))).collect());
+                let l: Arc<Largest> = Arc::new(t.largest(zoom, 100).into_iter().map(|i| (i, t.node(i).size, names::path(&t.path(i)), Some(t.label(i)).filter(|l| *l != t.node(i).label()).map(|l| l.into_owned()))).collect());
                 *lists = Some((zoom, ty.clone(), l.clone()));
                 (ty, l)
             }
@@ -3254,7 +3372,7 @@ async fn space_view(zoom: u32, w: f32, h: f32, ctx: tauri::State<'_, Ctx>) -> Re
         crumbs.reverse();
         let n = t.node(zoom);
         Ok(SpaceView {
-            path: t.path(zoom),
+            path: names::path(&t.path(zoom)),
             size: n.size,
             files: n.files,
             crumbs,
@@ -3273,7 +3391,7 @@ async fn space_info(id: u32, ctx: tauri::State<'_, Ctx>) -> Res<Option<(PathBuf,
     let space = ctx.space.clone();
     blocking(move || {
         let g = space.lock().map_err(|e| e.to_string())?;
-        Ok(g.tree.as_ref().filter(|t| t.alive(id)).map(|t| (t.path(id), t.node(id).dir)))
+        Ok(g.tree.as_ref().filter(|t| t.alive(id)).map(|t| (names::path(&t.path(id)), t.node(id).dir)))
     })
     .await
 }
@@ -3378,7 +3496,7 @@ async fn scripts(dir: PathBuf, file: Option<PathBuf>, app: tauri::AppHandle) -> 
             .collect();
         for p in coxswain_core::user_menu::scripts() {
             let label = coxswain_core::user_menu::script_label(&p);
-            out.push(Script { key: String::new(), label, user: None, path: Some(p), wait: true });
+            out.push(Script { key: String::new(), label, user: None, path: Some(names::path(&p)), wait: true });
         }
         let key = if out.iter().any(|s| s.key == "+") { "" } else { "+" };
         out.push(Script { key: key.into(), label: coxswain_core::t!("usermenu.add"), user: None, path: None, wait: false });
@@ -3545,6 +3663,12 @@ fn refuse_in_pick_mode<R: tauri::Runtime>(picking: bool, handler: impl Fn(tauri:
             invoke.resolver.reject("not the app's page");
             return true;
         }
+        if let tauri::ipc::InvokeBody::Json(args) = invoke.message.payload()
+            && let Some(why) = names::refused(invoke.message.command(), args)
+        {
+            invoke.resolver.reject(why);
+            return true;
+        }
         if picking && PICK_REFUSES.contains(&invoke.message.command()) {
             invoke.resolver.reject(coxswain_core::t!("pick.refused"));
             return true;
@@ -3566,7 +3690,7 @@ fn main() {
         return drop(helper::serve());
     }
     // As the terminal app has them: they print, and need no window.
-    match std::env::args().nth(1).as_deref() {
+    match std::env::args_os().nth(1).as_deref().and_then(|a| a.to_str()) {
         Some("--version" | "-V") => return println!("coxswain-gui {}", coxswain_core::update::VERSION),
         Some("--help" | "-h") => return println!("{USAGE}"),
         _ => {}
@@ -3635,7 +3759,12 @@ fn main() {
     // [--title TEXT]`: one window that only chooses, as the terminal app's `--pick`.
     let pick = args.first().and_then(|a| a.to_str()?.strip_prefix("--pick")).filter(|r| r.is_empty() || r.starts_with('=')).map(|r| r.trim_start_matches('=').to_string());
     let pick = pick.map(|out| {
-        let rest: Vec<String> = args.drain(..).skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+        let rest: Vec<String> = args.drain(..).skip(1).map(|a| {
+            a.into_string().unwrap_or_else(|a| {
+                eprintln!("coxswain-gui: {}: {}", a.display(), coxswain_core::t!("err.odd_path"));
+                std::process::exit(2)
+            })
+        }).collect();
         let req = coxswain_core::pick::Request::parse(Some(&out), &rest).and_then(|mut r| {
             r.out = r.out.map(|o| folder(o.as_os_str()));
             match r.start.take().map(|s| folder(s.as_os_str())) {
@@ -3664,6 +3793,7 @@ fn main() {
         sizer: Arc::new(coxswain_core::sizes::Sizer::new(Some(index.clone()))),
         index,
         start: [dir(0), dir(1)],
+        start_named: !args.is_empty(),
         duplicates,
         open_settings,
         guide: AppState::load().guide_due(),
@@ -3749,11 +3879,11 @@ fn main() {
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
             get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, hub_files, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, disk_health, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
-            find, find_read_too, ask, ask_stop, ask_check, meaning_change, meaning_named, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
+            find, find_read_too, ask, ask_stop, ask_check, meaning_change, meaning_named, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_next_stop, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             tip_next, tip_latest, tips_silenced,
-            plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
+            plain_error, meaning_named_notice, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, run_stop, scripts, run_script, user_ask, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, media_from_memory, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
-            clip_set, paste, start_drag, drop_keys, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::web_link, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
+            clip_set, paste, start_drag, drop_keys, drop_sure, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::web_link, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
             blocks::preview_web,
             dupes_progress, dupes_cancel, dupes_bin, space_scan, space_progress, space_cancel, space_view, space_info, space_toward, space_gone, space_close, save_settings, search_status, search_level, guide_seen, nerd_font, copy_text, features, settings_find, open_docs, manual_open, manual_contents, manual_page, manual_follow, manual_search, manual_translator, manual_cached, manual_translate, manual_translate_stop, models_list, models_action, disk_list, disk_clear, own_store, work::sums_algos, work::sums_make, work::sums_verify, work::work_progress, work::work_stop, transcribe_plan, transcribe, transcript, whisper_models, whisper_name, work::split_sizes, work::split_size, work::split_file, work::join_plan, work::join_parts, remote::remote_run, remote::remote_progress, remote::remote_stop, pick_choose, pick_save,
@@ -3987,23 +4117,6 @@ mod mac_menu {
 mod tests {
     use super::*;
 
-    /// A name that is no valid text never reaches the page as its look-alike's path, which the
-    /// page would hand back for a command (#2000): the entry keeps its own, which JSON refuses.
-    // (macOS refuses such a file name.)
-    #[cfg(all(unix, not(target_os = "macos")))]
-    #[test]
-    fn a_broken_name_is_never_the_page_s_look_alike() {
-        let d = std::env::temp_dir().join(format!("coxswain-gui-odd-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb")), "").unwrap();
-        let (entries, _) = bfs::list_lean(&d, true).unwrap();
-        let (_, items) = to_page(&d, entries, |_| None, None);
-        let odd = items.iter().find(|i| i.entry.name.starts_with('a')).unwrap();
-        assert!(odd.entry.path.to_str().is_none(), "left out, the page would join the shown name");
-        assert!(serde_json::to_string(odd).is_err());
-        std::fs::remove_dir_all(&d).unwrap();
-    }
-
     /// The app's tests keep their config, state and caches in a home of their own in the
     /// temporary folder (`coxswain-core`'s `test-home`), never the developer's own.
     #[test]
@@ -4014,6 +4127,36 @@ mod tests {
             let path = path.unwrap_or_else(|| panic!("{what}: none"));
             assert!(path.starts_with(std::env::temp_dir()), "{what}: {}", path.display());
         }
+    }
+
+    /// Shift+F10 on a file whose disk does not answer: what its name tells is listed, its
+    /// contents are not waited for, under the cursor and marked alike.
+    #[test]
+    fn a_file_whose_disk_does_not_answer_is_counted_by_its_name() {
+        let d = std::env::temp_dir().join(format!("coxswain-gui-test-silent-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("story.pdb");
+        let mut book = vec![0u8; 80];
+        book[60..68].copy_from_slice(b"TEXtREAd");
+        std::fs::write(&path, book).unwrap();
+        let books = || {
+            let s = counted(Default::default(), Some(Cursor { path: path.clone(), is_dir: false }));
+            let marked = coxswain_core::menu::Subject::of(&[&Entry { path: path.clone(), ..Default::default() }]);
+            (s.files, s.ebooks, marked.files, marked.ebooks)
+        };
+        assert_eq!(books(), (1, 1, 1, 1));
+        let silent = coxswain_core::clouds::silence(&d);
+        assert_eq!(books(), (1, 0, 1, 0));
+        // The marks as the page keeps them, counted by name.
+        let mark = [Entry { path: path.clone(), ..Default::default() }];
+        let now = || coxswain_core::menu::Subject::of(&[&mark[0]]);
+        let kept = coxswain_core::menu::Subject { marked: 1, git: true, ..now() };
+        silent.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(books(), (1, 1, 1, 1), "it answers again");
+        let menu = menu_subject(kept, None, || Some(now()));
+        assert_eq!((menu.ebooks, menu.marked, menu.git, menu.by_name), (1, 1, true, false), "the menu counts the marks again");
+        menu_subject(menu, None, || panic!("counted already"));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -4054,16 +4197,16 @@ mod tests {
         "changes", "read_changes", "set_title", "quit_asking", "quit_cancelled", "index_status", "meaning_status", "chat_status", "meaning_models", "tab_list", "tab_rows",
         "tab_sort", "tab_find", "tab_quick", "tab_mark", "tab_pick", "tab_drop", "tab_reset", "dir_summary", "zfs_facts", "disk_health", "bsd_places", "clouds", "git_status",
         "git_facts", "git_last", "history_graph", "history_server", "history_allow", "history_forget", "branch_name", "git_tools", "terminals", "git_config", "places", "disks",
-        "get_state", "repos", "get_note", "bin_summary", "bin_question", "find", "ask", "ask_stop", "ask_check", "meaning_change", "meaning_named", "setup_probe", "setup_probe_url", "setup_try",
+        "get_state", "repos", "get_note", "bin_summary", "bin_question", "find", "ask", "ask_stop", "ask_check", "meaning_change", "meaning_named", "meaning_named_notice", "setup_probe", "setup_probe_url", "setup_try",
         "setup_speed", "meaning_bench", "resolve_path", "folder_to_add", "delete_plan", "bin_open_way", "dir_sizes", "dir_size_known", "rename_plan", "rename_shown",
         "rename_typed", "replace_plan", "replace_progress", "replace_stop", "attrs_plan", "attrs_progress", "attrs_stop", "sync_check", "sync_plan", "sync_progress", "sync_stop",
-        "undo_next", "open_path", "compare_open", "compare_close", "compare_state", "compare_rows", "compare_hex", "compare_next", "folders_open", "folders_close", "folders_state",
+        "undo_next", "open_path", "compare_open", "compare_close", "compare_state", "compare_rows", "compare_hex", "compare_next", "compare_next_stop", "folders_open", "folders_close", "folders_state",
         "folders_states", "folders_diff_only", "folders_ahead", "tip_next", "tip_latest", "tips_silenced", "plain_error", "viewer_detect", "module_notice", "git_blame",
         "git_line_history", "git_lines_cancel", "git_lines_here", "read_text", "code_language", "scripts", "check_update", "archive_password", "archive_has_password",
         "archive_peek", "archive_beside", "inside_forget", "media_from_memory", "sealed_open", "sealed_beside", "sealed_close", "page_scripts", "page_scripts_stop",
         "page_scripts_running", "plugin_page_show", "plugin_page_place", "plugin_page_reply", "plugin_page_focus", "plugin_page_stop", "sealed_check_plugin_pages",
         "sealed_check_keys", "sealed_check", "sealed_check_done", "sealed_check_titles", "sealed_check_page_windows", "sealed_check_ipc", "storage_place", "properties", "clip_set",
-        "drop_keys", "watch_dirs", "chess_looks", "chess_hit", "chess_is_book", "chess_streams", "chess_sniffed", "chess_memory", "chess_engines", "plugins_list", "plugin_show",
+        "drop_keys", "drop_sure", "watch_dirs", "chess_looks", "chess_hit", "chess_is_book", "chess_streams", "chess_sniffed", "chess_memory", "chess_engines", "plugins_list", "plugin_show",
         "plugin_cancel", "plugin_claims", "plugins_done", "preview_open", "preview_event", "preview_fetch", "preview_close", "preview_output", "git_diff", "file_facts", "web_link",
         "old_picture", "module_names", "preview_cache", "job_progress", "job_stop", "pack_room", "preview_tools", "long_files_change", "long_files_choices", "preview_sample",
         "ebook_plan", "ebook_progress", "ebook_stop", "pull_stop", "searchable_plan", "searchable_progress", "searchable_stop", "pdf_scanned", "viruses_plan", "viruses_progress",
@@ -4117,10 +4260,10 @@ mod tests {
         "ebook_progress", "ebook_stop", "sync_progress", "sync_stop", "manual_translate_stop", "git_lines_cancel", "ask_stop", "job_progress", "job_stop", "dupes_progress",
         "dupes_cancel", "space_progress", "space_cancel", "remote_progress", "remote_stop", "replace_progress", "replace_stop", "viruses_progress", "viruses_stop",
         "work_progress", "work_stop", "page_scripts_running", "run_stop",
-        // The open compare and folder compare, held in memory.
-        "compare_close", "compare_state", "compare_undo", "folders_close", "folders_diff_only", "folders_state",
+        // The open folder compare, held in memory; a file compare's next difference stopped.
+        "compare_next_stop", "folders_close", "folders_diff_only", "folders_state",
         // Words, settings and texts built in or already loaded.
-        "inside_forget", "chess_looks", "chess_memory", "action_menu", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
+        "inside_forget", "chess_looks", "chess_memory", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
         "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",
         "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull", "web_link",
         // The window and its views: they need the main thread.
@@ -4244,6 +4387,91 @@ mod tests {
             assert!(!ok(bad), "{bad}");
         }
         assert!(!ok("https://example.com/") && !ok("http://example.com/") && !ok("file:///etc/passwd") && !ok("javascript:alert(1)"));
+    }
+
+    /// A name that is no text (`a\xffb`) next to the file it looks like (`a\u{FFFD}b`), in a folder
+    /// of its own.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn twins(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let d = std::env::temp_dir().join(format!("coxswain-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let odd = d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"a\xffb"));
+        let like = d.join("a\u{FFFD}b");
+        std::fs::write(&odd, "odd").unwrap();
+        std::fs::write(&like, "like").unwrap();
+        (d, odd, like)
+    }
+
+    /// A folder with a name that is no text is listed whole, and what the page sends back of that
+    /// row is refused, not taken for its look-alike.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_folder_with_a_name_that_is_no_text_is_listed_and_the_name_refused() {
+        let (d, odd, _) = twins("odd-listing");
+        let (mut entries, _) = bfs::list_lean(&d, true).unwrap();
+        bfs::sort(&mut entries, SortKey::Name, false);
+        let (prefix, items) = to_page(&d, entries, |_| None, None);
+        let sent: Vec<serde_json::Value> = serde_json::from_str(&serde_json::to_string(&items).expect("the folder is sent")).unwrap();
+        // As paged.svelte.js joins them.
+        let paths: Vec<String> = sent.iter().map(|e| e["path"].as_str().map_or_else(|| format!("{prefix}{}", e["name"].as_str().unwrap()), str::to_string)).collect();
+        assert_eq!(paths.len(), 3, "`..` and both files: {paths:?}");
+        let (texts, marked): (Vec<_>, Vec<_>) = paths.iter().partition(|p| !p.contains('\0'));
+        assert_eq!((texts.len(), marked.len()), (2, 1), "{paths:?}");
+        assert_eq!(marked[0].trim_end_matches('\0'), odd.to_string_lossy(), "readable");
+        assert!(std::fs::symlink_metadata(marked[0]).is_err(), "it names no file");
+        for cmd in ["copy", "rename", "delete", "clip_set", "preview_open", "properties"] {
+            assert!(names::refused(cmd, &serde_json::json!({ "paths": [marked[0]] })).is_some());
+            assert!(names::refused(cmd, &serde_json::json!({ "paths": texts })).is_none(), "the look-alike itself is a file as any");
+        }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Started from a home or in a folder whose name is no text, the page gets its config whole,
+    /// each such path marked.
+    #[cfg(unix)]
+    #[test]
+    fn the_config_is_sent_with_paths_that_are_no_text() {
+        let odd = PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/d/a\xffb"));
+        let fixed = || UiFixed {
+            start: [odd.clone(), "/ok".into()],
+            duplicates: Some(vec![odd.clone()]),
+            pick: Some(coxswain_core::pick::Request { start: Some(odd.clone()), out: Some(odd.join("out.txt")), ..Default::default() }),
+            paths: vec![("config", Some(odd.clone())), ("cache", None)],
+            config_path: Some(odd.join("config.toml")),
+            home: odd.clone(),
+            ..Default::default()
+        };
+        let sent = serde_json::to_value(ui_from(&Config::default(), None, coxswain_core::i18n::language(), None, fixed).unwrap()).expect("the config is sent");
+        let marked = "/d/a\u{FFFD}b\0";
+        assert_eq!(sent["home"], marked);
+        assert_eq!(sent["start"], serde_json::json!([marked, "/ok"]));
+        assert_eq!(sent["duplicates"], serde_json::json!([marked]));
+        assert_eq!(sent["pick"]["start"], marked);
+        assert_eq!(sent["pick"]["out"], format!("{marked}/out.txt"));
+        assert_eq!(sent["paths"], serde_json::json!([["config", marked], ["cache", null]]));
+        assert_eq!(sent["config_path"], format!("{marked}/config.toml"));
+    }
+
+    /// One source of an answer whose path is no text does not keep the others from the page.
+    #[cfg(unix)]
+    #[test]
+    fn asks_sources_are_sent_with_a_path_that_is_no_text() {
+        let odd = PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"/d/a\xffb"));
+        let sent = serde_json::to_value(AskEvent::sources(&["/d/ok".into(), odd], vec![], String::new(), vec![None, None])).expect("the sources are sent");
+        assert_eq!(sent["paths"], serde_json::json!(["/d/ok", "/d/a\u{FFFD}b\0"]));
+    }
+
+    /// Pasted from another file manager: the very file, never its look-alike, and as its name
+    /// would change, refused.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_pasted_name_that_is_no_text_is_refused() {
+        let (d, odd, like) = twins("odd-paste");
+        assert_eq!(from_clip(&to_clip(&odd)), odd);
+        assert!(paste_name(&odd).is_err());
+        assert_eq!(paste_name(&like).unwrap(), "a\u{FFFD}b");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

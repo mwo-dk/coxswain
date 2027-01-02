@@ -17,7 +17,7 @@ These rules hold for every contributor and every Claude session in this reposito
   that bumped it (later pushes test only), it runs CI and every
   system's workflow (FreeBSD, NetBSD, OpenBSD, illumos, Termux, Flatpak, Nix) as parts of that
   run; when all pass it makes a draft, builds every platform, checks the draft against the full
-  list of files (`packaging/release-assets.sh`; a gap deletes the draft), publishes (creating the
+  list of files (`packaging/release-assets.sh`; a gap stops the run), publishes (creating the
   `vX.Y.Z` tag; a *preflight* job first checks that `CARGO_REGISTRY_TOKEN` and `TAP_TOKEN` are set and
   accepted, the tap's with write access, without writing, in the rehearsal too, or nothing is
   published) and then updates each channel, retrying passing faults; a channel that still
@@ -51,7 +51,8 @@ These rules hold for every contributor and every Claude session in this reposito
   nightly run that passed (and its head is not a release, which tested everything), every
   system's workflow runs on it, so a fault no pull request caught shows up the next morning, and
   CI's Mac jobs run on Apple silicon (also when the head is a release: Release runs test macOS on
-  Intel, and Nix on Linux only: the nightly's Nix run has the Apple silicon Mac). Fix a red nightly like a red master.
+  Intel, and Nix on Linux only: the nightly's Nix run has the Apple silicon Mac). It also checks that the
+  fuzz targets build (`fuzz.yml`; `fuzz/` is a workspace no other job compiles). Fix a red nightly like a red master.
 - **Our own runner takes the Linux test jobs of master, Release runs, the nightly and the rehearsal**
   when the repository variable `BIG_RUNNER` is set (`["self-hosted","coxswain-big"]`), on
   `master` only; pull requests, every job that feeds the draft or a release file, tokens, Mac,
@@ -67,7 +68,8 @@ These rules hold for every contributor and every Claude session in this reposito
   other code, platform code included, is tested on every system by the nightly run and in every
   Release run, the Saturday rehearsal among them; a red nightly is fixed like a red master. The
   *Dependencies* workflow runs on a pull request only when a `Cargo.toml`, `Cargo.lock`,
-  `deny.toml`, `gui/package*.json` or `tools/bom/` changes. A release pull
+  `deny.toml`, `gui/package*.json`, the plugins' npm files (`plugins/package-lock.json` and every `package.json`
+  under `plugins/`) or `tools/bom/` changes, and *Fuzz targets* only when `fuzz/` does. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
   locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours
@@ -77,7 +79,8 @@ These rules hold for every contributor and every Claude session in this reposito
   Apple silicon, and `release-check.yml` runs each release on both; `ci.yml`'s `macos` input
   picks the Mac); a change that needs macOS before it merges (the plugin
   sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`, with
-  `-f macos=macos-latest` for Apple silicon). The ARM machines
+  `-f macos=macos-latest` for Apple silicon, `-f mac_only=true` for the Mac's jobs
+  alone). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
@@ -165,10 +168,15 @@ These rules hold for every contributor and every Claude session in this reposito
   fix what fails without being asked.**
   A failure that is GitHub's or a mirror's (a cancelled job, HTTP 5xx, a hung download) is rerun
   (`gh run rerun <id> --failed`); one of ours is fixed in a PR. A Release run that failed
-  between its draft and publishing (`boms`, a build job, `freebsd-start`, `macos-sign`, `crates-pack`, `verify`, `rehearse`, `publish`; in a rehearsal `freebsd-port` too) has had
-  its draft deleted, so it is
-  rerun in full (`gh run rerun <id>`, tests and all); with `--failed` it stops at its first
-  upload (`.github/draft-check.sh`), except the rehearsal's `freebsd-port`, which has none to stop at. A workflow-only PR whose checks
+  between its draft and publishing (`boms`, a build job, `freebsd-start`, `macos-sign`, `crates-pack`, `verify`, `publish`)
+  is rerun with `--failed` too: its draft stays, and the files of the jobs that passed are kept
+  for 3 days (later, rerun it in full: `gh run rerun <id>`). The next Release
+  run for that version replaces the draft; that of a version given up is deleted by hand. Once a
+  newer run for the version is started (a fix of ours), go on from that one: it stops the older
+  one if that still works on the draft (never once the version is out), and the older one, rerun
+  while the newer is under way or holds the draft, stops by itself (`.github/newer-run.sh`). A
+  rehearsal that failed after its draft (`rehearse` and `freebsd-port` too) is always rerun in
+  full: its draft and branch are deleted. A workflow-only PR whose checks
   are not required (the virtual machines, Termux, Flatpak) merges only after those checks have
   passed on it, not on auto-merge alone.
 - **A green job is not proof that a channel published.** After a release, check each channel
@@ -216,7 +224,9 @@ needs it, and into this list.
 - **Check before pushing:** `cargo test --workspace`, and for GUI changes
   `cd gui && npx svelte-check && npm test && npm run build`. For workflow changes
   `python3 tools/workflow-shell-check.py` (`bash -n` and shellcheck on every `run:` script and
-  every `bash -c '…'` or `bash -c "…"` inside one; the docs job runs it). For preview changes, build the
+  every `bash -c '…'` or `bash -c "…"` inside one) and `python3 -m unittest tools/test_release_scripts.py`
+  (`release.yml`'s own draft, verify, publish and discard scripts against a stand-in `gh`: second
+  attempts, an older and a newer run for one version, the signed macOS files); the docs job runs both. For preview changes, build the
   release and run `uv run tools/preview-check.py` (Linux, needs `broadwayd`): it opens a file of
   each kind in the real app, on a display of its own, and fails when one shows nothing.
 - **No clock in a test's proof.** The BSD and illumos VMs are 5-10 times slower than Linux. A
@@ -248,6 +258,11 @@ needs it, and into this list.
   its packaged Rust (their `cfg` code too; it links and runs nothing; about 11 minutes, not
   cached). Run it before pushing code that uses a recent Rust feature; it needs `gui/dist` to
   exist (an empty folder will do).
+- **A Windows program needs only what Windows brings.** The workflows build it with
+  `+crt-static` (`CARGO_TARGET_*_PC_WINDOWS_MSVC_RUSTFLAGS` in `ci.yml` and `release.yml`), so
+  Microsoft's C and C++ runtime is linked in and only the UCRT, a part of Windows, is not;
+  `tools/windows-imports.py` reads the import tables of every Windows release file and fails on a
+  DLL a clean Windows lacks. Starting a program on GitHub's machines proves nothing here: they have the runtime.
 - **The terminal app ships as a static musl binary.** A dependency that compiles C must build
   for `x86_64-unknown-linux-musl` too; CI checks it. Prefer pure-Rust crates.
 
@@ -258,8 +273,11 @@ needs it, and into this list.
   our own PR the same day.
 - **No legacy.** Dependencies stay current: Rust crates, npm packages, GitHub Actions and bundled
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
-  fixed; each source or security review includes this. Old code paths, compatibility shims,
-  deprecated APIs and dead options are removed, not carried along.
+  fixed; each source or security review includes this. The *Dependencies* workflow audits every
+  Cargo and npm lock file we build from, those of `fuzz/` and `plugins/` too, and runs when one
+  changes. `fresh-build.yml` compiles the published crates on Fridays (on Linux) with the newest version
+  of each library, as `cargo install` without `--locked` does (`tools/fresh-build.sh`). Old code paths,
+  compatibility shims, deprecated APIs and dead options are removed, not carried along.
 
 ## Every feature
 

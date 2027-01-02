@@ -1,4 +1,7 @@
 name: Release
+# A rehearsal says so in the list of runs, where newer-run.sh and unreleased.sh tell it from a
+# release by this; blank: the title GitHub gives (a push's commit, which they read too).
+run-name: ${{ (github.event_name == 'schedule' || inputs.rehearsal) && 'Rehearsal of the next release' || '' }}
 
 # One run for each push to master. When the version in Cargo.toml has no release yet, it tests
 # every system, builds every platform, checks that every file is there, publishes the GitHub
@@ -31,6 +34,11 @@ name: Release
 #                                                (rehearsal) rehearse, freebsd-port ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
 #
+# A passing fault after the draft: `gh run rerun <id> --failed` carries on in this run's draft,
+# which stays, with the files of the jobs that passed (artifacts, kept 3 days), unless a newer
+# run is to release the version: then this one stops (.github/newer-run.sh). A rehearsal is
+# rerun in full: its draft and branch are gone.
+#
 # Tokens and build code never share a job. A job that runs build code (every dependency's build
 # script and npm's scripts, in a virtual machine too, since its files come back to the runner)
 # has only a read token and no secret: it hands what it made on as artifacts. A job that writes
@@ -40,7 +48,7 @@ name: Release
 #
 # Never a partial release: every system and every file, or nothing. A failed test stops the run
 # before the draft; a missing file, or a channel's token that is missing or does not work
-# (preflight), stops it before publishing, and the draft is deleted. A
+# (preflight), stops it before publishing: the draft stays a draft. A
 # channel that still fails after its retries turns the run red, named. release-check.yml then
 # installs the release and checks every channel.
 on:
@@ -75,10 +83,18 @@ concurrency:
     && 'release-master-tests' || format('release-{0}', github.sha) }}
   cancel-in-progress: false
 
+env:
+  # Windows: C and C++ compiled for the static runtime (/MT), as `cc` does when it sees this flag,
+  # so Microsoft's C++ library is linked in. The apps' build scripts (static_vcruntime, tauri-build)
+  # then leave the UCRT, a part of Windows, to Windows: Microsoft's "Hybrid CRT", one C++ library
+  # and one heap in the program. tools/windows-imports.py checks the result, on every file before it leaves its job.
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+  CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+
 # Our own runner: when the repository variable BIG_RUNNER is set (["self-hosted","coxswain-big"]),
 # the Linux jobs that only pass or fail run there, for this repository's master only (pushes,
 # Release runs, the nightly run, the rehearsal): CI's Linux test jobs, Preview speed, the nightly's
-# real files. The runner itself refuses any other ref or event. Pull requests stay on GitHub's
+# fuzz targets check and real files. The runner itself refuses any other ref or event. Pull requests stay on GitHub's
 # runners, and so does every job whose outputs feed the draft, a release file or publishing
 # (`version`, `stage`, `draft` and after), every job with a channel's token, and the jobs of
 # seconds. Termux, Flatpak and Nix need Docker or systemd and stay too. The FreeBSD, NetBSD, OpenBSD
@@ -230,7 +246,7 @@ jobs:
         run: .github/unreleased.sh
 
   # The channels' tokens, before anything is published: a token that is missing, revoked or
-  # cannot write stops a release before publish (its draft is deleted) and turns a rehearsal red,
+  # cannot write stops a release before publish and turns a rehearsal red,
   # instead of failing its channel after the GitHub release is out. Nothing is written (crates.io
   # only notes the token's last use). Each
   # token is only in its own step, and nothing here builds.
@@ -380,9 +396,10 @@ jobs:
           python3 tools/msrv-check.py || { echo "::error::the MSRV check fails on $TAG's release changes"; exit 1; }
           cargo test -p coxswain-core --locked --test docs || { echo "::error::the docs tests fail on $TAG's release changes"; exit 1; }
 
-  # The gate, then the draft. One release run for a version at a time: a second run for the same
-  # version (one started by hand, or a rerun) waits here, then sees the first run's draft and
-  # leaves the release to it, or its published release and stops. Nothing here builds.
+  # The gate, then the draft. One release run for a version at a time, and the newest wins: a
+  # newer run (one started by hand, with a fix) stops the older one still at work on the draft and
+  # replaces it, unless the version is out; an older run started again stops here, or at its next
+  # draft-check.sh, while a newer one is to release the version. Nothing here builds.
   draft:
     needs: [version, stage, test-ci, test-freebsd, test-netbsd, test-openbsd, test-illumos, test-termux, test-flatpak, test-nix, test-preview-speed]
     if: ${{ !cancelled() && needs.version.outputs.release == 'true' }}
@@ -463,27 +480,47 @@ jobs:
             if [ "$(jq -r .isDraft <<<"$info")" = false ]; then
               echo "::notice::$TAG was released meanwhile by another run."; exit 0
             fi
-            owner="$(jq -r .body <<<"$info" | sed -n 's/^<!-- release run \([0-9]*\) -->$/\1/p')"
-            busy() { [ "$(gh run view "$owner" --repo "$REPO" --json status -q .status)" != completed ]; }
+          elif ! grep -q "release not found" err; then
+            cat err >&2; exit 1
+          fi
+          owner="$(jq -r .body <<<"${info:-null}" 2>/dev/null | sed -n 's/^<!-- release run \([0-9]*\) -->$/\1/p')"
+          HOLDER=$owner .github/newer-run.sh
+          if [ -n "$info" ]; then
+            # Unread is neither: taken as busy, this run would end green with nothing released.
+            busy() {
+              status=$(packaging/retry.sh gh run view "$owner" --repo "$REPO" --json status -q .status | tail -1)
+              case "$status" in
+                completed) return 1 ;;
+                queued|in_progress|waiting|pending|requested) return 0 ;;
+                *) echo "::error::could not read the status of run $owner, which made the draft $TAG: $status. If that run is deleted, delete its draft too: gh release delete $TAG"; exit 1 ;;
+              esac
+            }
+            look() { packaging/retry.sh gh release view "$TAG" --json isDraft -q .isDraft | tail -1; }
             if [ -n "$owner" ] && [ "$owner" != "$GITHUB_RUN_ID" ] && busy; then
-              # A release (a patch released by hand on a Saturday) goes before a rehearsal of the
-              # same version: the rehearsal is stopped, and its draft goes, before this one starts.
-              if [ "$REHEARSAL" != true ] && jq -r .body <<<"$info" | grep -qx '<!-- rehearsal -->'; then
-                echo "::notice::Run $owner rehearses $TAG: stopped, so this run releases it."
+              if [ "$REHEARSAL" = true ] || [ "$owner" -gt "$GITHUB_RUN_ID" ]; then
+                echo "::notice::Run $owner is releasing $TAG: this run leaves it to that one."; exit 0
+              fi
+              # An older run (its commit lacks this one's fix) or a rehearsal of the same version (a
+              # patch released by hand on a Saturday): stopped, before this one starts. Never one
+              # that has published: it is updating the channels.
+              if [ "$(look)" = true ]; then
+                echo "::notice::Run $owner works on the draft $TAG: stopped, so this run releases it."
                 gh run cancel "$owner" --repo "$REPO" || true
                 # Completed means every job of it has ended, its uploads too: none reaches this draft.
                 for _ in $(seq 120); do busy || break; sleep 15; done
-                busy && { echo "::error::the rehearsal run $owner did not stop: $TAG is not released."; exit 1; }
-              else
-                echo "::notice::Run $owner is releasing $TAG: this run leaves it to that one."; exit 0
+                busy && { echo "::error::run $owner did not stop: $TAG is not released."; exit 1; }
+                [ "$(look)" != false ] || { echo "::error title=Channels not updated::run $owner published $TAG just as this run stopped it, so its channels may be half done. Complete them: gh run rerun $owner --failed."; exit 1; }
               fi
             fi
-            # A draft no run is working on any more: replaced, so this run starts clean.
-            if gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null | grep -qx true; then
-              packaging/retry.sh gh release delete "$TAG" --yes
-            fi
-          elif ! grep -q "release not found" err; then
-            cat err >&2; exit 1
+            # A draft no run is working on any more (`discard` leaves a failed release's): replaced,
+            # so this run starts clean. A rerun of that other run then stops (draft-check.sh).
+            state=$(look)
+            case "$state" in
+              true) packaging/retry.sh gh release delete "$TAG" --yes ;;
+              false) echo "::notice::$TAG was released meanwhile by run $owner."; exit 0 ;;
+              "release not found") ;; # a stopped rehearsal's, deleted by its `discard`
+              *) echo "::error::could not read the draft $TAG: $state"; exit 1 ;;
+            esac
           fi
           { cat .github/release-notes.md; printf '\n<!-- release run %s -->\n' "$GITHUB_RUN_ID"
             [ "$REHEARSAL" != true ] || echo '<!-- rehearsal -->'; } > notes.md
@@ -507,9 +544,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
+      # shared-key, not key: with `key` the action adds the job's id, so audit.yml's `bom` job
+      # saved under one name and this job looked under another, and never found it (#1831).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: boms
+          shared-key: boms
           save-if: false # the Dependencies workflow keeps it, from master
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -609,6 +648,12 @@ jobs:
           done
           ls -l out
           [ -n "$(ls -A out)" ] || { echo "::error::The desktop build made no installer."; exit 1; }
+      # The app inside, the installers and their own DLLs all start on a Windows with nothing
+      # installed on it: 3.1.0 to 3.3.0 needed Microsoft's C++ runtime (#2060).
+      - name: No DLL a clean Windows lacks
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python tools/windows-imports.py out/*
       # The AppImage starts and so does its web view's process: an AppImage cannot run WebKit's
       # sandbox, and the app asking for it there would stop at once (media_limits.rs).
       - name: xvfb
@@ -901,13 +946,11 @@ jobs:
           exe="target/$TARGET/release/coxswain"; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
           grep -aq duckdb_api "$exe" || { echo "::error::$exe was built without SQL (DuckDB)"; exit 1; }
           if [ "$RUNNER_OS" = Windows ]; then
-            # A Windows without the Visual C++ Redistributable has no vcruntime140.dll (build.rs).
-            # The import table names it in capitals; the changelog the app carries names it in
-            # lower case, so the match is case-sensitive.
-            if grep -aq 'VCRUNTIME140' "target/$TARGET/release/coxswain.exe"; then echo "::error::coxswain.exe needs vcruntime140.dll"; exit 1; fi
             cp target/$TARGET/release/coxswain.exe target/$TARGET/release/cox.exe "$name/"
             7z a -bso0 "$name.zip" "$name"
             file="$name.zip"
+            # Both programs start on a Windows with nothing installed on it (#2060).
+            python tools/windows-imports.py "$file"
           else
             if [[ "$TARGET" == *-musl ]]; then
               # Static, or it is not released: Zig's link must have taken nothing of the runner's.
@@ -1007,36 +1050,38 @@ jobs:
       sums: ${{ steps.sums.outputs.sums }}
     steps: *terminal-steps
 
-  # FreeBSD: both apps, built in a FreeBSD 14.5 virtual machine. The terminal app needs nothing
-  # beyond the base system; the desktop app needs WebKitGTK from packages (install-freebsd.sh
-  # installs them). docs/systems/freebsd.md.
-  freebsd:
+  # FreeBSD, NetBSD, OpenBSD and illumos: the terminal app and the desktop app (but on illumos;
+  # experimental on NetBSD and OpenBSD), each built in a virtual machine of that system and
+  # packed here (packaging/pack-unix.sh), with one set of steps (&unix-steps). Still a job each,
+  # so each job's `sums` output is its alone. A failure of one of them stops the release: every
+  # system ships, or none. On FreeBSD (14.5) the terminal app needs nothing beyond the base
+  # system, the desktop app WebKitGTK from packages (install-freebsd.sh installs them).
+  # docs/systems/freebsd.md, netbsd.md, openbsd.md, illumos.md.
+  unix-netbsd:
     needs: [draft, boms]
     if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { sys: netbsd, target: x86_64-unknown-netbsd, service: packaging/netbsd/coxswain_index }
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180 # the NetBSD mirror outage of 28 Dec: prepare alone took 109 of 120 min; a job stopped here costs its hours again
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
-    steps:
+    steps: &unix-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.draft.outputs.sha }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Frontend
-        working-directory: gui
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          rm -rf node_modules
+      - uses: ./.github/actions/frontend # what the desktop app embeds; illumos builds the terminal app only
+        if: matrix.sys != 'illumos'
       - uses: ./.github/actions/apt-install
         timeout-minutes: 10
         with:
           packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
           recommends: false
       - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+        if: matrix.sys == 'freebsd'
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "14.5"
@@ -1045,11 +1090,66 @@ jobs:
           prepare: sh packaging/pkg-retry.sh pkg install -y rust pkgconf webkit2-gtk_41 gtk3 libsoup3 librsvg2-rust
           run: |
             set -e
+            . packaging/freebsd/ci-memory.sh
             # The header keeps DuckDB's C++ from calling a libc++ function that 14.5 has and 15.1 lacks (#2016); 14.5's libc++.a is not position-independent, so it cannot be linked in instead.
             CXXFLAGS="-include $PWD/packaging/freebsd/libcxx-19.h" cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
-            mkdir out
-            cp target/release/coxswain target/release/coxswain-gui out/
+            mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
             for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
+            rm -rf target
+      - uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
+        if: matrix.sys == 'netbsd'
+        with:
+          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
+          release: "10.1"
+          usesh: true
+          sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
+          mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
+          prepare: |
+            # 2026Q4 for 10.x came without webkit-gtk41 (1 Jan 2027): the quarter before it, until it is there.
+            sh packaging/netbsd/get-pkgin.sh 10.0_2026Q3 || exit 1
+            # The image has no X: the base system's X libraries, headers and .pc files (packaging/netbsd/x-sets.sh).
+            sh packaging/pkg-retry.sh sh packaging/netbsd/x-sets.sh xbase xcomp || exit 1
+            sh packaging/pkg-retry.sh pkgin -y install rust pkgconf webkit-gtk41 || { cat /var/db/pkgin/pkg_install-err.log; exit 1; }
+          run: |
+            set -e
+            . packaging/bsd-data-limit.sh # the login class's data limit, raised
+            cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
+            mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
+            for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
+            rm -rf target
+      - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+        if: matrix.sys == 'openbsd'
+        with:
+          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
+          release: "7.9"
+          usesh: true
+          mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
+          prepare: |
+            sh packaging/pkg-retry.sh pkg_add -u
+            sh packaging/pkg-retry.sh pkg_add rust webkitgtk41 librsvg
+          run: |
+            set -e
+            . packaging/bsd-data-limit.sh # the login class's data limit, raised
+            cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
+            mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
+            for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
+            rm -rf target
+      - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d # v1.3.8
+        if: matrix.sys == 'illumos'
+        with:
+          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
+          release: "r151058"
+          usesh: true
+          mem: 12288
+          prepare: sh packaging/pkg-retry.sh pkg install build-essential ooce/developer/rust
+          run: |
+            set -e
+            # illumos reserves swap for every process it starts, so a linker started from a large
+            # rustc can fail with ENOMEM ("could not exec the linker", 21 and 25 Nov): more swap.
+            p=$(zpool list -Ho name | head -1); zfs create -s -V 8G "$p/ciswap" 2>/dev/null || true
+            swap -a "/dev/zvol/dsk/$p/ciswap" 2>/dev/null || true; swap -sh || true
+            PATH="/opt/ooce/bin:$PATH" cargo build --release --locked -p coxswain
+            mkdir out && cp target/release/coxswain out/
             rm -rf target
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1060,22 +1160,8 @@ jobs:
           TAG: ${{ needs.draft.outputs.tag }}
         run: |
           cp boms/THIRD-PARTY-NOTICES.md .
-          target=x86_64-unknown-freebsd
-          term="coxswain-terminal-$TAG-$target"
-          desk="coxswain-desktop-$TAG-$target"
-          mkdir "$term" "$desk"
-          cp LICENSE README.md THIRD-PARTY-NOTICES.md "$term/"
-          cp LICENSE README.md THIRD-PARTY-NOTICES.md "$desk/"
-          cp out/coxswain crates/coxswain/coxswain.1 packaging/freebsd/coxswain_index "$term/"
-          ln -s coxswain "$term/cox"
-          cp out/coxswain-gui "$desk/"
-          cp gui/src-tauri/icons/128x128.png "$desk/coxswain.png"
-          cp packaging/freebsd/coxswain.desktop "$desk/"
-          mkdir dist
-          for d in "$term" "$desk"; do
-            tar czf "dist/$d.tar.gz" "$d"
-            (cd dist && sha256sum "$d.tar.gz" > "$d.tar.gz.sha256")
-          done
+          # The terminal archive, and the desktop one when out/ has coxswain-gui (all but illumos).
+          sh packaging/pack-unix.sh "$TAG" "${{ matrix.target }}" out dist "${{ matrix.service }}"
       # Its files' hashes as this job's output, which no other job can change: verify takes the
       # artifact only with these bytes, so one another job replaced through the artifact API fails.
       - id: sums
@@ -1083,10 +1169,50 @@ jobs:
           { echo "sums<<SUMS_EOF"; (cd dist && if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi); echo SUMS_EOF; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: files-freebsd
+          name: files-${{ github.job }} # the job's id: files-freebsd, files-unix-netbsd … (packaging/release-assets.sh)
           path: dist/*
           if-no-files-found: error
           retention-days: 3
+
+  unix-openbsd:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { sys: openbsd, target: x86_64-unknown-openbsd, service: packaging/openbsd/coxswain_index }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 140 # with SQL (DuckDB): 54 min without it on 20 Dec, x1.9 as SQL made the FreeBSD port (48 to 90 min), +30% (#1563)
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *unix-steps
+
+  unix-illumos:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { sys: illumos, target: x86_64-unknown-illumos, service: packaging/illumos/coxswain-index.xml }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *unix-steps
+
+  # FreeBSD after the others only because a YAML alias (*unix-steps) must follow its anchor.
+  freebsd:
+    needs: [draft, boms]
+    if: needs.draft.outputs.id != ''
+    strategy:
+      matrix:
+        include:
+          - { sys: freebsd, target: x86_64-unknown-freebsd, service: packaging/freebsd/coxswain_index }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
+    steps: *unix-steps
 
   # The files freebsd made, unpacked and started on every FreeBSD they are for, before anything is
   # published: built on 14.5, those of 3.1.0 and 3.2.0 did not start on 15.1 (#2016). It makes no
@@ -1155,166 +1281,10 @@ jobs:
               sql "$b" "select nosuch from data" 'Binder Error.*nosuch'
             done
 
-  # NetBSD, OpenBSD and illumos: the terminal app (and on NetBSD and OpenBSD the desktop app, experimental),
-  # each built in a virtual machine of that system and packed here (packaging/pack-unix.sh).
-  # A failure of one of them stops the release: every system ships, or none.
-  # docs/systems/netbsd.md, openbsd.md, illumos.md.
-  unix-netbsd:
-    needs: [draft, boms]
-    if: needs.draft.outputs.id != ''
-    strategy:
-      matrix:
-        include:
-          - { sys: netbsd, target: x86_64-unknown-netbsd, service: packaging/netbsd/coxswain_index }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180 # the NetBSD mirror outage of 28 Dec: prepare alone took 109 of 120 min; a job stopped here costs the whole release
-    outputs:
-      sums: ${{ steps.sums.outputs.sums }}
-    steps: &unix-steps
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ needs.draft.outputs.sha }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.sys == 'netbsd' || matrix.sys == 'openbsd'
-        with:
-          node-version: 24
-      - name: Frontend
-        if: matrix.sys == 'netbsd' || matrix.sys == 'openbsd'
-        working-directory: gui
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          rm -rf node_modules
-      - uses: ./.github/actions/apt-install
-        timeout-minutes: 10
-        with:
-          packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
-          recommends: false
-      - uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
-        if: matrix.sys == 'netbsd'
-        with:
-          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
-          release: "10.1"
-          usesh: true
-          sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
-          mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
-          prepare: |
-            sh packaging/netbsd/get-pkgin.sh || exit 1
-            # The image has no X: the base system's X sets (libraries, headers and .pc files),
-            # checked against the release's SHA512, before pkgsrc's GTK and WebKitGTK, which link to them.
-            sh packaging/pkg-retry.sh sh -c 'u=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-$(uname -r)/amd64/binary/sets && cd /var/tmp && ftp -V -o SHA512 "$u/SHA512" && for s in xbase xcomp; do ftp -V -o $s.tar.xz "$u/$s.tar.xz" &&
-              grep -F "($s.tar.xz)" SHA512 > $s.sum && cksum -c $s.sum && tar -xJpf $s.tar.xz -C / && rm $s.* || exit 1; done' || exit 1
-            sh packaging/pkg-retry.sh pkgin -y install rust pkgconf webkit-gtk41 || { cat /var/db/pkgin/pkg_install-err.log; exit 1; }
-          run: |
-            set -e
-            # A process may use only part of the memory by default (its login class): LLVM ran out in the 22 Nov rehearsal,
-            # and again at the 4 GB hard limit on 24 Nov. The build runs as root, which may raise the hard limit too.
-            ulimit -H -d unlimited 2>/dev/null || true
-            ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
-            echo "data limit: $(ulimit -d) (hard $(ulimit -H -d))"
-            cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
-            mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
-            for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
-            rm -rf target
-      - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
-        if: matrix.sys == 'openbsd'
-        with:
-          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
-          release: "7.9"
-          usesh: true
-          mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
-          prepare: |
-            sh packaging/pkg-retry.sh pkg_add -u
-            sh packaging/pkg-retry.sh pkg_add rust webkitgtk41 librsvg
-          run: |
-            set -e
-            # A process may use only part of the memory by default (its login class): LLVM ran out in the 22 Nov rehearsal,
-            # and again at the 4 GB hard limit on 24 Nov. The build runs as root, which may raise the hard limit too.
-            ulimit -H -d unlimited 2>/dev/null || true
-            ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
-            echo "data limit: $(ulimit -d) (hard $(ulimit -H -d))"
-            cargo build --release --locked -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql
-            mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
-            for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
-            rm -rf target
-      - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d # v1.3.8
-        if: matrix.sys == 'illumos'
-        with:
-          disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
-          release: "r151058"
-          usesh: true
-          mem: 12288
-          prepare: sh packaging/pkg-retry.sh pkg install build-essential ooce/developer/rust
-          run: |
-            set -e
-            # illumos reserves swap for every process it starts, so a linker started from a large
-            # rustc can fail with ENOMEM ("could not exec the linker", 21 and 25 Nov): more swap.
-            p=$(zpool list -Ho name | head -1); zfs create -s -V 8G "$p/ciswap" 2>/dev/null || true
-            swap -a "/dev/zvol/dsk/$p/ciswap" 2>/dev/null || true; swap -sh || true
-            PATH="/opt/ooce/bin:$PATH" cargo build --release --locked -p coxswain
-            mkdir out && cp target/release/coxswain out/
-            rm -rf target
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: files-boms
-          path: boms
-      - name: Package
-        env:
-          TAG: ${{ needs.draft.outputs.tag }}
-        run: |
-          cp boms/THIRD-PARTY-NOTICES.md .
-          sh packaging/pack-unix.sh "$TAG" "${{ matrix.target }}" out dist "${{ matrix.service }}"
-          if [ -f out/coxswain-gui ]; then
-            desk="coxswain-desktop-$TAG-${{ matrix.target }}"
-            mkdir "$desk"
-            cp LICENSE README.md THIRD-PARTY-NOTICES.md out/coxswain-gui packaging/freebsd/coxswain.desktop "$desk/"
-            cp gui/src-tauri/icons/128x128.png "$desk/coxswain.png"
-            tar czf "dist/$desk.tar.gz" "$desk"
-            (cd dist && sha256sum "$desk.tar.gz" > "$desk.tar.gz.sha256")
-          fi
-      # Its files' hashes as this job's output, which no other job can change: verify takes the
-      # artifact only with these bytes, so one another job replaced through the artifact API fails.
-      - id: sums
-        run: |
-          { echo "sums<<SUMS_EOF"; (cd dist && if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi); echo SUMS_EOF; } >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: files-unix-${{ matrix.sys }}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 3
-
-  unix-openbsd:
-    needs: [draft, boms]
-    if: needs.draft.outputs.id != ''
-    strategy:
-      matrix:
-        include:
-          - { sys: openbsd, target: x86_64-unknown-openbsd, service: packaging/openbsd/coxswain_index }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 140 # with SQL (DuckDB): 54 min without it on 20 Dec, x1.9 as SQL made the FreeBSD port (48 to 90 min), +30% (#1563)
-    outputs:
-      sums: ${{ steps.sums.outputs.sums }}
-    steps: *unix-steps
-
-  unix-illumos:
-    needs: [draft, boms]
-    if: needs.draft.outputs.id != ''
-    strategy:
-      matrix:
-        include:
-          - { sys: illumos, target: x86_64-unknown-illumos, service: packaging/illumos/coxswain-index.xml }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    outputs:
-      sums: ${{ steps.sums.outputs.sums }}
-    steps: *unix-steps
-
   # Every file the build jobs above make (packaging/release-assets.sh), each archive's .sha256 and
-  # one SHA256SUMS over all of them, or no release: on any gap this fails, says what is missing,
-  # and `discard` deletes the draft. The build jobs hand their files on as artifacts; this job,
-  # which builds nothing, uploads them to the draft.
+  # one SHA256SUMS over all of them, or no release: on any gap this fails and says what is
+  # missing. The build jobs hand their files on as artifacts; this job, which builds nothing,
+  # uploads them to the draft, emptied first: an earlier attempt of this run may have left files.
   verify:
     # Every build job: verify takes a job's artifact only with the hashes in its output.
     needs: [
@@ -1327,10 +1297,13 @@ jobs:
       macos-sign,
     ]
     runs-on: ubuntu-24.04
+    outputs:
+      files: ${{ steps.files.outputs.files }} # the draft's files as checked: publish takes no others
     permissions:
       contents: write
       id-token: write
       attestations: write
+      actions: read # draft-check.sh: is there a newer Release run for this version?
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.draft.outputs.tag }}
@@ -1361,8 +1334,8 @@ jobs:
       # Each artifact holds exactly the files packaging/release-assets.sh gives its job, so no job
       # can hand on another job's file, and the bytes that job's `sums` output names: another job
       # replacing it through the artifact API (with matching names and its own .sha256) fails here.
-      # A job's outputs are its own; that is why each build is a job of its own, not a matrix leg,
-      # whose legs share one outputs map. A signed artifact replaces only its own Mac's two files.
+      # A job's outputs are its own; that is why each build is a job of its own (a one-leg matrix at
+      # most, as freebsd and unix-*), never a second leg, as legs share one outputs map. A signed artifact replaces only its own Mac's two files.
       - name: Upload to the draft
         env:
           SIGNED: ${{ needs.macos-sign.outputs.signed }}
@@ -1398,10 +1371,20 @@ jobs:
           [ "$SIGNED" != true ] || cp -f signed/*/* up/
           ls -l up
           .github/draft-check.sh
-          packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" up/*
+          old=$(gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[].id')
+          for a in $old; do packaging/retry.sh gh api -X DELETE "repos/$REPO/releases/assets/$a"; done
+          for f in up/*; do packaging/retry.sh .github/draft-upload.sh "$f"; done
       - name: Every file, uploaded completely
         run: |
-          gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[] | [.name, .state, .size] | @tsv' | tee listed.tsv
+          # A failed call is not an empty list: tried five times over some minutes (a passing
+          # fault), then red. packaging/retry.sh would put its warnings into the list.
+          for n in 1 2 3 4 5; do
+            gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[] | [.name, .state, .size] | @tsv' > listed.tsv && break
+            [ "$n" = 5 ] && { echo "::error title=$TAG is not complete::the draft's files could not be listed"; exit 1; }
+            sleep $((15 << (n - 1)))
+          done
+          cat listed.tsv
+          [ -s listed.tsv ] || { echo "::error title=$TAG is not complete::the draft lists no files"; exit 1; }
           bad=$(awk -F'\t' '$2 != "uploaded" || $3 == 0 { print $1 " (" $2 ", " $3 " bytes)" }' listed.tsv | xargs)
           [ -z "$bad" ] || { echo "::error title=$TAG is not complete::not uploaded completely: $bad"; exit 1; }
       - name: Every file, and its checksums
@@ -1415,22 +1398,25 @@ jobs:
             [ -e "$f.sha256" ] || { (cd assets && sha256sum "${f#assets/}" > "${f#assets/}.sha256"); made+=("$f.sha256"); }
           done
           .github/draft-check.sh
-          [ ${#made[@]} = 0 ] || packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" "${made[@]}"
+          for f in "${made[@]}"; do packaging/retry.sh .github/draft-upload.sh "$f"; done
           packaging/release-assets.sh "$TAG" assets
           # One SHA256SUMS over every download, the desktop installers included, so a download can
           # be checked against what this run uploaded.
           (cd assets && rm -f SHA256SUMS && sha256sum -- * > ../SHA256SUMS)
           cat SHA256SUMS
           .github/draft-check.sh
-          packaging/retry.sh gh release upload --clobber "$TAG" --repo "$REPO" SHA256SUMS
+          packaging/retry.sh .github/draft-upload.sh SHA256SUMS
       - name: The draft, as it will be published
+        id: files
         run: |
           # Exactly the list and SHA256SUMS, and SHA256SUMS naming every one.
-          gh api --paginate "repos/$REPO/releases/$ID/assets" -q '.[].name' | LC_ALL=C sort > names
+          .github/draft-files.sh > files.tsv
+          cut -f2 files.tsv | LC_ALL=C sort > names
           { packaging/release-assets.sh "$TAG"; echo SHA256SUMS; } | LC_ALL=C sort | diff -u - names ||
             { echo "::error title=$TAG is not complete::the draft's files differ from the list (above)"; exit 1; }
           awk '{ sub(/^\*/, "", $2); print $2 }' SHA256SUMS | LC_ALL=C sort | diff -u <(grep -vx SHA256SUMS names) - ||
             { echo "::error title=$TAG is not complete::SHA256SUMS does not name every file (above)"; exit 1; }
+          echo "files=$(sha256sum < files.tsv | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       # Signed provenance: which commit and workflow built each download, verifiable with
       # `gh attestation verify <file> --repo mwo-dk/coxswain`. The release goes out without it
       # when the attestation service is down. A rehearsal attests nothing.
@@ -1477,6 +1463,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read # draft-check.sh, as in verify
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1486,6 +1473,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.draft.outputs.tag }}
           ID: ${{ needs.draft.outputs.id }}
+          FILES: ${{ needs.verify.outputs.files }}
           PUBLISHED: ok
           REPO: ${{ github.repository }}
         # Two versions can be on their way at once: only the higher one becomes Latest.
@@ -1505,6 +1493,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write # reads the draft
+      actions: read # draft-check.sh, as in verify
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1521,6 +1510,15 @@ jobs:
           cargo package --no-verify --locked -p coxswain-core -p coxswain
           cargo package --no-verify --locked --manifest-path plugins/Cargo.toml -p coxswain-plugin --target-dir "$PWD/target"
           (cd target/package && sha256sum -c - <<<"$SUMS")
+      - name: The draft holds the files verify checked, as publish asks
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.draft.outputs.tag }}
+          ID: ${{ needs.draft.outputs.id }}
+          FILES: ${{ needs.verify.outputs.files }}
+          REPO: ${{ github.repository }}
+        run: .github/draft-check.sh
       # The token only to read the draft's SHA256SUMS; `brew audit` runs without it.
       - name: Homebrew formula and cask
         id: tap
@@ -1545,11 +1543,10 @@ jobs:
           brew audit --formula rehearsal/check/coxswain
           brew audit --cask rehearsal/check/coxswain-gui
 
-  # Anything between the draft and publishing failed, or the run was cancelled: the draft this
-  # run made goes, so no half-made release is left behind. A run by hand starts again cleanly.
-  # So a job after the draft is not rerun with --failed (the draft it would build into is gone;
-  # .github/draft-check.sh stops it at once): the run is rerun in full, tests and all.
-  # A rehearsal's draft and branch always go.
+  # Anything between the draft and publishing failed, or the run was cancelled: this says so and
+  # how to go on. A release's draft stays (only who may write to the repository sees it), so
+  # `gh run rerun --failed` carries on in it; the next Release run for the version replaces it
+  # (the draft job). A rehearsal's draft and branch always go, so a rehearsal is rerun in full.
   discard:
     needs: [
       version, preflight, stage, draft,
@@ -1559,7 +1556,7 @@ jobs:
       terminal-x86_64-apple-darwin, terminal-x86_64-pc-windows-msvc, terminal-aarch64-pc-windows-msvc,
       freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign, verify, crates-pack, rehearse, publish,
-      freebsd-port, # a rehearsal's: it builds from the branch deleted here (a release's draft goes only when publish failed, and then it is skipped)
+      freebsd-port, # a rehearsal's: it builds from the branch deleted here
     ]
     if: always() && (needs.version.outputs.rehearsal == 'true' || (needs.draft.outputs.id != '' && needs.publish.result != 'success'))
     runs-on: ubuntu-24.04
@@ -1572,7 +1569,12 @@ jobs:
       NEEDS: ${{ toJSON(needs) }}
       REHEARSAL: ${{ needs.version.outputs.rehearsal }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: |
+          # The release as JSON in one line, or retry.sh's last word on why not.
+          look() { packaging/retry.sh gh release view "$TAG" --repo "$REPO" --json isDraft,body | tail -1; }
           if [ "$REHEARSAL" = true ]; then
             failed=$(jq -r 'to_entries[] | select(.key != "publish" and .value.result != "success") | "\(.key) (\(.value.result))"' <<<"$NEEDS" | xargs)
             if [ -n "$failed" ]; then
@@ -1580,15 +1582,37 @@ jobs:
             else
               echo "::notice title=Rehearsal passed::$TAG: every file built and checked, the crates, the tap and the FreeBSD port ready. Nothing was published."
             fi
-            gh api -X DELETE "repos/$REPO/git/refs/heads/rehearsal/$TAG-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" 2>/dev/null || true
+            left=0
+            # The branches of every attempt of this run: one whose `discard` was lost left its own.
+            if refs=$(packaging/retry.sh gh api "repos/$REPO/git/matching-refs/heads/rehearsal/$TAG-$GITHUB_RUN_ID-" -q '.[].ref'); then
+              for ref in $(grep '^refs/heads/rehearsal/' <<<"$refs"); do
+                packaging/retry.sh gh api -X DELETE "repos/$REPO/git/$ref" || left=1
+              done
+            else
+              echo "$refs"; left=1
+            fi
+            info=$(look)
+            case "$info" in
+              "{"*)
+                if [ "$(jq -r .isDraft <<<"$info")" = true ] &&
+                   jq -r .body <<<"$info" | grep -qx "<!-- release run $GITHUB_RUN_ID -->"; then
+                  packaging/retry.sh gh release delete "$TAG" --repo "$REPO" --yes || left=1
+                fi ;;
+              "release not found") ;;
+              *) echo "$info"; left=1 ;;
+            esac
+            [ "$left" = 0 ] || { echo "::error title=Rehearsal not cleaned up::the draft $TAG or a branch rehearsal/$TAG-$GITHUB_RUN_ID-… may be left (above): gh run rerun $GITHUB_RUN_ID in full, or delete them by hand."; exit 1; }
           else
-            failed=$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key) (\(.value.result))"' <<<"$NEEDS" | xargs)
-            echo "::error title=No release::$TAG is not released: $failed. Its draft is deleted. A passing fault: gh run rerun $GITHUB_RUN_ID (in full: --failed finds no draft); one of ours: fix it, then gh workflow run release.yml."
-          fi
-          info="$(gh release view "$TAG" --repo "$REPO" --json isDraft,body)" || exit 0
-          if [ "$(jq -r .isDraft <<<"$info")" = true ] &&
-             jq -r .body <<<"$info" | grep -qx "<!-- release run $GITHUB_RUN_ID -->"; then
-            gh release delete "$TAG" --repo "$REPO" --yes
+            failed=$(jq -r 'to_entries[] | select(.key != "rehearse" and .key != "freebsd-port" and .value.result != "success") | "\(.key) (\(.value.result))"' <<<"$NEEDS" | xargs)
+            info=$(look)
+            [[ "$info" = "{"* ]] || info='{}'
+            ours=$(jq -r '.body // ""' <<<"$info" | grep -cx "<!-- release run $GITHUB_RUN_ID -->" || true)
+            case "$(jq -r .isDraft <<<"$info") $ours" in
+              # The publish job can fail after its edit went through.
+              "false 1") echo "::error title=Channels not updated::this run published $TAG, but its publish job is not green: $failed. Go on with gh run rerun $GITHUB_RUN_ID --failed (never in full, which only tests)." ;;
+              "true 1") echo "::error title=No release::$TAG is not released: $failed. A passing fault: gh run rerun $GITHUB_RUN_ID --failed (it carries on in this run's draft, which stays; the builds' files are kept 3 days, then in full; it stops when a newer Release run is to release $TAG); one of ours: fix it, then gh workflow run release.yml, which replaces the draft." ;;
+              *) echo "::error title=No release::this run did not release $TAG: $failed. Its draft is gone, replaced by another Release run, or could not be read. Go on from the newest Release run for $TAG; if this is it, gh run rerun $GITHUB_RUN_ID (in full)." ;;
+            esac
           fi
 
   # After publishing, the channels. Each tries again on a passing fault (packaging/retry.sh); one
@@ -1629,7 +1653,10 @@ jobs:
           mem: 12288 # two LTO links at once outgrow the default 6 GB (rustc was killed in the 3.0.0 release)
           prepare: sh packaging/pkg-retry.sh pkg install -y git rust oniguruma portlint
           # It tries each fetch from far away three times itself, and the build once.
-          run: sh packaging/freebsd/update-port.sh "$TAG" "$COMMIT"
+          run: |
+            set -e
+            . packaging/freebsd/ci-memory.sh
+            sh packaging/freebsd/update-port.sh "$TAG" "$COMMIT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.version.outputs.rehearsal != 'true'
         with:

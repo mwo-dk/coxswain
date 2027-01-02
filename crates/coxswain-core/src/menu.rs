@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::config::{Action, Config, Group};
 
@@ -100,6 +102,8 @@ pub struct Subject {
     pub whisper: bool,
     /// Typing letters jumps to a name (`Config::type_to_jump`): the command line is on its own key.
     pub jump: bool,
+    /// The disk did not answer: the files are counted by what their names tell alone.
+    pub by_name: bool,
     /// How many tabs the panel has (`panel_tabs`); 0 from a caller that does not say counts as one.
     pub tabs: usize,
 }
@@ -110,17 +114,64 @@ impl Subject {
     /// Disk images (`.img`, `.vhd`) are known by their first bytes; a single file's are read for
     /// chess too (a Polyglot `.bin` book: the menu offers Open games on one), so the marked file
     /// counts as the one under the cursor does, in both apps.
+    /// A file only in the cloud is not read for chess, nor a `.pdb` for a book's header: that
+    /// would download it unasked.
+    /// What the disk must be asked is asked on a thread of its own (`clouds::answered`): one that
+    /// does not answer leaves what the names tell, and the menu opens.
     pub fn of(list: &[&crate::fs::Entry]) -> Subject {
-        let sniff = list.len() == 1;
-        let files: Vec<&std::path::Path> = list.iter().filter(|e| !e.is_dir).map(|e| e.path.as_path()).collect();
+        Subject::looked_at(list, |folders, look| crate::clouds::answered(crate::clouds::LookFor::Menu, folders, look))
+    }
+
+    /// `of`, the disk asked through `ask`.
+    fn looked_at(list: &[&crate::fs::Entry], ask: impl FnOnce(Vec<PathBuf>, Box<dyn FnOnce(&AtomicUsize) -> Subject + Send>) -> Option<Subject>) -> Subject {
+        let files: Vec<PathBuf> = list.iter().filter(|e| !e.is_dir).map(|e| e.path.clone()).collect();
+        let named = Subject { folders: list.len() - files.len(), ..Subject::by_name(&files) };
+        if files.is_empty() {
+            return named;
+        }
+        let mut folders: Vec<PathBuf> = files.iter().filter_map(|p| p.parent()).map(PathBuf::from).collect();
+        folders.dedup();
+        let (single, open) = (list.len() == 1, crate::disk_image::open_on());
+        let Some(read) = ask(folders, Box::new(move |steps| Subject::by_content(&files, single, open, steps))) else { return Subject { by_name: true, ..named } };
+        Subject {
+            archives: read.archives,
+            disk_images: read.disk_images,
+            chess: read.chess,
+            images: read.images,
+            local_models: read.local_models,
+            ebooks: read.ebooks,
+            ..named
+        }
+    }
+
+    /// The counts of `files` that ask the disk (contents, or what lies beside them), each file a
+    /// step. `single`: the one entry, read for chess too; `open`: disk images open like folders.
+    fn by_content(files: &[PathBuf], single: bool, open: bool, steps: &AtomicUsize) -> Subject {
+        let mut s = Subject::default();
+        for p in files {
+            let unasked = || crate::cloud::unasked(p);
+            s.archives += crate::archive::opens(p) as usize;
+            s.disk_images += (!open && crate::disk_image::is_disk_image(p)) as usize;
+            s.chess += (if single && !unasked() { crate::chess::sniff(p) } else { crate::chess::format(p) }).is_some() as usize;
+            s.images += crate::container_image::layout_index(p) as usize;
+            s.local_models += crate::local_models::is_model(p) as usize;
+            let pdb = crate::ebook::named(p) == Some("pdb");
+            s.ebooks += (!(pdb && unasked()) && crate::ebook::is_ebook(p)) as usize;
+            steps.fetch_add(1, Ordering::Relaxed);
+        }
+        s
+    }
+
+    /// The counts of `files` by their names alone, no disk asked: those `by_content` makes again
+    /// here leave out what only the disk can tell.
+    fn by_name(files: &[PathBuf]) -> Subject {
         let count = |f: &dyn Fn(&std::path::Path) -> bool| files.iter().filter(|p| f(p)).count();
         Subject {
             files: files.len(),
-            folders: list.len() - files.len(),
-            archives: count(&crate::archive::opens),
-            disk_images: if crate::disk_image::open_on() { 0 } else { count(&crate::disk_image::is_disk_image) },
+            archives: count(&crate::archive::opens_by_name),
+            disk_images: if crate::disk_image::open_on() { 0 } else { count(&|p| cfg!(feature = "disk_images") && crate::disk_image::sure(p)) },
             pdfs: count(&crate::searchable::is_pdf),
-            chess: count(&|p| if sniff { crate::chess::sniff(p).is_some() } else { crate::chess::format(p).is_some() }),
+            chess: count(&|p| crate::chess::format(p).is_some()),
             media: count(&crate::media::is_media),
             pictures: count(&crate::media::is_picture),
             // By name: a GeoTIFF is reached from F9 (and its preview).
@@ -128,9 +179,8 @@ impl Subject {
             models: count(&crate::scad::is_model),
             sums: count(&crate::checksum::is_list),
             parts: count(&|p| crate::split::joins_into(p).is_some()),
-            images: count(&crate::container_image::layout_index),
-            local_models: count(&crate::local_models::is_model),
-            ebooks: count(&crate::ebook::is_ebook),
+            local_models: count(&crate::local_models::is_named_model),
+            ebooks: count(&|p| crate::ebook::named(p).is_some_and(|e| e != "pdb")),
             kicad: count(&crate::kicad::is_kicad),
             speech: count(&crate::transcribe::is_speech),
             adocs: count(&crate::export::is_adoc),
@@ -139,6 +189,31 @@ impl Subject {
             logs: count(&|p| p.file_name().is_some_and(|n| crate::logs::is_log_name(&n.to_string_lossy()))),
             pages: count(&crate::viewers::is_page),
             ..Subject::default()
+        }
+    }
+
+    /// `self`'s place and the rest the page knows (marked, git, Space's `big` …), with the
+    /// counts of `list` as `of` makes them: the desktop app counts the entry under the cursor
+    /// here, as the marked ones, so both menus and hints agree with the terminal app's.
+    pub fn counting(self, list: &[&crate::fs::Entry]) -> Subject {
+        self.with_counts(Subject::of(list))
+    }
+
+    /// `self`'s place and the rest the page knows, with the counts of `counts`.
+    pub fn with_counts(self, counts: Subject) -> Subject {
+        Subject {
+            one: self.one,
+            marked: self.marked,
+            place: self.place,
+            git: self.git,
+            zfs: self.zfs,
+            fetches: self.fetches,
+            packages: self.packages,
+            big: self.big,
+            whisper: self.whisper,
+            jump: self.jump,
+            tabs: self.tabs,
+            ..counts
         }
     }
 
@@ -465,45 +540,75 @@ pub fn hint_in(
     (Some(h), anew)
 }
 
-/// The counts as `counted` last read or wrote them, with state.json's time then and when.
-type Shown = (
-    Option<std::time::SystemTime>,
-    std::time::Instant,
-    BTreeMap<String, u32>,
-);
+/// The counts as `counted` last read or wrote them, with state.json's time then, when they
+/// were read, and when that time was last looked at.
+struct Shown {
+    stamp: Option<std::time::SystemTime>,
+    read: std::time::Instant,
+    looked: std::time::Instant,
+    counts: BTreeMap<String, u32>,
+}
 static SHOWN: std::sync::Mutex<Option<Shown>> = std::sync::Mutex::new(None);
 
 /// When state.json was last written.
 fn stamp() -> Option<std::time::SystemTime> {
+    #[cfg(test)]
+    STAMPS.with(|n| n.set(n.get() + 1));
     std::fs::metadata(crate::state::AppState::path()?)
         .ok()?
         .modified()
         .ok()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Times this thread looked at state.json's time.
+    static STAMPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `f` on the hint counts in state.json, tried on the counts in memory first: the file is read
 /// and written only when `f` says a count changed, not each time the cursor moves. Read again
-/// when another app wrote it (a reset of the hints), or half a minute went by.
+/// when another app wrote it (a reset of the hints), or half a minute went by; its time is
+/// looked at once a second at most, not at each hint.
 fn counted<T>(f: impl Fn(&mut BTreeMap<String, u32>) -> (T, bool)) -> T {
     let mut known = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
-    let now = stamp();
-    let fresh = |k: &Shown| k.0 == now && k.1.elapsed() < std::time::Duration::from_secs(30);
-    if !known.as_ref().is_some_and(fresh) {
-        let shown = crate::state::AppState::load().hints_shown;
-        *known = Some((now, std::time::Instant::now(), shown));
+    counted_in(&mut known, std::time::Instant::now(), f)
+}
+
+/// `counted` with the counts `known`, at `now`.
+fn counted_in<T>(known: &mut Option<Shown>, now: std::time::Instant, f: impl Fn(&mut BTreeMap<String, u32>) -> (T, bool)) -> T {
+    use std::time::Duration;
+    let since = |then: std::time::Instant| now.saturating_duration_since(then);
+    if let Some(k) = known.as_mut().filter(|k| since(k.looked) >= Duration::from_secs(1)) {
+        k.looked = now;
+        if stamp() != k.stamp {
+            *known = None;
+        }
     }
-    let mut probe = known.as_ref().unwrap().2.clone();
-    let (out, changed) = f(&mut probe);
+    if known.as_ref().is_none_or(|k| since(k.read) >= Duration::from_secs(30)) {
+        let stamp = stamp();
+        let counts = crate::state::AppState::load().hints_shown;
+        *known = Some(Shown { stamp, read: now, looked: now, counts });
+    }
+    // Tried on the counts in memory as they are: `f` changes them only when it says so, and
+    // then they are read again from state.json below.
+    let (out, changed) = f(&mut known.as_mut().unwrap().counts);
     if !changed {
         return out;
     }
     // What another app wrote since (a reset, its own counts) is read first.
-    let ((out, shown), _) = crate::state::AppState::edit_if(|st| {
+    let ((out, counts), _) = crate::state::AppState::edit_if(|st| {
         let (out, changed) = f(&mut st.hints_shown);
         ((out, st.hints_shown.clone()), changed)
     });
-    *known = Some((stamp(), std::time::Instant::now(), shown));
+    *known = Some(Shown { stamp: stamp(), read: now, looked: now, counts });
     out
+}
+
+/// The counts in memory forgotten: an app that cleared `hints_shown` itself (a reset) has
+/// them read again at the next hint.
+pub fn forget() {
+    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// `hint_in`, with the counts kept in state.json, written only when one changed.
@@ -550,7 +655,9 @@ pub fn first_time(id: &str) -> bool {
     counted(|shown| {
         let n = shown.entry(id.to_string()).or_default();
         let due = *n == 0;
-        *n = 1;
+        if due {
+            *n = 1;
+        }
         (due, due)
     })
 }
@@ -617,7 +724,7 @@ pub fn ran(a: Action, via_menu: bool, can_show: bool, cfg: &Config) -> Option<St
 /// Every hint shows again (`coxswain --hints reset`, Settings → Behaviour), and what was run is
 /// forgotten. An app that keeps the state in memory clears its `hints_shown` instead and saves that.
 pub fn reset() -> std::io::Result<()> {
-    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    forget();
     crate::state::AppState::edit(|st| st.hints_shown.clear()).1
 }
 
@@ -704,6 +811,79 @@ mod tests {
         let shown: BTreeMap<String, u32> = HINTS.iter().take_while(|(id, _)| *id != "page_scripts").map(|(id, _)| (id.to_string(), TIMES)).collect();
         let hint = pick(&page, &Config::default(), &shown);
         assert_eq!(hint.map(|(id, _)| id == "page_scripts"), Some(crate::preview::PAGE_SCRIPTS));
+    }
+
+    /// The desktop app's cursor subject: where it is from the page, what it is from `of`, so
+    /// a log or a page under the cursor offers what it offers when marked.
+    #[test]
+    fn the_cursor_is_counted_as_a_marked_entry() {
+        let page = Subject { one: true, place: Place::Disk, git: true, big: true, whisper: true, jump: true, tabs: 2, ..Default::default() };
+        let log = crate::fs::Entry { path: "/w/app.log".into(), ..Default::default() };
+        let s = page.clone().counting(&[&log]);
+        assert_eq!((s.files, s.logs), (1, 1));
+        assert_eq!(Subject { files: 0, logs: 0, ..s.clone() }, page, "the page's fields kept");
+        assert!(names(&s, true).contains(&"follow_log"));
+        let html = crate::fs::Entry { path: "/w/page.html".into(), ..Default::default() };
+        let s = page.counting(&[&html]);
+        assert_eq!(s.pages, 1);
+        assert_eq!(names(&s, true).contains(&"page_scripts"), crate::preview::PAGE_SCRIPTS);
+    }
+
+    /// The desktop app counts at every move of the cursor: a Palm book is known by its header,
+    /// but one only in the cloud is not fetched for that, and a FIFO is not waited for.
+    #[test]
+    fn a_pdb_is_read_only_when_it_is_here() {
+        let d = crate::fs::Scratch::named("menu-pdb");
+        let book = d.join("story.pdb");
+        let mut head = vec![0u8; 80];
+        head[60..68].copy_from_slice(b"TEXtREAd");
+        std::fs::write(&book, head).unwrap();
+        let ebooks = |p: &std::path::Path| Subject::of(&[&crate::fs::Entry { path: p.into(), ..Default::default() }]).ebooks;
+        assert_eq!(ebooks(&book), 1);
+        crate::cloud::pretend(&book, true);
+        assert_eq!(ebooks(&book), 0);
+        crate::cloud::pretend(&book, false);
+        #[cfg(unix)]
+        {
+            let pipe = d.join("pipe.pdb");
+            crate::fs::fifo(&pipe);
+            assert_eq!(ebooks(&pipe), 0);
+        }
+    }
+
+    /// Shift+F10 on a share that is gone: the menu has what the names tell, at once from the
+    /// second look on; other folders lose nothing, nor does this one once its disk answers.
+    #[test]
+    fn a_disk_that_does_not_answer_leaves_what_the_names_tell() {
+        let (d, other) = (crate::fs::Scratch::named("menu-silent"), crate::fs::Scratch::named("menu-silent-other"));
+        let mut head = vec![0u8; 80];
+        head[60..68].copy_from_slice(b"TEXtREAd");
+        for at in [&d, &other] {
+            std::fs::write(at.join("story.pdb"), &head).unwrap();
+        }
+        let entries = |at: &std::path::Path| ["story.pdb", "b.mobi", "c.zip"].map(|n| crate::fs::Entry { path: at.join(n), ..Default::default() });
+        let (here, there) = (entries(&d), entries(&other));
+        let (here, there) = (here.iter().collect::<Vec<_>>(), there.iter().collect::<Vec<_>>());
+        let whole = Subject::of(&here);
+        assert_eq!((whole.files, whole.ebooks, whole.archives), (3, 2, 1));
+        // The disk answers only once it is let go, and the first look waits for no time at all.
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        let named = Subject::looked_at(&here, |folders, look| {
+            crate::clouds::answered_in(crate::clouds::LookFor::Menu, folders, std::time::Duration::ZERO, move |steps| {
+                let _ = held.recv();
+                look(steps)
+            }, |_| ())
+        });
+        assert_eq!(named, Subject { ebooks: 1, by_name: true, ..whole.clone() }, "the Palm book is known by its header alone");
+        // This look would find the book, had it been made: it is not while the first one hangs.
+        assert_eq!(Subject::of(&here), named);
+        assert_eq!(Subject::of(&there), whole, "another folder is looked at as ever");
+        go.send(()).unwrap();
+        let until = std::time::Instant::now() + crate::test_limit(std::time::Duration::from_secs(10));
+        while Subject::of(&here) != whole {
+            assert!(std::time::Instant::now() < until, "still silent after its disk answered");
+            std::thread::yield_now();
+        }
     }
 
     fn names(s: &Subject, gui: bool) -> Vec<&'static str> {
@@ -826,6 +1006,24 @@ mod tests {
             !names(&file, false).contains(&"tag"),
             "the terminal app has no colour tags"
         );
+    }
+
+    /// A hint asked for at each move of the cursor, with nothing to count, looks at state.json's
+    /// time once a second at most, not each time: the looks are counted, at a time given.
+    #[test]
+    fn a_hint_with_nothing_to_count_does_not_look_at_state_json_each_time() {
+        let (mut known, t0) = (None, std::time::Instant::now());
+        let nothing = |_: &mut BTreeMap<String, u32>| ((), false);
+        counted_in(&mut known, t0, nothing);
+        let looks = || STAMPS.with(|n| n.get());
+        let before = looks();
+        for _ in 0..1000 {
+            counted_in(&mut known, t0, nothing);
+        }
+        assert_eq!(looks() - before, 0, "none within the second");
+        counted_in(&mut known, t0 + std::time::Duration::from_secs(1), nothing);
+        // Two when another test wrote state.json meanwhile: it is read again then.
+        assert!((1..=2).contains(&(looks() - before)), "looked at a second later");
     }
 
     #[test]

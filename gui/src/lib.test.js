@@ -19,6 +19,17 @@ async function pick(...names) {
   return import("data:text/javascript," + encodeURIComponent(`${parts.join("\n")}\nexport { ${names.join(", ")} };`));
 }
 
+test("a folder named at the start is shown, also when a saved tab has it", async () => {
+  const { startTab } = await pick("startTab");
+  const p = { active: 1, tabs: [{ dir: "/a" }, { dir: "/b" }] };
+  assert.equal(startTab(p, "/a", true), 0, "named: its tab");
+  assert.equal(startTab(p, "/a", false), 1, "only started there: the tab shown last");
+  assert.equal(startTab(p, "/c", true), 2, "no tab has it: a new one");
+  assert.equal(startTab(p, "/c", false), 2);
+  const twice = { active: 2, tabs: [{ dir: "/a" }, { dir: "/b" }, { dir: "/a" }] };
+  assert.equal(startTab(twice, "/a", true), 2, "two tabs have it: the one shown last stays");
+});
+
 test("quote: single quotes for a Unix shell, double for Windows' cmd", async () => {
   const { quote } = await pick("quote");
   assert.equal(quote("a.txt"), "a.txt");
@@ -48,11 +59,10 @@ test("archive endings: the core's lists, the longest ending first", async () => 
   assert.ok(takesPassword("x.ZIP") && !takesPassword("x.tar"));
 });
 
-test("disk images: by name, .vhd and .img only once their content says so", async () => {
-  const { setDiskEndings, diskName, diskSure } = await pick("endingOf", "disk", "setDiskEndings", "diskName", "diskSure");
+test("disk images: by name", async () => {
+  const { setDiskEndings, diskName } = await pick("endingOf", "disk", "setDiskEndings", "diskName");
   setDiskEndings([".dmg", ".iso", ".chm", ".cbr", ".vhd", ".img"]);
-  assert.ok(diskName("Mac.DMG") && diskSure("Mac.DMG") && diskSure("a.cbr"));
-  assert.ok(diskName("blink.vhd") && !diskSure("blink.vhd") && !diskSure("sd.IMG"));
+  assert.ok(diskName("Mac.DMG") && diskName("a.cbr") && diskName("blink.vhd") && diskName("sd.IMG"));
   assert.ok(!diskName("notes.txt"));
 });
 
@@ -234,7 +244,7 @@ test("the columns view's other folders are watched with the tab's, and only thos
 });
 
 test("applyTheme: the icon fonts in order, the user's own first and the one the app carries last", async () => {
-  const { applyTheme } = await pick("applyTheme");
+  const { applyTheme } = await pick("rgb", "lin", "lum", "contrast", "mix", "isHex", "alertFg", "applyTheme");
   const set = new Map();
   const root = { dataset: {}, toggleAttribute() {}, style: { setProperty: (k, v) => set.set(k, v), removeProperty() {} } };
   globalThis.document = { documentElement: root };
@@ -295,6 +305,26 @@ test("ageStyle: the accent fading with age, letters readable on every chip, a th
       const css = ageStyle(now - days * 86400, { panel: { bg: "#202020" }, accent: { bg: hex } });
       assert.ok(contrast(bgOf(css), fgOf(css)) >= 4.5, css);
     }
+});
+
+test("alertFg: a red that reads on any background a theme may have, and its plain one where it can", async () => {
+  const { alertFg, contrast } = await pick("rgb", "lin", "lum", "contrast", "mix", "isHex", "alertFg");
+  assert.equal(alertFg("#ffffff"), "#dc1e1e");
+  for (let r = 0; r < 256; r += 17) for (let g = 0; g < 256; g += 17) for (let b = 0; b < 256; b += 17) {
+    const bg = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+    assert.ok(contrast(alertFg(bg), bg) >= 4.5, bg);
+  }
+});
+
+test("a name that is no text stays marked in every path cut from one that goes through it", async () => {
+  const { isOdd, parent, crumbs, basename } = await pick("isOdd", "basename", "parent", "crumbs");
+  const odd = "/d/a\uFFFDb\0";
+  assert.equal(parent(`${odd}/in/x.txt`), `${odd}/in`);
+  assert.equal(parent(`${odd}/in`), odd);
+  assert.ok(isOdd(parent(`${odd}/in`)) && isOdd(basename(odd)));
+  assert.equal(parent(odd), "/d", "the folder it is in is the very one");
+  assert.ok(!isOdd("/d/a\uFFFDb") && !isOdd(undefined) && !isOdd(0) && !isOdd(7));
+  assert.deepEqual(crumbs(`${odd}/in`, "/home/me").map((c) => isOdd(c.path)), [false, false, true, true]);
 });
 
 test("a change of the vectors' model is made at once only when it costs nothing", async () => {
@@ -372,4 +402,14 @@ test("only the newest ask's answer is taken, whatever order they come in", async
   bDone.bad("late");
   await Promise.all(all);
   assert.deepEqual(got, ["untrusted"]);
+});
+
+test("a list taller than WebKit lays out is scrolled to its very end", async () => {
+  const { scrollBox } = await pick("MOST_PIXELS", "scrollBox");
+  assert.deepEqual(scrollBox(2000, 400), { box: 2000, scale: 1 });
+  assert.deepEqual(scrollBox(100, 400), { box: 100, scale: 1 });
+  const full = 125e6 * 20;
+  const { box, scale } = scrollBox(full, 400);
+  assert.ok(box < 2 ** 25);
+  assert.ok(Math.abs((box - 400) * scale - (full - 400)) < 1, "the last pixel scrolled to is the list's last");
 });

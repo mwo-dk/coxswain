@@ -94,6 +94,10 @@ pub fn media_from_memory() {
     media_flag().store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The notice that asks whether the terminal's icons show. The terminal app's first-run guide
+/// shows the same two icons and dismisses it for whoever saw them there.
+pub const ICONS_CHECK: &str = "icons-check";
+
 /// The notice to show now, if any. `terminal`: the notice names the command instead of Settings.
 pub fn next(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> Option<Notice> {
     all(cfg, status, state, terminal).into_iter().next()
@@ -113,7 +117,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         all.push(Notice::new("default-theme-nord", t!("notice.default_theme_nord"), Some("looks")));
     }
     // The terminal draws in its own font, which Coxswain cannot see: whoever never chose icons
-    // is asked once whether they show, with what to do when they are boxes.
+    // and did not see them in the first-run guide is asked once whether they show, with what to do when they are boxes.
     if terminal && cfg.glyphs_unset && !cfg.plain_glyphs() {
         let key = cfg.tty_key(crate::config::Action::Settings).unwrap_or("F12");
         let place = format!("{} ({key}) → {} → {}", t!("settings.title"), t!("settings.area.looks"), t!("setting.glyphs"));
@@ -123,7 +127,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             Some(line) => format!("{text} {line}"),
             None => text,
         };
-        all.push(Notice { copy, ..Notice::new("icons-check", text, Some("glyphs")) });
+        all.push(Notice { copy, ..Notice::new(ICONS_CHECK, text, Some("glyphs")) });
     }
     // An update rewrote config.toml (`migrate`): what, once per rewrite.
     if !state.migrated.is_empty() {
@@ -726,7 +730,14 @@ fn name_for(state: &mut AppState, gpu: &str) -> bool {
     true
 }
 
-/// Remember a notice as seen, and the version in use.
+/// Dismissed search and meaning errors kept, the last dismissed: each why has an id of its own.
+/// A count, not whether each is still live: the helper's status comes after the start, and an
+/// error dismissed for good would come back at each start before it.
+const ERRORS_KEPT: usize = 8;
+
+/// Remember a notice as seen, and the version in use. Ids that carry changing text do not pile
+/// up in state.json: a newer build of an image replaces the older one's, and only the newest
+/// `ERRORS_KEPT` errors are kept (a folder sync's go at start, `forget_gone`).
 pub fn dismiss(state: &mut AppState, id: &str) {
     // One silence of a far disk's bin kept per disk: each new one has an id of its own.
     if let Some(top) = id.strip_prefix("bin-silent:").and_then(|r| r.rsplit_once(':')).map(|(t, _)| t) {
@@ -736,9 +747,30 @@ pub fn dismiss(state: &mut AppState, id: &str) {
     if !state.notices_dismissed.iter().any(|d| d == id) {
         state.notices_dismissed.push(id.to_string());
     }
+    let image = |d: &str| d.strip_prefix("image-newer:").and_then(|r| r.rsplit_once('@')).map(|(image, _)| image.to_string());
+    if let Some(mine) = image(id) {
+        state.notices_dismissed.retain(|d| d == id || image(d).is_none_or(|i| i != mine));
+    }
+    if id.starts_with("error:") {
+        let errors = state.notices_dismissed.iter().filter(|d| d.starts_with("error:")).count();
+        let mut over = errors.saturating_sub(ERRORS_KEPT);
+        state.notices_dismissed.retain(|d| {
+            let old = over > 0 && d.starts_with("error:") && d != id;
+            over -= usize::from(old);
+            !old
+        });
+    }
     if id.starts_with("new-") {
         state.seen_version = crate::update::VERSION.to_string();
     }
+}
+
+/// Dismissed ids starting with `prefix` whose notice can never come back, as `live` (every id
+/// of that kind that still can) says, dropped. Whether any was.
+pub fn forget_gone(dismissed: &mut Vec<String>, prefix: &str, live: &[String]) -> bool {
+    let before = dismissed.len();
+    dismissed.retain(|d| !d.starts_with(prefix) || live.contains(d));
+    dismissed.len() != before
 }
 
 /// The id the Ollama tip had before a tip's id said what it advises: it silences that tip for
@@ -768,6 +800,29 @@ pub fn started(state: &mut AppState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ids that carry changing text do not pile up: a newer build of an image replaces the
+    /// older one's, errors keep the newest few, and a folder sync's go once its record has.
+    #[test]
+    fn dismissed_ids_of_changing_text_do_not_pile_up() {
+        let mut st = AppState { notices_dismissed: vec!["cloud".into()], ..Default::default() };
+        for build in ["1", "2", "3"] {
+            dismiss(&mut st, &image_id("docker.io/a/b:1", build));
+        }
+        dismiss(&mut st, &image_id("docker.io/a/b:1@sha256:x", "9"));
+        for i in 0..20 {
+            dismiss(&mut st, &format!("error:disk full {i}"));
+        }
+        let errors: Vec<_> = st.notices_dismissed.iter().filter(|d| d.starts_with("error:")).cloned().collect();
+        assert_eq!(errors, (12..20).map(|i| format!("error:disk full {i}")).collect::<Vec<_>>());
+        assert!(st.notices_dismissed.contains(&image_id("docker.io/a/b:1", "3")) && st.notices_dismissed.contains(&image_id("docker.io/a/b:1@sha256:x", "9")));
+        assert_eq!(st.notices_dismissed.iter().filter(|d| d.starts_with("image-newer:")).count(), 2, "{:?}", st.notices_dismissed);
+        st.notices_dismissed.extend(["sync-aside:a".to_string(), "sync-aside:b".to_string()]);
+        assert!(forget_gone(&mut st.notices_dismissed, "sync-aside:", &["sync-aside:b".into()]));
+        assert!(!st.notices_dismissed.contains(&"sync-aside:a".to_string()) && st.notices_dismissed.contains(&"sync-aside:b".to_string()));
+        assert!(!forget_gone(&mut st.notices_dismissed, "sync-aside:", &["sync-aside:b".into()]));
+        assert_eq!(st.notices_dismissed[0], "cloud", "other ids stay");
+    }
 
     #[test]
     fn media_played_from_memory_is_said_once_in_the_desktop_app() {

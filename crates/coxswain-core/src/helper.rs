@@ -350,6 +350,18 @@ pub fn runs() -> bool {
     folder().is_some_and(|d| runs_in(&d))
 }
 
+/// Whether a helper of before 3.3.0 runs, which an older app that is still open keeps: it knows no
+/// pause by hand (`gentle::pause`) and reads on.
+/// shortcut: remove with `ask_tcp_helper_to_leave` (#1905).
+pub(crate) fn older_reads() -> bool {
+    folder().is_some_and(|d| older_reads_in(&d))
+}
+
+fn older_reads_in(dir: &Path) -> bool {
+    // Its address is a port; one of 3.3.0 or later names a socket.
+    runs_in(dir) && std::fs::read_to_string(dir.join("index.addr")).is_ok_and(|t| t.lines().next().is_some_and(|l| l.parse::<u16>().is_ok()))
+}
+
 fn runs_in(dir: &Path) -> bool {
     held_in(dir, "index.lock")
 }
@@ -1162,8 +1174,8 @@ fn answer(
                 Reply::Done
             }
             Request::Unload => {
-                crate::chat::unload();
-                Reply::Done
+                // Known to older apps, which pass over what it says.
+                if crate::chat::unload() { Reply::Done } else { Reply::Answered { error: Some("answering".into()) } }
             }
             // An app that stops the answer closes the line: the next piece cannot be sent.
             Request::Ask {
@@ -1174,6 +1186,7 @@ fn answer(
                 question,
                 sources,
             } => {
+                let _reading_waits = store.map(|s| s.gate.answering());
                 let mut gone = false;
                 let done = match crate::chat::of(&model) {
                     Some(m) => {
@@ -1190,6 +1203,7 @@ fn answer(
                 Reply::Answered { error: done.err() }
             }
             Request::Instruct { model, cpu, system, user } => {
+                let _reading_waits = store.map(|s| s.gate.answering());
                 let mut gone = false;
                 let done = match crate::chat::of(&model) {
                     Some(m) => crate::chat::instruct(&m, cpu, &system, &user, |text| {
@@ -1721,10 +1735,19 @@ impl Client {
         self.ask(&Request::Forget);
     }
 
-    /// The built-in chat model is let go in the helper, the one place it runs.
-    pub fn unload(&self) {
-        // Waited for: a model's folder is deleted next (`models::delete`).
-        self.ask(&Request::Unload);
+    /// The built-in chat model is let go in the helper, the one place it runs: `false` when it
+    /// answers now and goes once that is done.
+    pub fn unload(&self) -> bool {
+        !matches!(self.asked(&Request::Unload), Asked::Reply(Reply::Answered { .. }) | Asked::Busy)
+    }
+
+    /// The same before a model's folder is deleted: a short answer, or a model still being read
+    /// from its files, is waited for as long as any reply.
+    pub(crate) fn unload_for_delete(&self) {
+        let until = Instant::now() + ANSWER_WAIT;
+        while !self.unload() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     /// What is loaded of the built-in models, in the helper.
@@ -3459,7 +3482,10 @@ mod tests {
         // Ask names the older app, for asking again would not help.
         assert_eq!(next.in_helper(&Request::Unload, &mut |_| true), Err(crate::t!("ask.helper_older")));
         assert_eq!(hellos.lock().unwrap().len(), TCP_ASKS, "none more");
+        // It knows no pause by hand, which is said beside one.
+        assert!(older_reads_in(&dir));
         drop((c, lock));
+        assert!(!older_reads_in(&dir), "it is gone");
         let _ = std::fs::remove_dir_all(d);
     }
 

@@ -901,7 +901,9 @@ impl Preview for Converted {
             let (c, p) = (cfg.clone(), path.clone());
             std::thread::spawn(move || {
                 let facts = match kind {
-                    "video" | "audio" | "video_other" | "audio_other" => crate::media::facts(&c, &p),
+                    "video" | "video_other" => crate::media::facts(&c, &p),
+                    // A song's tags, as the desktop app shows; ffprobe for one they do not know.
+                    "audio" | "audio_other" => crate::facts::of(&p).unwrap_or_else(|| crate::media::facts(&c, &p)),
                     "geo" => crate::geo::facts(&c, &p),
                     _ => crate::facts::of(&p).unwrap_or_default(),
                 };

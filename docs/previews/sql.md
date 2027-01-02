@@ -79,7 +79,8 @@ a sheet is named `data`. A sheet without a name is `sheet1`, `sheet2`, by its pl
   it would change by it: whole numbers (`BIGINT`), numbers (`DOUBLE`), dates (`2026-03-14`,
   `DATE`), dates with a time (`2026-03-14 10:30`, `TIMESTAMP`), `TRUE`/`FALSE` (`BOOLEAN`); else
   it stays text. So `SELECT sum(amount) FROM data` adds numbers, while a column with `12.5%`, a
-  code with a leading zero (`02134`) or an id too long for a whole number in it stays text
+  code with a leading zero (`02134`) or an id too long for a whole number in it stays text,
+  as does one with decimals beside a whole number of more than 15 digits
   (`replace(share, '%', '')::DOUBLE` makes a share a number).
 - **Empty rows** are left out, and an empty cell is `NULL`. Columns past the 4,096th are left
   out, as in the preview.
@@ -163,6 +164,10 @@ with both, and relies on the settings above alone.
 - The status line: *The query gave 7 rows: they are in the SQL tab*. An answer of more than
   100,000 rows, more than two million cells or more than 64 MB of text keeps the first ones and
   says so: *The query gave more rows than are kept*. Add a `LIMIT` or a `WHERE` to see the rest.
+  For a CSV with a title or comments above its table it goes on: *lines above the table left out:
+  2* ([why](#does-a-query-over-a-csv-see-every-row-of-the-file)).
+  For a CSV whose lines do not all end alike: *the file's lines end in both LF and CRLF, so Coxswain
+  read it, not DuckDB* ([why](#why-does-the-status-line-say-that-coxswain-read-my-csv)).
 
 ## What it needs
 
@@ -179,9 +184,9 @@ notice once that SQL is not in that build (a SQLite preview keeps its button):
   memory: [FreeBSD](../systems/freebsd.md#building-from-source);
 - the OpenBSD port and pkgsrc on NetBSD, which build with the default features;
 - the illumos build, because DuckDB does not build there;
-- `cargo install coxswain` and a build from a clone, unless given `--features sql`
-  (`cargo install coxswain --features sql`; the desktop app: `-F coxswain-gui/sql`). On OpenBSD
-  and NetBSD `cargo install coxswain --features sql` fails: it builds DuckDB as published, which
+- `cargo install --locked coxswain` and a build from a clone, unless given `--features sql`
+  (`cargo install --locked coxswain --features sql`; the desktop app: `-F coxswain-gui/sql`). On OpenBSD
+  and NetBSD `cargo install --locked coxswain --features sql` fails: it builds DuckDB as published, which
   does not compile there yet. A build from a clone (or the release archive's source) works, as
   it carries the fix.
 
@@ -259,6 +264,58 @@ file. A workbook is read by Coxswain and never opened by DuckDB at all. A SQLite
 opened read-only and as unchanging, and SQLite refuses any statement that writes, so no byte
 of it changes and no file is made beside it.
 
+#### Does a query over a CSV see every row of the file?
+
+Yes, each row of the table. A line between the rows that starts with `#` is a row like any other:
+leave it out in the query, as in `SELECT * FROM data WHERE name NOT LIKE '#%'`.
+
+What stands above the table is left out, so the header names the columns: a title, or comment lines
+that start with `#`. The status line says how many: *lines above the table left out: 2*. A title
+is a line of one field, or Excel's `sep=;`. A line of two or more fields is a row, so a title with
+the table's separator in it (`Exported: Monday, 4 May` over a table with commas) names the columns
+instead; take the comma out of it, or delete the line. A `#` line with as many fields as the rows
+under it is a row too, or the header when it is the first (`#id,name`).
+
+Where the rows have different numbers of fields, a short row's missing fields are NULL, and a
+column past the header's is `column2`, `column3` and so on. If a row is wider than the header, a
+title above it cannot be left out: it names the columns, and the header is the first row. DuckDB
+reads such files on one thread, so a very large one takes longer.
+
+What DuckDB still finds out by itself, from the first 20,000 rows or so, is the separator, the
+quotes, whether the first line is a header (in a file of numbers alone, every row as wide, it is a
+row, and the columns are `column0`, `column1` and so on), and each column's type. A row with more
+fields than all of those, or a text further down in a column of numbers, is refused with an error.
+
+#### What if a column's values change further down in a CSV?
+
+The column takes a type that holds them all. Where a decimal (`2.5`) comes after 20,000 rows of whole
+numbers, the column is read as decimals (`DOUBLE`), or as text when one of its whole numbers has
+more than 15 digits, which a decimal number cannot hold. A date with a time of day makes a column of
+dates one of times (`TIMESTAMP`). A time zone among times without one, a code such as `00501` among
+whole numbers, or a decimal among hexadecimal ones (`0x1E`) makes the column text. The query is then run a second time, after a look
+through the whole file, so on a file of 1 GB it takes a few seconds more. Two limits are DuckDB's
+own: a `DOUBLE` keeps about 15 digits, and a time six digits of a second.
+
+#### Why does the status line say that Coxswain read my CSV?
+
+Some of its lines end in LF (as on Unix) and some in CRLF (as on Windows), as when two programs
+wrote to one file. DuckDB refuses most such files. When the line ends are all that is wrong with it,
+Coxswain reads the file itself, as the preview does, into a table in memory, and DuckDB runs the
+query on that. DuckDB still says whether the first row is a header and what the columns are called
+(`column0`, `column1` where it is none), so a query reads as it would with one kind of line end. An
+empty line is left out above the first row, and everywhere when the file has more than one column.
+A column takes a type when every value fits it, as in a [workbook](#workbooks); a day written as
+`31/12/2026` stays text. The table must fit in the 512 MB DuckDB may use, so a file of a few hundred
+megabytes ends with *Out of Memory Error*. The file itself is not changed.
+
+A file that breaks other rules as well stays refused, with DuckDB's own error in the SQL tab: a quote
+inside a field that is not quoted (`5" disk`), text after a closing quote, a line with more or fewer
+fields, a carriage return alone, a zero byte, a value of more than 4,096 bytes, more than 4,096
+columns, or text that is not UTF-8. So does one whose fields DuckDB parts at another character than
+the preview, which goes by the first line: fields parted by `|`, a blank first line above fields
+parted by `;` or tabs, or a `.csv` parted by tabs whose first line has more commas inside quotes than
+tabs. Make the line ends one kind in an editor or with `dos2unix`, and it is read as any other file.
+
 #### Which files can I query?
 
 Parquet (`.parquet`) and CSV or TSV text (`.csv`, `.tsv`), whose separator and header DuckDB
@@ -275,7 +332,7 @@ kind of file, as DuckDB and SQLite would look for another name.
 #### Why is there no SQL button?
 
 That build of Coxswain has no DuckDB: the illumos build (DuckDB does not build there), the
-OpenBSD port, pkgsrc, and `cargo install coxswain` without `--features sql`. A Parquet, CSV or
+OpenBSD port, pkgsrc, and `cargo install --locked coxswain` without `--features sql`. A Parquet, CSV or
 workbook preview shows the file's rows as before, and a notice says so once; a SQLite database
 has the button in every build. The release archives and
 the packages listed under [What it needs](#what-it-needs) have it.

@@ -171,6 +171,11 @@ fn search_kind(path: &Path) -> Option<Kind> {
     ending_kind(path).or_else(|| crate::container_image::layout_index(path).then_some(Kind::Image))
 }
 
+/// `opens` as far as the name alone tells, no disk asked: not `.vhd`, `.img` or `index.json`.
+pub(crate) fn opens_by_name(path: &Path) -> bool {
+    ending_kind(path).or_else(|| ends_in(path, OPEN_ONLY)).is_some() || crate::disk_image::open_on() && crate::disk_image::sure(path)
+}
+
 /// `path` opens like a folder: an archive, or a disk image when those open.
 pub fn opens(path: &Path) -> bool {
     named_kind(path).is_some()
@@ -4263,8 +4268,11 @@ pub(crate) fn copy_out_noting(
     if !nothing && (r.is_ok() || (!whole && crate::stop::asked() && crate::fs::put(&tmp, &to).is_ok())) {
         *made = Some(to.clone());
     }
-    let _ = std::fs::remove_dir_all(&dir);
-    r.map(|_| to)
+    let gone = std::fs::remove_dir_all(&dir);
+    r.map(|_| to).map_err(|e| match gone {
+        Ok(()) => e,
+        Err(left) => crate::fs::left_behind(e, &dir, &left),
+    })
 }
 
 /// Files larger than this inside an archive are not copied out just to be looked at.
@@ -4857,7 +4865,7 @@ fn copy_entries(
         }
         drop(f);
         if again.is_some() {
-            crate::fs::while_held(crate::fs::SHORT, || std::fs::rename(&tmp, path))
+            crate::fs::replace_held(&tmp, path)
         } else {
             crate::fs::put(&tmp, path)
         }

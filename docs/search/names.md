@@ -128,6 +128,12 @@ files* group ([Text in files](text.md)).
 It searches the index, which leaves out the folders in `name_exclude`. If the file is in one of
 them, open the folder and use [Quick search](../panels/quick-search.md), or narrow `name_exclude`.
 
+#### Why is a file with a `�` in its name not found?
+
+Its name is not valid text, and a hit would lead to the file that has the shown name, if there is
+one. Such files, and what is in folders with such names, are left out of Find. Rename them in the
+terminal app to have them found.
+
 #### Does it slow the machine down?
 
 The saved index loads at once; the fresh build after a start and the hourly rebuild walk the disk

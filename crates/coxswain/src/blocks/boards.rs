@@ -15,19 +15,18 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
-use super::{GridView, Pen, mix};
+use super::{GridView, Pen, mix, reads, tint_rgb};
 use crate::pieces::{self as art, DOWN, LEFT, RIGHT, UP};
 use crate::pictures::{self, Picture, Placed};
 
 /// The last move's squares: their colour halfway to this yellow.
 const LAST: (u8, u8, u8) = (0xf6, 0xe0, 0x5a);
-/// A selected square's, a hit's and a king in check's.
+/// A selected square's and a hit's.
 const SELECTED: (u8, u8, u8) = (0x30, 0xc0, 0xc0);
 const HIT: (u8, u8, u8) = (0xff, 0x9f, 0x1c);
 /// What the side to move can pick (a piece to move, one in hand to drop): magenta, apart from
 /// the tints, the last move and the selection, and from the blue and wood boards' squares.
 pub(super) const PICKABLE: (u8, u8, u8) = (0xd0, 0x30, 0xb0);
-const ALERT: (u8, u8, u8) = (220, 30, 30);
 /// The lines of a board of points (xiangqi) and the red of its Red side and of shogi's marks.
 const INK: (u8, u8, u8) = (70, 50, 30);
 const RED: Color = Color::Rgb(200, 20, 30);
@@ -576,7 +575,7 @@ fn shade(c: Color, g: &GridView<'_>, at: (u32, u32), marks: Marks, tint: Tint, c
     if marks.contains(Marks::PICKABLE) {
         c = toward(c, PICKABLE);
     }
-    for (m, to) in [(Marks::SELECTED, SELECTED), (Marks::HIT, HIT), (Marks::ALERT, ALERT)] {
+    for (m, to) in [(Marks::SELECTED, SELECTED), (Marks::HIT, HIT), (Marks::ALERT, tint_rgb(Tint::Red))] {
         if marks.contains(m) {
             c = toward(c, to);
         }
@@ -588,16 +587,6 @@ fn shade(c: Color, g: &GridView<'_>, at: (u32, u32), marks: Marks, tint: Tint, c
         });
     }
     c
-}
-
-/// A comment's colours, as the games view drew them: green, red, yellow, and blue for any other.
-fn tint_rgb(t: Tint) -> (u8, u8, u8) {
-    match t {
-        Tint::Green => (21, 160, 27),
-        Tint::Red => (220, 30, 30),
-        Tint::Yellow => (240, 180, 0),
-        _ => (40, 90, 220),
-    }
 }
 
 fn toward(c: Color, (r, g, b): (u8, u8, u8)) -> Color {
@@ -650,7 +639,7 @@ fn arrows(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, area: Rect, y: u16) {
         }
         let (r, gr, b) = tint_rgb(a.tint);
         let text = format!(" {}–{}", name(a.from), name(a.to));
-        x = buf.set_stringn(x, y, &*super::printable(&text), area.right().saturating_sub(x) as usize, pen.dim.fg(Color::Rgb(r, gr, b)).add_modifier(Modifier::BOLD)).0;
+        x = buf.set_stringn(x, y, &*super::printable(&text), area.right().saturating_sub(x) as usize, pen.dim.fg(reads(Color::Rgb(r, gr, b), pen.base.bg)).add_modifier(Modifier::BOLD)).0;
     }
 }
 

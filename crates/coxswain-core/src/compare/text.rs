@@ -149,6 +149,8 @@ impl Lines {
             Source::Text(t) => (a..b).map(|i| span(i)).map(|(s, e)| tidy(&t.as_bytes()[s as usize..e as usize])).collect(),
             Source::Held(h) => (a..b).map(|i| span(i)).map(|(s, e)| tidy(&h[s as usize..e as usize])).collect(),
             Source::File(p) => {
+                #[cfg(test)]
+                OPENS.with(|n| n.set(n.get() + 1));
                 let Ok(mut f) = std::fs::File::open(p) else { return vec![String::new(); b - a] };
                 let mut out = Vec::with_capacity(b - a);
                 let mut buf = vec![];
@@ -373,6 +375,8 @@ pub struct Compare {
     segs: Vec<Seg>,
     /// The first row of each stretch, side by side and one under the other, and the rows.
     firsts: [Vec<usize>; 2],
+    /// Line numbers each side has at the start of each stretch (changes copied counted).
+    numbers: Vec<[usize; 2]>,
     /// Changes copied, the last first undone.
     taken: Vec<usize>,
     dirty: [bool; 2],
@@ -452,7 +456,7 @@ impl Compare {
         }
         let small = |p: &Path| std::fs::metadata(p).is_ok_and(|m| m.len() <= crate::edit::MOST);
         let editable = [!document && small(a) && !sides[0].cut, !document && small(b) && !sides[1].cut];
-        let mut c = Compare { sides, paths: [a.to_path_buf(), b.to_path_buf()], segs, firsts: [vec![], vec![]], taken: vec![], dirty: [false; 2], kind, editable };
+        let mut c = Compare { sides, paths: [a.to_path_buf(), b.to_path_buf()], segs, firsts: [vec![], vec![]], numbers: vec![], taken: vec![], dirty: [false; 2], kind, editable };
         c.count();
         Ok(c)
     }
@@ -469,6 +473,13 @@ impl Compare {
             firsts.push(at);
             self.firsts[v] = firsts;
         }
+        let mut n = [0, 0];
+        self.numbers = Vec::with_capacity(self.segs.len() + 1);
+        for s in &self.segs {
+            self.numbers.push(n);
+            n = [n[0] + s.now(0), n[1] + s.now(1)];
+        }
+        self.numbers.push(n);
     }
 
     /// Rows in all.
@@ -500,12 +511,7 @@ impl Compare {
 
     /// Line numbers each side has now at the start of stretch `k` (changes copied counted).
     fn numbers_at(&self, k: usize) -> [usize; 2] {
-        let mut n = [0, 0];
-        for s in &self.segs[..k] {
-            n[0] += s.now(0);
-            n[1] += s.now(1);
-        }
-        n
+        self.numbers[k]
     }
 
     /// Rows `from..from + n`.
@@ -548,10 +554,25 @@ impl Compare {
             }
             (Some(h), None) => {
                 let [la, lb] = s.len;
+                // The lines of the rows asked for, each side read once for each stretch of them
+                // (side by side one, one under the other the old lines' and the new's).
+                let end = skip + want;
+                let spans: Vec<(usize, usize)> = match view {
+                    View::Split => vec![(skip, end)],
+                    View::Inline => vec![(skip.min(la), end.min(la)), (skip.max(la) - la, end.max(la) - la)],
+                };
+                let read = |side: usize, (a, b): (usize, usize)| -> Vec<String> {
+                    let len = s.len[side];
+                    self.sides[side].read(s.at[side] + a.min(len), s.at[side] + b.min(len))
+                };
+                let lines: Vec<(usize, Vec<String>, Vec<String>)> = spans.iter().filter(|(a, b)| a < b).map(|&(a, b)| (a, read(0, (a, b)), read(1, (a, b)))).collect();
                 // Only lines that have a partner get their words compared.
                 let pair = |i: usize| -> (Option<String>, Option<String>) {
-                    let l = (i < la).then(|| self.sides[0].read(s.at[0] + i, s.at[0] + i + 1).pop().unwrap_or_default());
-                    let r = (i < lb).then(|| self.sides[1].read(s.at[1] + i, s.at[1] + i + 1).pop().unwrap_or_default());
+                    let Some((a, l, r)) = lines.iter().find(|(a, l, r)| i >= *a && i < a + l.len().max(r.len())) else {
+                        return (None, None);
+                    };
+                    let l = (i < la).then(|| l.get(i - a).cloned().unwrap_or_default());
+                    let r = (i < lb).then(|| r.get(i - a).cloned().unwrap_or_default());
                     (l, r)
                 };
                 let marked = |l: &Option<String>, r: &Option<String>| match (l, r) {
@@ -573,7 +594,6 @@ impl Compare {
                             out.push(Row { tag, hunk: Some(h), left: l.map(|t| cell(nums[0] + row, t, ml)), right: r.map(|t| cell(nums[1] + row, t, mr)) });
                         }
                         View::Inline => {
-                            // The old lines, then the new, each marked against its partner.
                             let (i, old) = if row < la { (row, true) } else { (row - la, false) };
                             let (l, r) = pair(i);
                             let (ml, mr) = marked(&l, &r);
@@ -702,8 +722,44 @@ impl Compare {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// Times this thread opened a side's file to read its lines.
+    static OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Rows inside a long change read each side's file once for the rows shown, not twice for
+    /// each row; and the line numbers are those counted from the top. The opens are counted.
+    #[test]
+    fn rows_in_a_long_change_open_each_file_once() {
+        let a: String = (0..3000).map(|i| if (1000..2000).contains(&i) { format!("old {i}\n") } else { format!("same {i}\n") }).collect();
+        let b: String = (0..3000).map(|i| if (1000..2000).contains(&i) { format!("new {i}\n") } else { format!("same {i}\n") }).collect();
+        let (c, d) = compare(&a, &b, Options::default());
+        for view in [View::Split, View::Inline] {
+            let from = c.firsts[view as usize][1] + 400;
+            let before = OPENS.with(|n| n.get());
+            let rows = c.rows(view, from, 100);
+            let opens = OPENS.with(|n| n.get()) - before;
+            assert_eq!(rows.len(), 100);
+            assert_eq!(opens, 2, "one open a side in {view:?}");
+            let first = rows[0].left.as_ref().or(rows[0].right.as_ref()).unwrap();
+            assert_eq!(first.no, 1401, "{view:?}");
+            if view == View::Split {
+                assert_eq!((rows[0].left.as_ref().unwrap().text.as_str(), rows[0].right.as_ref().unwrap().text.as_str()), ("old 1400", "new 1400"));
+            }
+        }
+        // One under the other, across the old lines' end into the new ones'.
+        let from = c.firsts[View::Inline as usize][1] + 990;
+        let before = OPENS.with(|n| n.get());
+        let rows = c.rows(View::Inline, from, 20);
+        assert_eq!(OPENS.with(|n| n.get()) - before, 4, "the old lines' and the new ones', a side each");
+        assert_eq!(rows[9].left.as_ref().unwrap().text, "old 1999");
+        assert_eq!(rows[10].right.as_ref().unwrap().text, "new 1000");
+        let _ = std::fs::remove_dir_all(d);
+    }
 
     fn compare(a: &str, b: &str, options: Options) -> (Compare, PathBuf) {
         let d = super::super::tests::tempfile_dir(&format!("text-{}", a.len() * 31 + b.len()));
