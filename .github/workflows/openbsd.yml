@@ -239,7 +239,7 @@ jobs:
           cd /usr/ports/openbsd-wip/sysutils/coxswain
           make package
           make port-lib-depends-check 2>&1 | tee "$OLDPWD/out/lib-depends"
-          ! grep -E 'Missing|Extra|Bogus' "$OLDPWD/out/lib-depends"
+          if grep -E 'Missing|Extra|Bogus' "$OLDPWD/out/lib-depends"; then exit 1; fi
           cp pkg/PLIST /tmp/PLIST
           make update-plist
           cp pkg/PLIST "$OLDPWD/out/PLIST"
