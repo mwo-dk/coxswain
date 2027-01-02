@@ -93,7 +93,7 @@ export const without = (list, i) => list.filter((_, j) => j !== i);
  *  `named` on the command line, the one shown last when it is only where the app was started; a
  *  new one, after the last, when none has it. */
 export const startTab = (p, dir, named) => {
-  const i = p.tabs.findIndex((t) => t.dir === dir);
+  const i = p.tabs[p.active]?.dir === dir ? p.active : p.tabs.findIndex((t) => t.dir === dir);
   return i < 0 ? p.tabs.length : named ? i : p.active;
 };
 /** The folders to watch: each tab's own, the columns view's other columns, `extra(t)` (a
