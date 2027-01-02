@@ -329,16 +329,11 @@ def base_version(base: str | None) -> str | None:
 
 
 # Pictures the sandbox cannot take, each with what it needs. Any other placeholder blocks a minor
-# or major release.
+# or major release. Not listed, and with no placeholder: freebsd-gui, netbsd-gui, openbsd-gui,
+# zfs-snapshots-gui and zfs-snapshot-diff, which need a real desktop of those systems and keep
+# the older Cyber colours for good (decided in #1777). What they show is right.
 NEEDS_HARDWARE = {
     "files-properties-zfs.png": "a FreeBSD desktop with ZFS",
-    "freebsd-gui.png": "a FreeBSD desktop",
-    "netbsd-gui.png": "a NetBSD desktop",
-    "openbsd-gui.png": "an OpenBSD desktop",
-    "zfs-snapshots-gui.png": "a FreeBSD desktop with ZFS snapshots",
-    "zfs-snapshot-diff.png": "a FreeBSD desktop with ZFS snapshots",
-    "search-transcripts.png": "not a machine: a Whisper model in the demo home, which is a download the owner has not allowed",
-    "search-transcripts-find.png": "not a machine: a Whisper model in the demo home, which is a download the owner has not allowed",
     "space-health.png": "a FreeBSD desktop with ZFS (never this machine's own disks in a picture)",
     "tui-space-health.png": "FreeBSD with ZFS (never this machine's own disks in a picture)",
     "tui-zfs-snapshots.png": "FreeBSD with ZFS snapshots (the picture there shows the key bar before 12 Settings)",

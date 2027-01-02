@@ -12,7 +12,6 @@ Linux. [What experimental means here](#the-desktop-app-what-experimental-means).
 Release builds are for **FreeBSD 14 and 15 on amd64**, built on FreeBSD 14.5. Other
 architectures build from source.
 
-<!-- screenshot: freebsd-gui.png: retake in Nord; the picture below still shows Cyber -->
 ![The desktop app on FreeBSD 14.5: two panes, a README.md rendered in the preview pane, the F-key bar](../screenshots/freebsd-gui.png)
 *The desktop app on FreeBSD 14.5, theme Cyber, with a Markdown file in the preview pane (F3).*
 

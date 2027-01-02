@@ -10,11 +10,9 @@ written into a snapshot. Both apps do this, on FreeBSD, on Linux with OpenZFS an
 with OpenZFS; the terminal app does it on illumos (OmniOS, OpenIndiana) and on
 [TrueNAS](../systems/truenas.md#snapshots) too. No root is needed.
 
-<!-- screenshot: zfs-snapshots-gui.png: retake in Nord; the picture below still shows Cyber -->
 ![The desktop app on FreeBSD 14.5: the left pane in /tank/home/demo/projects/rocket/@snapshots with the badge snapshots of tank/home/demo at the end of the path bar, listing before-upgrade, daily-2026-10-05 and daily-2026-10-04 with their own space (13.0 KB, 13.0 KB, 55.0 KB); the right pane is the folder now; both footers say tank/home/demo · 1.24x · 1001 KB of 500 MB](../screenshots/zfs-snapshots-gui.png)
 *Alt+Z in `/tank/home/demo/projects/rocket`: the dataset's snapshots, newest first.*
 
-<!-- screenshot: zfs-snapshot-diff.png: retake in Nord; the picture below still shows Cyber -->
 ![Inside daily-2026-10-04 (the badge snapshot daily-2026-10-04 of tank/home/demo): README.md under the cursor and the preview pane on Diff: engine 2 stages and fuel kerosene then, 3 stages, liquid oxygen and landing legs now](../screenshots/zfs-snapshot-diff.png)
 *Enter on a snapshot, then Diff in the preview pane: how README.md differs now.*
 
