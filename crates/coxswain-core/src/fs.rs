@@ -1153,15 +1153,20 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
     // folder is shut for as long as it has that name (`Passing::remove`). A crash between the two
     // leaves the finished copy its owner's alone, which needs no repair. Stopped, it is named with
     // what was copied so far.
+    #[cfg(unix)]
+    let handed = || passing.file().is_some_and(|f| f.is_ok_and(|f| has_acl(&f)));
+    #[cfg(unix)]
+    let had = handed();
     let named = (filled.is_ok() || crate::stop::asked()).then(|| {
         settle(&dirs[1..], true);
         put(&tmp, to)
     });
     if matches!(named, Some(Ok(()))) {
         passing.opened();
-        // Through the handle held since it was made: FAT numbers it anew with its name.
+        // Through the handle held since it was made: FAT numbers it anew with its name. One that
+        // did not get its ACL back (`put_within`) stays its owner's alone.
         #[cfg(unix)]
-        if let Some(Ok(f)) = passing.file() {
+        if let Some(Ok(f)) = passing.file().filter(|_| !had || handed()) {
             let _ = f.metadata().and_then(|m| dirs[0].give(&f, &m, Some(COPIED), Cut::Nothing));
         }
         *made = Some(to.to_path_buf());
