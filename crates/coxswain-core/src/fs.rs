@@ -1961,7 +1961,7 @@ thread_local! {
 }
 
 /// `f`, an operation on however many items, which waits out at most one that is held for good.
-pub(crate) fn waits_once<R>(f: impl FnOnce() -> R) -> R {
+pub fn waits_once<R>(f: impl FnOnce() -> R) -> R {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -6759,12 +6759,15 @@ mod tests {
         assert!(new.join("sub/a.txt").exists());
     }
 
-    /// A folder a program works in, as Coxswain's own git does while it reads a panel's status, is
-    /// deleted, renamed, moved and put in the bin once that program is done: Windows refuses each
-    /// until then. It is in the bin once, whole.
+    /// A folder Coxswain's own git works in, as it does while it reads a panel's status, is
+    /// deleted, renamed, moved and put in the bin once git is done: Windows refuses each until
+    /// then. It is in the bin once, whole. git is asked for an answer first: a program just
+    /// started is in its folder only once it runs, and until then nothing holds it.
     #[cfg(windows)]
     #[test]
-    fn a_folder_a_program_works_in_goes_once_it_is_done() {
+    fn a_folder_git_works_in_goes_once_it_is_done() {
+        use std::io::{BufRead, Write};
+        use std::process::Stdio;
         let d = Scratch::named("work-held");
         let name = format!("cx-held-{}", std::process::id());
         let at = d.join(&name);
@@ -6772,9 +6775,18 @@ mod tests {
         let once_done = |what: &str, way: &dyn Fn()| {
             fs::create_dir_all(at.join("sub")).unwrap();
             fs::write(at.join("sub/a.txt"), "a").unwrap();
-            // It waits for its input, which closes when it is let go.
-            let mut git = std::process::Command::new("git").current_dir(&at).args(["hash-object", "--stdin"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
-            assert!(matches!(super::rename_new(&at, &d.join("refused")).unwrap_err().raw_os_error(), Some(5 | 32)), "{what}");
+            assert!(std::process::Command::new("git").args(["init", "-q", "--template="]).arg(&at).status().unwrap().success());
+            let mut git = crate::git::command(&at).args(["cat-file", "--batch-check"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            git.stdin.as_mut().unwrap().write_all(b"HEAD\n").unwrap();
+            let mut said = String::new();
+            std::io::BufReader::new(git.stdout.as_mut().unwrap()).read_line(&mut said).unwrap();
+            assert_eq!(said.trim(), "HEAD missing", "{what}");
+            // Each refused without the wait, and nothing done: removed, renamed, binned.
+            let (gone, renamed, binned) = (fs::remove_dir(&at), super::rename_new(&at, &d.join("refused")), crate::os_bin::put(&at));
+            let all = format!("{what}: {gone:?}, {renamed:?}, {binned:?}");
+            assert_eq!(gone.unwrap_err().raw_os_error(), Some(32), "{all}");
+            assert!(matches!(renamed.unwrap_err().raw_os_error(), Some(5 | 32)), "{all}");
+            assert!(binned.is_err() && at.join("sub/a.txt").exists(), "{all}");
             super::ON_HELD.set(Some(Box::new(move || {
                 drop(git.stdin.take());
                 git.wait().unwrap();

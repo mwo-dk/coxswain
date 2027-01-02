@@ -227,12 +227,13 @@ this disk: delete "photo.jpg" for good?* Both apps ask this, whatever *Ask befor
 
 #### Why does a delete say on Windows that a folder is being used by another process?
 
-Windows neither deletes, bins, renames nor moves a folder that a program works in, nor a file
-held open without sharing it. Coxswain waits for it for just under a second (**F8**,
-**Shift+F8**, a rename, a move), which is mostly enough for its own git reading the folder's
-state or for a virus scanner. In one job with many items it waits that long for one of them
-only. If the error still comes, close the program that uses the folder (a terminal
-opened there, say) and try again.
+Windows neither deletes, bins, renames nor moves a folder while a program has it as its working
+folder (a terminal opened there, say), nor a file held open without sharing it. Coxswain waits
+for it for just under a second (**F8**, **Shift+F8**, a rename, a move), which is mostly enough
+for its own git reading the folder's state or for a virus scanner. In one job with many items it
+waits that long for one of them only. If the error still comes, close the program that uses the
+folder and try again. After **Shift+F8** the files in it may be gone already, and only the
+folder left.
 
 #### Can I get back a file I deleted with Shift+F8?
 
