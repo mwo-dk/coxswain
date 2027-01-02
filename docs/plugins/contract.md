@@ -299,7 +299,7 @@ Every SDK has it. In the Rust SDK, implement `Parallel` (`split`, `work`) beside
 without it builds as before and exports no `parallel`). In the JavaScript SDK, extend `Parallel` and add
 `export const parallel = exportParallel(MyParallel)`, built against the world `previewer-threads`
 of the package's `wit/world.wit`. In the Python SDK, subclass `Parallel` and call
-`export_parallel(MyParallel)`, built with `-w previewer-threads` and the SDK's `wit/world.wit`.
+`export_parallel(MyParallel)`, built with `-w previewer-threads`.
 Each SDK's sample reads on threads: see "Can Find and Ask read my large file on several threads?"
 in [Rust](first-plugin-rust.md#can-find-and-ask-read-my-large-file-on-several-threads),
 [Go](first-plugin-go.md#can-find-and-ask-read-my-large-file-on-several-threads),

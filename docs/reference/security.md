@@ -102,10 +102,12 @@ Each is updated by hand (Netron by changing the version and SHA-256 in `build.mj
   what is missing, and the draft is deleted, so no half-made release is ever published or left
   behind. Two commits with the same version never release it twice: the draft says which run
   makes it, and a second run leaves it to that one.
-- **Every channel.** After publishing, crates.io, the Homebrew tap and the FreeBSD port
-  are updated (WinGet once a week, with the newest release, by `winget.yml`), each step tried again on a passing fault (an HTTP 5xx or 429, a lost blob), up to
+- **Every channel.** After publishing, crates.io, the Homebrew tap, the FreeBSD port and the
+  plugin kits on PyPI and npm are updated (WinGet once a week, with the newest release, by `winget.yml`), each step tried again on a passing fault (an HTTP 5xx or 429, a lost blob), up to
   five times with a longer wait each time. A channel that still fails turns the run red with an
   error naming it.
+- **No stored token for PyPI and npm.** Each trusts `release.yml` and one GitHub environment
+  (`pypi`, `npm`) for a token that lives minutes; the jobs that build programs are not in those environments.
 - Every workflow's token reads only; the release jobs that make the draft, upload to it, publish
   it or delete it may write, nothing else. No checkout keeps the token in `.git/config`, so a build script or a
   package being installed cannot pick it up.
@@ -114,7 +116,7 @@ Each is updated by hand (Netron by changing the version and SHA-256 in `build.mj
 - When the Release run ends, `release-check.yml` installs the release from its own downloads on
   every system it has an install script or package for, checks its files against the same list
   and its checksums against `SHA256SUMS`, and checks each channel for the version: crates.io,
-  the Homebrew formula and cask, a WinGet pull request for each listed package within its week,
+  the Homebrew formula and cask, the plugin kits on PyPI and npm, a WinGet pull request for each listed package within its week,
   the FreeBSD port artifact ([packaging/README.md](../../packaging/README.md)).
 - The release build of the desktop app has no web inspector (Tauri's `devtools` is off), so no
   page a file rendered can be opened in one.

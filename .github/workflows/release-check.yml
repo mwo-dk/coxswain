@@ -2,7 +2,7 @@ name: Release check
 
 # A published release, installed the way a user installs it: from its published downloads, with
 # the install scripts of that tag, on each system they are for, and then started; and every
-# channel checked for its version: crates.io, the Homebrew tap, the FreeBSD port, and WinGet
+# channel checked for its version: crates.io, the Homebrew tap, PyPI and npm, the FreeBSD port, and WinGet
 # within its week (winget.yml files the newest release there weekly).
 # Nothing waits for this workflow; a red run here is a release to fix at once. packaging/README.md.
 #
@@ -109,6 +109,22 @@ jobs:
             echo "::error title=crates.io::$p $VER is not on crates.io"; exit 1
           done
           echo "coxswain-core, coxswain-plugin and coxswain $VER are on crates.io"
+      # The plugin kits. A registry the owner has not set up yet gives a warning, not a failure.
+      - name: PyPI and npm
+        if: ${{ !cancelled() }}
+        run: |
+          # A release from before the kits were published has none there.
+          gh api "repos/$REPO/contents/packaging/kits.sh?ref=$TAG" >/dev/null 2>"$RUNNER_TEMP/kits" ||
+            { grep -q 'HTTP 404' "$RUNNER_TEMP/kits" && { echo "$TAG is from before the kits were published"; exit 0; }; cat "$RUNNER_TEMP/kits"; exit 1; }
+          bad=0
+          for r in pypi npm; do
+            for _ in $(seq 20); do
+              state=$(packaging/kits-state.sh "$r" "$VER") || state=unknown
+              case "$state" in missing | unknown) sleep 30 ;; *) break ;; esac
+            done
+            packaging/kits-state.sh "$r" "$VER" check || bad=1
+          done
+          exit $bad
       - name: Homebrew
         if: ${{ !cancelled() }}
         run: |

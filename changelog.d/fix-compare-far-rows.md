@@ -1,0 +1,1 @@
+| **Comparing two big files shows their bytes to the end.** In the desktop app the byte by byte view stopped at 26 MB: **Next change** found a later difference but could not show it. Texts of more than 1.6 million lines stopped the same way. | [Compare files](files/compare-files.md#documents-pictures-and-other-files) |

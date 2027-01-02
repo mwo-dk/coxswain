@@ -3,6 +3,7 @@ name = "coxswain-plugin"
 # Coxswain's version, as plugins/sdk/Cargo.toml's: the contract the SDK speaks comes with it.
 version = "3.4.0"
 description = "Write Coxswain plugins in Python: a session class, a file handle, and view builders that keep within the host's limits, on the preview contract's bindings componentize-py generates"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
@@ -18,3 +19,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["coxswain_plugin"]
+
+[tool.setuptools.package-data]
+# The contract (componentize-py.toml names its folder), and that the package has types.
+coxswain_plugin = ["componentize-py.toml", "py.typed", "wit/*.wit"]

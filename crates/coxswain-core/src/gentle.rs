@@ -160,6 +160,8 @@ pub struct Gate {
     demands: AtomicU64,
     /// The same for the recordings that wait, which take longer than all else.
     hurry_speech: AtomicBool,
+    /// Answers of the built-in chat model under way (`answering`).
+    answers: AtomicUsize,
     /// Rung when the store has something to do.
     pub(crate) bell: Bell,
 }
@@ -167,7 +169,19 @@ pub struct Gate {
 impl Gate {
     /// The backlog waits now.
     pub fn waits(&self) -> bool {
-        self.by_hand() || self.wait.load(Ordering::Relaxed) && !self.hurry.load(Ordering::Relaxed)
+        self.by_hand() || (self.wait.load(Ordering::Relaxed) || self.answers()) && !self.hurry.load(Ordering::Relaxed)
+    }
+
+    /// The built-in chat model answers until this is dropped, and the backlog waits: the answer's
+    /// processor time is the helper's own, which `Judge` does not count, and reading beside it
+    /// slows it down. Not with `Background::Full`, nor after *Read now*.
+    pub(crate) fn answering(self: &Arc<Gate>) -> Answering {
+        self.answers.fetch_add(1, Ordering::Relaxed);
+        Answering(self.clone())
+    }
+
+    fn answers(&self) -> bool {
+        self.answers.load(Ordering::Relaxed) > 0 && !self.full()
     }
 
     pub(crate) fn read_now(&self) {
@@ -193,7 +207,7 @@ impl Gate {
 
     /// Whether recordings wait to be transcribed.
     pub(crate) fn speech_waits(&self) -> bool {
-        self.by_hand() || self.wait.load(Ordering::Relaxed) && !self.hurry_speech.load(Ordering::Relaxed)
+        self.by_hand() || (self.wait.load(Ordering::Relaxed) || self.answers()) && !self.hurry_speech.load(Ordering::Relaxed)
     }
 
     /// No recording is left.
@@ -244,6 +258,16 @@ impl Gate {
     #[cfg(test)]
     pub(crate) fn pause(&self, on: bool) {
         self.say(&self.by_hand, on);
+    }
+}
+
+/// An answer under way (`Gate::answering`).
+pub(crate) struct Answering(Arc<Gate>);
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0.answers.fetch_sub(1, Ordering::Relaxed);
+        self.0.bell.ring();
     }
 }
 
@@ -344,9 +368,10 @@ pub mod pause {
         (until == 0 || until > now).then_some(until)
     }
 
-    /// *Paused by hand until 14:05*, or until it is resumed.
+    /// *Paused by hand until 14:05*, or until it is resumed; and that an older helper reads on.
     pub fn text(until: u64) -> String {
-        if until == 0 { crate::t!("reading.paused") } else { crate::t!("reading.paused_until", "time" => crate::i18n::date_time(until)) }
+        let paused = if until == 0 { crate::t!("reading.paused") } else { crate::t!("reading.paused_until", "time" => crate::i18n::date_time(until)) };
+        if crate::helper::older_reads() { format!("{paused} {}", crate::t!("reading.older_reads")) } else { paused }
     }
 
     #[cfg(test)]
@@ -744,6 +769,25 @@ mod tests {
         assert!(g.hurry.load(Ordering::Relaxed), "the second still stands");
         g.served(g.demand());
         assert!(!g.hurry.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn the_backlog_waits_for_an_answer() {
+        let g = Arc::new(Gate::default());
+        assert!(!g.waits() && !g.speech_waits(), "the machine is idle");
+        let (heard, one, two) = (g.bell.heard(), g.answering(), g.answering());
+        assert!(g.waits() && g.speech_waits());
+        drop(one);
+        assert!(g.waits(), "another still answers");
+        g.read_now();
+        assert!(!g.waits() && !g.speech_waits(), "Read now was asked for");
+        g.served(g.demand());
+        g.full.store(true, Ordering::Relaxed);
+        assert!(!g.waits(), "full waits for nothing");
+        g.full.store(false, Ordering::Relaxed);
+        assert!(g.waits());
+        drop(two);
+        assert!(!g.waits() && g.bell.heard() > heard, "and the threads that wait are told");
     }
 
     fn look(processors: f64) -> Others {

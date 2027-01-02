@@ -9,12 +9,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 target="${CARGO_TARGET_DIR:-$PWD/../../target}"
 sdk=../../sdk-python
-work="$target/python-sample-build"
-rm -rf "$work" && mkdir -p "$work/wit" "$target/python-sample"
-cp ../../../crates/coxswain-core/wit/preview.wit ../../../crates/coxswain-core/wit/parallel.wit "$sdk/wit/world.wit" "$work/wit/"
-# componentize-py generates the contract's bindings itself, and bundles the app, the SDK and
-# the parts of Python's standard library they import.
-"$sdk/componentize-py.sh" -q -d "$work/wit" -w switcher-threads componentize -p . -p "$sdk" app \
+mkdir -p "$target/python-sample"
+# componentize-py generates the contract's bindings itself (the SDK carries the contract), and
+# bundles the app, the SDK and the parts of Python's standard library they import.
+"$sdk/componentize-py.sh" -q -w switcher-threads componentize -p . -p "$sdk" app \
   -o "$target/python-sample/python-sample.wasm" >&2
 cp plugin.toml "$target/python-sample/"
 # The web view's folder, for a plugin that has one (`kinds` in plugin.toml names `web`).
