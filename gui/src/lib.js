@@ -89,12 +89,27 @@ export const keepsOne = (groups, marks, sep) => {
 };
 /** `list` without its entry at `i`: one of two equal entries (config.toml may name one twice) goes, not both. */
 export const without = (list, i) => list.filter((_, j) => j !== i);
+/** Which of pane `p`'s saved tabs shows at a start in `dir`: the one that has it when it was
+ *  `named` on the command line, the one shown last when it is only where the app was started; a
+ *  new one, after the last, when none has it. */
+export const startTab = (p, dir, named) => {
+  const i = p.tabs[p.active]?.dir === dir ? p.active : p.tabs.findIndex((t) => t.dir === dir);
+  return i < 0 ? p.tabs.length : named ? i : p.active;
+};
 /** The folders to watch: each tab's own, the columns view's other columns, `extra(t)` (a
  *  repository's), then `more`; each once. */
 export const watchList = (tabs, extra, more) => [...new Set([...tabs.flatMap((t) => [t.dir, ...t.columns, ...extra(t)]), ...more].filter(Boolean))];
 /** Whether a name from the backend is no text, or a path goes through one (`names.rs`): it is
- *  shown, and every command on it is refused. */
-export const isOdd = (p) => !!p?.includes("\0");
+ *  shown, and every command on it is refused. A preview's row has its number for a path. */
+export const isOdd = (p) => typeof p === "string" && p.includes("\0");
+/** The most pixels a scrolling box is made: WebKit lays out up to about 2^25. */
+const MOST_PIXELS = 2 ** 24;
+/** The box a list `full` pixels high scrolls in, seen through `height`: how high it is made
+ *  (`box`), and how many of the list's pixels one of its own stands for (`scale`, 1 while all fit). */
+export const scrollBox = (full, height) => {
+  const box = Math.min(full, MOST_PIXELS);
+  return { box, scale: box > height ? Math.max(1, (full - height) / (box - height)) : 1 };
+};
 /** Asks that may overlap: `ask(promise, ok, bad)` hands on the newest one's answer alone, whatever
  *  order they come in. */
 export const newestOnly = () => {

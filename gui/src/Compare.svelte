@@ -6,7 +6,7 @@
   import { onDestroy, tick } from "svelte";
   import { ui, reloadAll } from "./app.svelte.js";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { invoke, convertFileSrc, basename, isOldPicture } from "./lib.js";
+  import { invoke, convertFileSrc, basename, isOldPicture, scrollBox } from "./lib.js";
   import { t, tn } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
   import { whereChoices, placeFor, meant } from "./blocks.js";
@@ -48,6 +48,10 @@
   m.tryClose = (quit) => tryClose(quit);
   const total = $derived(st.total ?? 0);
   const shown = $derived(Math.ceil(height / ROW) + 2);
+  /** How far the box is scrolled. Taller than WebKit lays out (binary files over 26 MB), it is
+   *  scrolled through `scale` times faster, and starts at a whole row. */
+  let top = $state(0);
+  const { box, scale } = $derived(scrollBox(total * ROW, height));
 
   /** Compares anew; `reopen` false (back from F1 → Features) keeps the comparison open, and the
    *  lines taken over that are not saved yet. */
@@ -88,26 +92,60 @@
   }
 
   function scrolled() {
-    const f = Math.floor(body.scrollTop / ROW);
+    if (body.scrollTop === top) return;
+    top = body.scrollTop;
+    // Up when scaled: the box starts at a whole row, and its end must show the last one in full.
+    const f = Math.max(0, Math.min(Math[scale > 1 ? "ceil" : "floor"]((top * scale) / ROW), total - Math.floor(height / ROW)));
     if (f !== first) {
       first = f;
       fetchRows();
     }
   }
 
+  /** Row `f` at the top, or as near as the end lets it. */
+  function show(f) {
+    f = Math.max(0, Math.min(f, total - Math.floor(height / ROW)));
+    body.scrollTop = (f * ROW) / scale;
+    top = body.scrollTop;
+    first = scale > 1 ? f : Math.floor(top / ROW);
+    return fetchRows();
+  }
+
+  /** Scrolled `scale` times faster, a turn of the wheel would pass hundreds of rows: by rows, and
+   *  what is less than one (a touch pad's small steps) is kept for the next. Sideways is the box's own. */
+  let rest = 0;
+  function wheel(ev) {
+    if (scale === 1 || ev.ctrlKey || Math.abs(ev.deltaX) >= Math.abs(ev.deltaY)) return;
+    ev.preventDefault();
+    rest += ev.deltaY / (ev.deltaMode ? 1 : ROW);
+    const n = Math.trunc(rest);
+    rest -= n;
+    if (n) show(first + n);
+  }
+
   async function go(r) {
     cur = Math.max(0, Math.min(r, total - 1));
     await tick();
     if (!body) return;
-    if (cur * ROW < body.scrollTop || (cur + 1) * ROW > body.scrollTop + body.clientHeight) body.scrollTop = Math.max(0, (cur - Math.floor(shown / 3)) * ROW);
-    scrolled();
+    const at = scale > 1 ? first * ROW : body.scrollTop;
+    if (cur * ROW < at || (cur + 1) * ROW > at + body.clientHeight) await show(cur - Math.floor(shown / 3));
   }
 
+  // Between binary files the next difference is read for, maybe to the end of two big files:
+  // the window says so, and Stop or Esc stops it (`compare_next_stop`).
+  let seeking = $state(false);
   async function next(back) {
-    const r = await invoke("compare_next", { view, row: cur, back }).catch(() => null);
-    if (r == null) said = t(back ? "compare.no_earlier" : "compare.no_later");
+    if (seeking) return;
+    seeking = kind === "binary";
+    if (seeking) said = t("compare.seeking");
+    let failed = null;
+    const r = await invoke("compare_next", { view, row: cur, back }).catch((e) => ((failed = String(e)), null));
+    seeking = false;
+    if (failed) said = failed === "stopped" ? t("compare.stopped") : failed;
+    else if (r == null) said = t(back ? "compare.no_earlier" : "compare.no_later");
     else (said = ""), go(r);
   }
+  const stopSeeking = () => invoke("compare_next_stop");
 
   async function take(from) {
     said = await invoke("compare_take", { view, row: cur, from }).catch((e) => String(e));
@@ -132,7 +170,7 @@
       const [c, f] = [cur, first];
       await start(false);
       [cur, first] = [c, f];
-      if (body) body.scrollTop = f * ROW;
+      if (body) show(f);
       said = t("compare.saved");
       // Saved while the app was closing (the question's Save, Ctrl+S, Save over): it closes.
       if (m.quitAfter) close();
@@ -208,6 +246,8 @@
   }
 
   m.key = (k, act, e) => {
+    // Esc stops looking for the next difference, before it closes anything.
+    if (seeking && k === "Esc") return stopSeeking(), true;
     if (pr) {
       // Typing a folder: the field takes its keys; only F2, Ctrl+S and Esc are the window's.
       if (e?.target?.tagName === "INPUT" && e.target.type === "text" && !["Esc", "F2", "Ctrl+s"].includes(k)) return false;
@@ -284,8 +324,9 @@
           <button class="primary" disabled={!dirty} onclick={() => save()}>{t("compare.save")} <kbd>F2</kbd></button>
         {/if}
       {:else if kind === "binary"}
-        <button onclick={() => next(true)}>{t("compare.previous")} <kbd>P</kbd></button>
-        <button onclick={() => next(false)}>{t("compare.next")} <kbd>N</kbd></button>
+        <button disabled={seeking} onclick={() => next(true)}>{t("compare.previous")} <kbd>P</kbd></button>
+        <button disabled={seeking} onclick={() => next(false)}>{t("compare.next")} <kbd>N</kbd></button>
+        {#if seeking}<button class="danger" onclick={stopSeeking}>{t("compare.stop")} <kbd>Esc</kbd></button>{/if}
       {:else if kind === "picture"}
         {#each [["side", "compare.side_by_side"], ["overlay", "compare.overlay"], ["difference", "compare.difference"]] as [id, label]}
           <button class:primary={pic === id} onclick={() => (pic = id)}>{t(label)}</button>
@@ -293,9 +334,9 @@
       {/if}
       {#if pr}
         <button class="primary" onclick={saveClick}>{t("preview.save")} <kbd>F2</kbd></button>
-        <button class="danger" onclick={() => decide(false)}>{t("preview.discard")} <kbd>Esc</kbd></button>
+        <button class="danger" onclick={() => decide(false)}>{t("preview.discard")} {#if !seeking}<kbd>Esc</kbd>{/if}</button>
       {:else}
-        <button onclick={() => tryClose()}>{t("common.close")} <kbd>Esc</kbd></button>
+        <button onclick={() => tryClose()}>{t("common.close")} {#if !seeking}<kbd>Esc</kbd>{/if}</button>
       {/if}
     </span>
   </header>
@@ -336,9 +377,9 @@
       {/if}
     </div>
   {:else}
-    <div class="body mono" bind:this={body} bind:clientHeight={height} onscroll={scrolled}>
-      <div style:height="{total * ROW}px" class="space">
-        <div class="rows" style:transform="translateY({first * ROW}px)">
+    <div class="body mono" bind:this={body} bind:clientHeight={height} onscroll={scrolled} onwheel={wheel}>
+      <div style:height="{box}px" class="space">
+        <div class="rows" style:transform="translateY({scale > 1 ? top : first * ROW}px)">
           {#each rows as r, i (first + i)}
             {@const at = first + i}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -471,6 +512,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    overflow-anchor: none; /* rows come and go under the view: WebKit would scroll after them */
     position: relative;
   }
   .mono {

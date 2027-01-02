@@ -4862,7 +4862,7 @@ fn copy_entries(
         }
         drop(f);
         if again.is_some() {
-            crate::fs::while_held(crate::fs::SHORT, || std::fs::rename(&tmp, path))
+            crate::fs::replace_held(&tmp, path)
         } else {
             crate::fs::put(&tmp, path)
         }

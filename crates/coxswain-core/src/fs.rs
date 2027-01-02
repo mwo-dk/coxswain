@@ -1927,9 +1927,7 @@ pub(crate) fn look(m: &fs::Metadata) -> Look {
 /// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. Stop
 /// is not looked at in between.
 pub(crate) fn while_held<T>(tries: u32, rename: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
-    let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
-    again_while(held, tries, PAUSE, rename)
+    again_while(is_held, tries, PAUSE, rename)
 }
 
 /// ERROR_SHARING_VIOLATION: a program works in the folder, or holds the file without sharing it.
@@ -1974,6 +1972,19 @@ pub fn waits_once<R>(f: impl FnOnce() -> R) -> R {
     HELD_OUT.set(Some(false));
     let _reset = Reset;
     f()
+}
+
+/// Whether another program may hold what was to be moved or replaced: ERROR_ACCESS_DENIED and
+/// ERROR_SHARING_VIOLATION on Windows.
+fn is_held(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
+}
+
+/// `tmp` renamed over the file `to`, tried again as `while_held` does for `SHORT`: not over a
+/// read-only file, which nobody lets go of, and not once Stop is pressed.
+pub(crate) fn replace_held(tmp: &Path, to: &Path) -> io::Result<()> {
+    let may_pass = |e: &io::Error| is_held(e) && !crate::stop::asked() && !fs::metadata(to).is_ok_and(|m| m.permissions().readonly());
+    again_while(may_pass, SHORT, PAUSE, || fs::rename(tmp, to)).or_else(|e| if is_held(&e) { crate::stop::check().and(Err(e)) } else { Err(e) })
 }
 
 /// `f`, tried again up to `tries` times, `pause` between them, while its error is one `held` takes.
@@ -2787,6 +2798,12 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     }
 }
 
+/// `trash` of many, each with its own result: on a Mac one call to Finder for them all.
+#[cfg(target_os = "macos")]
+pub(crate) fn trash_many(paths: &[PathBuf]) -> Vec<io::Result<()>> {
+    crate::os_bin::put_many(paths, crate::os_bin::put_list, trash)
+}
+
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
 /// nothing from another filesystem, such as the phone's storage or another ZFS dataset. A
 /// freedesktop.org bin that moves `path` into the home bin from another disk (`trash_renames`
@@ -3334,6 +3351,7 @@ pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnO
 /// folder on the way passes [`only_ours`] and every link is theirs. The links are followed one at
 /// a time, so one another user could lead elsewhere is met before what it leads to. On Android the
 /// folders above an app's own are the system's (`/data`, uid 1000), which counts as root there.
+/// What only root makes is root's in a sandbox too ([`shown_owner`]).
 #[cfg(unix)]
 pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
@@ -3351,18 +3369,29 @@ pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
             _ => continue,
         }
         let m = fs::symlink_metadata(&at).ok()?;
+        let owner = shown_owner(&at, m.uid());
         if m.is_symlink() {
             links += 1;
-            if links > 40 || !(m.uid() == uid || system(m.uid())) {
+            if links > 40 || !(owner == uid || system(owner)) {
                 return None;
             }
             left.extend(parts(&fs::read_link(&at).ok()?));
             at.pop();
-        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(m.uid()) && m.mode() & 0o002 == 0) || only_ours(m.uid(), m.gid(), m.mode(), uid, || acl(&at))) {
+        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(owner) && m.mode() & 0o002 == 0) || only_ours(owner, m.gid(), m.mode(), uid, || acl(&at))) {
             return None;
         }
     }
     Some(at)
+}
+
+/// The owner of `at`, shown as `uid`: in a sandbox with users of its own (Flatpak, a Nix build)
+/// Linux shows root's folders as nobody's, and another user's too. So only the folders that are
+/// root's on every system are taken for root's there.
+#[cfg(unix)]
+fn shown_owner(at: &Path, uid: u32) -> u32 {
+    const NOBODY: u32 = 65534;
+    const ROOTS: [&str; 4] = ["/", "/home", "/var", "/var/home"];
+    if cfg!(target_os = "linux") && uid == NOBODY && ROOTS.iter().any(|r| at == Path::new(r)) { 0 } else { uid }
 }
 
 /// Whether a restore from a disk's bin passes a folder on its way to the place (`fd::place`):
@@ -4096,11 +4125,13 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     }
 }
 
-/// Total bytes and file count under `path`, in parallel. Symlinks are counted, not followed;
-/// unreadable parts, and other apps' data on a Mac (`protected`) below it, are skipped.
+/// Total bytes and file count under `path`, in parallel: what a copy or an archive of it
+/// writes, every name of a file counted and disks mounted below it walked too. Symlinks are
+/// counted, not followed; unreadable parts, and other apps' data on a Mac (`protected`) below
+/// it, are skipped. The size a listing shows is `sizes::walk`.
 pub fn dir_size(path: &Path) -> (u64, u64) {
     // Never stopped, so always measured.
-    crate::sizes::walk(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default()
+    crate::sizes::walk_all(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default()
 }
 
 /// What Properties shows of a file or folder: the basics, and where the system has them, its
@@ -4147,7 +4178,8 @@ pub struct Props {
 pub fn properties(path: &Path) -> io::Result<Props> {
     let lmeta = fs::symlink_metadata(path)?;
     let meta = fs::metadata(path).unwrap_or_else(|_| lmeta.clone());
-    let (size, files) = dir_size(path);
+    // As the listing measures it: on its disk, a file with several names once.
+    let (size, files) = crate::sizes::walk(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default();
     let unreadable = meta
         .is_dir()
         .then(|| fs::read_dir(path).err())
@@ -5071,6 +5103,17 @@ mod tests {
         assert_eq!([mode(&to) & !0o2000, mode(&to.join("ro")) & !0o2000], [0o700, 0o700]);
         drop(log);
         assert_eq!(mode(&src.join("ro")), 0o500);
+    }
+
+    /// In a sandbox root's folders are shown as nobody's: the system's own count as root's, and a
+    /// folder in them, which may be another user's, does not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_sandbox_s_nobody_is_root_only_for_the_system_s_folders() {
+        use std::path::Path;
+        for (at, shown, owner) in [("/", 65534, 0), ("/home", 65534, 0), ("/var/home", 65534, 0), ("/home/other", 65534, 65534), ("/tmp", 65534, 65534), ("/home", 1001, 1001)] {
+            assert_eq!(super::shown_owner(Path::new(at), shown), owner, "{at}");
+        }
     }
 
     /// Run as root: a folder of another user's at a made folder's name when it is noted is
@@ -6724,6 +6767,44 @@ mod tests {
             assert_eq!((&each[..3], each[3..].iter().sum::<u32>()), (&[1, 5, all][..], 297));
         }
         assert_eq!([tries(99, busy).0, tries(99, busy).0], [all, all], "outside one each waits");
+    }
+
+    /// Replacing a file waits for a program that reads it, but for nothing that no wait mends: a
+    /// read-only file, or Stop.
+    #[cfg(windows)]
+    #[test]
+    fn replacing_a_file_waits_only_for_what_passes() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = Scratch::named("replace-waits");
+        let (tmp, to) = (d.join("tmp"), d.join("to"));
+        let write = || (fs::write(&tmp, "new").unwrap(), fs::write(&to, "old").unwrap());
+        let open = || fs::OpenOptions::new().read(true).share_mode(1).open(&to).unwrap();
+        write();
+        let held = open();
+        super::ON_HELD.set(Some(Box::new(move || drop(held))));
+        super::replace_held(&tmp, &to).unwrap();
+        assert!(super::ON_HELD.take().is_none(), "it waited");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "new");
+        // Read-only: whether Windows takes it or not, at once.
+        write();
+        let read_only = |on: bool| {
+            let mut p = fs::metadata(&to).unwrap().permissions();
+            p.set_readonly(on);
+            fs::set_permissions(&to, p).unwrap();
+        };
+        read_only(true);
+        super::ON_HELD.set(Some(Box::new(|| ())));
+        let _ = super::replace_held(&tmp, &to);
+        assert!(super::ON_HELD.take().is_some(), "no wait for a read-only file");
+        read_only(false);
+        write();
+        let held = open();
+        super::ON_HELD.set(Some(Box::new(|| ())));
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let e = crate::stop::during(&stop, || super::replace_held(&tmp, &to)).unwrap_err();
+        assert!(super::ON_HELD.take().is_some(), "no wait after Stop");
+        assert!(crate::stop::is(&e), "{e:?}");
+        drop(held);
     }
 
     /// A folder just written, one of its files still read by another program (a virus scanner):

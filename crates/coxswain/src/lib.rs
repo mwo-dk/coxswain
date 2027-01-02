@@ -7209,6 +7209,17 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             }
         }
     };
+    // What a named model's download takes, said and asked before anything is fetched.
+    let agree = |notice: Option<String>| {
+        let Some(notice) = notice else { return };
+        eprint!("{notice} [y/N] ");
+        let mut answer = String::new();
+        let read = std::io::stdin().read_line(&mut answer);
+        if !matches!(answer.trim(), "y" | "Y") {
+            // Nobody to answer (a script): not done, so not a success.
+            std::process::exit(if matches!(read, Ok(0) | Err(_)) { 1 } else { 0 });
+        }
+    };
     match what {
         // Ollama on this machine makes the vectors; the model is pulled when it is not there.
         Some("ollama") => {
@@ -7242,9 +7253,21 @@ fn meaning(what: Option<&str>, rest: &[String]) {
         // nothing), then the change is asked about, since every file's vectors are made again.
         Some("builtin") => {
             let key = match rest.first().map(String::as_str) {
-                None => Config::load_search().meaning_builtin,
+                // One that is not on this machine is asked about and fetched before anything is saved.
+                None => {
+                    let mut cfg = Config::load_search();
+                    cfg.meaning_engine = "builtin".into();
+                    if !cfg.meaning_builtin.trim().is_empty() && !meaning::installed_for(&cfg) {
+                        agree(coxswain_core::hub_models::embedding_again_notice(&cfg.meaning_builtin).unwrap_or_else(|e| fail(e)));
+                        download(&|p| meaning::download_for(&cfg, p)).unwrap_or_else(|e| fail(e.to_string()));
+                    }
+                    cfg.meaning_builtin
+                }
                 Some("default") => String::new(),
-                Some(name) => download(&|p| coxswain_core::hub_models::embedding_key(name, p)).unwrap_or_else(|e| fail(e)),
+                Some(name) => {
+                    agree(coxswain_core::hub_models::embedding_download_notice(name).unwrap_or_else(|e| fail(e)));
+                    download(&|p| coxswain_core::hub_models::embedding_key(name, p)).unwrap_or_else(|e| fail(e))
+                }
             };
             confirm(&|c| (c.meaning_engine, c.meaning_builtin) = ("builtin".into(), key.clone()));
             save("meaning_engine", "builtin");
@@ -7259,6 +7282,9 @@ fn meaning(what: Option<&str>, rest: &[String]) {
             confirm(&|c| c.meaning = true);
             let cfg = Config::load_search();
             if cfg.meaning_engine == "builtin" && !meaning::installed_for(&cfg) {
+                if !cfg.meaning_builtin.trim().is_empty() {
+                    agree(coxswain_core::hub_models::embedding_again_notice(&cfg.meaning_builtin).unwrap_or_else(|e| fail(e)));
+                }
                 download(&|p| meaning::download_for(&cfg, p)).unwrap_or_else(|e| fail(e.to_string()));
             }
             Config::save_value(&["search", "meaning"], true.into()).unwrap_or_else(|e| fail(e));

@@ -93,14 +93,20 @@ with **Backspace** and delete the folder there.
 
 ## What is counted
 
-Every file's length as the file system reports it, as the [folder sizes](folder-sizes.md)
-count it; symbolic links as links (never followed), and nothing of folders that cannot be
-read. `/proc`, `/sys`, `/dev` and `/run` are skipped. When the folder you open is itself a link
+Every file once, as the [folder sizes](folder-sizes.md) count it: a file with several names
+(hard links, as Flatpak, pnpm and Timeshift make them) counts its bytes once, at the first
+name the walk finds, and its other names show as 0 bytes. Symbolic links count as links (never
+followed), and nothing of folders that cannot be read. `/proc`, `/sys`, `/dev` and `/run` are
+skipped, and so is a cloud mount on Linux (rclone, gvfs) whose files the search settings do not
+read: listing it is the network's work. When the folder you open is itself a link
 (`~/Music` pointing at another disk, `/tmp` on a Mac), Space follows that one link and shows
 what it points at.
 
 Where Space differs from the folder sizes, as it is about one disk:
 
+- **A file counts the bytes the disk holds of it**, as `du` does, not its length: a sparse
+  file (a virtual machine's 100 GB disk image holding 2 GB) counts the 2 GB, and a compressed
+  one what it takes compressed. A small file counts its length, not the whole block it fills.
 - **It stays on one disk** (file system), as `du -x` and WinDirStat do. A disk mounted inside
   the folder (a USB stick under `/media`, a network share under `/mnt`, a separate `/home`
   when you open `/`) is not walked: it shows as a blue block with a dashed frame, *Other disk:
@@ -110,8 +116,6 @@ Where Space differs from the folder sizes, as it is about one disk:
   [Cloud files](../search/cloud-files.md)) count 0 bytes: that is what they take here. Space
   reads only what each folder's listing says, so none is downloaded. The line under the map
   says how many there are.
-- **A cloud mount on Linux** (rclone, gvfs) whose files the search settings do not read is not
-  walked: listing it is the network's work.
 - **On a Mac, `~/Library` is counted**: its caches, `Developer` (Xcode) and *Application
   Support*, which the folder sizes leave out. Only the folders that would ask for another app's
   permission at every look are skipped: `Containers`, `Group Containers` and the data of Mail,
@@ -183,14 +187,28 @@ by file.
 
 The [folder sizes](folder-sizes.md) give one number per folder in the panel. Space shows every
 file under the folder at once, by size and kind, so a large file deep down is as easy to see as
-a large folder. It counts the same bytes, except files only in the cloud (0 bytes in Space).
+a large folder. It counts the same files, by the bytes the disk holds of each rather than its
+length, and files only in the cloud as 0 bytes.
 
 #### Why does a folder's size in Space differ from the panel's?
 
-Files only in the cloud count 0 bytes in Space and their full length in the panel. Disks
-mounted inside the folder are counted by the panel and not by Space, which stays on one disk. On
-a Mac, Space counts `~/Library`. A folder changed since the panel measured it (within five minutes the panel keeps its size) shows the new
+Space counts the bytes the disk holds of each file, the panel its length: sparse and
+compressed files count less in Space. Files only in the cloud count 0 bytes in Space and their
+full length in the panel. On a Mac, Space counts `~/Library`. A folder changed since the panel measured it (within five minutes the panel keeps its size) shows the new
 size in Space, which walks afresh each time it opens.
+
+#### Why does a 100 GB disk image show as much less in Space?
+
+Space counts the bytes the disk holds of each file, as `du` does. A virtual machine's disk
+image is often sparse: it is 100 GB long, but the disk holds only the parts written, say 2 GB,
+and that is what Space shows. The panel's Size column shows its length, 100 GB. Compressed
+files (on Btrfs, ZFS or NTFS) count what they take compressed in the same way.
+
+#### Why does a file show as 0 bytes when it is not empty?
+
+It is another name of a file counted already: a hard link. Flatpak, pnpm and Timeshift keep
+one copy of a file under many names, and Space counts its bytes once, at the first name it
+finds, so the space shown is the space taken. The panel shows each name's full length.
 
 #### Why is a disk inside the folder a blue block, not its files?
 

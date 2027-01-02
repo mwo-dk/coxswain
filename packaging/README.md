@@ -47,7 +47,9 @@ on FreeBSD 14.5 and 15.1, `install-unix.sh` on NetBSD 10.1, OpenBSD 7.9 and Omni
 static musl archive and the `.deb` (with apt, started on a virtual display) on Linux x86-64 and
 ARM64, `cargo install coxswain` in Termux, and the Mac self-test
 ([tools/selftest/macos.sh](../tools/selftest/README.md): both apps from the downloads, the
-terminal app driven by keys) on Apple silicon and Intel. It checks the version each prints, the manual page
+terminal app driven by keys) on Apple silicon and Intel, and on Windows, x64 and ARM, the installer and the
+terminal app's zip, both apps started with Microsoft's C++ runtime moved aside
+(`tools/selftest/windows.ps1`) and every DLL they import checked (`tools/windows-imports.py`). It checks the version each prints, the manual page
 and the service file, the release's files against `release-assets.sh` and every checksum against
 `SHA256SUMS`, and every channel: the three crates on crates.io, the version in the Homebrew formula and
 cask, for each package WinGet lists (`winget-listed.sh`) an open or merged winget-pkgs pull

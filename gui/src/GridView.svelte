@@ -2,6 +2,8 @@
   // Thumbnails: images show themselves, everything else its icon. Arrow keys move in 2D
   // (handled in App, which reads the column count from `data-cols`).
   import { untrack } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
+  import { Thumbs, thumbJob } from "./thumbs.js";
   import { openItem, pickDim, toggleMark, dragOut, rowContext, rowMenu, gitFacts } from "./app.svelte.js";
   import { invoke, convertFileSrc, isOdd, previewKind, TAG_COLORS, MEDIA_TOOL } from "./lib.js";
   import { ui } from "./app.svelte.js";
@@ -63,6 +65,18 @@
   $effect(() => {
     if (tiles && t.items.length) untrack(measure);
   });
+
+  // Pictures the backend makes (a video's frame, an old picture, a GPX map, a draw.io page):
+  // asked for only for the tiles in view once scrolling settles, as one batch the next one
+  // supersedes; the tiles passed on the way start no job.
+  const thumbs = new SvelteMap();
+  const queue = new Thumbs(invoke, thumbs);
+  const jobOf = (e) => thumbJob(e, previewKind(e), MEDIA_TOOL[previewKind(e)], ui.cfg.settings.drawio);
+  $effect(() => {
+    const jobs = t.items.slice(first * cols, last * cols).map(jobOf).filter(Boolean);
+    untrack(() => queue.want(jobs));
+  });
+  $effect(() => () => queue.stop());
 
   // The cursor kept in view, as scrollIntoView would.
   $effect(() => {
@@ -128,44 +142,17 @@
             {@render icon(e)}
           {:else if previewKind(e) === "image" && !e.online}
             <img src={pic(e)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => fail(e)} />
-          {:else if previewKind(e) === "picture" && !e.online}
-            <!-- An old picture: a small PNG the core makes once and keeps (old_picture). -->
-            {#await invoke("old_picture", { path: e.path, page: 0, side: 256 }) then r}
-              {#if r}<img src={convertFileSrc(r.file)} alt="" decoding="async" draggable="false" />{:else}{@render icon(e)}{/if}
-            {:catch}
-              {@render icon(e)}
-            {/await}
-          {:else if previewKind(e) === "gpx" && !e.online}
-            <!-- A GPX file's tracks, drawn by the core (gpx_map). -->
-            {#await invoke("gpx_map", { path: e.path }) then file}
-              {#if file}<img src={convertFileSrc(file)} alt="" decoding="async" draggable="false" />{:else}{@render icon(e)}{/if}
-            {:catch}
-              {@render icon(e)}
-            {/await}
-          {:else if MEDIA_TOOL[previewKind(e)] && !previewKind(e).startsWith("audio") && !e.online}
-            <!-- A video's frame, a HEIC, GIMP or RAW photo: ffmpeg or ImageMagick makes it once,
-                 only when it runs without a pull (media_thumbnail). -->
-            {#await invoke("media_thumbnail", { path: e.path, tool: MEDIA_TOOL[previewKind(e)] }) then file}
-              {#if file}<img src={convertFileSrc(file)} alt="" decoding="async" draggable="false" />{:else}{@render icon(e)}{/if}
-            {:catch}
-              {@render icon(e)}
-            {/await}
-          {:else if previewKind(e) === "drawio" && !e.online}
-            <!-- A .drawio.svg or .drawio.png shows itself; a .drawio file its first page, drawn
-                 once by draw.io when its exports are on (drawio_thumbnail). -->
-            {#if /\.(svg|png)$/i.test(e.name)}
-              <img src={pic(e)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => fail(e)} />
-            {:else if ui.cfg.settings.drawio}
-              {#await invoke("drawio_thumbnail", { path: e.path }) then file}
-                {#if file}<img src={convertFileSrc(file)} alt="" decoding="async" draggable="false" />{:else}{@render icon(e)}{/if}
-              {:catch}
-                {@render icon(e)}
-              {/await}
-            {:else}
-              {@render icon(e)}
-            {/if}
+          {:else if previewKind(e) === "drawio" && !e.online && /\.(svg|png)$/i.test(e.name)}
+            <!-- A .drawio.svg or .drawio.png shows itself. -->
+            <img src={pic(e)} alt="" loading="lazy" decoding="async" draggable="false" onerror={() => fail(e)} />
           {:else}
-            {@render icon(e)}
+            {@const job = jobOf(e)}
+            {@const file = job && thumbs.get(job.key)}
+            <!-- An old picture (old_picture), a GPX file's tracks (gpx_map), a video's frame or a
+                 HEIC, GIMP or RAW photo (media_thumbnail: ffmpeg or ImageMagick, only when it runs
+                 without a pull), a .drawio file's first page when draw.io's exports are on
+                 (drawio_thumbnail): made once, kept, and asked for only in view (thumbs.js). -->
+            {#if file}<img src={convertFileSrc(file)} alt="" decoding="async" draggable="false" />{:else}{@render icon(e)}{/if}
           {/if}
         </div>
         <span class="label" dir="auto">

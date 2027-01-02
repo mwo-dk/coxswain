@@ -40,7 +40,7 @@ bar and the status line tell you, and how to start the apps in the folders you w
    brings them back* under it ([The output flashed by](../commands/command-line.md#the-output-flashed-by-in-the-terminal-app-where-is-it)).
 
 On the very first start, before the panels, both apps show the
-[first-run guide](first-run.md): the two panels, how far Find looks, looks and privacy. **Esc**
+[first-run guide](first-run.md): the panels, how far Find looks, looks and privacy. **Esc**
 skips it. **F1** → *Show the guide again* (desktop app), **F1** then **G** (terminal app), or
 *Settings → Overview* brings it back.
 
@@ -154,7 +154,7 @@ coxswain-gui ~/Pictures/cat.jpg
 | | Terminal app | Desktop app |
 |---|---|---|
 | No folders named | Both panels open in the current folder | The last session comes back ([What the apps remember](session.md)); the current folder is added to the left pane as a new tab unless one of its tabs already shows it |
-| Folders named | Left and right panel | With a saved session, the first folder is added to the left pane as a new tab; without one, left and right pane |
+| Folders named | Left and right panel | With a saved session, the first folder shows in the left pane, in the tab that has it or in a new one; without one, left and right pane |
 | Started from a desktop menu (current folder `/`) | – | Your home folder takes the place of the current folder |
 
 Every flag: [Command-line flags](../reference/command-line-flags.md).

@@ -60,6 +60,8 @@ pub struct Ctx {
     cfg: std::sync::RwLock<Config>,
     index: Arc<Client>,
     start: [PathBuf; 2],
+    /// `start` was named on the command line, not taken from where the app was started.
+    start_named: bool,
     /// `--duplicates <folders>`: open the duplicate finder on these folders at start.
     duplicates: Option<Vec<PathBuf>>,
     /// `--settings[=section]`: open the Settings window at start, at that section ("" for the top).
@@ -251,6 +253,7 @@ struct UiFixed {
     /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
     builtin_themes: Vec<(&'static str, &'static str)>,
     start: [PathBuf; 2],
+    start_named: bool,
     duplicates: Option<Vec<PathBuf>>,
     /// Pick mode: what is asked for, its status line, and the actions it refuses.
     pick: Option<coxswain_core::pick::Request>,
@@ -364,6 +367,7 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
     ui_from(&cfg, ctx.pick.as_ref(), coxswain_core::i18n::language(), language_was, || UiFixed {
         builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
         start: ctx.start.clone(),
+        start_named: ctx.start_named,
         duplicates: ctx.duplicates.clone(),
         pick: ctx.pick.clone(),
         pick_key: coxswain_core::pick::SHOW_ALL_KEY,
@@ -783,7 +787,11 @@ async fn tips_silenced(app: tauri::AppHandle) -> Res<Vec<(String, String)>> {
 
 #[tauri::command]
 async fn hints_reset(app: tauri::AppHandle) -> Res<()> {
-    with_ctx(app, move |ctx| ctx.edit(|st| st.hints_shown.clear())).await
+    with_ctx(app, move |ctx| {
+        coxswain_core::menu::forget();
+        ctx.edit(|st| st.hints_shown.clear())
+    })
+    .await
 }
 
 // ---------------------------------------------------------------- listing
@@ -1694,8 +1702,8 @@ async fn models_action(what: String, id: String, said: Option<String>, app: taur
             said
         }
         "unload" => {
-            index.unload();
-            Ok(coxswain_core::t!("models.unloaded", "model" => all.iter().find(|e| e.id == id).map_or(id.as_str(), |e| e.name.as_str())))
+            let now = blocking(move || Ok(index.unload())).await?;
+            Ok(models::unloaded_text(all.iter().find(|e| e.id == id).map_or(id.as_str(), |e| e.name.as_str()), now))
         }
         "unused" => {
             let gone: Vec<models::Entry> = all.into_iter().filter(|e| !e.in_use).collect();
@@ -1935,6 +1943,19 @@ async fn setup_speed(server: coxswain_core::setup::Found, ctx: tauri::State<'_, 
     .await
 }
 
+/// What downloading the model for search by meaning typed takes, and from where, to say before
+/// anything is fetched; none when it is downloaded already. Without a name, the one the settings
+/// name, whose download is gone.
+#[tauri::command]
+async fn meaning_named_notice(repo: Option<String>, ctx: tauri::State<'_, Ctx>) -> Res<Option<String>> {
+    let key = ctx.cfg().search.meaning_builtin.clone();
+    blocking(move || match repo {
+        Some(repo) => coxswain_core::hub_models::embedding_download_notice(&repo),
+        None => coxswain_core::hub_models::embedding_again_notice(&key),
+    })
+    .await
+}
+
 /// Download a model for search by meaning from Hugging Face by the name typed, beside what is
 /// there, and give back the name the settings hold it by (`owner/repository@revision`). It
 /// changes no setting: choosing it is the change that says first what is read again
@@ -1943,7 +1964,7 @@ async fn setup_speed(server: coxswain_core::setup::Found, ctx: tauri::State<'_, 
 async fn meaning_named(repo: String, ctx: tauri::State<'_, Ctx>) -> Res<String> {
     // One download at a time: the one under way keeps its progress and its Cancel.
     let Some(p) = (if ctx.chat.now().is_none() { ctx.meaning.begin(&repo) } else { None }) else {
-        return Err(coxswain_core::t!("models.hub_refused", "file" => repo.as_str(), "why" => "another download is under way"));
+        return Err(coxswain_core::t!("models.hub_refused", "file" => repo.as_str(), "why" => coxswain_core::t!("models.why_busy")));
     };
     blocking(move || {
         let done = coxswain_core::hub_models::embedding_key(&repo, &p);
@@ -3772,6 +3793,7 @@ fn main() {
         sizer: Arc::new(coxswain_core::sizes::Sizer::new(Some(index.clone()))),
         index,
         start: [dir(0), dir(1)],
+        start_named: !args.is_empty(),
         duplicates,
         open_settings,
         guide: AppState::load().guide_due(),
@@ -3857,9 +3879,9 @@ fn main() {
         })
         .invoke_handler(refuse_in_pick_mode(picking, tauri::generate_handler![
             get_config, action_menu, hint, enter_on, hint_once, action_ran, hints_reset, notices, dismiss_notice, show_tip_again, find_away, hit_place, changes, read_changes, set_title, quit_asking, quit_cancelled, index_status, index_action, index_service, meaning_status, meaning_action, chat_status, chat_action, hub_files, meaning_models, meaning_pull, tabs::tab_list, tabs::tab_rows, tabs::tab_sort, tabs::tab_find, tabs::tab_quick, tabs::tab_mark, tabs::tab_pick, tabs::tab_drop, tabs::tab_reset, dir_summary, zfs_facts, disk_health, bsd_places, clouds, git_status, git_facts, git_last, history_graph, history_server, history_allow, history_forget, git_switch, branch_name, git_new_branch, git_tool, git_tools, terminals, git_config, places, disks, get_state, repos, repo_edit, save_session, save_favorites, set_tags, set_note, get_note, bin_summary, bin_question, bin_restore, bin_delete, bin_empty, bin_finder,
-            find, find_read_too, ask, ask_stop, ask_check, meaning_change, meaning_named, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
+            find, find_read_too, ask, ask_stop, ask_check, meaning_change, meaning_named, setup_probe, setup_probe_url, setup_try, setup_speed, meaning_bench, resolve_path, folder_to_add, copy, rename, delete_plan, delete, bin_open_way, bin_close_way, mkdir, dir_sizes, dir_size_known, rename_plan, rename_shown, rename_typed, rename_apply, replace::replace_plan, replace::replace_apply, replace::replace_progress, replace::replace_stop, attrs::attrs_plan, attrs::attrs_apply, attrs::attrs_progress, attrs::attrs_stop, folders_sync::sync_check, folders_sync::sync_plan, folders_sync::sync_apply, folders_sync::sync_progress, folders_sync::sync_stop, undo, undo_next, open_path, suggest_translation, edit_path, edit_open, edit_save, compare::compare_open, compare::compare_close, compare::compare_state, compare::compare_rows, compare::compare_hex, compare::compare_next, compare::compare_next_stop, compare::compare_take, compare::compare_undo, compare::compare_save, compare::folders_open, compare::folders_close, compare::folders_state, compare::folders_states, compare::folders_diff_only, compare::folders_ahead, open_keys, open_config_at, scripts_folder,
             tip_next, tip_latest, tips_silenced,
-            plain_error, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
+            plain_error, meaning_named_notice, viewer_detect, module_notice, git_blame, git_line_history, git_lines_cancel, git_lines_here,
             read_text, code_language, run_command, run_stop, scripts, run_script, user_ask, add_user_command, check_update, extract, pack, archive_password, archive_has_password, archive_peek, archive_beside, archive_unpack_beside, asset::inside_forget, media_from_memory, sealed::sealed_open, sealed::sealed_beside, sealed::sealed_close, page_scripts::page_scripts, page_scripts::page_scripts_stop, page_scripts::page_scripts_running, plugin_page::plugin_page_show, plugin_page::plugin_page_place, plugin_page::plugin_page_reply, plugin_page::plugin_page_focus, plugin_page::plugin_page_stop, sealed_check::sealed_check_plugin_pages, sealed_check::sealed_check_keys, sealed_check::sealed_check, sealed_check::sealed_check_done, sealed_check::sealed_check_titles, sealed_check::sealed_check_page_windows, sealed_check::sealed_check_ipc, cloud_fetch, storage_place, properties, set_flags, set_permissions,
             clip_set, paste, start_drag, drop_keys, drop_sure, watch_dirs, #[cfg(feature = "games")] chess::chess_looks, #[cfg(feature = "games")] chess::chess_hit, #[cfg(feature = "games")] chess::chess_is_book, #[cfg(feature = "games")] chess::chess_streams, #[cfg(feature = "games")] chess::chess_sniffed, #[cfg(feature = "games")] chess::chess_memory, chess_engines, chess_engine_test, chess_engine_set, chess_engine_config, #[cfg(feature = "plugins")] plugins::plugins_list, #[cfg(feature = "plugins")] plugins::plugin_show, #[cfg(feature = "plugins")] plugins::plugin_install, #[cfg(feature = "plugins")] plugins::plugin_cancel, #[cfg(feature = "plugins")] plugins::plugin_remove, #[cfg(feature = "plugins")] plugins::plugin_choose, #[cfg(feature = "plugins")] plugins::plugin_part, #[cfg(feature = "plugins")] plugins::plugin_claims, #[cfg(feature = "plugins")] plugins::plugin_text, #[cfg(feature = "plugins")] plugins::plugins_done, blocks::preview_open, blocks::preview_event, blocks::preview_fetch, blocks::preview_decide, blocks::preview_close, blocks::preview_output, preview::git_diff, preview::file_facts, preview::web_link, preview::old_picture, preview::module_names, convert::preview_cache, convert::clear_preview_cache, #[cfg(feature = "plugins")] plugins::plugin_trust,
             job_progress, job_stop, pack_room, convert::preview_tools, convert::preview_with, long_files_change, long_files_choices, convert::preview_sample, set_preview_tool, ebook::ebook_plan, ebook::ebook_run, ebook::ebook_progress, ebook::ebook_stop, convert::pull_image, convert::image_update, convert::remove_image, convert::pull_stop, convert::searchable_plan, convert::searchable_run, convert::searchable_progress, convert::searchable_stop, convert::pdf_scanned, viruses::viruses_plan, viruses::viruses_run, viruses::viruses_progress, viruses::viruses_stop, viruses::viruses_act, viruses::viruses_facts, convert::media_thumbnail, convert::media_plan, convert::media_run, convert::media_progress, convert::media_stop, convert::export_plan, convert::export_run, convert::export_progress, convert::export_stop, convert::drawio_xml, convert::drawio_thumbnail, convert::gpx_map, dupes_scan,
@@ -4175,10 +4197,10 @@ mod tests {
         "changes", "read_changes", "set_title", "quit_asking", "quit_cancelled", "index_status", "meaning_status", "chat_status", "meaning_models", "tab_list", "tab_rows",
         "tab_sort", "tab_find", "tab_quick", "tab_mark", "tab_pick", "tab_drop", "tab_reset", "dir_summary", "zfs_facts", "disk_health", "bsd_places", "clouds", "git_status",
         "git_facts", "git_last", "history_graph", "history_server", "history_allow", "history_forget", "branch_name", "git_tools", "terminals", "git_config", "places", "disks",
-        "get_state", "repos", "get_note", "bin_summary", "bin_question", "find", "ask", "ask_stop", "ask_check", "meaning_change", "meaning_named", "setup_probe", "setup_probe_url", "setup_try",
+        "get_state", "repos", "get_note", "bin_summary", "bin_question", "find", "ask", "ask_stop", "ask_check", "meaning_change", "meaning_named", "meaning_named_notice", "setup_probe", "setup_probe_url", "setup_try",
         "setup_speed", "meaning_bench", "resolve_path", "folder_to_add", "delete_plan", "bin_open_way", "dir_sizes", "dir_size_known", "rename_plan", "rename_shown",
         "rename_typed", "replace_plan", "replace_progress", "replace_stop", "attrs_plan", "attrs_progress", "attrs_stop", "sync_check", "sync_plan", "sync_progress", "sync_stop",
-        "undo_next", "open_path", "compare_open", "compare_close", "compare_state", "compare_rows", "compare_hex", "compare_next", "folders_open", "folders_close", "folders_state",
+        "undo_next", "open_path", "compare_open", "compare_close", "compare_state", "compare_rows", "compare_hex", "compare_next", "compare_next_stop", "folders_open", "folders_close", "folders_state",
         "folders_states", "folders_diff_only", "folders_ahead", "tip_next", "tip_latest", "tips_silenced", "plain_error", "viewer_detect", "module_notice", "git_blame",
         "git_line_history", "git_lines_cancel", "git_lines_here", "read_text", "code_language", "scripts", "check_update", "archive_password", "archive_has_password",
         "archive_peek", "archive_beside", "inside_forget", "media_from_memory", "sealed_open", "sealed_beside", "sealed_close", "page_scripts", "page_scripts_stop",
@@ -4238,8 +4260,8 @@ mod tests {
         "ebook_progress", "ebook_stop", "sync_progress", "sync_stop", "manual_translate_stop", "git_lines_cancel", "ask_stop", "job_progress", "job_stop", "dupes_progress",
         "dupes_cancel", "space_progress", "space_cancel", "remote_progress", "remote_stop", "replace_progress", "replace_stop", "viruses_progress", "viruses_stop",
         "work_progress", "work_stop", "page_scripts_running", "run_stop",
-        // The open compare and folder compare, held in memory.
-        "compare_close", "compare_state", "compare_undo", "folders_close", "folders_diff_only", "folders_state",
+        // The open folder compare, held in memory; a file compare's next difference stopped.
+        "compare_next_stop", "folders_close", "folders_diff_only", "folders_state",
         // Words, settings and texts built in or already loaded.
         "inside_forget", "chess_looks", "chess_memory", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
         "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",
