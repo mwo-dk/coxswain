@@ -861,7 +861,7 @@ fn alerts_and_arrow_texts_read_in_every_theme() {
 fn a_king_in_check_has_a_red_square_on_a_plain_grid() {
     let pen = Pen::new(&Theme::default());
     let cells = [("chess:wK".to_string(), Marks::ALERT, Tint::None)];
-    let g = GridView { on: GridOn::Cells, w: 1, h: 1, cells: &cells, columns: &[], rows: &[], arrows: &[] };
+    let g = GridView { points: false, w: 1, h: 1, cells: &cells, columns: &[], rows: &[], arrows: &[] };
     let area = Rect::new(0, 0, 8, 1);
     let mut buf = Buffer::empty(area);
     draw_grid(&mut buf, &pen, &g, (0, 0), false, area);
