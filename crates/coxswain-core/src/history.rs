@@ -801,18 +801,10 @@ pub fn copy_out_within(at: &At, dest: &Path, max: u64) -> io::Result<PathBuf> {
         ));
     }
     // Under a passing name (noted, so a kill leaves nothing that looks whole), its own once whole.
-    let tmp = crate::fs::beside(&to);
-    let r = crate::vcs::of(&at.base)
-        .export(at, rev, &tmp, max)
-        .and_then(|()| crate::fs::put(&tmp, &to));
-    if r.is_err() {
-        let _ = if tmp.is_dir() {
-            std::fs::remove_dir_all(&tmp)
-        } else {
-            std::fs::remove_file(&tmp)
-        };
-    }
-    r.map(|_| to)
+    let dir = crate::fs::passing_dir(&to, true)?;
+    let tmp = dir.path.join(to.file_name().unwrap_or_default());
+    let r = crate::vcs::of(&at.base).export(at, rev, &tmp, max);
+    dir.finish(&tmp, &to, r).map(|()| to)
 }
 
 pub(crate) fn git_write_tree(at: &At, rev: &str, to: &Path) -> io::Result<()> {
@@ -933,8 +925,7 @@ pub(crate) fn git_write_tree(at: &At, rev: &str, to: &Path) -> io::Result<()> {
                 let _ = f.set_modified(when); // a file system without times still gets the file
                 #[cfg(unix)]
                 if *kind == "exec" {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(dst, std::fs::Permissions::from_mode(0o755))?;
+                    crate::fs::set_mode(&f, 0o755)?;
                 }
             }
             out.read_exact(&mut [0u8; 1])?;
@@ -1628,6 +1619,25 @@ pub(crate) mod tests {
         assert_eq!(got.len(), 2);
         assert!(got[0].len() == RECORD_MOST && got[0].iter().all(|&b| b == b'a'));
         assert_eq!(got[1], b"b");
+    }
+
+    /// What is copied out of a commit keeps the ACL entries its folder hands down (ZFS, #2100).
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn what_comes_out_of_a_commit_keeps_what_its_folder_hands_down() {
+        let Some((_kept, into)) = crate::fs::hands_down("out-of-history") else { return };
+        let Some(d) = repo("copy-acl") else { return };
+        std::fs::create_dir(d.join("sub")).unwrap();
+        std::fs::write(d.join("sub/plain"), "a").unwrap();
+        std::fs::write(d.join("sub/run.sh"), "a").unwrap();
+        std::fs::set_permissions(d.join("sub/run.sh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        assert!(crate::tools::command("git").arg("-C").arg(&d).args(["add", "-A"]).status().unwrap().success());
+        commit_as(&d, "me", 1_700_000_000, "one");
+        let rev = rev_oid(&d, "HEAD").unwrap();
+        copy_out(&split(&path(&d.join("sub"), Some(&rev))).unwrap(), &into).unwrap();
+        let (all, lost) = crate::fs::lost_entries(&into);
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!((all, lost), (3, vec![]));
     }
 
     /// A folder copied out of a commit has the files whose names are no text too, each with its

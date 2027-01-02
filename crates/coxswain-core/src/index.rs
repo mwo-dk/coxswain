@@ -1662,7 +1662,9 @@ fn folder_share(open_files: u64) -> usize {
 
 /// Whether `exclude` leaves out `path`, named `name`: an entry with a slash is a path and leaves
 /// out its tree, a bare name leaves out every folder of that name. A running AppImage's own
-/// mount in the temporary folder is always left out: it is the app, and gone when it quits.
+/// mount in the temporary folder is always left out: it is the app, and gone when it quits. So is a
+/// folder a copy or an extract fills under a passing name: one that is being listed cannot be renamed
+/// on Windows, and it is read under its own name then.
 fn excluded(exclude: &[String], path: &Path, name: &str) -> bool {
     exclude.iter().any(|e| {
         if e.contains(['/', '\\']) {
@@ -1670,7 +1672,7 @@ fn excluded(exclude: &[String], path: &Path, name: &str) -> bool {
         } else {
             e == name
         }
-    }) || (name.starts_with(".mount_") && crate::machine::appimage_mount(path, true))
+    }) || (name.starts_with(".mount_") && crate::machine::appimage_mount(path, true)) || crate::spill::ours(name, None)
 }
 
 /// Whether a walk of `roots` leaving out `exclude` reaches the folder `path`: a root, or below
@@ -2001,8 +2003,17 @@ mod tests {
         fs::remove_dir_all(d.join("docs")).unwrap();
         fs::create_dir_all(d.join("src/new/deep")).unwrap();
         fs::write(d.join("src/new/deep/fresh.rs"), "").unwrap();
+        // A folder an extract fills is not opened under its passing name.
+        let passing = d.join(".out.coxswain-tmp-77-0-1f/out");
+        fs::create_dir_all(&passing).unwrap();
+        fs::write(passing.join("passing.rs"), "").unwrap();
         ix.refresh(&[d.join("src"), d.clone()].into_iter().collect());
         assert_eq!(names(&ix, "ext:rs"), ["fresh.rs", "main.rs", "secret.rs"]);
+        fs::rename(&passing, d.join("out")).unwrap();
+        ix.refresh(&[d.clone()].into_iter().collect());
+        assert_eq!(names(&ix, "passing"), ["passing.rs"]);
+        fs::remove_dir_all(d.join("out")).unwrap();
+        ix.refresh(&[d.clone()].into_iter().collect());
         assert_eq!(names(&ix, "readme"), Vec::<String>::new());
         assert!(!ix.stale());
         // Written again and again (an archive edited): the entries left behind add up.

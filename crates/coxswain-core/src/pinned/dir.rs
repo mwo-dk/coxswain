@@ -52,6 +52,16 @@ fn temp_name(name: &OsStr) -> CString {
 }
 
 impl Dir {
+    /// The folder open as `f`.
+    pub(crate) fn of(f: std::fs::File) -> Dir {
+        Dir { fd: f.into() }
+    }
+
+    /// This folder as a file, a handle of its own.
+    pub(crate) fn file(&self) -> std::io::Result<std::fs::File> {
+        Ok(self.fd.try_clone()?.into())
+    }
+
     /// The folder at `path`, as itself: its real path (a link on the way resolved once, here),
     /// opened as a folder without following a link at its end.
     pub fn root(path: &Path) -> std::io::Result<Dir> {

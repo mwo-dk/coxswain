@@ -272,6 +272,28 @@ fn an_s3_store_is_browsed_as_folders() {
     assert!(seen.lock().unwrap().iter().any(|s| s.path.ends_with("/big.bin") && s.headers.get("range").map(String::as_str) == Some("bytes=0-1048575")));
 }
 
+/// What is copied from a store keeps the ACL entries its folder hands down, and a copy that is
+/// stopped leaves nothing where they forbid deleting (ZFS, #2100).
+#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+#[test]
+fn what_is_copied_out_keeps_what_its_folder_hands_down() {
+    let Some((_d, into)) = crate::fs::hands_down("from-a-store") else { return };
+    let (store, _seen) = fake_s3();
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![store] };
+    let root = root();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut left = vec![];
+    for what in ["minio/media/big.bin", "minio/media/docs/deep"] {
+        crate::stop::during(&stop, || copy_out_in(&cfg, &root, &root.join(what), &into)).unwrap_err();
+        left.extend(std::fs::read_dir(&into).unwrap().map(|e| (what, e.unwrap().file_name())));
+    }
+    for what in ["minio/media/readme.txt", "minio/media/docs/deep"] {
+        copy_out_in(&cfg, &root, &root.join(what), &into).unwrap();
+    }
+    let (all, lost) = crate::fs::lost_entries(&into);
+    assert_eq!((left, all, lost), (vec![], 3, vec![]));
+}
+
 #[test]
 fn objects_and_folders_are_copied_out_and_nothing_remote_changes() {
     let (store, seen) = fake_s3();
@@ -287,6 +309,28 @@ fn objects_and_folders_are_copied_out_and_nothing_remote_changes() {
     let odd = copy_out_in(&cfg, &root, &root.join("minio/media/docs"), &dest).unwrap_err();
     assert_eq!(odd.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(odd.to_string(), t!("storage.bad_keys", "n" => 2, "name" => "docs/../evil.txt"));
+    // Into a folder that is not there: an error, none is made (as it always was).
+    for what in ["minio/media/big.bin", "minio/media/docs/deep"] {
+        let e = copy_out_in(&cfg, &root, &root.join(what), &dest.join("none/x")).unwrap_err();
+        assert!(e.kind() == io::ErrorKind::NotFound && !dest.join("none").exists(), "{what}: {e}");
+    }
+    // One that cannot be given its name is kept, and the error names where (#2101).
+    let odd = scratch("s3-copy-unnamed");
+    crate::fs::REFUSES.set(Some(|_| true));
+    let e = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &odd).unwrap_err().to_string();
+    crate::fs::REFUSES.set(None);
+    let kept = std::fs::read_dir(&odd).unwrap().next().unwrap().unwrap().path();
+    assert!(e.contains(&kept.display().to_string()) && std::fs::read(kept.join("deep/c.txt")).unwrap() == b"c", "{e}");
+    std::fs::remove_dir_all(&odd).unwrap();
+    // One whose name is taken meanwhile goes: the storage still has it.
+    let taken = scratch("s3-copy-taken");
+    crate::fs::MEANWHILE.set(Some(|to| {
+        let _ = std::fs::create_dir(to);
+    }));
+    let e = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &taken).unwrap_err();
+    crate::fs::MEANWHILE.set(None);
+    assert_eq!((e.kind(), std::fs::read_dir(&taken).unwrap().count()), (io::ErrorKind::AlreadyExists, 1), "{e}");
+    std::fs::remove_dir_all(&taken).unwrap();
     let deep = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &dest).unwrap();
     assert_eq!(std::fs::read(deep.join("c.txt")).unwrap(), b"c");
     // The folder `hns`, its empty marker object left out; `both`, a file and a folder at once,

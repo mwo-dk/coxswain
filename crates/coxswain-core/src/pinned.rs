@@ -103,6 +103,13 @@ impl Id {
         self.same_file(was) && !self.made_after(was)
     }
 
+    /// As `same_not_reused`, also when the machine was started again since: a disk may have another
+    /// number then (Btrfs, one plugged in). The file's own number and the moment it was made, to
+    /// the nanosecond, say it is the same.
+    pub(crate) fn same_after_restart(&self, was: &Id) -> bool {
+        self.same_not_reused(was) || (self.ino == was.ino && self.born.is_some() && self.born == was.born)
+    }
+
     /// Whether this file was made after `was`, by birth time, where both know it.
     fn made_after(&self, was: &Id) -> bool {
         self.born.zip(was.born).is_some_and(|(now, then)| now > then)
@@ -1093,6 +1100,45 @@ mod imp {
     }
 }
 
+/// Whether the `owner` and the DACL of a folder on Windows (as the system keeps it) let no one but
+/// the user `me`, SYSTEM and Administrators do more than read, in the folder or in what is made in
+/// it (the entries it hands down count too). An entry of a kind not known, or a DACL that is
+/// missing (everyone may do all) or not whole, counts as letting others in.
+#[cfg(any(windows, test))]
+fn dacl_lets_none_in(owner: &[u8], dacl: &[u8], me: &[u8]) -> bool {
+    const SYSTEM: &[u8] = &[1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+    const ADMINISTRATORS: &[u8] = &[1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 32, 2, 0, 0];
+    // In an entry handed down: whoever makes the file, who is one of these here.
+    const CREATOR_OWNER: &[u8] = &[1, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0];
+    // FILE_GENERIC_READ | FILE_GENERIC_EXECUTE | GENERIC_READ | GENERIC_EXECUTE.
+    const READ: u32 = 0x0012_00A9 | 0x8000_0000 | 0x2000_0000;
+    let known = |sid: &[u8]| sid == me || sid == SYSTEM || sid == ADMINISTRATORS;
+    let two = |b: &[u8], at: usize| Some(usize::from(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?)));
+    let none_in = || {
+        let mut rest = dacl.get(8..two(dacl, 2)?)?;
+        for _ in 0..two(dacl, 4)? {
+            let entry = rest.get(..two(rest, 2)?)?;
+            rest = &rest[entry.len()..];
+            match entry.first()? {
+                // ACCESS_ALLOWED: the rights, then who has them (a SID says how long it is).
+                0 => {
+                    let rights = u32::from_le_bytes(entry.get(4..8)?.try_into().ok()?);
+                    let sid = entry.get(8..)?;
+                    let sid = sid.get(..8 + 4 * usize::from(*sid.get(1)?))?;
+                    if rights & !READ != 0 && !known(sid) && sid != CREATOR_OWNER {
+                        return None;
+                    }
+                }
+                // ACCESS_DENIED: lets no one in.
+                1 => {}
+                _ => return None,
+            }
+        }
+        Some(())
+    };
+    !me.is_empty() && known(owner) && none_in().is_some()
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -1117,7 +1163,7 @@ mod imp {
     pub(super) const GENERIC_READ: u32 = 0x8000_0000;
     pub(super) const GENERIC_WRITE: u32 = 0x4000_0000;
     pub(super) const DELETE: u32 = 0x1_0000;
-    const READ_CONTROL: u32 = 0x2_0000;
+    pub(super) const READ_CONTROL: u32 = 0x2_0000;
     pub(super) const SYNCHRONIZE: u32 = 0x10_0000;
     /// Read, write and delete: others may go on using the entry, as `std::fs` lets them.
     pub(super) const SHARE_ALL: u32 = 7;
@@ -1384,6 +1430,35 @@ mod imp {
             return Err(last());
         }
         Ok((owner, bytes, sd, control & 0x1000))
+    }
+
+    /// Whether no one but this user, SYSTEM and Administrators may put anything in the open folder
+    /// `f` or change who may, nor in what is made in it: by its owner and its DACL
+    /// (`dacl_lets_none_in`). `f` is open with READ_CONTROL. What cannot be read counts as others.
+    pub(super) fn only_mine(f: &std::fs::File) -> bool {
+        use windows_sys::Win32::Security::{GetLengthSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        // SAFETY: `sid` is a valid SID, which says its own length.
+        let bytes = |sid: PSID| unsafe { std::slice::from_raw_parts(sid.cast::<u8>(), GetLengthSid(sid) as usize) }.to_vec();
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: this process's own token, opened to be read into `token`.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+            return false;
+        }
+        // SAFETY: just opened, owned here.
+        let token = unsafe { OwnedHandle::from_raw_handle(token as _) };
+        let (mut buf, mut len) = (vec![0u64; 64], 0u32);
+        // SAFETY: an open token, a buffer of the length given, aligned for a TOKEN_USER.
+        if unsafe { GetTokenInformation(token.as_raw_handle() as _, TokenUser, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut len) } == 0 {
+            return false;
+        }
+        // SAFETY: the TOKEN_USER the call wrote, whose SID lies in the same buffer.
+        let me = bytes(unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid });
+        let Ok((owner, dacl, sd, _)) = security(f) else { return false };
+        let owner = if owner.is_null() { vec![] } else { bytes(owner) };
+        // SAFETY: the descriptor GetSecurityInfo gave, freed once; nothing of it is used after.
+        unsafe { LocalFree(sd) };
+        dacl_lets_none_in(&owner, &dacl, &me)
     }
 
     /// Whether `new` has the very owner and permissions `old` has: a file written anew must not
@@ -1681,6 +1756,46 @@ pub(crate) fn written_in_place(path: &Path, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Who a folder's DACL on Windows lets do more than read: this user, SYSTEM, Administrators
+    /// and, in what is handed down, the one who makes a file are none of the others; anything not
+    /// understood is.
+    #[test]
+    fn a_dacl_that_lets_others_in_is_seen() {
+        let sid = |auth: u8, sub: &[u32]| [&[1, sub.len() as u8, 0, 0, 0, 0, 0, auth][..], &sub.iter().flat_map(|s| s.to_le_bytes()).collect::<Vec<_>>()].concat();
+        let ace = |kind: u8, flags: u8, rights: u32, sid: &[u8]| [&[kind, flags][..], &(8 + sid.len() as u16).to_le_bytes(), &rights.to_le_bytes(), sid].concat();
+        let acl = |aces: &[Vec<u8>]| {
+            let all = aces.concat();
+            [&[2, 0][..], &(8 + all.len() as u16).to_le_bytes(), &(aces.len() as u16).to_le_bytes(), &[0, 0], &all].concat()
+        };
+        let (me, other) = (sid(5, &[21, 1, 2, 3, 1001]), sid(5, &[21, 1, 2, 3, 1002]));
+        let (system, admins, everyone, creator) = (sid(5, &[18]), sid(5, &[32, 544]), sid(1, &[0]), sid(3, &[0]));
+        let (all, read) = (0x001F_01FF, 0x0012_00A9);
+        let good = acl(&[ace(0, 3, all, &me), ace(0, 3, all, &system), ace(0, 3, all, &admins), ace(0, 0xB, all, &creator), ace(0, 3, read, &everyone), ace(1, 0, all, &other)]);
+        for owner in [&me, &system, &admins] {
+            assert!(dacl_lets_none_in(owner, &good, &me));
+        }
+        assert!(!dacl_lets_none_in(&other, &good, &me) && !dacl_lets_none_in(&[], &good, &me) && !dacl_lets_none_in(&[], &good, &[]));
+        // Adding a file (2) or a folder (4), taking out (0x40), another DACL or owner, all of it.
+        for rights in [2, 4, 0x40, 0x4_0000, 0x8_0000, 0x1_0000, 0x1000_0000, 0x4000_0000, all] {
+            assert!(!dacl_lets_none_in(&me, &acl(&[ace(0, 3, all, &me), ace(0, 0, rights, &everyone)]), &me), "{rights:x}");
+        }
+        // Only handed down, to what is made in it.
+        assert!(!dacl_lets_none_in(&me, &acl(&[ace(0, 0xB, all, &other)]), &me));
+        // The owner's own rights, and the group of whoever makes a file: not known, so others.
+        for sid in [sid(3, &[4]), sid(3, &[1])] {
+            assert!(!dacl_lets_none_in(&me, &acl(&[ace(0, 0xB, all, &sid)]), &me));
+        }
+        assert!(dacl_lets_none_in(&me, &acl(&[ace(0, 0xB, 0x1000_0000, &me)]), &me));
+        // An entry of another kind, no DACL at all, and every way of one cut short.
+        assert!(!dacl_lets_none_in(&me, &acl(&[ace(9, 0, read, &me)]), &me));
+        assert!(!dacl_lets_none_in(&me, &[], &me));
+        for n in 0..good.len() {
+            assert!(!dacl_lets_none_in(&me, &good[..n], &me), "{n}");
+        }
+        // One whose entry says it has no length does not hang.
+        assert!(!dacl_lets_none_in(&me, &[2, 0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], &me));
+    }
 
     fn plan(roots: &[PathBuf], recursive: bool, mut want: impl FnMut(&Node) -> bool) -> (Set, Said) {
         let (stop, mut said, mut set) = (AtomicBool::new(false), Said::default(), Set::default());
