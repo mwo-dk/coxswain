@@ -20,10 +20,12 @@ let
     src = lib.cleanSource ../..;
     strictDeps = true;
     cargoExtraArgs = "--locked -p coxswain --features coxswain/sql";
-    cargoTestExtraArgs = "-p coxswain-core";
     # The tests in the test profile, not release: compiled without optimising, a third of the
     # time; the program itself is still built in release.
     cargoTestCommand = "cargo test --profile test";
+    # No debug info in them, which a panic's file and line do not need: linking is where the
+    # memory goes (`cargoTestExtraArgs` of the package, below).
+    env.CARGO_PROFILE_TEST_DEBUG = "false";
     nativeBuildInputs = [ pkg-config ];
     # The tokenizer for search by meaning links oniguruma: the system's, not a copy built from C.
     buildInputs = [ oniguruma ];
@@ -35,7 +37,7 @@ let
   cargoArtifacts = craneLib.buildDepsOnly (
     removeAttrs common [ "src" ]
     // {
-      # The workspace's crates stubbed out, but not vendor/ (candle-core, drag, parquet): dependencies of
+      # The workspace's crates stubbed out, but not vendor/ (candle-core, drag, libduckdb-sys): dependencies of
       # theirs (`[patch.crates-io]` in Cargo.toml), built for real.
       dummySrc = craneLib.mkDummySrc {
         inherit (common) src;
@@ -54,6 +56,10 @@ craneLib.buildPackage (
   // {
     inherit cargoArtifacts;
     nativeBuildInputs = common.nativeBuildInputs ++ [ installShellFiles ];
+    # Two at a time: GNU ld, nixpkgs' linker, holds all of DuckDB for each of the 21 test programs,
+    # 2.7 GB (4 GB with debug info). Four at once took 14 GB, and CI's 16 GB runner lost contact
+    # with GitHub now and then.
+    cargoTestExtraArgs = "-p coxswain-core -j 2";
 
     # The history and branch tests make small repositories with git; the config tests want a home.
     nativeCheckInputs = [ git writableTmpDirAsHomeHook ];

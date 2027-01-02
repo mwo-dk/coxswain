@@ -1,0 +1,1 @@
+| **A tab in a mail's text shows as space in the terminal app.** In a mail and in a binary property list (`Info.plist`), a tab showed as `?`. It now goes to the next of every four columns, as in the editor. | [Documents](previews/documents.md#formats) |

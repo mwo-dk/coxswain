@@ -28,10 +28,11 @@ choose the interface font, the monospaced font, the icon font and the text size.
 | On the first start | The [first-run guide](../panels/first-run.md)'s *Looks* step looks for a Nerd Font. Found: *A Nerd Font is installed: files and folders show their icons.* Not found: *No Nerd Font is installed: the icons are drawn with the symbol font that comes with Coxswain.* A **Use plain characters** button sits beside either line | The same step shows a folder and a file glyph: *A folder and a file? If you see boxes or question marks, use plain characters.* **Space** switches; the install line, where there is one, is a row of its own that **Space** copies |
 | Needs for Nerd Font | Nothing: a Nerd Font installed and named in *Icon font* comes first, and the symbol font that comes with the app ([below](#the-symbol-font-that-comes-with-the-desktop-app)) draws what it lacks | A Nerd Font as the terminal's own font |
 
-**The terminal app asks once.** The terminal draws in its own font, which Coxswain cannot
-see. On a start where `config.toml` has no `glyphs` line (a new install, and once after an update
-to the version that brings this, for everyone who never chose), the status line asks, once the
-guide is closed or when there is none:
+**The terminal app asks once, if you have not seen the icons in the guide.** The terminal draws in
+its own font, which Coxswain cannot see. A new user sees the two icons in the first-run guide and
+is not asked again. Anyone else whose `config.toml` has no `glyphs` line (who had Coxswain before,
+skipped the guide before its *Looks* step, or went through it in the desktop app only) gets the
+question on the status line:
 *Icons: do you see a folder and a file (   )? If boxes show, choose plain characters in Settings
 (F12) → Looks → Icons and git glyphs, or install a Nerd Font and set it as the terminal's font.*
 Where Coxswain knows a package for a Nerd Font, the install line follows, for you to copy and run
@@ -162,7 +163,7 @@ replaces the file icons with `/` for folders and `@` for links (both apps). `gly
 
 The terminal's font is not a Nerd Font (terminal app): install one, for example *Symbols Nerd Font
 Mono*, and set it as the terminal's font, or choose *Plain characters (ASCII)*. The terminal app
-asks about this once (see above). The desktop app does not need one: it draws the icons with
+shows the two icons once, in its first-run guide or on its status line (see above). The desktop app does not need one: it draws the icons with
 the symbol font that comes with it, after every font in *Icon font*, so boxes there are not
 expected: report them as a bug.
 
