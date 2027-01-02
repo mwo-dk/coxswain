@@ -455,10 +455,15 @@ pub fn update(entry: &Entry, p: &crate::meaning::Progress) -> Result<String, Str
     }
 }
 
+/// What the apps say after `helper::Client::unload` gave `now`.
+pub fn unloaded_text(model: &str, now: bool) -> String {
+    if now { t!("models.unloaded", "model" => model) } else { t!("models.unloads_after", "model" => model) }
+}
+
 /// Delete a model's folder; a chat model is let go of first, in the helper.
 pub fn delete(entry: &Entry, helper: &crate::helper::Client) -> std::io::Result<()> {
     if entry.what == For::Ask {
-        helper.unload();
+        helper.unload_for_delete();
     }
     remove_dir(&entry.folder)
 }

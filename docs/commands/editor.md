@@ -121,6 +121,10 @@ A file is saved the way it was read, so a change of one line changes one line:
   and macOS the flags a new file can carry go with the file written beside (nodump; hidden on
   FreeBSD and macOS; archive on FreeBSD); a file with any other flag (FreeBSD's nounlink, the
   system's own) is written in place.
+- **Its creation date.** On FreeBSD, NetBSD and macOS the file written beside gets the old
+  file's creation date, so Finder's *Created* and `stat`'s birth time stay as they were. Where the
+  disk keeps none (NFS, FAT) the file shows the time of the save. Linux cannot set a creation
+  date, so there a file written beside shows the time of the save.
 
 ## What it opens
 

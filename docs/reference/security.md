@@ -23,10 +23,10 @@ how to report a problem in Coxswain itself. What Coxswain sends over the network
 
 | Check | Tool | When |
 |---|---|---|
-| Known vulnerabilities in Rust crates, unmaintained crates | `cargo deny check advisories` against the [RustSec database](https://rustsec.org) | Every pull request, every change on `master`, and every Monday |
+| Known vulnerabilities in Rust crates, unmaintained crates | `cargo deny check advisories` against the [RustSec database](https://rustsec.org) | Every pull request that changes a dependency, every change on `master`, and every Monday |
 | Licences of every crate | `cargo deny check licenses`, allow list in `deny.toml` | Same |
 | Crates from unknown registries or git | `cargo deny check sources` | Same |
-| Known vulnerabilities in npm packages | `npm audit --audit-level=high` in `gui/` | Same |
+| Known vulnerabilities in npm packages | `npm audit`, high and critical, in `gui/` and `plugins/` | Same |
 | Builds and tests on Linux, macOS and Windows, and the static musl build | `cargo test`, `cargo clippy`, `svelte-check`, Vite | Every pull request, and every push to `master` as part of its Release run |
 | The same on Linux and Windows on ARM | The same | Every push to `master` as part of its Release run, and every release |
 | The other systems: FreeBSD, NetBSD, OpenBSD and illumos in virtual machines, Termux, Flatpak, Nix | Each system's own workflow | A pull request that changes what goes into it, every night when `master` changed, and every release |
@@ -178,7 +178,7 @@ the file. Shapes from draw.io's downloadable libraries show as boxes; see [Diagr
 #### Can I check the dependency tree myself?
 
 `cargo deny check` in a checkout, with `cargo install cargo-deny --locked`, and `npm audit` in
-`gui/`. `cargo tree -d` lists duplicate crates; `cargo tree -e normal -f "{p} {f}"` the features
+`gui/` and `plugins/`. `cargo tree -d` lists duplicate crates; `cargo tree -e normal -f "{p} {f}"` the features
 each one is built with.
 
 ---

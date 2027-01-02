@@ -898,7 +898,8 @@ cat > "$d/Documents/Electronics/igniter.kicad_pcb" <<'EOF'
 )
 EOF
 # For Space (Alt+U): sizes of every kind, so the treemap has something to show. Sparse files:
-# they take no room on the disk, but their length is what Space and the folder sizes count.
+# they take no room on the disk, and their length is what the folder sizes count. Space counts what
+# the disk holds: scenes.py's mk_held gives them their length on the disk while its picture is taken.
 mkdir -p "$d/Videos/Flight 7" "$d/Music/Night Drive" "$d/Music/Podcasts" "$d/Pictures/Raw" "$d/VMs" "$d/Documents/Scans" "$d/projects/rocket/target/debug/deps"
 truncate -s 1800M "$d/Videos/Flight 7/launch.mp4"
 truncate -s 640M "$d/Videos/Flight 7/onboard-camera.mov"
