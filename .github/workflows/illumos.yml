@@ -39,6 +39,20 @@ jobs:
         with:
           persist-credentials: false
 
+      # The sample plugin for the plugin tests in the VM, built here, where Rust has the
+      # wasm32 target; only the component and its package go into the checkout the VM sees.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - name: Sample plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR="$RUNNER_TEMP/plugins-target" plugins/build.sh
+          mkdir -p vm-sample
+          cp -R "$RUNNER_TEMP/plugins-target/sample.wasm" "$RUNNER_TEMP/plugins-target/sample-plugin" vm-sample/
+
       # The compiled dependencies (target/), kept between runs: .github/actions/target-cache.
       # Cargo's downloads are not kept: a minute in the VM, against the room in the 10 GB.
       - id: target
@@ -78,6 +92,8 @@ jobs:
             sh packaging/target-cache.sh check
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain --locked -j2 --no-run
             cargo test -p coxswain-core -p coxswain --locked -j2
+            # The plugin tests that need the sample, in wasmtime.
+            COXSWAIN_SAMPLE_PLUGIN="$PWD/vm-sample/sample.wasm" cargo test -p coxswain-core --lib --locked -j2 plugins:: -- --ignored
             # ZFS from end to end on a pool in a file: snapshots as folders, the diff, a copy
             # restored, the refusals. The VM runs as root.
             COXSWAIN_ZFS_E2E=1 cargo test -p coxswain-core --test zfs --locked

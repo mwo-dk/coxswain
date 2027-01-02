@@ -2,10 +2,9 @@
 
 # A first plugin in Go
 
-> **A preview for plugin authors.** No release of Coxswain carries plugins yet. You run your
-> plugin with a terminal app built with `--features plugins`
-> ([Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins)); both apps
-> built that way preview files through it ([Plugins in the apps](using.md)).
+> **For plugin authors.** You test your plugin with the terminal app, Coxswain 3.6 or later
+> ([Installing and testing a plugin](install-and-test.md)); both apps preview files through it
+> ([Plugins in the apps](using.md)).
 
 In about twenty minutes this page takes you from nothing to a plugin that shows CSV files as a
 table, tested with `coxswain --plugin test` and installed. It uses the Go SDK, the module
@@ -33,7 +32,7 @@ which builds Go to a WebAssembly component. The same plugin in Rust:
 | TinyGo 0.34 or later | Builds the component (`-target=wasip2`); the standard Go compiler cannot | [tinygo.org](https://tinygo.org/getting-started/install/) |
 | `wasm-tools` | TinyGo calls it to make the component | `cargo install wasm-tools` |
 | A clone of Coxswain | The SDK and the contract's `preview.wit` | `git clone https://github.com/mwo-dk/coxswain` |
-| A terminal app built with plugins | Tests and installs the plugin | `cargo build --release -p coxswain --features plugins` in the clone; `coxswain` below is its `target/release/coxswain` (an installed release answers that it is built without plugins) |
+| The terminal app, Coxswain 3.6 or later | Tests and installs the plugin | [Installing](../../README.md#install); `coxswain --version` says which you have |
 
 The sample `plugins/samples/tinygo/` in the clone is a finished plugin of this kind (a TSV
 reader); its `build.sh` is the one this page uses.

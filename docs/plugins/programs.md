@@ -2,8 +2,8 @@
 
 # Separate programs
 
-> **A preview for plugin authors.** No release of Coxswain carries plugins yet: see
-> [Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins).
+> **For plugin authors.** Coxswain 3.6 and later carries plugins: both apps, every system
+> ([Which Coxswain has plugins](install-and-test.md#which-coxswain-has-plugins)).
 
 A plugin can be a separate program instead of a WebAssembly component (`kind = "program"` in
 [the manifest](manifest.md#the-plugin-table)). This is for languages that do not build

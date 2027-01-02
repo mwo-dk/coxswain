@@ -109,8 +109,8 @@ on a Go board, and play shogi (drops and promotions too), xiangqi and draughts b
 A plugin teaches Coxswain a file format it does not know: it shows the file in both apps and
 gives Find and Ask its text. It is sealed by default: it sees only the file it was handed, never a folder
 or the network. Write one in Rust, Python, JavaScript or Go, or as a
-[separate program](docs/plugins/programs.md) in any language, which runs in the system's sandbox. Plugins are a preview, in no release yet: a build with `--features plugins` has
-them, and the [plugin pages](docs/plugins/README.md) say what is built and how to write one.
+[separate program](docs/plugins/programs.md) in any language, which runs in the system's sandbox. No plugin comes with
+Coxswain, and nothing runs until you install one: *Settings → Plugins*, or `coxswain --plugin install`. The [plugin pages](docs/plugins/README.md) say how to use and write one.
 [Plugins in the apps](docs/plugins/using.md) · [A first plugin in Rust](docs/plugins/first-plugin-rust.md) ·
 [The security model](docs/plugins/security.md)
 
@@ -231,7 +231,7 @@ what you see, the settings, and the questions people ask.
 | [Customising](docs/customise/README.md) | Settings, themes, looks, your own theme, languages, keys, glyphs |
 | [Reference](docs/reference/README.md) | The terminal app, flags, every config key, privacy, updates, where files are kept, disk use, security, licences and bills of materials, performance |
 | [Systems](docs/systems/README.md) | FreeBSD, NetBSD, OpenBSD, illumos, TrueNAS, Linux on ARM, Flatpak, Nix, Termux on Android, ChromeOS, macOS, Windows on ARM |
-| [Plugins](docs/plugins/README.md) | The plugin design (two kinds with one contract, the sandbox, UI, file types, search, SDKs, examples) and a preview for authors in no release yet: a first plugin in Rust, the manifest, the contract, the security model, installing and testing |
+| [Plugins](docs/plugins/README.md) | The plugin design (two kinds with one contract, the sandbox, UI, file types, search, SDKs, examples), plugins in the apps, a first plugin in Rust, Python, JavaScript or Go, the manifest, the contract, the security model, installing and testing |
 | [Questions, collected](docs/faq.md) | The common questions, linked to their full answers |
 | [Changelog](docs/changelog.md) | Every version, newest first; the last ten are below |
 

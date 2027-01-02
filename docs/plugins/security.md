@@ -2,10 +2,8 @@
 
 # The security model
 
-> **A preview for plugin authors.** No release of Coxswain carries plugins yet: see
-> [Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins). Before
-> one does, the whole framework gets a security review of its own
-> ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)).
+> **For plugin authors.** Coxswain 3.6 and later carries plugins: both apps, every system
+> ([Which Coxswain has plugins](install-and-test.md#which-coxswain-has-plugins)).
 
 A plugin reads files that may come from anyone, and is itself code from someone you may not know.
 The model assumes both can be hostile: a plugin cannot reach anything it was not handed, cannot

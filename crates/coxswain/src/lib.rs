@@ -6950,8 +6950,7 @@ fn fail(e: impl std::fmt::Display, code: i32) -> ! {
     std::process::exit(code)
 }
 
-/// `coxswain --help`'s lines for plugins, printed after `USAGE` in a build with them (a preview:
-/// no release turns the `plugins` feature on yet, #1206).
+/// `coxswain --help`'s lines for plugins, printed after `USAGE` in a build with them.
 const PLUGIN_USAGE: &str = "  --plugin install PATH    install a plugin from its folder (plugin.toml and its entry file)
                            or from one .zip holding them: shows what it is and asks first;
                            replaces one installed only when you agree

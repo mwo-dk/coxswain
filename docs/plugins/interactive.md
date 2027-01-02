@@ -7,7 +7,7 @@
 > the design interview of 10 December 2026, which are binding. Where it differs from [The plugin
 > design](design.md), this page is the newer word. The contract,
 > [`crates/coxswain-core/wit/preview.wit`](../../crates/coxswain-core/wit/preview.wit), is built
-> for plugins: both apps built with `--features plugins` run plugins on it
+> for plugins: both apps run plugins on it
 > ([The contract, preview.wit](contract.md) says how it is today). The parts of #1325 for
 > Coxswain's own previews are built one by one.
 

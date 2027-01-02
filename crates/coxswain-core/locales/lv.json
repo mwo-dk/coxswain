@@ -5711,7 +5711,7 @@
  "feature.plugins.a2": "Jā: teksts, ko spraudnis dod Atrast un Jautāt, prasīts atsevišķi no priekšskatījuma, ir tas, ko tās lasa no faila. Spraudņa instalēšana lasa tikai tā tipu failus, kuriem nebija teksta; tā izvēle tipam lasa šo tipu vēlreiz.",
  "feature.plugins.q3": "Vai spraudnis var lasīt citus manus failus?",
  "feature.plugins.a3": "Aizzīmogots spraudnis lasa tikai tam nodoto failu un manifestā nosauktos pavadošos failus, ko Coxswain tam atver. Tas nekad neredz ceļu, mapi vai tīklu. Atsevišķa programma darbojas sistēmas smilškastē, kur lasa tikai savu mapi un failus, ko tai nodod Coxswain; ja tai uzticaties sadaļā Iestatījumi → Spraudņi, tā darbojas ar jūsu tiesībām.",
- "feature.plugins.try1": "Nospiediet {settings} un kreisajā sarakstā izvēlieties Spraudņi. Šī sadaļa ir tikai versijā, kas būvēta ar --features plugins, un neviens laidiens to vēl nesatur.",
+ "feature.plugins.try1": "Nospiediet {settings} un kreisajā sarakstā izvēlieties Spraudņi. Coxswain komplektā spraudņu nav, un neviens nedarbojas, kamēr to neinstalējat.",
  "feature.plugins.try2": "Vispirms panelī izvēlieties spraudņa mapi vai .zip un atveriet Spraudņi: Instalēt no faila to jau satur. Nospiediet Parādīt, kas tas ir: parādās tā nosaukums, izdevējs (atzīmēts kā nepārbaudīts), ko tas lasa un tā papildfaili, un vēl nekas nav instalēts.",
  "feature.plugins.try3": "Nospiediet Instalēt. Spraudnis parādās sadaļā Instalētie spraudņi. Noņemiet atzīmi vienam no tā lasījumiem, un tā faili tiek rādīti tā, it kā spraudņa nebūtu.",
  "feature.plugins.try4": "Sadaļā Failu tipi izvēlieties spraudni tipam, ko Coxswain rāda pats. Pēc tam spraudnim nospiediet Noņemt: tas vispirms jautā un nosauc mapi, ko dzēsīs.",

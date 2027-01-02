@@ -2,10 +2,9 @@
 
 # A first plugin in Python
 
-> **A preview for plugin authors.** No release of Coxswain carries plugins yet. You run your
-> plugin with a terminal app built with `--features plugins`
-> ([Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins)); both apps
-> built that way preview files through it ([Plugins in the apps](using.md)).
+> **For plugin authors.** You test your plugin with the terminal app, Coxswain 3.6 or later
+> ([Installing and testing a plugin](install-and-test.md)); both apps preview files through it
+> ([Plugins in the apps](using.md)).
 
 This page takes you from nothing to a plugin that shows CSV files as a table whose rows Coxswain
 fetches as you scroll, with a Reverse button, tested with `coxswain --plugin test` and installed.
@@ -32,7 +31,7 @@ program into a WebAssembly component with a whole Python inside.
 | Python 3.11 or later | Runs componentize-py | Your system's packages |
 | The SDK, `coxswain-plugin` | The session class, the builders and the contract | `pip install coxswain-plugin`, in step 1 |
 | componentize-py 0.26.0 | Builds the component | `pip install componentize-py==0.26.0`, in step 1 |
-| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in a clone of Coxswain; `coxswain` below is its `target/release/coxswain` (an installed release answers that it is built without plugins) |
+| The terminal app, Coxswain 3.6 or later | Tests and installs it | [Installing](../../README.md#install); `coxswain --version` says which you have |
 
 ## 1. Make the folder
 

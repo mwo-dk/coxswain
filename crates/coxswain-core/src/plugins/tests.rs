@@ -1,5 +1,5 @@
 //! The host against a real component: plugins/sample, built by plugins/build.sh, its path in
-//! COXSWAIN_SAMPLE_PLUGIN (the CI job *Plugins* builds it). Each test hands it a file whose first
+//! COXSWAIN_SAMPLE_PLUGIN (the CI job *Plugins* builds it and runs these, marked ignored: `cargo test … plugins:: -- --ignored`). Each test hands it a file whose first
 //! line picks what the sample does, and opens a session on it as the apps do.
 
 use super::session::Live;
@@ -116,6 +116,7 @@ fn capped(r: Result<(Live, Kind), PE>) -> String {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_table_opens_and_its_rows_are_fetched() {
     let (_f, mut l) = live("table");
     assert_eq!(l.plugin(), "Sample reader", "the name the apps put before its buttons");
@@ -145,6 +146,7 @@ fn a_table_opens_and_its_rows_are_fetched() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn every_block_comes_through_drawn_by_the_app() {
     let (_f, mut l) = live("text");
     l.fetch(1, 0, Want::Lines(0..10)).unwrap();
@@ -182,6 +184,7 @@ fn every_block_comes_through_drawn_by_the_app() {
 /// #1289: a plugin's SVG picture reaches the apps as one PNG tile the host drew in a child
 /// process, at the block's size; the plugin is not asked for it, and it is drawn once a revision.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_plugins_svg_is_drawn_by_the_host_into_one_png_tile() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>"#;
     let f = file("svg", &format!("SAMPLE1 svg\n{svg}"));
@@ -207,6 +210,7 @@ fn a_plugins_svg_is_drawn_by_the_host_into_one_png_tile() {
 /// drawing: each draw takes a call's fuel from the session's store, which ticks never fill, so
 /// the draws stop within one store; the user's next key fills it again.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
     let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
@@ -237,6 +241,7 @@ fn svg_revisions_made_on_every_tick_stop_drawing_when_the_fuel_store_is_empty() 
 /// through it, however many SVG pictures it holds: three hundred on three pages, more than one
 /// fuel store would pay for.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
     let f = file("svg-many", &format!("SAMPLE1 svg-many\n{svg}"));
@@ -257,6 +262,7 @@ fn every_svg_picture_of_a_view_the_user_made_is_drawn_as_it_is_scrolled_to() {
 /// child that hangs: a `<use>` bomb is refused by usvg's limit of 1,000,000 elements, which a
 /// test build reaches in about 2 to 3 seconds, so it raced the deadline (`svg::tests`).
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn an_svg_stopped_at_a_cap_stops_the_session() {
     let f = file("svg", r#"SAMPLE1 svg
 <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#);
@@ -274,6 +280,7 @@ fn an_svg_stopped_at_a_cap_stops_the_session() {
 /// `FREE_DRAWS / SLOW` (and the one that crosses it) are free, and every one after pays at least
 /// `SLOW`'s share of a call.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn slow_svg_pictures_pay_fuel_past_the_free_time() {
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
     let f = file("svg-ticks", &format!("SAMPLE1 svg-ticks\n{svg}"));
@@ -290,6 +297,7 @@ fn slow_svg_pictures_pay_fuel_past_the_free_time() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_reopened_session_comes_back_where_it_was() {
     let f = file("state", "SAMPLE1 state\n");
     let (_f, mut l) = live("state");
@@ -306,6 +314,7 @@ fn a_reopened_session_comes_back_where_it_was() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_plugins_error_is_one_plain_line() {
     let m = failed(open("error").1);
     assert_eq!(m, "cannot\u{FFFD}read \u{FFFD}this");
@@ -319,12 +328,14 @@ fn same_work(fuel: u64) -> u64 {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_loop_runs_out_of_fuel_and_stops_the_session() {
     let limits = Limits { fuel: same_work(50_000_000), deadline: crate::test_limit(std::time::Duration::from_secs(10)), ..Limits::default() };
     assert_eq!(capped(open_with("loop", &terminal(), &limits, false).1), Error::OutOfFuel.to_string());
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn growing_memory_stops_at_the_cap_and_the_next_session_starts_afresh() {
     let limits = Limits { memory: 16 * 1024 * 1024, ..Limits::default() };
     assert_eq!(capped(open_with("grow", &terminal(), &limits, false).1), Error::OutOfMemory.to_string());
@@ -332,11 +343,13 @@ fn growing_memory_stops_at_the_cap_and_the_next_session_starts_afresh() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_panic_stops_the_session_not_the_app() {
     assert!(capped(open("panic").1).contains("the plugin stopped"));
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_deep_plugin_traps_without_overflowing_the_thread() {
     assert!(capped(open("deep").1).contains("stack"));
     // The same from a thread with a small stack: each call runs on a thread of its own.
@@ -345,6 +358,7 @@ fn a_deep_plugin_traps_without_overflowing_the_thread() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_call_past_its_deadline_is_stopped() {
     // Fuel for minutes, so only the deadline can end the loop.
     let limits = Limits { fuel: 1_000_000_000_000, deadline: std::time::Duration::from_millis(300), ..Limits::default() };
@@ -362,6 +376,7 @@ fn a_call_past_its_deadline_is_stopped() {
 /// A plugin busy for ever on ticks empties its session's store of fuel, which only the user's
 /// input fills: counted, a session given input halfway takes about half as many ticks again.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn ticks_alone_empty_the_fuel_store_and_input_fills_it() {
     let limits = Limits { fuel: 20_000_000, ..Limits::default() };
     let ticks = |input_at: Option<usize>| {
@@ -389,6 +404,7 @@ fn ticks_alone_empty_the_fuel_store_and_input_fills_it() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn an_answer_past_its_budget_is_refused_while_it_is_lifted() {
     let m = failed(open_unhurried("wide", &Limits::default(), false).1);
     assert!(m.contains("larger than 64 MiB"), "{m}");
@@ -399,6 +415,7 @@ fn an_answer_past_its_budget_is_refused_while_it_is_lifted() {
 /// #1512: a session's opening has one deadline in all, set when its start begins: the call that
 /// opens it does not get a new one. Each call after has one of its own.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn the_start_and_the_open_share_one_deadline() {
     let mut i = sample().instance(Files::default(), &Limits::default()).unwrap();
     let end = i.opening().expect("the start's deadline, kept for the open");
@@ -415,6 +432,7 @@ fn the_start_and_the_open_share_one_deadline() {
 /// What a hostile plugin sends never reaches the apps' renderers: each breaks the contract and
 /// fails its call.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_hostile_plugins_views_are_refused() {
     assert!(failed(open("app-button").1).contains("app:"), "a button that would run the app's own action");
     assert!(failed(open("far").1).contains("not handed in"), "a file it was never given");
@@ -433,6 +451,7 @@ fn a_hostile_plugins_views_are_refused() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_desktop_only_view_is_offered_only_where_it_is_drawn() {
     // The sample gives web and blocks: the terminal app gets blocks, the desktop app its page.
     let (_f, r) = open_with("web", &terminal(), &Limits::default(), false);
@@ -467,6 +486,7 @@ fn a_desktop_only_view_is_offered_only_where_it_is_drawn() {
 /// A switch of the kind of view (#1434): the plugin's `switching::switched` gives the new kind's
 /// view, checked as that kind; a kind the app did not offer is refused and the view kept.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_session_switches_its_kind_of_view_to_one_offered() {
     // The terminal app offers blocks only: a switch to the web view is refused.
     let (_f, mut t) = live("web");
@@ -502,6 +522,7 @@ fn a_session_switches_its_kind_of_view_to_one_offered() {
 /// A proposal only from a plugin whose manifest says `edits = true`, and then under the host's
 /// rule: one at a time, nothing else reaches the session until it is decided, decided once.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_proposal_needs_edits_and_waits_for_the_user() {
     let (_f, mut l) = live("table");
     let m = l.event(Event::Press("add", None)).unwrap_err().to_string();
@@ -517,6 +538,7 @@ fn a_proposal_needs_edits_and_waits_for_the_user() {
 
 /// Security review of the 0.2 sessions: what a plugin may not do without the user.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn nothing_asks_the_user_on_a_tick_or_a_frames_message() {
     let (_f, r) = open_with("nag", &terminal(), &Limits::default(), true);
     let mut l = r.unwrap().0;
@@ -525,6 +547,7 @@ fn nothing_asks_the_user_on_a_tick_or_a_frames_message() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_cheap_tick_still_empties_the_fuel_store() {
     let (_f, r) = open_unhurried("nag", &Limits::default(), true);
     let mut l = r.unwrap().0;
@@ -541,6 +564,7 @@ fn a_cheap_tick_still_empties_the_fuel_store() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_file_is_asked_for_only_where_it_can_be_picked_and_in_the_plugins_name() {
     let (_f, r) = open_with("pick", &terminal(), &Limits::default(), false);
     let mut l = r.unwrap().0;
@@ -552,6 +576,7 @@ fn a_file_is_asked_for_only_where_it_can_be_picked_and_in_the_plugins_name() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn direction_characters_never_reach_the_apps_and_a_question_names_the_plugin() {
     let (_f, l) = live("bidi");
     let mut a = Arena::default();
@@ -565,6 +590,7 @@ fn direction_characters_never_reach_the_apps_and_a_question_names_the_plugin() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn what_the_apps_keep_of_one_block_is_bounded() {
     let (_f, mut l) = live("big-tiles");
     let fetched = (0..5).take_while(|i| l.fetch(1, 0, Want::Tile(0, *i, 0)).is_ok()).count();
@@ -572,6 +598,7 @@ fn what_the_apps_keep_of_one_block_is_bounded() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_pages_own_blocks_are_fetched() {
     let (_f, mut l) = live("pager");
     l.fetch(1, 0, Want::Page(0)).unwrap();
@@ -582,6 +609,7 @@ fn a_pages_own_blocks_are_fetched() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
     let (_f, mut l) = live("big-tiles");
     for _ in 0..10 {
@@ -596,6 +624,7 @@ fn what_the_apps_keep_is_counted_once_however_often_it_is_fetched() {
 
 /// #1508: a page's text headers (1 MiB each) count, so paging through them ends at what is kept.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_pagers_pages_cannot_pass_what_is_kept() {
     // Each page: 24 headers of 1 MiB.
     let (fetched, stop) = pages_kept("big-pages");
@@ -627,6 +656,7 @@ fn pages_kept(what: &str) -> (u64, PE) {
 
 /// #1508: counted as it is kept. Control characters are replaced by ones three times as long.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn what_is_kept_is_counted_as_it_is_shown() {
     let (fetched, stop) = pages_kept("control-pages");
     assert_eq!(fetched, 1, "24 MiB sent is 72 MiB kept: the second page is refused: {stop:?}");
@@ -635,6 +665,7 @@ fn what_is_kept_is_counted_as_it_is_shown() {
 /// A plugin that fetches again, mixes kinds of fetch on one block and answers more than asked
 /// is still held to what the apps keep.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn refetching_and_mixing_kinds_cannot_pass_what_is_kept() {
     let (_f, mut l) = live("wide-lines");
     let mut fetched = 0;
@@ -653,6 +684,7 @@ fn refetching_and_mixing_kinds_cannot_pass_what_is_kept() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_link_comes_back_as_it_was_shown() {
     let (_f, l) = live("links");
     let mut a = Arena::default();
@@ -665,6 +697,7 @@ fn a_link_comes_back_as_it_was_shown() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_pages_blocks_last_while_its_pager_does() {
     let (_f, mut l) = live("pager");
     l.fetch(1, 0, Want::Page(0)).unwrap();
@@ -674,6 +707,7 @@ fn a_pages_blocks_last_while_its_pager_does() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_call_after_open_ends_at_two_seconds() {
     // Fuel for minutes: only the shorter deadline ends the loop.
     let limits = Limits { fuel: 1_000_000_000_000, ..Limits::default() };
@@ -695,6 +729,7 @@ fn at_most_four_preview_sessions_of_a_plugin_at_once() {
 /// A plugin whose text never ends (empty text with a cursor one on each time, or the same
 /// cursor) is stopped: the walk is bounded by its calls, its cursor and the one fuel store.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn text_that_never_ends_is_stopped() {
     for what in ["text-forever", "text-stuck"] {
         let f = file(what, &format!("SAMPLE1 {what}\n"));
@@ -708,6 +743,7 @@ fn text_that_never_ends_is_stopped() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn text_for_find_and_ask_comes_by_cursor() {
     let f = file("text", "SAMPLE1 text\nhead\nhello\tworld\n");
     let mut l = Live::open_text_with(sample(), &claim(false), Files::path(&f.0), &run::helper_limits()).unwrap();
@@ -769,6 +805,7 @@ fn a_function_too_large_to_compile_quickly_is_refused_before_compiling() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn reads_stay_inside_the_files_handed_in() {
     let f = file("reads", "SAMPLE1 reads\n");
     let idx = file("reads.idx", "companion");
@@ -787,11 +824,13 @@ fn reads_stay_inside_the_files_handed_in() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_read_larger_than_the_contract_allows_stops_the_plugin() {
     assert!(capped(open("huge-read").1).contains("at most 1048576"));
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn reads_cost_fuel() {
     // Enough fuel for the sample's own work on a small file, not for 1 MiB reads of a large one.
     let limits = Limits { fuel: 2_000_000, ..Limits::default() };
@@ -878,6 +917,7 @@ fn what_is_no_component_or_too_large_is_refused() {
 /// magic, hands in the companion beside it, opens a session for each app, fetches, and says what
 /// the calls used.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_file_is_tried_as_coxswain_would_read_it() {
     let c = claim(false);
     let dir = std::env::temp_dir().join(format!("coxswain-plugin-try-{}", std::process::id()));
@@ -955,6 +995,7 @@ fn text_of(p: Result<Vec<String>, PE>) -> String {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_tinygo_component_previews_a_file() {
     let Some(t) = tinygo() else { return };
     let f = file("a.tsv", "name\tsize\na\t1\nb\t2\n");
@@ -1046,6 +1087,7 @@ fn switches_its_view(p: &Plugin, dir: &str, ext: &str, read: &str, body: &str) {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn the_other_sdks_switch_to_their_web_view_and_back() {
     if let Some(p) = python() {
         switches_its_view(p, "python", "csv", "csv", "name,size\na,1\n");
@@ -1095,6 +1137,7 @@ fn js() -> Option<&'static Plugin> {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_python_component_previews_a_file() {
     let Some(p) = python() else { return };
     let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/python/plugin.toml")).unwrap();
@@ -1144,18 +1187,21 @@ fn text_on_threads_from(p: &Plugin, dir: &str, ext: &str, kind: &str, sep: &str)
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_tinygo_component_gives_its_text_on_threads() {
     let Some(p) = tinygo() else { return };
     text_on_threads_from(p, "tinygo", "tsv", "tsv", "\t");
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_python_component_gives_its_text_on_threads() {
     let Some(p) = python() else { return };
     text_on_threads_from(p, "python", "csv", "csv", ",");
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_javascript_component_gives_its_text_on_threads() {
     let Some(p) = js() else { return };
     text_on_threads_from(p, "js", "csv", "csv", ",");
@@ -1167,6 +1213,7 @@ fn a_javascript_component_gives_its_text_on_threads() {
 /// StarlingMonkey or componentize-js that moves this needs a new `SCALE`.
 #[cfg(wasmtime)]
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn the_javascript_sample_takes_no_more_fuel_on_wasmi() {
     let Some(path) = std::env::var_os("COXSWAIN_JS_PLUGIN") else {
         assert!(!(cfg!(target_os = "linux") && std::env::var_os("CI").is_some()), "COXSWAIN_JS_PLUGIN: build plugins/samples/js/build.sh and set it to the path it prints");
@@ -1190,6 +1237,7 @@ fn the_javascript_sample_takes_no_more_fuel_on_wasmi() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_javascript_component_previews_a_file() {
     let Some(p) = js() else { return };
     let toml = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples/js/plugin.toml")).unwrap();
@@ -1224,6 +1272,7 @@ fn a_javascript_component_previews_a_file() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn wasi_reaches_nothing_outside() {
     let Some((p, _)) = tinygo_run("probe", "") else {
         return;
@@ -1253,6 +1302,7 @@ fn wasi_reaches_nothing_outside() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn stdout_and_stderr_are_kept_up_to_a_bound() {
     let Some((p, usage)) = tinygo_run("print", "") else {
         return;
@@ -1265,6 +1315,7 @@ fn stdout_and_stderr_are_kept_up_to_a_bound() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_sleep_passes_at_once_on_the_plugins_own_clock() {
     // An hour on its clock, none on ours: the default deadline would stop a real one.
     let Some((p, _)) = tinygo_run("sleep", "") else {
@@ -1275,6 +1326,7 @@ fn a_sleep_passes_at_once_on_the_plugins_own_clock() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn the_sealed_wasi_keeps_its_limits() {
     let trap = |kind: &str, why: &str| {
         let Some((p, _)) = tinygo_run(kind, "") else {
@@ -1309,6 +1361,35 @@ fn claiming_many_files_looks_at_the_plugins_folder_once() {
     assert!(looks < 1000, "{looks} looks for 10000 files");
 }
 
+/// #1206: with no plugin installed, what the apps do for plugins as they start, for each file
+/// shown and for a scan makes no engine and no folder, reads config.toml no second time, and looks
+/// at the plugins folder a fixed number of times, however many files there are.
+#[test]
+fn with_none_installed_plugins_cost_nothing() {
+    let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+    let root = install::folder().unwrap();
+    assert!(install::list().is_empty(), "{root:?}: a test left a plugin there");
+    registry::changed();
+    let there = root.exists();
+    let (looks, reads, engines) = (registry::STAMPS.get(), registry::SAVED.get(), ENGINES.get());
+    // The apps' start (`registry::set`), the desktop app's page asking for its settings.
+    registry::set(&Default::default());
+    assert!(!registry::any());
+    // A scan, and files the cursor comes to.
+    assert_eq!(run::scan_started(&Default::default()), Some(vec![]));
+    assert!(!run::scan_reads_some());
+    let clock = std::time::Instant::now();
+    for _ in 0..1_000 {
+        assert!(registry::claim(std::path::Path::new("/nowhere/x.sample")).is_none());
+    }
+    assert_eq!(ENGINES.get(), engines);
+    assert_eq!(registry::SAVED.get(), reads);
+    // The settings, the scan, and the files once a second (`registry::RECHECK`).
+    let most = 3 + clock.elapsed().as_secs() as usize;
+    assert!(registry::STAMPS.get() - looks <= most, "{} looks", registry::STAMPS.get() - looks);
+    assert_eq!(root.exists(), there);
+}
+
 /// #1826: a separate program installed (in the tests' own home) is handed the files its type is
 /// given to, as a WebAssembly plugin is: claimed, and its preview runs through it, in the
 /// sandbox where the system has one (untrusted, it runs nowhere else).
@@ -1322,7 +1403,7 @@ fn an_installed_program_is_handed_a_file_it_claims() {
     // The sample program (`examples/plugin_program.rs`), which CI builds beside the tests.
     let exe = format!("plugin_program{}", std::env::consts::EXE_SUFFIX);
     let built = std::env::current_exe().unwrap().ancestors().map(|a| a.join("examples").join(&exe)).find(|e| e.is_file());
-    let built = built.unwrap_or_else(|| panic!("{exe} is built by `cargo build -p coxswain-core --features plugins --example plugin_program`"));
+    let built = built.unwrap_or_else(|| panic!("{exe} is built by `cargo build -p coxswain-core --example plugin_program`"));
     let src = std::env::temp_dir().join(format!("coxswain-program-claim-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&src);
     let pkg_dir = src.join("package");
@@ -1377,6 +1458,7 @@ fn an_installed_program_is_handed_a_file_it_claims() {
 /// #1199: the sample installed (in the tests' own home) shows a sample file once its type is
 /// given to it (a text file stays Coxswain's until then); the preview runs through it.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn an_installed_plugin_shows_and_reads_a_file_it_claims() {
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     let wasm = std::path::PathBuf::from(std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN"));
@@ -1584,6 +1666,7 @@ fn parts(what: &str, body: &str, threads: usize, stop: Option<&std::sync::Arc<st
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn text_on_threads_is_the_text_one_instance_gives_in_the_same_order() {
     let body: String = (0..40).map(|i| format!("line {i}\tcell\n")).collect();
     let (one, one_spent) = parts("parts", &body, 1, None).unwrap().expect("cut into chunks");
@@ -1605,12 +1688,14 @@ fn text_on_threads_is_the_text_one_instance_gives_in_the_same_order() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn chunks_that_overlap_fail_before_any_work() {
     let got = parts("parts-overlap", "a\nb\nc\n", parallel::THREADS, None);
     assert_eq!(got, Err(Error::Contract(vec!["chunk 1 starts before the chunk ahead of it ends".into()])));
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_failing_part_fails_the_file_on_threads_as_on_one() {
     let body = "1\n2\n3\n4\n5\n6\n";
     for threads in [1, parallel::THREADS] {
@@ -1619,6 +1704,7 @@ fn a_failing_part_fails_the_file_on_threads_as_on_one() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_stop_stops_every_part() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -1647,6 +1733,7 @@ fn a_stop_stops_every_part() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_stop_leaves_the_file_for_a_later_scan_and_counts_no_failure() {
     use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
@@ -1662,6 +1749,7 @@ fn a_stop_leaves_the_file_for_a_later_scan_and_counts_no_failure() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn the_time_a_read_blocks_counts_against_the_deadline() {
     let f = file("read-loop", "SAMPLE1 read-loop\n");
     let mut i = sample().instance(Files::path(&f.0), &Limits::default()).unwrap();
@@ -1675,6 +1763,7 @@ fn the_time_a_read_blocks_counts_against_the_deadline() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_stop_reaches_the_start_and_open_text() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};

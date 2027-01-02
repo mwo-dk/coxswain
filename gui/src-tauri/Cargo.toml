@@ -24,8 +24,8 @@ getrandom = "0.4"
 [features]
 # Serve the built frontend (gui/dist) from inside the binary. Without it a plain `cargo build`
 # loads the dev server at localhost:1420, which only `tauri dev` starts: run that one as
-# `npx tauri dev -- --no-default-features --features modules`.
-default = ["custom-protocol", "modules"]
+# `npx tauri dev -- --no-default-features --features modules,plugins`.
+default = ["custom-protocol", "modules", "plugins"]
 custom-protocol = ["tauri/custom-protocol"]
 # The sealed view's self-check (sealed_check.rs): CI's builds only. Without it no variable runs
 # the check's probe or lifts a limit on what a sealed view may reach.
@@ -52,7 +52,7 @@ provenance = ["coxswain-core/provenance"]
 disk_images = ["coxswain-core/disk_images"]
 # SQL over a Parquet or CSV file in its preview: DuckDB, compiled in (coxswain-core's `sql`).
 sql = ["coxswain-core/sql"]
-# Plugins (#863): off by default until the framework is safe to ship (#1206).
+# Plugins (#863), on by default (coxswain-core's `plugins`).
 plugins = ["coxswain-core/plugins"]
 
 # Dragging files out of the window; on Linux and the BSDs GTK's own (`native_drag`).

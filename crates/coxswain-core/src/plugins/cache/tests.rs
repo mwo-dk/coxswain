@@ -404,9 +404,10 @@ const MAX_TEST_BLOCKS: usize = wasm::MAX_BLOCKS as usize;
 /// (paths joined by the system's separator), for setting the caps; each must pass the child's
 /// screen.
 #[test]
-#[ignore]
+#[ignore = "a measurement: COXSWAIN_MEASURE_WASM"]
 fn measure() {
-    for p in std::env::split_paths(&std::env::var_os("COXSWAIN_MEASURE_WASM").unwrap()) {
+    let Some(paths) = std::env::var_os("COXSWAIN_MEASURE_WASM") else { return };
+    for p in std::env::split_paths(&paths) {
         let wasm = std::fs::read(&p).unwrap();
         wasm::screen(&wasm, &wasm::CHILD).unwrap();
         let (mut v, mut b, mut vb, mut bytes, mut c, mut cv) = (0, 0, 0, 0, 0, 0);
@@ -540,6 +541,7 @@ fn a_compile_that_hangs_is_stopped_and_its_half_file_removed() {
 /// this process's caps needs the folder: that is said, as a fault that may pass.
 #[cfg(unix)]
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_cache_folder_that_cannot_be_used_stops_no_plugin() {
     use std::os::unix::fs::PermissionsExt;
     let t = Tmp::new();
@@ -616,6 +618,7 @@ fn ino(p: &Path) -> u64 {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_compile_in_the_child_is_kept_loaded_from_the_cache_and_removed_with_its_plugin() {
     // wasmi compiles nothing to keep.
     if super::super::engine::on_wasmi() {
@@ -690,6 +693,7 @@ fn a_failed_load_leaves_no_lock() {
 }
 
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_replaced_version_takes_its_compiled_code_with_it() {
     // wasmi compiles nothing to keep.
     if super::super::engine::on_wasmi() {
@@ -748,6 +752,7 @@ fn a_replaced_version_takes_its_compiled_code_with_it() {
 /// #1336: a package shown and not installed (Cancel, Esc, another shown after it, Settings
 /// closed) keeps no compiled code, however it is let go.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_package_shown_and_let_go_keeps_no_compiled_code() {
     // wasmi compiles nothing to keep.
     if super::super::engine::on_wasmi() {
@@ -774,6 +779,7 @@ fn a_package_shown_and_let_go_keeps_no_compiled_code() {
 
 /// Two plugins with the same entry share its compiled code: removing one keeps it for the other.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn removing_a_plugin_keeps_the_compiled_code_another_still_uses() {
     // wasmi compiles nothing to keep.
     if super::super::engine::on_wasmi() {
@@ -809,6 +815,7 @@ fn removing_a_plugin_keeps_the_compiled_code_another_still_uses() {
 /// #1292: a plugin larger than this process compiles (8 MiB) is compiled at install, in the
 /// child, and kept; a preview loads that code, so the plugin shows its files.
 #[test]
+#[ignore = "needs a sample plugin: plugins/build.sh"]
 fn a_plugin_too_large_for_this_process_shows_files_from_the_code_compiled_at_install() {
     // wasmi compiles nothing to keep.
     if super::super::engine::on_wasmi() {

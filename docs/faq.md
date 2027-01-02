@@ -12,6 +12,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 - [Search](#search)
 - [The preview pane](#the-preview-pane)
 - [Files](#files)
+- [Plugins](#plugins)
 - [Customising](#customising)
 - [Reference](#reference)
 - [Systems](#systems)
@@ -255,6 +256,13 @@ The questions people ask most, with a short answer and a link to the full one. E
 - **How do I get back a file from a ZFS snapshot?** **Alt+Z** in its folder lists the dataset's snapshots; **Enter** on one from before, then **F5** on the file copies it out. No root needed; nothing is rolled back. [Answer](files/zfs-snapshots.md#how-do-i-get-back-a-file-i-deleted-or-an-older-version-of-it)
 - **Which package does this file belong to?** **Alt+Enter** on it shows *Package git-2.56.0* on FreeBSD; *F9 → Files of this package* lists all its files. [Answer](files/properties.md#zfs-packages-and-file-flags)
 - **Can I set chflags from Coxswain?** Your own user flags (`nodump`, `hidden`, and `uchg`, `uappnd` off ZFS) in Properties, or *F9 → File flags* in the terminal app. System flags are root's. [Answer](files/properties.md#zfs-packages-and-file-flags)
+
+## Plugins
+
+- **What is a plugin, and do I have any?** It teaches Coxswain a file format it does not know. None comes with Coxswain, and nothing runs until you install one. [Answer](plugins/using.md)
+- **How do I install a plugin?** **Settings → Plugins → Install from file**, in both apps: you see what it is and what it reads, and then say yes. [Answer](plugins/using.md#how-do-i-install-a-plugin)
+- **Can a plugin read my other files, or send them somewhere?** A sealed one cannot: it reads only the file it is handed and reaches no network. A separate program runs in the system's sandbox; only one you trust runs with your rights. [Files](plugins/using.md#can-a-plugin-read-my-other-files) · [Network](plugins/security.md#can-a-plugin-send-my-data-somewhere)
+- **How do I write one?** In [Rust](plugins/first-plugin-rust.md), [Python](plugins/first-plugin-python.md), [JavaScript](plugins/first-plugin-javascript.md) or [Go](plugins/first-plugin-go.md); each page makes a CSV preview from start to finish.
 
 ## Customising
 

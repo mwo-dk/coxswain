@@ -2,33 +2,35 @@
 
 # Installing and testing a plugin
 
-> **A preview for plugin authors.** No release of Coxswain carries plugins yet: the commands on
-> this page exist only in a terminal app built with `--features plugins`. Both apps built that way
-> also have [Settings → Plugins](using.md) and preview files through the plugins installed.
-
 These commands install a plugin into your own plugins folder, list and remove what is installed,
 and run a plugin on files without the UI, checking what it returns against the contract. Nothing
 they do leaves the machine.
 
 ## Contents
 
-- [Building Coxswain with plugins](#building-coxswain-with-plugins)
+- [Which Coxswain has plugins](#which-coxswain-has-plugins)
 - [The commands](#the-commands)
 - [Installing](#installing)
 - [Listing and removing](#listing-and-removing)
 - [Testing a plugin on files](#testing-a-plugin-on-files)
 - [Questions](#questions)
 
-## Building Coxswain with plugins
+## Which Coxswain has plugins
 
-From a clone of the repository:
+Coxswain 3.6 and later, on every system: the release files, the packages, `cargo install` and a
+build from a clone. The commands on this page are the terminal app's; [Settings →
+Plugins](using.md) is in both apps.
+
+Plugins are the cargo feature `plugins`, on by default. To build without them, turn the default
+features off and name the others:
 
 ```
-cargo build --release -p coxswain --features plugins
+cargo build --release -p coxswain --no-default-features --features modules
+cargo build --release -p coxswain-gui --no-default-features --features custom-protocol,modules
 ```
 
-The program is `target/release/coxswain`. Without the feature, `coxswain --plugin …` says
-*this coxswain is built without plugins: build it with --features plugins* and does nothing.
+Such a build has no Settings → Plugins, and `coxswain --plugin …` says *This coxswain is built
+without plugins: build it with --features plugins* and does nothing.
 
 On OpenBSD and NetBSD, where wasmtime does not run, plugins run in wasmi, an interpreter: the
 same commands, the same plugins and limits, nothing compiled at install, and slower
@@ -36,7 +38,7 @@ same commands, the same plugins and limits, nothing compiled at install, and slo
 
 ## The commands
 
-`coxswain --help` in a build with plugins ends with these lines:
+`coxswain --help` ends with these lines:
 
 ```
   --plugin install PATH    install a plugin from its folder (plugin.toml and its entry file)

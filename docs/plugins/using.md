@@ -2,17 +2,14 @@
 
 # Plugins in the apps
 
-> **A preview, in no release yet.** Settings → Plugins exists only in an app built with
-> `--features plugins` ([building Coxswain with plugins](install-and-test.md#building-coxswain-with-plugins);
-> the desktop app takes the same flag: `cargo build --release -p coxswain-gui --features plugins`).
-> No release turns it on yet ([#1206](https://github.com/mwo-dk/coxswain/issues/1206)).
-
 A plugin shows a type of file Coxswain does not read itself, in both apps, as a
 [preview in blocks](../previews/blocks.md): in the desktop app's preview pane, and full screen on
 **F3** in the terminal app. Find and Ask read the text it gives ([Find and Ask](#find-and-ask)). **Settings → Plugins**, in
 both apps, lists the plugins installed, installs one from its folder after showing what it is,
 removes one, and says which plugin shows which type of file. Nothing here leaves the machine:
-a plugin is installed only by hand, from a folder on the disk.
+a plugin is installed only by hand, from a folder on the disk. No plugin comes with Coxswain, and
+nothing runs until you install one. Coxswain 3.6 and later has all this; a build made without
+plugins has none of it ([Which Coxswain has plugins](install-and-test.md#which-coxswain-has-plugins)).
 
 ## Contents
 

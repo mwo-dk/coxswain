@@ -5620,7 +5620,7 @@
  "feature.plugins.a2": "Ja: den tekst, et plugin giver til Find og Spørg, hentet adskilt fra dets forhåndsvisning, er hvad de læser af filen. At installere et plugin læser kun filer af dets typer, der ikke havde tekst; at vælge det til en type læser den type igen.",
  "feature.plugins.q3": "Kan et plugin læse mine andre filer?",
  "feature.plugins.a3": "Et forseglet plugin læser kun den fil, det får, og de ledsagende filer, dets manifest nævner, som Coxswain åbner for det. Det ser aldrig en sti, en mappe eller netværket. Et separat program kører i systemets sandkasse, hvor det kun læser sin egen mappe og de filer, Coxswain giver det; stoler du på det under Indstillinger → Plugins, kører det med dine rettigheder.",
- "feature.plugins.try1": "Tryk {settings}, og vælg Plugins i listen til venstre. Området findes kun i en udgave bygget med --features plugins, og ingen udgivelse har det endnu.",
+ "feature.plugins.try1": "Tryk {settings}, og vælg Plugins i listen til venstre. Coxswain leveres uden plugins, og intet plugin kører, før du har installeret det.",
  "feature.plugins.try2": "Markér først et plugins mappe eller .zip i et panel, og åbn så Plugins: Installer fra fil indeholder den allerede. Tryk Vis, hvad det er: navn, udgiver (markeret som ikke kontrolleret), hvad det læser og dets ledsagende filer vises, og intet er installeret endnu.",
  "feature.plugins.try3": "Tryk Installer. Pluginet står nu under Installerede plugins. Fjern fluebenet ved en af dets læsninger, og dets filer vises, som om pluginet ikke fandtes.",
  "feature.plugins.try4": "Vælg under Filtyper pluginet til en type, som Coxswain selv viser. Tryk derefter Fjern ved pluginet: det spørger først og nævner den mappe, det sletter.",

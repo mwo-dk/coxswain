@@ -2,8 +2,7 @@
 
 # The plugin design
 
-> **A design, built in part.** Both apps built with `--features plugins` install plugins and
-> preview files through them ([Plugins in the apps](using.md)); the terminal app also tests them
+> **A design, built in part.** Both apps install plugins and preview files through them ([Plugins in the apps](using.md)); the terminal app also tests them
 > ([Installing and testing a plugin](install-and-test.md)). Where those pages and this one
 > differ, they are how it is. This page records the decisions made in
 > [#863](https://github.com/mwo-dk/coxswain/issues/863), as [Interactive previews, one
@@ -149,8 +148,8 @@ Coxswain only ever connects out. It never opens a listening port.
 ## Installing
 
 Version one installs plugins **by hand only**: Settings → Plugins → *Install from file*
-([#1200](https://github.com/mwo-dk/coxswain/issues/1200)), and already today
-[`coxswain --plugin install`](install-and-test.md#installing) in a build with plugins. Before
+([#1200](https://github.com/mwo-dk/coxswain/issues/1200)), and
+[`coxswain --plugin install`](install-and-test.md#installing). Before
 installing, Coxswain shows the plugin's manifest:
 
 | Shown | For example |

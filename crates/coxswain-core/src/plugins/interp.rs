@@ -229,6 +229,8 @@ pub(super) struct Plugin {
 }
 
 fn engine() -> Engine {
+    #[cfg(test)]
+    super::ENGINES.set(super::ENGINES.get() + 1);
     let mut c = wasmi::Config::default();
     c.consume_fuel(true).wasm_multi_memory(false).wasm_custom_page_sizes(false).wasm_wide_arithmetic(false);
     // Translated in full when it loads, as wasmtime compiles it: a call's fuel is its own work
@@ -1993,6 +1995,7 @@ mod tests {
     /// a `switching` that has no `switched`: the sample exports both, so each other case is the
     /// sample with that export renamed. A position off by one would call the wrong function.
     #[test]
+    #[ignore = "needs a sample plugin: plugins/build.sh"]
     fn the_optional_exports_are_found_in_any_combination() {
         let path = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN").expect("COXSWAIN_SAMPLE_PLUGIN: build the sample with plugins/build.sh (these tests need the plugins feature)");
         let sample = std::fs::read(path).unwrap();

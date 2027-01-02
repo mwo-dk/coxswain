@@ -362,8 +362,11 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
     // Every way the config is read again ends here: the core's gate follows the page's.
     coxswain_core::modules::set_off(&cfg.modules.off);
     // From config.toml, not `cfg`: the other app may have dropped choices since it was read.
+    // None installed: config.toml is not read a second time at each start and each change.
     #[cfg(feature = "plugins")]
-    coxswain_core::plugins::registry::now();
+    if coxswain_core::plugins::registry::any() {
+        coxswain_core::plugins::registry::now();
+    }
     ui_from(&cfg, ctx.pick.as_ref(), coxswain_core::i18n::language(), language_was, || UiFixed {
         builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
         start: ctx.start.clone(),

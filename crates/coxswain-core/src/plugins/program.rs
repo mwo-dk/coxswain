@@ -1134,7 +1134,7 @@ mod tests {
         let name = format!("plugin_program{}", std::env::consts::EXE_SUFFIX);
         let test = std::env::current_exe().unwrap();
         let entry = test.ancestors().map(|a| a.join("examples").join(&name)).find(|e| e.is_file()).unwrap_or_default();
-        assert!(entry.is_file(), "{} is built by `cargo build -p coxswain-core --features plugins --example plugin_program`", entry.display());
+        assert!(entry.is_file(), "{} is built by `cargo build -p coxswain-core --example plugin_program`", entry.display());
         Program::open(entry.clone(), entry.parent().unwrap().to_path_buf(), false).unwrap()
     }
 
@@ -1644,7 +1644,7 @@ mod tests {
     #[test]
     #[ignore = "needs COXSWAIN_SANDBOX_PROBES"]
     fn programs_of_other_runtimes_run_in_the_sandbox() {
-        let probes = std::env::var("COXSWAIN_SANDBOX_PROBES").expect("COXSWAIN_SANDBOX_PROBES");
+        let Ok(probes) = std::env::var("COXSWAIN_SANDBOX_PROBES") else { return };
         for p in probes.split(':') {
             let p = PathBuf::from(p);
             let prog = Program::open(p.clone(), p.parent().unwrap().to_path_buf(), true).unwrap();
@@ -2086,12 +2086,15 @@ mod tests {
         }
     }
 
-    /// What a start costs by the program's size: `cargo test --release -p coxswain-core --features
-    /// plugins --lib measure_a_start -- --ignored --nocapture`.
+    /// What a start costs by the program's size: `COXSWAIN_MEASURE_START=1 cargo test --release -p
+    /// coxswain-core --lib measure_a_start -- --ignored --nocapture`.
     #[cfg(target_os = "linux")]
     #[test]
-    #[ignore = "a measurement"]
+    #[ignore = "a measurement: COXSWAIN_MEASURE_START"]
     fn measure_a_start() {
+        if std::env::var_os("COXSWAIN_MEASURE_START").is_none() {
+            return;
+        }
         use std::os::fd::AsRawFd as _;
         for size in [0, 5_000_000, 100_000_000u64] {
             let (_root, c, config) = copy("measure");

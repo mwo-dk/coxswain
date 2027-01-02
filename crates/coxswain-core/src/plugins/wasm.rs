@@ -139,6 +139,8 @@ impl ResourceLimiter for State {
 /// The engine, the same in the app and in the compiling child but for `parallel`: the child
 /// compiles a plugin's functions on every core; the app on the caller's thread.
 pub(super) fn engine_with(parallel: bool) -> Result<Engine, Error> {
+    #[cfg(test)]
+    super::ENGINES.set(super::ENGINES.get() + 1);
     let mut c = Config::new();
     c.parallel_compilation(parallel);
     // Threads and shared memory are left out of the build (wasmtime's `threads` feature).

@@ -5711,7 +5711,7 @@
  "feature.plugins.a2": "Sì: il testo che un plugin dà a Trova e Chiedi, chiesto a parte dalla sua anteprima, è ciò che leggono di quel file. Installare un plugin legge solo i file dei suoi tipi che non avevano testo; sceglierlo per un tipo rilegge quel tipo.",
  "feature.plugins.q3": "Un plugin può leggere i miei altri file?",
  "feature.plugins.a3": "Un plugin sigillato legge solo il file che riceve e i file di accompagnamento che nomina il suo manifest, che Coxswain apre per lui. Non vede mai un percorso, una cartella o la rete. Un programma separato gira nella sandbox del sistema, dove legge solo la propria cartella e i file che Coxswain gli consegna; se ti fidi di lui in Impostazioni → Plugin, gira con i tuoi permessi.",
- "feature.plugins.try1": "Premi {settings} e scegli Plugin nell'elenco a sinistra. L'area esiste solo in una build fatta con --features plugins, e nessuna versione pubblicata la include ancora.",
+ "feature.plugins.try1": "Premi {settings} e scegli Plugin nell'elenco a sinistra. Coxswain non include alcun plugin, e nessuno viene eseguito finché non lo installi.",
  "feature.plugins.try2": "Seleziona prima la cartella o il .zip di un plugin in un pannello, poi apri Plugin: Installa da file lo contiene già. Premi Mostra cos'è: compaiono il nome, l'editore (segnato come non verificato), cosa legge e i suoi file accompagnatori, e non è ancora installato nulla.",
  "feature.plugins.try3": "Premi Installa. Il plugin compare in Plugin installati. Togli la spunta a una delle sue letture e i suoi file vengono mostrati come se il plugin non ci fosse.",
  "feature.plugins.try4": "In Tipi di file, scegli il plugin per un tipo che Coxswain mostra da sé. Poi premi Rimuovi sul plugin: chiede prima e nomina la cartella che elimina.",

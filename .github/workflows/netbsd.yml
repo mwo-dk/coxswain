@@ -114,12 +114,8 @@ jobs:
             # Two jobs: three programs with DuckDB linked at once ran the VM into its swap on a slow
             # runner, where it stopped answering for over an hour (twice in the 3.2.0 Release run).
             cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked -j2
-            # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample
-            # and the sample separate program (examples/plugin_program.rs), then both apps built
-            # with them.
-            cargo build -p coxswain-core --features plugins --example plugin_program --locked
-            COXSWAIN_SAMPLE_PLUGIN="$PWD/vm-sample/sample.wasm" cargo test -p coxswain-core --features plugins --lib --locked plugins::
-            cargo check -p coxswain -p coxswain-gui --features coxswain/plugins,coxswain-gui/plugins --locked
+            # Plugins run in wasmi here, as wasmtime does not (#1198): the tests that need the sample.
+            COXSWAIN_SAMPLE_PLUGIN="$PWD/vm-sample/sample.wasm" cargo test -p coxswain-core --lib --locked plugins:: -- --ignored
             mkdir -p out && cp target/debug/coxswain target/debug/coxswain-gui out/
             # Back to the runner: the cache, the programs and target/'s dependencies.
             sh packaging/target-cache.sh prune debug

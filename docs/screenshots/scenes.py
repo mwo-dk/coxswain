@@ -405,7 +405,7 @@ SAMPLE = Path(os.environ.get("SAMPLE_PLUGIN", Path(__file__).resolve().parents[2
 
 
 def plugins_here():
-    """Why the plugin scenes cannot be taken: the release build has no plugins, or the sample's
+    """Why the plugin scenes cannot be taken: the release build was made without plugins, or the sample's
     package is not built."""
     import subprocess
     exe = Path(__file__).resolve().parents[2] / "target/release/coxswain"
@@ -414,7 +414,7 @@ def plugins_here():
     except (OSError, subprocess.TimeoutExpired):
         helps = False
     if not helps:
-        return "target/release/coxswain is not built with --features plugins"
+        return "target/release/coxswain is built without plugins"
     if not (SAMPLE / "plugin.toml").exists():
         return f"no sample plugin package at {SAMPLE} (plugins/build.sh, or SAMPLE_PLUGIN)"
     return None

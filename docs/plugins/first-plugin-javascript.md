@@ -2,10 +2,9 @@
 
 # A first plugin in JavaScript
 
-> **A preview for plugin authors.** No release of Coxswain carries plugins yet. You run your
-> plugin with a terminal app built with `--features plugins`
-> ([Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins)); both apps
-> built that way preview files through it ([Plugins in the apps](using.md)).
+> **For plugin authors.** You test your plugin with the terminal app, Coxswain 3.6 or later
+> ([Installing and testing a plugin](install-and-test.md)); both apps preview files through it
+> ([Plugins in the apps](using.md)).
 
 This page takes you from nothing to a plugin that shows CSV files as a table whose rows Coxswain
 fetches as you scroll, with a button that turns the rows round, tested with
@@ -32,7 +31,7 @@ plugin is the repository's sample, `plugins/samples/js/`.
 |---|---|---|
 | Node.js 22 or later, with npm | Runs `jco` | Your system's package, or <https://nodejs.org> |
 | The SDK, `coxswain-plugin` | The plugin class, the builders and the contract | `npm install coxswain-plugin`, in step 1 |
-| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in a clone of Coxswain; `coxswain` below is its `target/release/coxswain` (an installed release answers that it is built without plugins) |
+| The terminal app, Coxswain 3.6 or later | Tests and installs it | [Installing](../../README.md#install); `coxswain --version` says which you have |
 
 ## 1. Make the package
 

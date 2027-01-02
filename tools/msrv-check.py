@@ -43,7 +43,7 @@ def too_new(target, rust):
 # What the systems' workflows build (openbsd.yml, netbsd.yml): the tests, then with SQL and
 # plugins. Last the apps as shipped, without the tests, whose features (`test-home`) leave code out.
 APPS = ["-p", "coxswain-core", "-p", "coxswain", "-p", "coxswain-gui"]
-FEATURES = ["-F", "coxswain/sql,coxswain-gui/sql,coxswain/plugins,coxswain-gui/plugins"]
+FEATURES = ["-F", "coxswain/sql,coxswain-gui/sql"]
 BUILDS = [["--all-targets"], ["--all-targets", *FEATURES], FEATURES]
 
 # Stands in for the system's C compiler and `ar`, whose headers are not here. A type check links

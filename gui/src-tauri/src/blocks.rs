@@ -1418,6 +1418,7 @@ mod tests {
         /// The page reads a plugin's files by range through `preview_fetch`, never by a path: a
         /// file it names (whole, as a picture, as media) is never handed to the web view.
         #[test]
+        #[ignore = "needs a sample plugin: plugins/build.sh"]
         fn a_plugin_session_hands_the_page_no_path() {
             let Some((host, f)) = sample("files", Offer::desktop("en-GB", 800, 600)) else { return };
             assert_eq!(plugin_name(&host).as_deref(), Some("Sample reader"));
@@ -1433,6 +1434,7 @@ mod tests {
 
         /// A plugin's web view comes from its package's web/ folder, sealed.
         #[test]
+        #[ignore = "needs a sample plugin: plugins/build.sh"]
         fn a_plugins_web_view_opens_sealed_from_its_web_folder() {
             let Some((mut host, f)) = sample("web", Offer::desktop("en-GB", 800, 600)) else { return };
             let (token, url) = sealed(&mut host).unwrap();
@@ -1447,6 +1449,7 @@ mod tests {
 
         /// #1434: a switch to blocks closes the sealed web view; one back to web opens a new one.
         #[test]
+        #[ignore = "needs a sample plugin: plugins/build.sh"]
         fn a_plugins_switch_opens_or_closes_its_web_view() {
             let Some((host, f)) = sample("web", Offer::desktop("en-GB", 800, 600)) else { return };
             if host.view_kind() != Kind::Web {
@@ -1473,6 +1476,7 @@ mod tests {
         /// COXSWAIN_TINYGO_PLUGIN; the CI job *Plugins* builds it on Linux) stands for the three:
         /// the page and the app's way are the same for each.
         #[test]
+        #[ignore = "needs a sample plugin: plugins/build.sh"]
         fn an_sdk_samples_page_switches_it_back_to_its_table() {
             let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/samples");
             for sdk in ["python", "js", "tinygo"] {

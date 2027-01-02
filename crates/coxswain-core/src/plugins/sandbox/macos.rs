@@ -464,8 +464,11 @@ mod tests {
     /// in turn, and once without the sandbox: which one it needs, for a start that fails in the
     /// sandbox (#1683). Says what each got and never fails; CI runs it when the plugin tests failed on macOS.
     #[test]
-    #[ignore = "a report for CI's log"]
+    #[ignore = "a report for CI's log: COXSWAIN_SANDBOX_REPORT"]
     fn what_the_sample_needs_in_the_sandbox() {
+        if std::env::var_os("COXSWAIN_SANDBOX_REPORT").is_none() {
+            return;
+        }
         let name = "plugin_program";
         let test = std::env::current_exe().unwrap();
         let Some(entry) = test

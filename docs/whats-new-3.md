@@ -74,8 +74,8 @@ a range at a time, and can reach nothing else. See
 
 ## For plugin authors
 
-**No release loads plugins yet**, 3.0 included: they are behind the cargo feature `plugins`, for
-authors who build Coxswain themselves. In such a build a plugin's preview is made of the same parts
+Coxswain 3.6 and later carries plugins; before it they were only in builds authors made
+themselves. A plugin's preview is made of the same parts
 as a built-in one, in both apps, and may propose changes the same way. Plugins are built with
 `coxswain-plugin` 3, the Rust SDK, from one `preview.wit`; one built for 2.x must be built again. See
 [Plugins](plugins/README.md) and [A first plugin in Rust](plugins/first-plugin-rust.md).
@@ -106,8 +106,7 @@ risks (was **n**), **z** zooms the sunburst out (was Backspace), and **Tab** rea
 
 #### Why does my plugin no longer load?
 
-No release loads plugins yet, so a plugin loads only in a build made with `--features plugins`.
-There, a plugin built for 2.x is refused: build it again with `coxswain-plugin` 3; see
+Releases load plugins since 3.6. A plugin built for 2.x is refused: build it again with `coxswain-plugin` 3; see
 [A first plugin in Rust](plugins/first-plugin-rust.md).
 
 #### How do I get Cyber back in the desktop app?

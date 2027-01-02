@@ -2,8 +2,8 @@
 
 # The manifest, plugin.toml
 
-> **A preview for plugin authors.** No release of Coxswain carries plugins yet: see
-> [Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins).
+> **For plugin authors.** Coxswain 3.6 and later carries plugins: both apps, every system
+> ([Which Coxswain has plugins](install-and-test.md#which-coxswain-has-plugins)).
 
 Every plugin has a `plugin.toml` beside its entry file: who made it, what it reads, where it
 runs. Coxswain shows it before installing, and uses it to choose which plugin reads a file.

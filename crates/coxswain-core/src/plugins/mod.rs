@@ -1,6 +1,5 @@
 //! Plugins (#863): previews of file formats Coxswain does not read itself, as sealed WebAssembly
-//! components or, later, separate programs. Behind the cargo feature `plugins`, off by default
-//! until #1206: no release carries it yet.
+//! components or separate programs. Behind the cargo feature `plugins`, on by default (#1206).
 //!
 //! The contract is `wit/preview.wit` in this crate (`coxswain:preview@0.2.0`): a plugin opens a
 //! session on a file and answers each user event with the next view, in the blocks both apps
@@ -42,6 +41,12 @@ mod watched;
 
 pub use engine::Plugin;
 pub use session::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};
+
+#[cfg(test)]
+thread_local! {
+    /// How many engines this thread made, of either kind.
+    static ENGINES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// First thing in each app's `main`: a run started to compile a plugin (#1201) compiles and
 /// exits, one started to draw a plugin's SVG (#1289) draws and exits; any other makes the app

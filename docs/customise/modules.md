@@ -133,6 +133,9 @@ cd gui && COXSWAIN_MODULES_OUT=diagrams,data,neural_networks npm run build && cd
 cargo build --release -p coxswain-gui --no-default-features --features custom-protocol,games,documents
 ```
 
+[Plugins](../plugins/README.md) are no module but a default feature of their own, `plugins`, so this
+leaves them out too; add `plugins` to the list to keep them.
+
 The desktop app's viewers are bundled by its web build, which a cargo feature does not reach:
 `COXSWAIN_MODULES_OUT` names the modules that build leaves out (a name that is no module stops
 it). A module left out of either is off in the desktop app.

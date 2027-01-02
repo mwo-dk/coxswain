@@ -2,10 +2,9 @@
 
 # A first plugin in Rust
 
-> **A preview for plugin authors.** No release of Coxswain carries plugins yet. You run your
-> plugin with a terminal app built with `--features plugins`
-> ([Installing and testing a plugin](install-and-test.md#building-coxswain-with-plugins)); both apps
-> built that way preview files through it ([Plugins in the apps](using.md)).
+> **For plugin authors.** You test your plugin with the terminal app, Coxswain 3.6 or later
+> ([Installing and testing a plugin](install-and-test.md)); both apps preview files through it
+> ([Plugins in the apps](using.md)).
 
 In about fifteen minutes this page takes you from nothing to a plugin that previews CSV files as a
 table in both apps, with their text for Find and Ask, tested with `coxswain --plugin test` and
@@ -30,7 +29,7 @@ on [contract 0.2](contract.md).
 |---|---|---|
 | Rust (stable) with the `wasm32-unknown-unknown` target | Builds the plugin | `rustup target add wasm32-unknown-unknown` |
 | `wasm-tools` | Makes the built module a component | `cargo install wasm-tools` |
-| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in a clone of Coxswain; `coxswain` below is that clone's `target/release/coxswain` (an installed release answers that it is built without plugins) |
+| The terminal app, Coxswain 3.6 or later | Tests and installs it | [Installing](../../README.md#install); `coxswain --version` says which you have |
 
 ## 1. Make the crate
 

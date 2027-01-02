@@ -188,7 +188,55 @@ jobs:
           npm test
           npm run build
 
-      - run: cargo test --workspace --locked
+      # Plugins among them, the sandbox of separate programs too; the tests that need a built sample
+      # plugin are marked ignored and run in *Plugins*.
+      - id: tests
+        run: cargo test --workspace --locked
+      # What a sandboxed program found of a dummy secret in a `*_env` variable (#1745), shown in
+      # the log even when it passes: the test above requires it.
+      - name: macOS sandbox and secrets, shown
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p coxswain-core --lib --locked a_sandboxed_program_cannot_read_a_secret_named_by_an_env_key -- --nocapture 2>&1 | tee "$RUNNER_TEMP/secret.log" | grep -E '#1745|test result'
+          # The line the test prints, and the one test run: a filter that ran none passes neither.
+          grep -q '#1745' "$RUNNER_TEMP/secret.log"
+          grep -qE '^test result: ok\. 1 passed' "$RUNNER_TEMP/secret.log"
+      # The sandboxed sample on macOS, when the tests failed (#1683): what it needs (a report,
+      # never a failure), the sandbox's refusals of it and its crash reports.
+      - name: macOS sandbox report
+        if: failure() && steps.tests.outcome == 'failure' && runner.os == 'macOS'
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          COXSWAIN_SANDBOX_REPORT=1 cargo test -p coxswain-core --lib --locked what_the_sample_needs_in_the_sandbox -- --ignored --nocapture 2>&1 | grep -E '^SANDBOX|test result|error' || true
+          sleep 10
+          echo "::group::The sandbox's refusals"
+          log show --last 30m --style compact --predicate 'eventMessage CONTAINS "plugin_program" AND eventMessage CONTAINS "deny"' 2>&1 | tail -n 300 || true
+          echo "::endgroup::"
+          for f in ~/Library/Logs/DiagnosticReports/plugin_program* /Library/Logs/DiagnosticReports/plugin_program*; do
+            [ -e "$f" ] || continue
+            echo "== $f"
+            python3 -c '
+          import json, sys
+          text = open(sys.argv[1]).read()
+          head, _, body = text.partition("\n")
+          try:
+              b = json.loads(body)
+          except ValueError:
+              print(text[:8000]); sys.exit()
+          for k in ("exception", "termination", "asi", "asiBacktraces", "ktriageinfo", "vmSummary"):
+              if k in b: print(k, json.dumps(b[k])[:3000])
+          images = b.get("usedImages", [])
+          for t in b.get("threads", []):
+              if t.get("triggered"):
+                  for fr in t.get("frames", []):
+                      i = fr.get("imageIndex")
+                      name = images[i].get("name", images[i].get("path", "?")) if i is not None and i < len(images) else "?"
+                      print(" ", name, fr.get("symbol", "?"), fr.get("imageOffset"))
+          ' "$f" || head -c 8000 "$f"
+          done
       # The release check's Mac self-test drives the terminal app by keys and waits for what its
       # screens say (tools/selftest/macos.sh): the same steps here, so a changed screen shows on
       # the pull request and not after the release (#2017). No downloads.
@@ -558,7 +606,13 @@ jobs:
             diskpart /s (Join-Path $env:RUNNER_TEMP "off.txt") | Out-Null
           }
           exit $code
-      - run: cargo clippy --workspace --all-targets --locked
+      # Warnings are shown; the plugin code must have none.
+      - name: Clippy
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo clippy --workspace --all-targets --locked --message-format short 2>&1 | tee "$RUNNER_TEMP/clippy.log"
+          if grep -E '^crates[/\\]coxswain-core[/\\]src[/\\]plugins[/\\]' "$RUNNER_TEMP/clippy.log"; then exit 1; fi
       # macOS: a quit the system sends (Dock Quit, AppleScript, a logout: `terminate:`) closes
       # the window through the page, which writes the session, and ends the app when the window
       # is gone, not by the timeout a silent page gets (#1096, #1111; quit_gate.rs). With a
@@ -806,6 +860,17 @@ jobs:
           test ! -e gui/dist/vendor/netron
           cargo check --workspace --all-targets --no-default-features --features coxswain-gui/custom-protocol --locked
           cargo test -p coxswain-core --no-default-features --lib --locked -- --exact modules::tests::a_module_left_out_of_the_build_is_off_and_cannot_be_turned_on
+      # Plugins left out and every module in: a feature of their own (`plugins`, on by default).
+      - name: Plugins left out
+        run: |
+          f=coxswain/modules,coxswain-gui/modules,coxswain-gui/custom-protocol
+          cargo check --workspace --all-targets --no-default-features --features "$f" --locked
+          if cargo tree --workspace --no-default-features --features "$f" -e normal --locked | grep -E 'wasmtime|wasmi'; then echo "::error::a build without plugins has an engine"; exit 1; fi
+          cargo build -p coxswain --no-default-features --features modules --locked
+          if out=$(target/debug/coxswain --plugin list 2>&1); then echo "::error::--plugin passed without plugins"; exit 1; fi
+          grep -q 'built without plugins' <<<"$out"
+          out=$(target/debug/coxswain --help); if grep -q -- --plugin <<<"$out"; then echo "::error::--help names --plugin"; exit 1; fi
+          cargo test -p coxswain-core --no-default-features --features modules --lib --locked -- features:: settings:: store::
       # Each module alone, in both apps: a module's code that leans on another's fails here.
       - name: Each module alone
         run: |
@@ -815,8 +880,8 @@ jobs:
             echo "::endgroup::"
           done
 
-  # Plugins (#863) are behind coxswain-core's `plugins` feature, off by default, so the jobs above
-  # never build them: their tests run here with it on.
+  # Plugins (#863): what the jobs above cannot run without the samples and the kits built first. The
+  # samples in every language, the tests that need them, both engines, the SDKs and the packages.
   plugins:
     name: Plugins (${{ matrix.os }})
     needs: changes
@@ -936,69 +1001,23 @@ jobs:
           plugins/kits-try.sh "$kits"
           { echo "COXSWAIN_PYTHON_PLUGIN=$kits/python-sample.wasm"; echo "COXSWAIN_JS_PLUGIN=$kits/js-sample.wasm"; } >> "$GITHUB_ENV"
       # The filter must find tests: a rename that left none would pass with "0 passed".
-      - name: Tests with plugins on
-        id: plugin-tests
+      - name: Tests with the sample plugins
         shell: bash
         run: |
           set -o pipefail
-          # The sample separate program (examples/plugin_program.rs) the program tests run.
-          cargo build -p coxswain-core --features plugins --example plugin_program --locked
-          cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins.log"
+          cargo test -p coxswain-core --lib --locked plugins:: -- --ignored 2>&1 | tee "$RUNNER_TEMP/plugins.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins.log"
-      # What a sandboxed program found of a dummy secret in a `*_env` variable (#1745), shown in
-      # the log even when it passes: the test above requires it.
-      - name: macOS sandbox and secrets, shown
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -o pipefail
-          cargo test -p coxswain-core --features plugins --lib --locked a_sandboxed_program_cannot_read_a_secret_named_by_an_env_key -- --nocapture 2>&1 | tee "$RUNNER_TEMP/secret.log" | grep -E '#1745|test result'
-          # The line the test prints, and the one test run: a filter that ran none passes neither.
-          grep -q '#1745' "$RUNNER_TEMP/secret.log"
-          grep -qE '^test result: ok\. 1 passed' "$RUNNER_TEMP/secret.log"
-      # The same tests on wasmi, the engine OpenBSD and NetBSD run plugins in (#1198), on
+      # Every plugin test on wasmi, the engine OpenBSD and NetBSD run plugins in (#1198), on
       # Linux, where every sample is built: the engines must hold plugins to the same limits.
-      - name: Tests with plugins on, on wasmi
+      - name: Plugin tests on wasmi
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -o pipefail
-          COXSWAIN_PLUGIN_ENGINE=wasmi cargo test -p coxswain-core --features plugins --lib --locked plugins:: 2>&1 | tee "$RUNNER_TEMP/plugins-wasmi.log"
+          # The sample separate program (examples/plugin_program.rs) the program tests run.
+          cargo build -p coxswain-core --example plugin_program --locked
+          COXSWAIN_PLUGIN_ENGINE=wasmi cargo test -p coxswain-core --lib --locked plugins:: -- --include-ignored 2>&1 | tee "$RUNNER_TEMP/plugins-wasmi.log"
           grep -qE '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/plugins-wasmi.log"
-      # The sandboxed sample on macOS, when the tests failed (#1683): what it needs (a report,
-      # never a failure), the sandbox's refusals of it and its crash reports.
-      - name: macOS sandbox report
-        if: failure() && steps.plugin-tests.outcome == 'failure' && runner.os == 'macOS'
-        timeout-minutes: 15
-        shell: bash
-        run: |
-          cargo test -p coxswain-core --features plugins --lib --locked what_the_sample_needs_in_the_sandbox -- --ignored --nocapture 2>&1 | grep -E '^SANDBOX|test result|error' || true
-          sleep 10
-          echo "::group::The sandbox's refusals"
-          log show --last 30m --style compact --predicate 'eventMessage CONTAINS "plugin_program" AND eventMessage CONTAINS "deny"' 2>&1 | tail -n 300 || true
-          echo "::endgroup::"
-          for f in ~/Library/Logs/DiagnosticReports/plugin_program* /Library/Logs/DiagnosticReports/plugin_program*; do
-            [ -e "$f" ] || continue
-            echo "== $f"
-            python3 -c '
-          import json, sys
-          text = open(sys.argv[1]).read()
-          head, _, body = text.partition("\n")
-          try:
-              b = json.loads(body)
-          except ValueError:
-              print(text[:8000]); sys.exit()
-          for k in ("exception", "termination", "asi", "asiBacktraces", "ktriageinfo", "vmSummary"):
-              if k in b: print(k, json.dumps(b[k])[:3000])
-          images = b.get("usedImages", [])
-          for t in b.get("threads", []):
-              if t.get("triggered"):
-                  for fr in t.get("frames", []):
-                      i = fr.get("imageIndex")
-                      name = images[i].get("name", images[i].get("path", "?")) if i is not None and i < len(images) else "?"
-                      print(" ", name, fr.get("symbol", "?"), fr.get("imageOffset"))
-          ' "$f" || head -c 8000 "$f"
-          done
       # The Rust SDK (plugins/sdk): its builders' tests natively, its docs and the plugins'
       # code without a warning, for the target plugins are built for.
       - name: SDK
@@ -1023,7 +1042,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked -p coxswain --no-default-features --features plugins
+          cargo build --locked -p coxswain
           export HOME="$RUNNER_TEMP/home" XDG_DATA_HOME="$RUNNER_TEMP/home/data" XDG_CONFIG_HOME="$RUNNER_TEMP/home/config" XDG_CACHE_HOME="$RUNNER_TEMP/home/cache"
           mkdir -p "$HOME"
           c=target/debug/coxswain pkg=plugins/target/sample-plugin
@@ -1061,7 +1080,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked -p coxswain --no-default-features --features plugins
+          cargo build --locked -p coxswain
           c="$PWD/target/debug/coxswain"
           w="$RUNNER_TEMP/zips"
           mkdir -p "$w/sample"
@@ -1108,19 +1127,11 @@ jobs:
         run: |
           set -euo pipefail
           # The flow test needs the sample (it fails without it under CI): it must have run and passed.
-          cargo test --locked -p coxswain --features plugins settings 2>&1 | tee "$RUNNER_TEMP/settings.log"
+          cargo test --locked -p coxswain plugins_install_choose_and_remove_only_on_a_yes -- --ignored 2>&1 | tee "$RUNNER_TEMP/settings.log"
           grep -q 'plugins_install_choose_and_remove_only_on_a_yes ... ok' "$RUNNER_TEMP/settings.log"
           # The page is not built here: an empty one is enough for the desktop app to compile.
           mkdir -p gui/dist && [ -e gui/dist/index.html ] || printf "<!doctype html>\n" > gui/dist/index.html
-          cargo test --locked -p coxswain-gui --features plugins plugins::
-      # The rest of the crate has its own warnings; the plugin code must have none.
-      - name: Clippy on the plugin code
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -o pipefail
-          cargo clippy -p coxswain-core --features plugins --all-targets --locked --message-format short 2>&1 | tee "$RUNNER_TEMP/clippy.log"
-          if grep -E '^crates/coxswain-core/src/plugins/' "$RUNNER_TEMP/clippy.log"; then exit 1; fi
+          cargo test --locked -p coxswain-gui plugins:: -- --ignored
       # Android's plugin code (Termux) is built by no other job: checked here with the
       # runner's NDK as the C compiler for the dependencies that build C.
       - name: Plugin code on Android
@@ -1130,7 +1141,7 @@ jobs:
           rustup target add aarch64-linux-android
           ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CC_aarch64_linux_android="$ndk/aarch64-linux-android24-clang" AR_aarch64_linux_android="$ndk/llvm-ar"
-          cargo check -p coxswain-core --features plugins --target aarch64-linux-android --locked
+          cargo check -p coxswain-core --target aarch64-linux-android --locked
 
   # The one check branch protection requires: the machines above passed, or were not needed, and
   # the docs are current.

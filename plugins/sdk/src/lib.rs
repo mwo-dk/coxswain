@@ -21,7 +21,7 @@
 //!   [`buttons`], [`plain`], [`span`]) that keep within the host's [`limits`]: Coxswain refuses
 //!   a view past a limit as a whole.
 //!
-//! Plugins are a preview: they run only in a Coxswain built with plugins on.
+//! They run in Coxswain 3.6 or later, in both apps.
 //!
 //! # A plugin
 //!

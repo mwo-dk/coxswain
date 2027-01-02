@@ -90,6 +90,8 @@ fn choices_shared() -> Arc<PluginsConfig> {
 /// `[plugins]` as config.toml has it; none when there is no such file, it cannot be read or has
 /// a mistake (one being edited): a choice blanked by it would drop what plugins read.
 fn saved() -> Option<PluginsConfig> {
+    #[cfg(test)]
+    SAVED.set(SAVED.get() + 1);
     if !crate::config::Config::path()?.exists() {
         return None;
     }
@@ -105,6 +107,11 @@ pub fn now() -> PluginsConfig {
     }
     installed();
     choices()
+}
+
+/// Whether a plugin is installed that runs here: without one no choice decides anything.
+pub fn any() -> bool {
+    !installed().is_empty()
 }
 
 type Installed = Arc<Vec<(Manifest, PathBuf)>>;
@@ -125,6 +132,8 @@ const RECHECK: Duration = Duration::from_secs(1);
 thread_local! {
     /// How many times this thread looked at the folders.
     pub(super) static STAMPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many times this thread read the choices from config.toml.
+    pub(super) static SAVED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn stamp(root: &Path) -> Stamp {
@@ -178,7 +187,9 @@ pub(crate) fn installed() -> Installed {
     );
     // Replaced by the other app, which took its choices out of config.toml before it did: they
     // are read again. When config.toml cannot say, a plugin that is another now loses them here.
-    if let Some(c) = saved() {
+    // None installed, before and now: there is nothing to choose between.
+    if list.is_empty() && old.is_empty() {
+    } else if let Some(c) = saved() {
         set(&c);
     } else if let Some(cfg) = CHOICES.write().unwrap_or_else(|e| e.into_inner()).as_mut().map(Arc::make_mut) {
         for (m, _) in list.iter() {
@@ -348,12 +359,17 @@ fn chosen(installed: &[(Manifest, PathBuf)], cfg: &PluginsConfig, ext: &str) -> 
 /// its start, as `viewers` tells binary files), unless the user chose that plugin for its
 /// type. Cheap when no installed plugin reads its extension: nothing of the file is read then.
 pub fn claim(path: &Path) -> Option<Claim> {
+    // None installed: the file itself is not looked at.
+    let installed = installed_lately();
+    if installed.is_empty() {
+        return None;
+    }
     let name = path.file_name()?.to_string_lossy().into_owned();
     // A file only in the cloud is not read to be told apart: it would download.
     if crate::cloud::unasked(path) {
         return None;
     }
-    claim_in(&installed_lately(), &choices_shared(), &name, || crate::viewers::detect(path), || head(path))
+    claim_in(&installed, &choices_shared(), &name, || crate::viewers::detect(path), || head(path))
 }
 
 /// A file's first bytes: as many as a magic may need, and as `viewers` looks at to tell text.

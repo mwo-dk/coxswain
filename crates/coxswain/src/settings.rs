@@ -3269,6 +3269,7 @@ mod tests {
     /// takes the next one each time.
     #[cfg(feature = "plugins")]
     #[test]
+    #[ignore = "needs a sample plugin: plugins/build.sh"]
     fn plugins_install_choose_and_remove_only_on_a_yes() {
         use coxswain_core::plugins::install;
         let Some(wasm) = std::env::var_os("COXSWAIN_SAMPLE_PLUGIN") else {

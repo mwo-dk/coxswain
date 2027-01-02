@@ -21,7 +21,7 @@ test-helpers = []
 # build is off whatever `[modules] off` says, and Settings shows it greyed (`modules::built`).
 # The apps have the same features and pass them on: `cargo build -p coxswain
 # --no-default-features --features games` builds the terminal app with the games module alone.
-default = ["modules"]
+default = ["modules", "plugins"]
 modules = ["documents", "office", "ebooks", "latex", "html", "diagrams", "openscad", "kicad", "data", "media", "old_formats", "geodata", "neural_networks", "games", "bom", "provenance", "disk_images"]
 # Its libraries: PDFs, mails and Outlook messages are read for search, Enter and Make searchable
 # with them too, so a build without it reads none of those.
@@ -54,7 +54,9 @@ disk_images = []
 # packages, the FreeBSD port among them (`CARGO_FEATURES=sql`), build with `--features sql`.
 # illumos has no DuckDB (`sql::BUILT`).
 sql = ["dep:libduckdb-sys"]
-# Plugins (`plugins`, #863): off by default until the framework is safe to ship (#1206).
+# Plugins (`plugins`, #863): what runs them (wasmtime, or wasmi on OpenBSD and NetBSD), on by default
+# since 3.6.0 (#1206). Not a module: nothing runs until the user installs a plugin. A build without
+# them names the features it wants: `--no-default-features --features modules`.
 plugins = ["dep:wasmtime", "dep:wasmparser", "dep:wasmi", "dep:resvg"]
 
 # Checks the BOM reader against real CycloneDX files: the bom module's.
