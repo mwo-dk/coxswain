@@ -774,6 +774,49 @@ impl Scratch {
     }
 }
 
+/// A test's folder `into`, and the one it is in, that hands down an entry against `nobody`'s reading
+/// and one against deleting; `None` on a disk without NFSv4 ACLs. In the home folder: `/tmp` is in
+/// memory on illumos, without ACLs.
+#[cfg(all(test, any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+pub(crate) fn hands_down(name: &str) -> Option<(Scratch, PathBuf)> {
+    let d = Scratch(std::env::home_dir()?.join(format!("coxswain-test-{name}-{}", std::process::id())));
+    let into = d.join("into");
+    fs::create_dir_all(&into).unwrap();
+    for entry in ["user:nobody:read_data:fd:deny", "everyone@:delete:fd:deny"] {
+        let ran = |c: &mut std::process::Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        if !(ran(std::process::Command::new("chmod").arg(format!("A+{entry}"))) || ran(std::process::Command::new("setfacl").args(["-a", "0", entry]))) {
+            eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+            return None;
+        }
+    }
+    Some((d, into))
+}
+
+/// Each file and folder in `dir`, by its path there, that has no entries from the folder above;
+/// then all ACLs are taken off, so the test's folder can be removed.
+#[cfg(all(test, any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+pub(crate) fn lost_entries(dir: &Path) -> (usize, Vec<String>) {
+    fn walk(dir: &Path, top: &Path, all: &mut usize, lost: &mut Vec<String>) {
+        let mut kids: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+        kids.sort();
+        for p in kids {
+            *all += 1;
+            let f = fs::File::open(&p).unwrap();
+            if !handed_down(&f) {
+                lost.push(p.strip_prefix(top).unwrap().to_string_lossy().into_owned());
+            }
+            if p.is_dir() {
+                walk(&p, top, all, lost);
+            }
+            HeldAcl::clear(&f).unwrap();
+        }
+    }
+    let (mut all, mut lost) = (0, vec![]);
+    walk(dir, dir, &mut all, &mut lost);
+    HeldAcl::clear(&fs::File::open(dir).unwrap()).unwrap();
+    (all, lost)
+}
+
 impl std::ops::Deref for Scratch {
     type Target = Path;
     fn deref(&self) -> &Path {
@@ -2211,7 +2254,7 @@ fn opened_as(src: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
 
 /// Whether the open `f` has entries the folder it is in handed down to it (ZFS). Not told elsewhere.
 #[cfg(unix)]
-fn handed_down(f: &fs::File) -> bool {
+pub(crate) fn handed_down(f: &fs::File) -> bool {
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     return HeldAcl::read(f).is_ok_and(|a| a.handed_down(0, true).is_some());
     #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
@@ -2237,7 +2280,7 @@ fn clear_handed_down(f: &fs::File) {
 /// that cannot be read, the copy keeps its owner's bits alone. Its owner can read it in any case: it is opened once more to get its
 /// name (`set_acl_aside`).
 #[cfg(unix)]
-fn set_mode(f: &fs::File, mode: u32) -> io::Result<()> {
+pub(crate) fn set_mode(f: &fs::File, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     if has_acl(f) {
@@ -2252,6 +2295,30 @@ fn set_mode(f: &fs::File, mode: u32) -> io::Result<()> {
         }
     }
     f.set_permissions(fs::Permissions::from_mode(mode))
+}
+
+/// `set_mode` by name, for a file or folder just made at `p`: never through a link there on ZFS. On
+/// Windows what `set_permissions` sets.
+pub(crate) fn set_mode_at(p: &Path, to: fs::Permissions) -> io::Result<()> {
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        if let Ok(f) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p) {
+            return set_mode(&f, to.mode() & 0o7777);
+        }
+    }
+    fs::set_permissions(p, to)
+}
+
+/// The folder `dir`, made by this run and left unfinished, taken away with all in it: also where the
+/// entries it has from the folder above keep it from being deleted (ZFS).
+pub(crate) fn remove_unfinished(dir: &Path) {
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if let Ok(f) = std::os::unix::fs::OpenOptionsExt::custom_flags(fs::OpenOptions::new().read(true), libc::O_NOFOLLOW | libc::O_DIRECTORY).open(dir) {
+        let held = Dir::of(f);
+        let _ = held.stat().and_then(|s| take_out(&held, s.id.dev));
+    }
+    let _ = fs::remove_dir_all(dir);
 }
 
 /// A copy's mode: its original's permission bits, not its set-user or set-group ones, less what
@@ -2376,10 +2443,15 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
 /// from the folder it is in, would keep its passing name from being taken away and a folder from
 /// being renamed: its ACL is set aside meanwhile, and it is its owner's alone.
 pub(crate) fn put_within(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
+    acl_aside(tmp, || named(tries, tmp, to))
+}
+
+/// `name`, which gives the passing `tmp` its name, done while its ACL is set aside (ZFS).
+pub(crate) fn acl_aside(tmp: &Path, name: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     {
         let aside = set_acl_aside(tmp);
-        let r = named(tries, tmp, to);
+        let r = name();
         if let Some((f, acl)) = aside {
             // Also when it got no name: a folder's says whether others were let in
             // (`Passing::remove`). Refused, it stays its owner's alone.
@@ -2392,7 +2464,10 @@ pub(crate) fn put_within(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
         r
     }
     #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
-    named(tries, tmp, to)
+    {
+        let _ = tmp;
+        name()
+    }
 }
 
 /// The NFSv4 ACL of `p` (ZFS), a file or folder of this user's under a passing name, taken off: it

@@ -272,6 +272,28 @@ fn an_s3_store_is_browsed_as_folders() {
     assert!(seen.lock().unwrap().iter().any(|s| s.path.ends_with("/big.bin") && s.headers.get("range").map(String::as_str) == Some("bytes=0-1048575")));
 }
 
+/// What is copied from a store keeps the ACL entries its folder hands down, and a copy that is
+/// stopped leaves nothing where they forbid deleting (ZFS, #2100).
+#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+#[test]
+fn what_is_copied_out_keeps_what_its_folder_hands_down() {
+    let Some((_d, into)) = crate::fs::hands_down("from-a-store") else { return };
+    let (store, _seen) = fake_s3();
+    let cfg = StorageConfig { preview_mb: 1, stores: vec![store] };
+    let root = root();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut left = vec![];
+    for what in ["minio/media/big.bin", "minio/media/docs/deep"] {
+        crate::stop::during(&stop, || copy_out_in(&cfg, &root, &root.join(what), &into)).unwrap_err();
+        left.extend(std::fs::read_dir(&into).unwrap().map(|e| (what, e.unwrap().file_name())));
+    }
+    for what in ["minio/media/readme.txt", "minio/media/docs/deep"] {
+        copy_out_in(&cfg, &root, &root.join(what), &into).unwrap();
+    }
+    let (all, lost) = crate::fs::lost_entries(&into);
+    assert_eq!((left, all, lost), (vec![], 3, vec![]));
+}
+
 #[test]
 fn objects_and_folders_are_copied_out_and_nothing_remote_changes() {
     let (store, seen) = fake_s3();

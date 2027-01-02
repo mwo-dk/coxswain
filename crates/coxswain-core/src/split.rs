@@ -107,7 +107,7 @@ fn same_mode(out: &File, like: &fs::Metadata) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = out.set_permissions(fs::Permissions::from_mode(like.permissions().mode() & 0o777));
+        let _ = crate::fs::set_mode(out, like.permissions().mode() & 0o777);
     }
     #[cfg(not(unix))]
     let _ = (out, like);
@@ -233,7 +233,7 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
         same_mode(&out, &fs::metadata(first)?);
         out.sync_all()?;
         if replace {
-            crate::fs::while_held(crate::fs::SHORT, || fs::rename(&tmp, &target))
+            crate::fs::acl_aside(&tmp, || crate::fs::while_held(crate::fs::SHORT, || fs::rename(&tmp, &target)))
         } else {
             // Looked for before the parts were read, which may take minutes.
             crate::fs::put(&tmp, &target).map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { taken(&target) } else { e })
@@ -324,6 +324,30 @@ mod tests {
         assert!(fs::read_dir(&*d).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with('.')));
         join(&s.parts[0], true, &no, |_| {}).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "0123456789");
+    }
+
+    /// The parts of a file and the file joined from them keep the ACL entries their folder hands down
+    /// (ZFS, #2100).
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn parts_and_what_is_joined_keep_what_their_folder_hands_down() {
+        let Some((_d, into)) = crate::fs::hands_down("joined") else { return };
+        let f = into.join("big.bin");
+        fs::write(&f, "0123456789").unwrap();
+        let no = AtomicBool::new(false);
+        let s = split(&f, 4, &no, |_| {}).unwrap();
+        let other = into.join("other");
+        fs::create_dir(&other).unwrap();
+        for p in s.parts.iter().chain([&s.sums]) {
+            fs::write(other.join(p.file_name().unwrap()), fs::read(p).unwrap()).unwrap();
+        }
+        let first = other.join(s.parts[0].file_name().unwrap());
+        join(&first, false, &no, |_| {}).unwrap();
+        // Over one that may be replaced, as it has no entries.
+        fs::set_permissions(other.join("big.bin"), std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+        join(&first, true, &no, |_| {}).unwrap();
+        let (all, lost) = crate::fs::lost_entries(&into);
+        assert_eq!((all, lost), (11, vec![]));
     }
 
     /// A private file's parts and its list are as private as it (#1789), a read-only one's

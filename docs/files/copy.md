@@ -222,7 +222,8 @@ into. A copy whose entries cannot be set is yours alone (`600`), but on a disk t
 entry against deleting (`everyone deny delete`, handed down) gets that entry once it has its name. On FreeBSD, the other
 BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it. On ZFS it keeps every
 entry that folder hands down, as with `cp`, before its original's permission bits: who the folder keeps
-out cannot read the copy either, and who it lets in can, also when the original was private. A move
+out cannot read the copy either, and who it lets in can, also when the original was private. The same holds for what comes
+out of an archive, a commit or a cloud storage, for split and joined files, and for an archive written anew. A move
 takes the file's own permissions along instead. A folder that hands down an entry against deleting
 (`everyone@:delete:fd:deny`) can be copied into as any other, and a copy that is stopped or fails leaves
 nothing there; the finished copy cannot be deleted either, by **Ctrl+Z** neither, until that entry is

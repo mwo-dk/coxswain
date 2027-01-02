@@ -396,7 +396,7 @@ fn copy_out_in(cfg: &StorageConfig, root: &Path, src: &Path, dest: &Path) -> io:
     let r = fetch(&client, &at.bucket, &plan, &tmp).and_then(|()| crate::fs::put(&tmp, &to));
     if r.is_err() {
         if tmp.is_dir() {
-            let _ = std::fs::remove_dir_all(&tmp);
+            crate::fs::remove_unfinished(&tmp);
         } else {
             crate::fs::remove_passing(&tmp);
         }
@@ -521,7 +521,7 @@ fn fetch(client: &Client, bucket: &str, plan: &Plan, to: &Path) -> io::Result<()
             }
             // Its owner's only while written; then as a copy from a disk would be.
             for (p, perms) in usual.into_iter().rev() {
-                std::fs::set_permissions(p, perms)?;
+                crate::fs::set_mode_at(&p, perms)?;
             }
             Ok(())
         }
@@ -539,7 +539,7 @@ fn made_private(path: &Path, dir: bool) -> io::Result<(Option<std::fs::File>, st
     };
     let usual = std::fs::metadata(path)?.permissions();
     #[cfg(unix)]
-    std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(if dir { 0o700 } else { 0o600 }))?;
+    crate::fs::set_mode_at(path, std::os::unix::fs::PermissionsExt::from_mode(if dir { 0o700 } else { 0o600 }))?;
     Ok((f, usual))
 }
 
@@ -562,7 +562,7 @@ fn download(res: Got, to: &Path, listed: Option<u64>) -> io::Result<()> {
     }
     f.flush()?;
     crate::fs::sync_file(&f)?;
-    std::fs::set_permissions(to, usual)
+    crate::fs::set_mode_at(to, usual)
 }
 
 // ---------------------------------------------------------------- the stores' APIs
