@@ -3477,12 +3477,15 @@ fn tint_color(t: Tint) -> Option<Color> {
 pub(crate) const ALERT: Color = Color::Rgb(220, 30, 30);
 
 /// `c` so that text in it reads on `bg` (4.5 : 1 or more): as far towards white or black,
-/// whichever reads better there, as it takes. As `alertFg` in gui/src/lib.js. A background that is
-/// not RGB is taken as black.
+/// whichever reads better there, as it takes. As `alertFg` in gui/src/lib.js. A background by name
+/// is taken as the desktop app draws it, none or one by number as black.
 pub(crate) fn reads(c: Color, bg: Option<Color>) -> Color {
     let Color::Rgb(r, g, b) = c else { return c };
-    let rgb = |c: Option<Color>| if let Some(Color::Rgb(r, g, b)) = c { [r, g, b] } else { [0; 3] };
-    let on = rgb(bg);
+    let on = match bg {
+        Some(Color::Rgb(r, g, b)) => [r, g, b],
+        Some(named) => coxswain_core::config::color_to_rgb(&named.to_string()).map_or([0; 3], |(r, g, b)| [r, g, b]),
+        None => [0; 3],
+    };
     let far = if contrast([255; 3], on) >= contrast([0; 3], on) { 255.0 } else { 0.0 };
     (0..=20)
         .map(|k| [r, g, b].map(|v| (f32::from(v) + (far - f32::from(v)) * k as f32 / 20.0).round() as u8))

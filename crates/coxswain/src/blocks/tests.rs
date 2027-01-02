@@ -829,9 +829,16 @@ fn a_tinted_square_and_arrow_are_drawn_in_their_colours() {
 /// #2098: on Classic blue an error was dark red on blue, and a blue arrow's text blue on blue.
 #[test]
 fn alerts_and_arrow_texts_read_in_every_theme() {
-    for (name, theme) in Theme::builtin() {
+    // A theme of one's own may name its colours; the built-in ones do not.
+    let named = ["blue", "cyan", "gray", "white", "lightyellow", "dark-gray"].map(|bg| {
+        let mut theme = Theme::default();
+        (theme.panel.bg, theme.cursor.bg) = (bg.into(), bg.into());
+        (bg, theme)
+    });
+    for (name, theme) in Theme::builtin().into_iter().chain(named) {
         let pen = Pen::new(&theme);
-        let Some(Color::Rgb(r, g, b)) = pen.base.bg else { panic!("{name}: no background") };
+        assert!(pen.base.bg.is_some(), "{name}: no background");
+        let (r, g, b) = coxswain_core::config::color_to_rgb(&theme.panel.bg).unwrap();
         let on = |c: Color| if let Color::Rgb(x, y, z) = c { contrast([x, y, z], [r, g, b]) } else { 0.0 };
         assert!(on(pen.alert) >= 4.5 && on(pen.role(Role::Error).fg.unwrap()) >= 4.5, "{name}: an error");
         for t in [Tint::Green, Tint::Red, Tint::Yellow, Tint::Blue] {
