@@ -617,7 +617,8 @@ Where others could have put a file into it all the same, a failed extract leaves
 error names it, with *Others may have put something in it: left as it is.*: on ZFS when the folder
 extracted into hands down an ACL that lets others add files, on UFS when it hands any ACL down, on a
 Mac when its entries cannot be held back meanwhile. Look into it and delete it yourself.
-On Windows, on a network share and on a FAT or exFAT disk a failed extract removes it by its name, whoever put something in it.
+On Windows, and on a network share or a FAT or exFAT disk on any system, a failed extract removes it by
+its name, whoever put something in it.
 The same holds for a folder copied out of an archive with **F5** and for one copied from a cloud storage.
 
 #### Why does a 7z say its list of contents is too large?

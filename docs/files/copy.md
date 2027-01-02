@@ -65,8 +65,8 @@ An empty target cancels too. **F5** is also *Copy* in the F9 command list
   which is not copied`): a pipe would wait for ever.
 - A new folder is copied under a passing name beside the target (`.photos.coxswain-tmp-…`) and
   gets its name only when it is complete, so a copy that fails half way leaves nothing behind
-  and can simply be tried again. Until then no one but you can open it (on Windows it has the access rights
-  of the folder it is in). When the app itself is
+  and can simply be tried again. Until then others are kept out of it where the system allows that; on
+  Windows it has the access rights of the folder it is in. When the app itself is
   ended half way (killed, a crash, the power gone), the next start of either app removes that
   passing copy, and only what the run that ended made (noted in `staging/` in the cache folder);
   one it cannot be sure of [stays, and a notice names it](#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
@@ -263,8 +263,9 @@ finished and left it in …*. That is so:
 - on ZFS on FreeBSD, NetBSD and illumos, when the folder copied into hands down an ACL that lets others add files, and on UFS there when it hands any ACL down;
 - after a crash of version 3.4.0 or older, which did not note which folder it made.
 
-Update both apps together: an app of version 3.4.0 or older cannot read the list of a newer one that crashed, and
-removes it when it starts, so an unfinished copy of the newer one can stay, hidden, with no notice.
+Update both apps together. After a newer app crashed, one of version 3.4.0 or older cannot read its note of
+what it was writing, and deletes the note when it starts: the unfinished copy can then stay, hidden, with no
+notice.
 
 When another folder is now at the place of the one copied into, nothing in it is touched: whatever has such
 a name there is named in the notice. On FAT and exFAT disks, NTFS disks outside Windows and network shares, which can give a folder
