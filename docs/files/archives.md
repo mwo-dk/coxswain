@@ -491,7 +491,8 @@ is removed, also when you stop it. After a crash, or the power going, the next s
 removes the `.….coxswain-tmp` files that write left (the run notes the folder as it starts), and
 nothing else. A folder that does not answer then (a network share gone) is left for the start
 after: each folder is looked into on its own, so it holds back neither the others nor the start
-(which waits a minute at most).
+(which waits a minute at most). A folder that was being copied out of an archive may stay instead, named in a
+notice: [The app crashed during a copy](copy.md#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
 
 #### Can I change one archive from the desktop app and the terminal app at once?
 
@@ -589,6 +590,25 @@ whole archive, read-only. The `.002` and later parts are the same archive: open 
 Yes: **Enter** on the `.zip` file, the last part, with the `.z01`, `.z02` … beside it. It shows
 the whole archive, read-only. A `.z01` part says on its facts which `.zip` it opens from
 ([Limits](#limits)).
+
+#### An extract failed. Is anything left behind?
+
+As a rule no. What comes out is written into a hidden folder beside the place it goes to
+(`.photos.coxswain-tmp-…`), open to you alone, and gets the archive's name (`photos`) when it is done or
+stopped. When it fails, the hidden folder goes again and the status line says why it failed. After a
+crash the next start of either app removes it, as it does [a copy's](copy.md#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
+
+What came out is never thrown away because its folder cannot be given its name (a program holds a file
+in it on Windows, or a mount such as rclone's renames no folders). Its files are then moved into `photos`
+one by one, and what cannot be moved either stays in the hidden folder beside it, which the error and a
+notice name and no later start removes: move it from there yourself.
+
+Where others could have put a file into it all the same, it stays when anything is in it, and the
+error names it, with *Others may have put something in it: left as it is.*: on ZFS when the folder
+extracted into hands down an ACL that lets others add files, on UFS when it hands any ACL down, on a
+Mac when its entries cannot be held back meanwhile. Look into it and delete it yourself.
+On Windows, on a network share and on a FAT or exFAT disk it goes by its name, whoever put something in it.
+The same holds for a folder copied out of an archive with **F5** and for one copied from a cloud storage.
 
 #### Why does a 7z say its list of contents is too large?
 
