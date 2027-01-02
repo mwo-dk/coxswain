@@ -115,7 +115,9 @@ On macOS the ACL comes last, once the original
 is gone, and with it the permissions for others; a file whose ACL says it may not be deleted
 (`everyone deny delete`) stays where it is, as its original could not be removed, and
 what a folder with such an ACL holds is brought back.
-On Linux that holds for an NFSv4 server's ACL too, when it says more than the permissions do. A link gets
+On Linux the rule for an ACL that does not come over holds for an NFSv4 server's too, when it says
+more than the permissions do. On ZFS a file or folder whose ACL denies deleting it also stays where
+it is, and nothing is left on the other disk. A link gets
 its owner (run as root) and group on FreeBSD, Linux and macOS, and no extended attributes; on
 NetBSD, OpenBSD and illumos it is yours. On a disk that shows another owner for a folder just
 made, the folder stays yours alone (`700`). When root's move of
