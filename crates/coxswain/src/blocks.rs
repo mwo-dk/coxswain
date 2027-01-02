@@ -2073,7 +2073,7 @@ impl Viewer {
             let want = if follows { 0..n } else { window(s.top, h, n, pv::MAX_LINES) };
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
                 let s = self.state(id, rev);
-                s.lines = Window::new(want, c.lines);
+                s.lines = Window::new(want, c.lines.into_iter().map(untabbed).collect());
                 s.numbers = c.numbers;
                 s.marks = c.marks.into_iter().collect();
             }
@@ -3016,7 +3016,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 pen.base.bg.unwrap_or(Color::Reset)
             };
             // A tint is drawn under the thing, mixed with the square so the piece stays readable.
-            let mut st = pen.base.bg(pen.tint(tint).map_or(square, |t| mix(t, square)));
+            let mut st = pen.base.bg(tint_color(tint).map_or(square, |t| mix(t, square)));
             if marks.contains(Marks::LAST) {
                 st = st.patch(pen.marked);
             }
@@ -3027,7 +3027,8 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 st = st.patch(pen.hit);
             }
             if marks.contains(Marks::ALERT) {
-                st = st.fg(pen.alert);
+                // A piece keeps its side's colour: its square is tinted, as on a picture's board.
+                st = if side(&sym).is_some() { st.bg(mix(ALERT, st.bg.unwrap_or(square))) } else { st.fg(reads(ALERT, st.bg)) };
             }
             // What can be picked (shogi's pieces in hand), as the boards mark it: over the tint.
             #[cfg(feature = "games")]
@@ -3085,7 +3086,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             if y >= area.bottom() || x >= area.right() {
                 break;
             }
-            let st = pen.tint(a.tint).map_or(pen.dim, |t| pen.base.fg(t).add_modifier(Modifier::BOLD));
+            let st = tint_color(a.tint).map_or(pen.dim, |t| pen.base.fg(reads(t, pen.base.bg)).add_modifier(Modifier::BOLD));
             let text = format!("{}→{}", name(a.from), name(a.to));
             x = buf.set_stringn(x, y, &text, area.right().saturating_sub(x) as usize, st).0.saturating_add(2);
         }
@@ -3106,7 +3107,6 @@ struct Pen {
     alert: Color,
     light: Color,
     dark: Color,
-    tints: [Option<Color>; 4],
     roles: [Style; 18],
 }
 
@@ -3115,7 +3115,7 @@ impl Pen {
         let base = sty(&theme.panel);
         let fg = |s: &coxswain_core::config::Style| sty(s).fg.map_or(base, |c| base.fg(c));
         let dim = faint(theme).bg(base.bg.unwrap_or(Color::Reset));
-        let alert = sty(&theme.git_deleted).fg.unwrap_or(Color::Red);
+        let alert = reads(ALERT, base.bg);
         let roles = [
             base,                                                          // Plain
             sty(&theme.header).bg(base.bg.unwrap_or(Color::Reset)),        // Heading
@@ -3147,28 +3147,9 @@ impl Pen {
             alert,
             // A board's squares: the brown board, in every build (the games module's own colours
             // follow the theme, and are not in a build without it).
-            tints: [
-                sty(&theme.git_added).fg.or(Some(Color::Green)),
-                sty(&theme.git_deleted).fg.or(Some(Color::Red)),
-                sty(&theme.git_modified).fg.or(Some(Color::Yellow)),
-                // No slot of every theme is blue: a mid blue, which still shows on Classic blue.
-                Some(Color::Rgb(0x3c, 0x78, 0xdc)),
-            ],
             light: Color::Rgb(0xf0, 0xd9, 0xb5),
             dark: Color::Rgb(0xb5, 0x88, 0x63),
             roles,
-        }
-    }
-
-    /// A tint's colour: the theme's own green, red and yellow (its git colours) and a blue, so
-    /// it reads in the theme; none for no tint.
-    fn tint(&self, t: Tint) -> Option<Color> {
-        match t {
-            Tint::None => None,
-            Tint::Green => self.tints[0],
-            Tint::Red => self.tints[1],
-            Tint::Yellow => self.tints[2],
-            Tint::Blue => self.tints[3],
         }
     }
 
@@ -3231,12 +3212,83 @@ fn lay_out(labels: &[String], width: u16) -> Vec<(u16, u16)> {
         .collect()
 }
 
+/// A line of a text, its tabs as spaces to the next stop of four columns, as the editor shows
+/// them. (In a name a tab is a control character, shown as `?`.) Columns are counted a character at
+/// a time, as lines are drawn: joined characters (an emoji family) are as wide as their parts.
+fn untabbed(mut l: Styled) -> Styled {
+    let wide = |s: &str| s.chars().map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)).sum::<usize>();
+    let mut col = 0;
+    for r in &mut l {
+        let mut parts = r.text.split('\t');
+        let mut text = parts.next().unwrap_or_default().to_string();
+        col += wide(&text);
+        for part in parts {
+            let to = 4 - col % 4;
+            text.extend(std::iter::repeat_n(' ', to));
+            text += part;
+            col += to + wide(part);
+        }
+        r.text = text;
+    }
+    l
+}
+
 fn plain(l: &Styled) -> String {
     l.iter().map(|r| r.text.as_str()).collect()
 }
 
 fn printable(s: &str) -> std::borrow::Cow<'_, str> {
     crate::ui::printable(s)
+}
+
+/// A comment's colours, as the games view drew them: green, red, yellow, and blue for any other.
+fn tint_rgb(t: Tint) -> (u8, u8, u8) {
+    match t {
+        Tint::Green => (21, 160, 27),
+        Tint::Red => (220, 30, 30),
+        Tint::Yellow => (240, 180, 0),
+        _ => (40, 90, 220),
+    }
+}
+
+/// The same in every theme, whose red and yellow are white in some and alike in others; none for
+/// no tint.
+fn tint_color(t: Tint) -> Option<Color> {
+    let (r, g, b) = tint_rgb(t);
+    (t != Tint::None).then_some(Color::Rgb(r, g, b))
+}
+
+/// An error's red and a king's in check, before it is made to read on what it stands on.
+pub(crate) const ALERT: Color = Color::Rgb(220, 30, 30);
+
+/// `c` so that text in it reads on `bg` (4.5 : 1 or more): as far towards white or black,
+/// whichever reads better there, as it takes. As `alertFg` in gui/src/lib.js. A background by name
+/// is taken as the desktop app draws it, none or one by number as black.
+pub(crate) fn reads(c: Color, bg: Option<Color>) -> Color {
+    let Color::Rgb(r, g, b) = c else { return c };
+    let on = match bg {
+        Some(Color::Rgb(r, g, b)) => [r, g, b],
+        Some(named) => coxswain_core::config::color_to_rgb(&named.to_string()).map_or([0; 3], |(r, g, b)| [r, g, b]),
+        None => [0; 3],
+    };
+    let far = if contrast([255; 3], on) >= contrast([0; 3], on) { 255.0 } else { 0.0 };
+    (0..=20)
+        .map(|k| [r, g, b].map(|v| (f32::from(v) + (far - f32::from(v)) * k as f32 / 20.0).round() as u8))
+        .find(|&c| contrast(c, on) >= 4.5)
+        .map_or(c, |[r, g, b]| Color::Rgb(r, g, b))
+}
+
+/// The contrast of two colours as WCAG counts it, 1 to 21.
+fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
+    let lum = |c: [u8; 3]| {
+        let [r, g, b] = c.map(|v| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    let (a, b) = (lum(a), lum(b));
+    a.max(b) / a.min(b)
 }
 
 /// Half of `a` over half of `b`: a tint on a square, both still seen. A colour that is not RGB
@@ -3283,7 +3335,13 @@ fn put(buf: &mut Buffer, x: u16, y: u16, cells: &[(char, Style)], w: usize, fill
         if col + cw > w {
             break;
         }
-        let st = if fill != Style::default() && row_bg.is_some() && fill.bg != st.bg { st.bg(row_bg.unwrap_or(Color::Reset)) } else { st };
+        let st = if fill != Style::default() && row_bg.is_some() && fill.bg != st.bg {
+            // An alert was made to read on the panel: on the cursor's row it is made to again.
+            let st = if st.fg == Some(reads(ALERT, st.bg)) { st.fg(reads(ALERT, row_bg)) } else { st };
+            st.bg(row_bg.unwrap_or(Color::Reset))
+        } else {
+            st
+        };
         let st = if fill.add_modifier.contains(Modifier::REVERSED) { st.add_modifier(Modifier::REVERSED) } else { st };
         buf.set_stringn(x + col as u16, y, c.to_string(), cw, st);
         col += cw;

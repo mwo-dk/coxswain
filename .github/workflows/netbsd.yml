@@ -40,17 +40,9 @@ jobs:
           persist-credentials: false
 
       # The desktop app embeds gui/dist; the frontend builds here, not in the VM.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/frontend # what the desktop app embeds
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
-      - name: Frontend
-        working-directory: gui
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          rm -rf node_modules
+          npm-cache: "true"
 
       # The sample plugin for the plugin tests in the VM, built here, where Rust has the
       # wasm32 target; only the component and its package go into the checkout the VM sees.
@@ -91,10 +83,8 @@ jobs:
           prepare: |
             # 2026Q4 for 10.x came without webkit-gtk41 (1 Jan 2027): the quarter before it, until it is there.
             sh packaging/netbsd/get-pkgin.sh 10.0_2026Q3 || exit 1
-            # The image has no X: the base system's X sets (libraries, headers and .pc files, Xvfb and its fonts),
-            # checked against the release's SHA512, before pkgsrc's GTK and WebKitGTK, which link to them.
-            sh packaging/pkg-retry.sh sh -c 'u=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-$(uname -r)/amd64/binary/sets && cd /var/tmp && ftp -V -o SHA512 "$u/SHA512" && for s in xbase xcomp xfont xserver; do ftp -V -o $s.tar.xz "$u/$s.tar.xz" &&
-              grep -F "($s.tar.xz)" SHA512 > $s.sum && cksum -c $s.sum && tar -xJpf $s.tar.xz -C / && rm $s.* || exit 1; done' || exit 1
+            # The image has no X: the base system's X sets, Xvfb and its fonts too (packaging/netbsd/x-sets.sh).
+            sh packaging/pkg-retry.sh sh packaging/netbsd/x-sets.sh xbase xcomp xfont xserver || exit 1
             sh packaging/pkg-retry.sh pkgin -y install rust pkgconf webkit-gtk41 nerd-fonts-Symbols || { cat /var/db/pkgin/pkg_install-err.log; exit 1; }
           run: |
             set -e
@@ -108,9 +98,7 @@ jobs:
             # The desktop app has no library, so only the core's tests are built; naming it gives the
             # crates DuckDB's build script uses the programs' features, else DuckDB is compiled a second time.
             cargo test -p coxswain-core -p coxswain-gui -F coxswain-gui/sql --locked --lib sql::
-            # The login class's data limit, raised as the release jobs do: ld linking the SQL programs was killed (#1563).
-            ulimit -H -d unlimited 2>/dev/null || true
-            ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
+            . packaging/bsd-data-limit.sh # the login class's data limit, raised as the release jobs do (#1563)
             # Two jobs: three programs with DuckDB linked at once ran the VM into its swap on a slow
             # runner, where it stopped answering for over an hour (twice in the 3.2.0 Release run).
             cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked -j2
@@ -163,7 +151,11 @@ jobs:
           if-no-files-found: ignore
 
       - name: Pack the archive as a release does
-        run: sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-netbsd out dist packaging/netbsd/coxswain_index
+        # The desktop archive is packed too (its layout checked), then dropped: nothing here installs
+        # it, and the debug build in it would go to the machine and back with dist/.
+        run: |
+          sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-netbsd out dist packaging/netbsd/coxswain_index
+          rm -f dist/coxswain-desktop-*
 
       - name: Install it as a user does, and the search helper from boot
         shell: vmsh {0}

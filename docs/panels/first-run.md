@@ -56,8 +56,8 @@ what you asked for comes first. **F1** opens it then ([Opening it again](#openin
 - The terminal app cannot see the terminal's font, so it shows a folder and a file icon and asks
   whether you see them. If they are boxes or question marks, switch *Icons and git glyphs* to
   *Plain characters (ASCII)* on that row. Where Coxswain knows a package for a Nerd Font, a row
-  shows its install line; **Space** copies it. When the guide is closed, the status line asks
-  again once ([Glyphs and fonts](../customise/glyphs-and-fonts.md)).
+  shows its install line; **Space** copies it. If you skip the guide before this step, or
+  use only the desktop app's, the terminal app's status line asks once instead ([Glyphs and fonts](../customise/glyphs-and-fonts.md)).
 
 Coxswain never runs an install line; it only shows it and copies it.
 
@@ -103,7 +103,8 @@ app, "↑↓ choose · Space change · Enter next · Backspace back · Esc skip"
 | Update check | `check_updates` |
 
 Your comments in `config.toml` are kept. That the guide was seen is kept in `state.json` as
-`guide_seen` ([What the apps remember](session.md)).
+`guide_seen`, and that its icons were seen in the terminal app as `icons-check` among
+`notices_dismissed` ([What the apps remember](session.md)).
 
 ## Questions
 
@@ -141,7 +142,8 @@ minutes](../search/setup.md).
 
 Your terminal's font has no Nerd Font symbols. Choose
 *Plain characters* in step 3, or install a Nerd Font and choose it in your terminal's settings.
-The status line asks about it once on the first start, with the same two ways out. The desktop app
+If you skipped the guide before that step, the status line asks about it once, with the same two
+ways out. The desktop app
 has its own symbol font and shows no boxes.
 See [Glyphs and fonts](../customise/glyphs-and-fonts.md).
 
