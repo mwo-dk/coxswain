@@ -94,7 +94,8 @@
   function scrolled() {
     if (body.scrollTop === top) return;
     top = body.scrollTop;
-    const f = Math.max(0, Math.min(Math.floor((top * scale) / ROW), total - Math.floor(height / ROW)));
+    // Up when scaled: the box starts at a whole row, and its end must show the last one in full.
+    const f = Math.max(0, Math.min(Math[scale > 1 ? "ceil" : "floor"]((top * scale) / ROW), total - Math.floor(height / ROW)));
     if (f !== first) {
       first = f;
       fetchRows();
@@ -110,11 +111,16 @@
     return fetchRows();
   }
 
-  /** Scrolled `scale` times faster, a turn of the wheel would pass hundreds of rows: by rows. */
+  /** Scrolled `scale` times faster, a turn of the wheel would pass hundreds of rows: by rows, and
+   *  what is less than one (a touch pad's small steps) is kept for the next. Sideways is the box's own. */
+  let rest = 0;
   function wheel(ev) {
-    if (scale === 1 || !ev.deltaY || ev.ctrlKey) return;
+    if (scale === 1 || ev.ctrlKey || Math.abs(ev.deltaX) >= Math.abs(ev.deltaY)) return;
     ev.preventDefault();
-    show(first + Math.sign(ev.deltaY) * Math.max(1, Math.round(Math.abs(ev.deltaY) / (ev.deltaMode ? 1 : ROW))));
+    rest += ev.deltaY / (ev.deltaMode ? 1 : ROW);
+    const n = Math.trunc(rest);
+    rest -= n;
+    if (n) show(first + n);
   }
 
   async function go(r) {
