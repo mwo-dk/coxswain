@@ -60,6 +60,8 @@ pub struct Ctx {
     cfg: std::sync::RwLock<Config>,
     index: Arc<Client>,
     start: [PathBuf; 2],
+    /// `start` was named on the command line, not taken from where the app was started.
+    start_named: bool,
     /// `--duplicates <folders>`: open the duplicate finder on these folders at start.
     duplicates: Option<Vec<PathBuf>>,
     /// `--settings[=section]`: open the Settings window at start, at that section ("" for the top).
@@ -251,6 +253,7 @@ struct UiFixed {
     /// The built-in themes, in the order Settings shows them: (name, `theme.group.*` key).
     builtin_themes: Vec<(&'static str, &'static str)>,
     start: [PathBuf; 2],
+    start_named: bool,
     duplicates: Option<Vec<PathBuf>>,
     /// Pick mode: what is asked for, its status line, and the actions it refuses.
     pick: Option<coxswain_core::pick::Request>,
@@ -364,6 +367,7 @@ fn ui_reply(ctx: &Ctx, language_was: Option<&str>) -> Res<UiConfig> {
     ui_from(&cfg, ctx.pick.as_ref(), coxswain_core::i18n::language(), language_was, || UiFixed {
         builtin_themes: coxswain_core::config::Theme::BUILTIN.iter().map(|(name, group, _)| (*name, *group)).collect(),
         start: ctx.start.clone(),
+        start_named: ctx.start_named,
         duplicates: ctx.duplicates.clone(),
         pick: ctx.pick.clone(),
         pick_key: coxswain_core::pick::SHOW_ALL_KEY,
@@ -3750,6 +3754,7 @@ fn main() {
         sizer: Arc::new(coxswain_core::sizes::Sizer::new(Some(index.clone()))),
         index,
         start: [dir(0), dir(1)],
+        start_named: !args.is_empty(),
         duplicates,
         open_settings,
         guide: AppState::load().guide_due(),
