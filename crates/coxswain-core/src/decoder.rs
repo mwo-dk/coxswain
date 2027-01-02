@@ -18,7 +18,6 @@ use std::sync::Arc;
 use candle_core::quantized::{GgmlDType, GgmlType, QMatMul, QStorage, QTensor, QuantizedType, gguf_file, k_quants as k};
 use candle_core::{CpuStorage, D, Device, Module, Result, Tensor, bail};
 use candle_nn::attention::cpu_flash::causal::causal_decode_f32_interleaved;
-use candle_nn::kv_cache::RawInterleavedKvCache;
 
 pub(crate) struct Decoder {
     /// A row for each word, looked up as the file has it.
@@ -31,6 +30,9 @@ pub(crate) struct Decoder {
     /// The file, until a prompt has been read, which is when candle lays the matrices out.
     fresh: Option<Arc<Bytes>>,
 }
+
+/// Tokens of a turn there is room for from the start: what a model is given on a processor.
+const TURN: usize = 2048;
 
 struct Layer {
     attn_norm: Norm,
@@ -50,7 +52,8 @@ struct Layer {
     rope: Rope,
     /// Gemma's sliding layers: how far back a token sees.
     window: Option<usize>,
-    cache: RawInterleavedKvCache,
+    /// For each token so far and each of `kv` heads, its key and its value.
+    cache: Vec<f32>,
 }
 
 /// The matrices for the queries, keys and values: one each, with what is added to it, or
@@ -74,9 +77,8 @@ struct Gated {
 }
 
 impl Decoder {
-    /// The model `c` is the header of, with up to `context` tokens of a turn in memory. `pack`:
-    /// candle may lay its matrices out for its quick kernels (`chat_hub::repacked` bytes more).
-    pub fn load(arch: &str, c: &gguf_file::Content, file: &std::fs::File, context: usize, pack: bool) -> Result<Decoder> {
+    /// The model `c` is the header of. `pack`: candle may lay its matrices out for its quick kernels (`chat_hub::repacked` bytes more).
+    pub fn load(arch: &str, c: &gguf_file::Content, file: &std::fs::File, pack: bool) -> Result<Decoder> {
         // SAFETY: see the module's text: nobody of ours changes a model's file in place.
         let bytes = Arc::new(match unsafe { memmap2::Mmap::map(file) } {
             Ok(map) => Bytes::Mapped(map),
@@ -170,7 +172,7 @@ impl Decoder {
                 width,
                 rope: Rope::new(turned, if slides { near } else { base }, pairs),
                 window: slides.then_some(window),
-                cache: RawInterleavedKvCache::new(kv, width, context.max(1)),
+                cache: vec![],
             })
         };
         let words = Arc::new(g.tensor("token_embd.weight")?);
@@ -243,19 +245,29 @@ impl Layer {
         self.rope.turn(&mut q, heads, d, pos);
         self.rope.turn(&mut k, kv, d, pos);
         if pos == 0 {
-            self.cache.reset();
+            self.cache.clear();
         }
-        if self.cache.len() != pos {
-            bail!("token {pos} after {} tokens", self.cache.len())
+        let token = 2 * kv * d;
+        if self.cache.len() != pos * token {
+            bail!("token {pos} after {} numbers of earlier ones", self.cache.len())
         }
-        self.cache.write_kv_batch(&k, &v, n);
-        let (all, kept, scale) = (pos + n, self.cache.data(), 1.0 / (d as f32).sqrt());
+        // Room for a whole turn at once, which takes memory only as it fills; moved as it grew it
+        // would take more. What a file claims past what there is is an error, never an abort.
+        if self.cache.capacity() == 0 {
+            self.cache.try_reserve_exact(TURN.max(n) * token).map_err(candle_core::Error::wrap)?;
+        }
+        self.cache.try_reserve(n * token).map_err(candle_core::Error::wrap)?;
+        for (k, v) in k.chunks_exact(d).zip(v.chunks_exact(d)) {
+            self.cache.extend_from_slice(k);
+            self.cache.extend_from_slice(v);
+        }
+        let (all, kept, scale) = (pos + n, &self.cache[..], 1.0 / (d as f32).sqrt());
         // Gemma's window: candle's model keeps to it while it reads a prompt, in one call, and
         // not for a token it writes. Here it always holds, as Gemma was made, so a prompt can be
         // read in pieces.
         let y = if n == 1 {
             let from = self.window.map_or(0, |w| all.saturating_sub(w + 1));
-            causal_decode_f32_interleaved(&q, &kept[from * 2 * kv * d..], heads, kv, d, all - from, scale)?.reshape((1, heads * d))?
+            causal_decode_f32_interleaved(&q, &kept[from * token..], heads, kv, d, all - from, scale)?.reshape((1, heads * d))?
         } else {
             // The heads that share keys and values are read as one with more rows. The keys are
             // the first half of each head's row in the cache, the values the other.
@@ -263,8 +275,8 @@ impl Layer {
             let half = |at: usize| {
                 let mut out = Vec::with_capacity(all * kv * d);
                 for head in 0..kv {
-                    for token in kept.chunks_exact(2 * kv * d) {
-                        out.extend_from_slice(&token[head * 2 * d + at..][..d]);
+                    for kv in kept.chunks_exact(token) {
+                        out.extend_from_slice(&kv[head * 2 * d + at..][..d]);
                     }
                 }
                 Tensor::from_vec(out, (kv, all, d), &Device::Cpu)
@@ -411,12 +423,13 @@ impl Gguf<'_> {
         let len = elems / block * info.ggml_dtype.type_size();
         let all = self.bytes.all();
         let Some(part) = from.checked_add(len).and_then(|to| all.get(from..to)) else { bail!("tensor {name} goes past the end of the file") };
-        // 4 is the most any of candle's blocks asks for. Files keep to 32; one that does not is
-        // read the way candle reads it.
-        if part.as_ptr().align_offset(4) != 0 {
-            return info.read(&mut std::io::Cursor::new(all), self.c.tensor_data_offset, &Device::Cpu);
-        }
-        QTensor::new(QStorage::Cpu(Box::new(Part { bytes: self.bytes.clone(), from, len, dtype: info.ggml_dtype, pack: self.pack })), info.shape.clone())
+        // 4 is the most any of candle's blocks asks for. Files keep to 32; what does not is
+        // copied to where it does.
+        let (bytes, from) = match part.as_ptr().align_offset(4) {
+            0 => (self.bytes.clone(), from),
+            _ => (Arc::new(Bytes::Read(part.to_vec())), 0),
+        };
+        QTensor::new(QStorage::Cpu(Box::new(Part { bytes, from, len, dtype: info.ggml_dtype, pack: self.pack })), info.shape.clone())
     }
 
     fn matrix(&self, name: &str) -> Result<QMatMul> {
@@ -444,9 +457,9 @@ struct Part {
 impl Part {
     fn blocks<T: GgmlType>(&self) -> &[T] {
         let bytes = &self.bytes.all()[self.from..self.from + self.len];
-        debug_assert!(bytes.as_ptr().cast::<T>().is_aligned());
+        assert!(bytes.as_ptr().cast::<T>().is_aligned());
         // SAFETY: candle's blocks are plain numbers (`repr(C)`, any bits are one), made this way
-        // from a file's bytes by candle too; `Gguf::tensor` checked where they lie.
+        // from a file's bytes by candle too, and they lie as their kind asks.
         unsafe { std::slice::from_raw_parts(bytes.as_ptr().cast(), bytes.len() / size_of::<T>()) }
     }
 }
@@ -665,7 +678,7 @@ mod tests {
             let then: Vec<Tensor> = (prompt..prompt + 3).map(|i| theirs.forward(&ids(i, i + 1), i).unwrap()).collect();
             for pack in [true, false] {
                 let (c, f) = open();
-                let mut ours = Decoder::load(arch, &c, &f, 64, pack).unwrap();
+                let mut ours = Decoder::load(arch, &c, &f, pack).unwrap();
                 for pieces in [vec![0, prompt], vec![0, 8, 16, prompt], vec![0, 1, prompt - 1, prompt]] {
                     let what = format!("{arch}, {experts} experts, {kind:?}, pack {pack}, {pieces:?}");
                     let mut last = None;

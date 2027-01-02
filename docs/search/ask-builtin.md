@@ -43,8 +43,8 @@ These are suggestions, never forced: any other GGUF model can be named instead
 
 Only the models the machine has the memory for are offered (Qwen3 1.7B always): a machine with
 8 GB sees one, with 16 GB two, with 32 GB or more all three. The *Memory* column is what
-the model takes on a Mac's GPU. On a processor it is less: about 2 GB for Qwen3 1.7B, @4B@ GB for
-Qwen3 4B and @14B@ GB for Qwen3 14B. There the matrices are read from the model's file and laid
+the model takes on a Mac's GPU. On a processor it is about 2 GB for Qwen3 1.7B, 4 GB
+for Qwen3 4B and 15 GB for Qwen3 14B. There the matrices are read from the model's file and laid
 out once for the processor's quick kernels, and the file's own copy is the system's to drop.
 Where a machine has no room for that layout beside the file, it is left out: the model still runs,
 in less memory, and reads a prompt about half as quickly.
@@ -295,11 +295,11 @@ tokens: the rules and the closest passages), the model loaded:
 
 | Model | Processor | First word | Then |
 |---|---|---|---|
-| Qwen3 1.7B | 16 cores with AVX-512 | 4–5 s | 30–48 tokens (about ¾ of a word each) a second |
-| Qwen3 1.7B | Core Ultra 9 185H (a laptop, AVX-VNNI) | 8–9 s | 24 tokens a second |
-| Qwen3 1.7B | Core Ultra 9 185H, without the quick kernels | 65–70 s | 8–10 tokens a second |
-| Qwen3 4B Instruct | 16 cores with AVX-512 | 9–13 s | 17 tokens a second |
-| Qwen3 4B Instruct | Core Ultra 9 185H | 20 s | 11 tokens a second |
+| Qwen3 1.7B | 16 cores with AVX-512 | 2–3 s | 40–48 tokens (about ¾ of a word each) a second |
+| Qwen3 1.7B | Core Ultra 9 185H (a laptop, AVX-VNNI) | 7 s | 24–30 tokens a second |
+| Qwen3 1.7B | Core Ultra 9 185H, with no room for the quick kernels' layout | 12 s | 24–30 tokens a second |
+| Qwen3 4B Instruct | 16 cores with AVX-512 | 5–6 s | 17–20 tokens a second |
+| Qwen3 4B Instruct | Core Ultra 9 185H | 15 s | 11 tokens a second |
 
 Qwen3 14B takes about four times as long as Qwen3 4B. On a processor it proves that it works,
 not that it is worth the wait: it is meant for a Mac's GPU, which reads the prompt in one go and
@@ -311,9 +311,9 @@ still and can run larger models ([Smart search in a few minutes](setup.md)).
 How quick the built-in model is on a processor depends on that processor far more than on a
 Mac's GPU, so Coxswain measures it before it recommends anything. The first time the guide's
 step 4 or *Settings → Ask* shows the built-in models on a machine without Metal, it runs a short
-probe: the two kinds of work a model is made of (a 4-bit `Q4_K` matrix of Qwen3 1.7B's size times
-a few rows of a prompt, as candle does it, and a plain 32-bit one), for 0.1 seconds each, with no
-download. From that it works out how many tokens a second the model reads and writes, and how long a question
+probe: the kinds of work a model is made of (a 4-bit `Q4_K` matrix of Qwen3 1.7B's size times
+a few rows of a prompt, with and without the quick kernels' layout, and a plain 32-bit one), for 0.1
+seconds each, with no download. From that it works out how many tokens a second the model reads and writes, and how long a question
 with a full prompt (about 1,000 tokens on a processor) waits for its first word once the model is
 loaded:
 

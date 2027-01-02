@@ -2659,6 +2659,7 @@ mod tests {
     /// answered, and with no helper to be had Ask says so instead of loading the model here.
     #[test]
     fn a_helper_that_dies_in_an_answer_is_reported_and_started_again() {
+        let _one = crate::chat::tests::ONE_MODEL.lock().unwrap_or_else(|e| e.into_inner());
         let d = tree("dies");
         let dir = d.join("cache");
         let search = SearchConfig { ask_model: crate::chat::MODELS[0].key(), ..config(&d) };
@@ -2705,6 +2706,7 @@ mod tests {
     /// `Instruct` (#1872).
     #[test]
     fn code_questions_and_the_guide_go_to_the_helper_with_their_model() {
+        let _one = crate::chat::tests::ONE_MODEL.lock().unwrap_or_else(|e| e.into_inner());
         let d = tree("instruct");
         let dir = d.join("cache");
         let code = crate::chat::MODELS[1].key();

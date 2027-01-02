@@ -243,9 +243,10 @@ impl Estimate {
 /// What a weight of a model's token costs, in the probe's times: the 4-bit matrices, and
 /// the rest (attention's 32-bit work and, where a token is written, waiting for the memory the
 /// weights come from), which is most of it where the matrices are quick. Measured with models
-/// of Qwen3 1.7B's and 4B's sizes, their weights invented, on two processors and with each of
-/// candle's kernels for them (AVX2, AVX-VNNI, AVX-512): mostly within 25 %.
-const READ_COST: (f64, f64) = (1.9, 0.3);
+/// of Qwen3 1.7B's and 4B's sizes, their weights invented, on two processors, with each of
+/// candle's kernels for them (AVX2, AVX-VNNI, AVX-512) and without their layout: mostly within
+/// 25 %.
+const READ_COST: (f64, f64) = (0.9, 0.2);
 const WRITE_COST: (f64, f64) = (2.0, 2.0);
 
 /// How quickly `m` answers on this processor; None on a Mac's GPU, where it is quick. The
@@ -760,7 +761,7 @@ impl Weights {
     /// `pack`: on a processor, whether there is room for the layout its quick kernels want.
     fn read(arch: &str, c: gguf_file::Content, file: &mut std::fs::File, device: &Device, pack: bool) -> candle_core::Result<Weights> {
         match device {
-            Device::Cpu => Ok(Weights::Cpu(crate::decoder::Decoder::load(arch, &c, file, CPU_CONTEXT, pack)?)),
+            Device::Cpu => Ok(Weights::Cpu(crate::decoder::Decoder::load(arch, &c, file, pack)?)),
             _ => Weights::candles(arch, c, file, device),
         }
     }
@@ -1164,13 +1165,13 @@ fn generate(l: &mut Loaded, text: &str, room: usize, most: usize, think: bool, p
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    /// Held by each test that loads the one built-in model: another's `unload` or load in the
+    /// Held by each test that loads the one built-in model, or says none is loaded: another's `unload` or load in the
     /// middle would change what `loaded` tells. A new test that calls `ask`, `run` or `unload`
     /// takes it too.
-    static ONE_MODEL: Mutex<()> = Mutex::new(());
+    pub(crate) static ONE_MODEL: Mutex<()> = Mutex::new(());
 
     #[test]
     fn the_prompt_is_chatml_and_fits() {
@@ -1308,7 +1309,7 @@ mod tests {
         assert!(Estimate::of(&MODELS[0], at(0.05), false).first > small.first, "no room for the quick kernels' layout: slower");
         // Matrices that take no time leave the rest: a processor is never said to be free.
         let none = Estimate::of(&MODELS[0], Speed { packed: 0.0, unpacked: 0.0, plain: 0.0055 }, true);
-        assert!(none.first > 2.0 && none.write < 60.0, "{none:?}");
+        assert!(none.first > 1.0 && none.write < 60.0, "{none:?}");
     }
 
     #[test]

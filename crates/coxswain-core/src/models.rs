@@ -463,8 +463,25 @@ pub fn delete(entry: &Entry, helper: &crate::helper::Client) -> std::io::Result<
     remove_dir(&entry.folder)
 }
 
-/// Delete a folder and all in it; one that is not there is no error.
+/// Delete a folder and all in it; one that is not there is no error. A chat model's file goes
+/// first: Windows deletes none that is in use (a long answer still holds it, mapped), and then
+/// the model stays whole.
 pub(crate) fn remove_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    fn weights(dir: &std::path::Path) -> std::io::Result<()> {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let (path, kind) = (e.path(), e.file_type()?);
+            if kind.is_dir() {
+                weights(&path)?;
+            } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("gguf")) {
+                std::fs::remove_file(path)?;
+            }
+        }
+        Ok(())
+    }
+    // A link to a folder elsewhere: the link alone goes, never what is behind it.
+    if dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        weights(dir)?;
+    }
     match std::fs::remove_dir_all(dir) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -474,6 +491,27 @@ pub(crate) fn remove_dir(dir: &std::path::Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A model's folder goes with all in it; where it is a link to the user's own folder, that
+    /// folder and its models stay.
+    #[cfg(unix)]
+    #[test]
+    fn deleting_a_linked_model_leaves_what_it_leads_to() {
+        let dir = std::env::temp_dir().join(format!("coxswain-models-link-{}", std::process::id()));
+        let (own, model) = (dir.join("own"), dir.join("model"));
+        for d in [own.join("deep"), model.join("deep")] {
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("m.gguf"), b"x").unwrap();
+        }
+        for to in [model.join("linked"), dir.join("link")] {
+            std::os::unix::fs::symlink(&own, to).unwrap();
+        }
+        remove_dir(&model).unwrap();
+        let _ = remove_dir(&dir.join("link"));
+        assert!(!model.exists() && own.join("deep/m.gguf").exists());
+        remove_dir(&dir.join("nothing")).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// Models of this revision, an unfinished download and an older revision, in a cache of a
     /// test's own: each is named, the leftovers are not in use, and a name finds its entry.
