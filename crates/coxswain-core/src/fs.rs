@@ -226,7 +226,8 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         let mut f = new.open(&tmp)?;
         let kept = !own && old.is_some();
         if kept {
-            without_inherited(&f, &tmp, path)?;
+            #[cfg(unix)]
+            without_inherited(&f);
         }
         io::Write::write_all(&mut f, bytes)?;
         f.sync_all()?;
@@ -2551,35 +2552,27 @@ pub(crate) fn acl_aside(tmp: &Path, name: impl FnOnce() -> io::Result<()>) -> io
     }
 }
 
-/// `f`, new and still empty at `tmp`, without the ACL entries its folder handed down, which `old`,
-/// the file it is to replace, may not have; on Windows, where they differ from `old`'s, for this
-/// user alone.
-pub(crate) fn without_inherited(f: &fs::File, tmp: &Path, old: &Path) -> io::Result<()> {
+/// `f`, new and still empty, without the ACL entries its folder handed down, which the file it is
+/// to replace may not have.
+#[cfg(unix)]
+pub(crate) fn without_inherited(f: &fs::File) {
     #[cfg(any(target_os = "linux", target_os = "android"))]
     let _ = xattr::FileExt::remove_xattr(f, "system.posix_acl_access");
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     clear_handed_down(f);
     #[cfg(target_vendor = "apple")]
     let _ = MacAcl::clear(f);
-    #[cfg(windows)]
-    crate::pinned::close_unless_same_rules(old, tmp)?;
-    let _ = (f, tmp, old);
-    Ok(())
+    let _ = f;
 }
 
 /// `name`, which renames `tmp` over `to`, its older self, with what `to` had besides its bytes: its
 /// owner, group and extended attributes, its permission bits (not its set-user or set-group ones)
-/// and its ACL, each where this user may give it, and never wider than it was where not
+/// and its ACL, each where this user may give it; the rights of what does not come go too
 /// (`keep_on`). An ACL that is no extended attribute comes once `tmp` has the name, and until then
 /// only the owner's bits: an entry may deny deleting, and both files' are set aside for the rename.
 /// `tmp` was made for this user alone (`without_inherited`), and stays so when `to` cannot be
-/// opened. On Windows its access rules and the read-only flag.
+/// opened. On Windows the rename alone.
 pub(crate) fn over_as_it_was(tmp: &Path, to: &Path, name: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
-    #[cfg(windows)]
-    {
-        crate::pinned::same_rules(to, tmp)?;
-        fs::set_permissions(tmp, fs::metadata(to)?.permissions())?;
-    }
     #[cfg(unix)]
     let kept = {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -2613,7 +2606,12 @@ pub(crate) fn over_as_it_was(tmp: &Path, to: &Path, name: impl FnOnce() -> io::R
             use std::os::unix::fs::MetadataExt;
             let _ = from.metadata().and_then(|m| acl_last(&onto, m.mode(), m.gid(), |f| acl.set_on(f)));
         }
-        let _ = carry_acl(to, &from, &onto, cut);
+        // Left with neither its old rules nor its own: its owner's alone.
+        if carry_acl(to, &from, &onto, cut).is_err() {
+            #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+            let _ = HeldAcl::clear(&onto);
+            onto.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(&from.metadata()?, Cut::ToOwner)))?;
+        }
     }
     Ok(())
 }
@@ -3212,7 +3210,7 @@ thread_local! {
     /// A test's disk that takes a change of owner and shows none (CIFS without `setuids`).
     static CHOWN_SHOWS_NONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// A test's disk that keeps part of an ACL on a folder and does not take it off again.
-    static ACL_LOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ACL_LOST: std::cell::Cell<Option<fn(&fs::Metadata) -> bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// What a rename would have kept of `src` (`meta`, read before it moved), given to its copy
@@ -3320,7 +3318,7 @@ fn cut_mode(mode: u32, cut: Cut) -> u32 {
 fn carry_acl(src: &Path, from: &fs::File, onto: &fs::File, cut: Cut) -> io::Result<Option<HeldAcl>> {
     let lost = || io::Error::other(crate::t!("err.move_acl", "path" => src.display()));
     #[cfg(test)]
-    if ACL_LOST.get() && onto.metadata().is_ok_and(|m| m.is_dir()) {
+    if ACL_LOST.get().is_some_and(|of| onto.metadata().is_ok_and(|m| of(&m))) {
         return Err(lost());
     }
     if cut != Cut::Carry {
@@ -7397,6 +7395,13 @@ mod tests {
                 assert_eq!(now().1, left, "{mode:o}");
             }
         }
+        // An ACL that came in part and could not be taken off again: its owner's alone.
+        set(mine, 0o644);
+        super::ACL_LOST.set(Some(|m| m.is_file()));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| change(&a)));
+        super::ACL_LOST.set(None);
+        r.unwrap();
+        assert_eq!(now(), (mine, 0o600));
         // An ACL the disk refuses on the new file: its owner's alone.
         #[cfg(target_os = "linux")]
         {
@@ -7410,39 +7415,6 @@ mod tests {
                 assert_eq!(now(), (mine, 0o600));
             }
         }
-    }
-
-    /// On Windows a changed archive and a saved file keep the access rules of their own, in a
-    /// folder that gives other ones, and the read-only flag (#2120).
-    #[cfg(windows)]
-    #[test]
-    fn a_file_written_anew_keeps_its_own_access_rules() {
-        let d = Scratch::named("anew-dacl");
-        let icacls = |p: &Path, args: &[&str]| {
-            let out = std::process::Command::new("icacls").arg(p).args(args).output().unwrap();
-            assert!(out.status.success(), "{out:?}");
-            String::from_utf8_lossy(&out.stdout).into_owned()
-        };
-        std::fs::write(d.join("more"), "m").unwrap();
-        let (a, text, plain) = (d.join("a.zip"), d.join("a.txt"), d.join("plain.zip"));
-        crate::archive::create(&a, &[d.join("more")]).unwrap();
-        crate::archive::create(&plain, &[d.join("more")]).unwrap();
-        std::fs::write(&text, "old").unwrap();
-        for p in [&a, &text] {
-            // Nothing from the folder; this user, and Guests (S-1-5-32-546) reading.
-            icacls(p, &["/inheritance:r", "/grant:r", &format!("{}:F", std::env::var("USERNAME").unwrap()), "/grant", "*S-1-5-32-546:R"]);
-        }
-        // Since then the folder lets everyone (S-1-1-0) read what is made in it.
-        icacls(&d, &["/grant", "*S-1-1-0:(OI)(IO)(R)"]);
-        let before = [&a, &text, &plain].map(|p| icacls(p, &[]));
-        for n in ["one", "two"] {
-            for p in [&a, &plain] {
-                crate::archive::add(p, &[(n.into(), d.join("more"))], None).unwrap();
-            }
-            crate::edit::save(&text, n, crate::edit::Encoding::Utf8, false, None).unwrap();
-        }
-        assert_eq!([&a, &text, &plain].map(|p| icacls(p, &[])), before);
-        assert_eq!(std::fs::read(&text).unwrap(), b"two");
     }
 
     /// On macOS a plain copy (F5) of a small file, a large one (copied in steps) and a folder's
@@ -7773,10 +7745,10 @@ mod tests {
         std::fs::create_dir(&src).unwrap();
         std::fs::write(src.join("a.txt"), "a").unwrap();
         std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o755)).unwrap();
-        super::ACL_LOST.set(true);
+        super::ACL_LOST.set(Some(|m| m.is_dir()));
         let mut log = super::Moved::default();
         let r = super::move_across(&src, &to, &mut log);
-        super::ACL_LOST.set(false);
+        super::ACL_LOST.set(None);
         assert!(r.unwrap_err().to_string().contains("ACL"));
         assert!(src.is_dir());
         assert_eq!(std::fs::metadata(&to).unwrap().permissions().mode() & 0o777, 0o700);

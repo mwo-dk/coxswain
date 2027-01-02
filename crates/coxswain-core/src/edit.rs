@@ -300,11 +300,7 @@ fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>, flags: u
             }
         }
         #[cfg(not(unix))]
-        let _ = (flags, born);
-        #[cfg(windows)]
-        if old.is_some() {
-            crate::fs::without_inherited(&f, &tmp, target).map_err(|e| (e, true))?;
-        }
+        let _ = (old, flags, born);
         f.write_all(bytes).map_err(|e| (e, false))?;
         #[cfg(unix)]
         crate::pinned::give_birth(&f, born);
@@ -321,10 +317,7 @@ fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>, flags: u
         drop(f);
         // A file that was not there is made anew, never over one that came meanwhile; a link whose
         // file is gone gives its place, as the save would be lost otherwise.
-        if old.is_some() && cfg!(windows) {
-            // Elsewhere a file with access rules of its own is written in place.
-            crate::fs::over_as_it_was(&tmp, target, || crate::fs::over(&tmp, target, old.map(crate::fs::look)))
-        } else if old.is_some() || target.is_symlink() { crate::fs::over(&tmp, target, old.map(crate::fs::look)) } else { crate::fs::put_within(crate::fs::BRIEF, &tmp, target) }.map_err(|e| (e, false))
+        if old.is_some() || target.is_symlink() { crate::fs::over(&tmp, target, old.map(crate::fs::look)) } else { crate::fs::put_within(crate::fs::BRIEF, &tmp, target) }.map_err(|e| (e, false))
     })();
     if done.is_err() {
         crate::fs::remove_passing(&tmp);
