@@ -1,1 +1,0 @@
-| **`cargo install coxswain` builds again without `--locked`.** Without it, Cargo picks the newest version of each library, and one of them had moved on from the alphabet tables Coxswain is built with. | [The upgrade command](reference/updates.md#the-upgrade-command) |
