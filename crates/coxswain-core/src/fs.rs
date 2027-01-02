@@ -7256,8 +7256,7 @@ mod tests {
 
     /// An archive changed and a file `replace` writes keep the old one's ACL and mode,
     /// with an entry that denies deleting (ZFS, macOS) among them; what their folder hands down since
-    /// comes to neither (#2120). On Linux the group's own entry, which the mode does not show, above
-    /// all: without the ACL the group would get what the mode's middle bits say, the ACL's mask.
+    /// comes to neither (#2120).
     #[cfg(unix)]
     #[test]
     fn a_file_written_anew_keeps_its_own_acl() {
@@ -7340,7 +7339,7 @@ mod tests {
 
     /// A changed archive keeps its permission bits, without the set-user, set-group and sticky ones,
     /// its group where this user is in it, and its extended attributes; one reached by a link too, and
-    /// the link stays. Where the group or the ACL cannot be given, no one gets more than before (#2120).
+    /// the link stays. Where the group or the ACL cannot be given, its rights go too (#2120).
     #[cfg(unix)]
     #[test]
     fn a_changed_archive_keeps_its_group_and_mode_or_closes() {
@@ -7366,6 +7365,8 @@ mod tests {
         if other.is_none() {
             eprintln!("in one group only: another group's archive is not tried");
         }
+        // The BSDs give what is made the folder's group.
+        std::os::unix::fs::chown(&*d, None, Some(mine)).unwrap();
         for gid in [other, Some(mine)].into_iter().flatten() {
             for mode in [0o640, 0o600, 0o664, 0o444, 0o604, 0o4755, 0o2755, 0o1644] {
                 set(gid, mode);
@@ -7384,7 +7385,7 @@ mod tests {
         if attribute {
             assert_eq!(xattr::get(&a, "user.coxswain-test").unwrap().unwrap(), b"kept");
         }
-        // A group this user may not give: what it was let do goes to no other group.
+        // A group this user may not give: its rights go too.
         if let Some(other) = other {
             for (mode, left) in [(0o640, 0o600), (0o664, 0o644), (0o604, 0o600), (0o444, 0o444)] {
                 set(other, mode);

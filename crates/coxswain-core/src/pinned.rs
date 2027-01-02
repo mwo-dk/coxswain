@@ -1473,8 +1473,7 @@ mod imp {
             security(f).map(|(_, dacl, sd, protected)| Rules(dacl, protected, sd))
         }
 
-        /// Set on `f` as they are: what it inherits is not worked out anew, as that may let in
-        /// others than the old file did.
+        /// Set on `f` as they are: what it inherits is not worked out anew.
         fn set(&self, f: &std::fs::File) -> std::io::Result<()> {
             use windows_sys::Win32::Security::SetKernelObjectSecurity;
             // SAFETY: an open handle with WRITE_DAC and a descriptor not freed yet.
