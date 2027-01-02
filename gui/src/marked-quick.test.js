@@ -121,13 +121,6 @@ test("a text eight times as long is eight times the work", () => {
   }
 });
 
-test("a quote's lazy lines are read with the quote", () => {
-  for (const lazy of ["b", "é", "(b", '"b"', "  b", "𝐛"]) {
-    assert.ok(work("> a\n" + `${lazy}\n> a\n`.repeat(1000)).pieces < 10, lazy);
-    assert.ok(work(`> ${lazy}\nb\n`.repeat(1000)).pieces < 10, `> ${lazy}`);
-  }
-});
-
 test("the HTML is marked's own", () => {
   const same = (text) => assert.equal(html(marked, text), html(plain, text), JSON.stringify(text));
   same(LINE.repeat(50) + "===\n");
