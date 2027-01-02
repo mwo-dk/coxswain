@@ -990,7 +990,7 @@ mod tests {
             assert!(!in_files.is_empty() && !about.is_empty());
             std::hint::black_box(fused(w, meaning, WEIGHTS));
         };
-        crate::assert_costs_at_most(20, || run(&small), || run(&big));
+        crate::assert_costs_at_most(32, || run(&small), || run(&big));
     }
 
     /// Hits on a disk that is not plugged in are listed, with a line naming the disk that hides

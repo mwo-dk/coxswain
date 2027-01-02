@@ -1691,8 +1691,8 @@ fn tar_raw_named_at<'a, R: Read>(
 
 /// A new file at `path` for an archive being written, never one that is there: a link put
 /// in its place (by someone else, in a shared folder) is removed, not written through.
-/// `private`: for this user alone while it is written (an archive that is there gets its own
-/// permissions back when it is whole).
+/// `private`: for this user alone while it is written (an archive that is there gives its owner,
+/// group and permissions to it when it is whole, `fs::over_as_it_was`).
 fn create_fresh(path: &Path, private: bool) -> io::Result<File> {
     let _ = std::fs::remove_file(path);
     let mut new = std::fs::OpenOptions::new();
@@ -1701,9 +1701,14 @@ fn create_fresh(path: &Path, private: bool) -> io::Result<File> {
     if private {
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
     }
+    let f = new.open(path)?;
+    #[cfg(unix)]
+    if private {
+        crate::fs::without_inherited(&f);
+    }
     #[cfg(not(unix))]
     let _ = private;
-    new.open(path)
+    Ok(f)
 }
 
 /// Where a tar written anew goes: compressed as `pack` says on its way into the file, never
@@ -5933,17 +5938,14 @@ fn rewrite(
                 .write(true)
                 .open(&tmp)
                 .and_then(|f| crate::fs::sync_file(&f))
-                .and_then(|_| {
-                    std::fs::metadata(&real)
-                        .and_then(|m| crate::fs::set_mode_at(&tmp, m.permissions()))
-                        .or_else(|e| if exists { Err(e) } else { Ok(()) })
-                })
+                // On unix `over_as_it_was` gives it the old one's.
+                .and_then(|_| if exists && cfg!(not(unix)) { std::fs::set_permissions(&tmp, std::fs::metadata(&real)?.permissions()) } else { Ok(()) })
                 // Stopped while it was synced: the old one stays.
                 .and_then(|_| crate::stop::check())
                 .and_then(|_| still_there(archive, &real, was))
-                // The old one may forbid its deleting (ZFS), not that it is changed. A new one
-                // never over what came at its name while it was written.
-                .and_then(|_| if exists { crate::fs::acl_aside(&real, || crate::fs::acl_aside(&tmp, || crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&tmp, &real)))) } else { crate::fs::put(&tmp, &real) })
+                // The old one may forbid its deleting (ZFS, macOS), not that it is changed. A new
+                // one never over what came at its name while it was written.
+                .and_then(|_| if exists { crate::fs::over_as_it_was(&tmp, &real, || crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&tmp, &real))) } else { crate::fs::put(&tmp, &real) })
                 .inspect_err(|_| crate::fs::remove_passing(&tmp))
                 .inspect(|_| crate::fs::sync_dir(real.parent().unwrap_or(Path::new(""))))
         }
@@ -8232,7 +8234,8 @@ pub(crate) mod tests {
             // One that is there, written anew with one file more, twice: the second time over one
             // that may not be deleted.
             let there = into.join(name);
-            std::fs::copy(&a, &there).unwrap();
+            // Not the system's copy, which sets a mode after and so drops them on ZFS.
+            crate::fs::copy(&a, &there).unwrap();
             std::fs::write(d.join("more"), "m").unwrap();
             for more in ["more", "again"] {
                 add(&there, &[(more.into(), d.join("more"))], None).unwrap();

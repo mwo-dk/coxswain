@@ -1,0 +1,1 @@
+| **A changed archive keeps its owner, group and access rules.** Adding, deleting or renaming a file in an archive writes it anew. The new file now has the old one's owner, group, permissions, access rules (an ACL) and extended attributes. On Windows nothing changes. | [What changes, and how safely](files/archives.md#what-changes-and-how-safely) |

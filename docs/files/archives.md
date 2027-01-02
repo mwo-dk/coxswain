@@ -144,6 +144,13 @@ archive's folder in this run's list in its cache folder; if the app or the compu
 middle (a crash, the power), the next start removes the hidden files that run left there, and
 only those: never another file ending in `.coxswain-tmp`.
 
+On every system but Windows the new archive has the old one's owner, group, permissions, access
+rules (an ACL) and extended attributes, and is yours alone while it is written. What you may not give it, such as a group you
+are not in, or what the disk refuses, is left out, and the rights it stood for with it. The
+set-user, set-group and sticky bits are not kept. Where access rules are no extended attributes
+(ZFS, UFS, macOS, an NFSv4 share) they come right after the rename: the power going just then
+leaves the archive whole and yours alone, and you set its permissions again.
+
 The new archive is always dated after the old one: when the clock has not moved on since the
 old one was written (Windows dates files by a clock that moves in steps of several
 milliseconds), it is dated a millisecond later, or two seconds on a FAT disk, which keeps no
