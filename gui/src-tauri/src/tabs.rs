@@ -60,6 +60,11 @@ impl Tabs {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// What `tab`'s marked entries are, counted now.
+    pub fn marked_subject(&self, tab: u64) -> Option<Subject> {
+        self.with(tab, |l| l.marks()).ok().map(|m| m.done().subject)
+    }
+
     fn with<T>(&self, tab: u64, f: impl FnOnce(&mut List) -> T) -> Res<T> {
         let mut all = self.lock();
         all.get_mut(&tab).map(f).ok_or_else(|| format!("no listing for tab {tab}"))

@@ -53,8 +53,9 @@ pub fn worth_it(dir: &Path, size: Option<u64>) -> bool {
         return true;
     };
     static LAST: std::sync::Mutex<Option<(PathBuf, bool)>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((p, top)) = &*last
+    // Never held while the disk is asked: one that does not answer would keep every folder waiting.
+    let last = || LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((p, top)) = &*last()
         && p == dir
     {
         return *top;
@@ -72,7 +73,7 @@ pub fn worth_it(dir: &Path, size: Option<u64>) -> bool {
         let _ = up;
         false
     };
-    *last = Some((dir.to_path_buf(), top));
+    *last() = Some((dir.to_path_buf(), top));
     top
 }
 

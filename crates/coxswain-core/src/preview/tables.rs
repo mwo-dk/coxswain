@@ -393,21 +393,21 @@ pub(crate) fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<V
     }
 }
 
-/// The separator of CSV text, by its first line: the one of comma, semicolon and tab it holds
-/// most of (a semicolon where a comma is the decimal mark); a `.tsv` is tab.
+/// The separator of CSV text, by its first line that is not blank: the one of comma, semicolon and
+/// tab it holds most of (a semicolon where a comma is the decimal mark); a `.tsv` is tab.
 pub(crate) fn separator(path: &Path, head: &[u8]) -> u8 {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv")) {
         return b'\t';
     }
-    let line = head.split(|&b| b == b'\n' || b == b'\r').next().unwrap_or_default();
+    let line = head.split(|&b| b == b'\n' || b == b'\r').find(|l| !l.is_empty()).unwrap_or_default();
     b",;\t".iter().copied().max_by_key(|s| (line.iter().filter(|b| *b == s).count(), *s == b',')).unwrap_or(b',')
 }
 
 /// The title or comments above the table of a CSV whose text starts with `top` (`whole`: that is
 /// all of it): their bytes, their records, and the table's separator. None unless the lines can be
 /// nothing else, since a header or a row left out is worse than a title that stays: a first line
-/// `sep=;`, or lines that [`titles`] finds above a table by one separator and no other.
-fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
+/// `sep=;`, blank lines, or lines that [`titles`] finds above a table by one separator and no other.
+pub(crate) fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
     let seps: &[u8] = if separator(path, b"") == b'\t' { b"\t" } else { b",;\t" };
     let first = top.iter().position(|b| matches!(b, b'\r' | b'\n')).unwrap_or(top.len());
     // Excel's line names the separator; what is under it may still be a title.
@@ -427,12 +427,21 @@ fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
         return Some((bytes, records, *sep));
     }
     let mut found = seps.iter().filter_map(|&sep| titles(top, sep, whole).map(|(bytes, records)| (bytes, records, sep)));
-    found.next().filter(|_| found.next().is_none())
+    if let Some(one) = found.next().filter(|_| found.next().is_none()) {
+        return Some(one);
+    }
+    // No header is blank: the first line with text is it, and names the separator.
+    let (mut bytes, mut records) = (0, 0);
+    while matches!(top.get(bytes)?, b'\r' | b'\n') {
+        bytes += record(&mut &top[bytes..], b',', None, None).ok()? as usize;
+        records += 1;
+    }
+    (records > 0).then(|| (bytes, records, separator(path, &top[bytes..])))
 }
 
 /// The bytes and the records of `top` above a table with this separator, when they are surely a
-/// title or comments: each blank, of one field, or a `# ` comment narrower than the table; and under
-/// them a table that is surely one: every record as wide, no fewer rows than title lines and two at
+/// title or comments: each blank, of one field, or a `#` line that is no header ([`comment`]); and
+/// under them a table that is surely one: every record as wide, no fewer rows than title lines and two at
 /// least, every name in its header starting with a letter, and over a column of numbers. A file of
 /// one column whose texts hold commas is none of that.
 fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
@@ -449,7 +458,17 @@ fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
         records.push((at, blank, top[from..at].starts_with(b"#"), std::mem::take(&mut cells)));
     }
     let width = records.iter().rev().find(|r| !r.1)?.3.len();
-    let n = records.iter().position(|(_, blank, _, r)| !(*blank || r.len() == 1 || r[0].starts_with(b"# ") && r.len() < width))?;
+    let wide = |at: usize| records.get(at).map_or(0, |r| if r.2 { 0 } else { r.3.len() });
+    // The first plain line below (blank ones and titles of one field aside), looked for once for all the `#` lines above it.
+    let mut below = (0, false);
+    let n = (0..records.len()).find(|&at| {
+        let (_, blank, hash, r) = &records[at];
+        if *hash && below.0 <= at {
+            let plain = (at + 1..records.len()).find(|&i| !records[i].1 && !records[i].2 && records[i].3.len() > 1);
+            below = plain.map_or((records.len(), false), |i| (i, names(&records[i].3, width)));
+        }
+        !(*blank || r.len() == 1 || *hash && comment(&r[0], r.len(), width, wide(at + 1), below.1))
+    })?;
     let named = records[..n].iter().filter(|(_, blank, hash, _)| !blank && !hash).count();
     let mut table = records[n..].iter().filter(|r| !r.1).map(|r| &r.3);
     let header = table.next()?;
@@ -465,6 +484,37 @@ fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
         && rows.iter().all(|r| r.len() == header.len() && !text(r))
         && (0..header.len()).any(|c| rows.iter().all(|r| number(&r[c])));
     sure.then(|| (records[n - 1].0, n))
+}
+
+/// Whether a `#` line of `n` fields above a table `width` wide may be a comment: its first field is
+/// given, the fields of the plain line right under it, and whether the first plain line below it
+/// [`names`] the columns. `# ` and `##` start a comment; but as wide as the table and right above a
+/// line as wide, it may be the header. One wider than the table may be a header over short rows too:
+/// the table under it tells ([`titles`]). `#id` is a name, unless another line names the columns
+/// (`#version: 2, build 7` over `id,name,qty`).
+pub(crate) fn comment(first: &[u8], n: usize, width: usize, under: usize, named: bool) -> bool {
+    if matches!(first, [b'#', b' ' | b'#', ..]) { n != width || under != n } else { n != width && named }
+}
+
+/// Whether a line of these fields looks like the header of a table `width` wide: as wide, and every
+/// field starts with a letter.
+pub(crate) fn names(cells: &[Vec<u8>], width: usize) -> bool {
+    cells.len() == width && cells.iter().all(|c| String::from_utf8_lossy(c).trim_start().starts_with(char::is_alphabetic))
+}
+
+/// The columns of a CSV as the preview names them, its rows, and what it says of the lines above.
+#[cfg(test)]
+pub(crate) fn header(path: &Path) -> (Vec<String>, usize, String) {
+    let s = Tables::start(Files::path(path), "sheet").unwrap();
+    let until = Instant::now() + crate::test_limit(Duration::from_secs(10));
+    let rows = loop {
+        if let (Count::Exact(rows), false) = s.count_of(0) {
+            break rows;
+        }
+        assert!(Instant::now() < until, "the count ends");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    (s.tables[0].columns.clone(), rows as usize, s.left_out.clone())
 }
 
 impl Tables {
@@ -1750,31 +1800,28 @@ mod tests {
     fn parquet_gives_rows_across_row_groups() {
         use parquet::data_type::{ByteArray, ByteArrayType, Int64Type};
         use parquet::file::writer::SerializedFileWriter;
-        // Zstandard too: read with ruzstd, in the workspace's copy of parquet.
-        for compression in [parquet::basic::Compression::SNAPPY, parquet::basic::Compression::ZSTD(Default::default())] {
-            let p = temp("a.parquet");
-            let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; required binary city (UTF8); }").unwrap());
-            let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(compression).build());
-            let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
-            for g in 0..3i64 {
-                let mut rg = w.next_row_group().unwrap();
-                let mut c = rg.next_column().unwrap().unwrap();
-                c.typed::<Int64Type>().write_batch(&[g * 2, g * 2 + 1], None, None).unwrap();
-                c.close().unwrap();
-                let mut c = rg.next_column().unwrap().unwrap();
-                c.typed::<ByteArrayType>().write_batch(&[ByteArray::from("Aarhus"), ByteArray::from("Odense")], None, None).unwrap();
-                c.close().unwrap();
-                rg.close().unwrap();
-            }
-            w.close().unwrap();
-            let mut s = open(&p, "parquet");
-            let (names, tables) = labels(&mut s);
-            assert_eq!((names.len(), tables[0].1), (2 + usize::from(crate::sql::BUILT), Count::Exact(6)), "the table and its schema, and SQL");
-            assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
-            s.event(Event::Sort(1, 0, true)).unwrap();
-            assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
-            std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+        let p = temp("a.parquet");
+        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; required binary city (UTF8); }").unwrap());
+        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(parquet::basic::Compression::SNAPPY).build());
+        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
+        for g in 0..3i64 {
+            let mut rg = w.next_row_group().unwrap();
+            let mut c = rg.next_column().unwrap().unwrap();
+            c.typed::<Int64Type>().write_batch(&[g * 2, g * 2 + 1], None, None).unwrap();
+            c.close().unwrap();
+            let mut c = rg.next_column().unwrap().unwrap();
+            c.typed::<ByteArrayType>().write_batch(&[ByteArray::from("Aarhus"), ByteArray::from("Odense")], None, None).unwrap();
+            c.close().unwrap();
+            rg.close().unwrap();
         }
+        w.close().unwrap();
+        let mut s = open(&p, "parquet");
+        let (names, tables) = labels(&mut s);
+        assert_eq!((names.len(), tables[0].1), (2 + usize::from(crate::sql::BUILT), Count::Exact(6)), "the table and its schema, and SQL");
+        assert_eq!(rows(&mut s, 1, 1..4), [["1", "Odense"], ["2", "Aarhus"], ["3", "Odense"]]);
+        s.event(Event::Sort(1, 0, true)).unwrap();
+        assert_eq!(rows(&mut s, 1, 0..1), [["5", "Odense"]]);
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
     /// A file as others write it: by C zstd, not by the ruzstd that reads it here.
@@ -1793,28 +1840,17 @@ mod tests {
     /// A zstd page that unpacks to more than it says is refused, read no further than that.
     #[test]
     fn a_zstd_parquet_page_larger_than_it_says_is_not_unpacked_whole() {
-        use parquet::data_type::Int64Type;
-        use parquet::file::writer::SerializedFileWriter;
         let p = temp("bomb.parquet");
-        let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 id; }").unwrap());
-        let props = Arc::new(parquet::file::properties::WriterProperties::builder().set_compression(parquet::basic::Compression::ZSTD(Default::default())).set_dictionary_enabled(false).set_data_page_row_count_limit(usize::MAX).set_data_page_size_limit(4 << 20).build());
-        let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema, props).unwrap();
-        let mut rg = w.next_row_group().unwrap();
-        let mut c = rg.next_column().unwrap().unwrap();
-        c.typed::<Int64Type>().write_batch(&[0; 200_000], None, None).unwrap();
-        c.close().unwrap();
-        rg.close().unwrap();
-        w.close().unwrap();
-        let mut file = std::fs::read(&p).unwrap();
-        // The first page's header after `PAR1`: its type (a data page), then its unpacked size
-        // as a varint of four bytes (over a megabyte). Made to say 100 bytes.
-        assert!(file[4..7] == [0x15, 0x00, 0x15] && file[7..10].iter().all(|b| b & 0x80 != 0) && file[10] & 0x80 == 0);
-        file[7..11].copy_from_slice(&[0xc8, 0x81, 0x80, 0x00]);
+        let mut file = include_bytes!("testdata/zstd.parquet").to_vec();
+        // The first page's header after `PAR1`: its type (a dictionary, of 100 numbers), then its
+        // unpacked size, 800 bytes, as a varint. Made to say 100.
+        assert_eq!(file[4..9], [0x15, 0x04, 0x15, 0xc0, 0x0c]);
+        file[7..9].copy_from_slice(&[0xc8, 0x01]);
         std::fs::write(&p, file).unwrap();
         let s = open(&p, "parquet");
         let Data::Parquet(all, file) = &s.data else { panic!("not Parquet") };
-        let e = super::super::parquet_rows::cells(file, all.row_group(0), &[0], 9, 1 << 30).unwrap_err().to_string();
-        assert_eq!(e, crate::t!("preview.parquet_damaged"));
+        let got = super::super::parquet_rows::cells(file, all.row_group(0), &[0], 9, 1 << 30).unwrap();
+        assert_eq!(got, [["\u{fffd}", "Aarhus"]], "the page is refused, the other column shown");
         // The same file through SQL: DuckDB, in its child, refuses it or reads it within its
         // bounds, and the app goes on.
         if crate::sql::BUILT {
@@ -2032,6 +2068,9 @@ mod tests {
             ("# made by x, y\n# again\ncity\tamount\tkind\nRome\t1\ta\nOslo\t2\t\n", vec!["city", "amount", "kind"], 2, 2),
             ("# made by x, y\ncity,amount,kind\nRome,1,a\nOslo,2,b\n", vec!["city", "amount", "kind"], 2, 1),
             ("\ncity,amount\nRome,30\nOslo,20\n", vec!["city", "amount"], 2, 0),
+            ("\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 0),
+            ("\r\n\r\ncity\r\nRome\r\n", vec!["city"], 1, 0),
+            ("# say \"hi\", a, b\ncity,amount\nRome,30\nOslo,20\n", vec!["city", "amount"], 2, 1),
             ("sep=;\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 1),
             ("sep=;\n\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 1),
             ("sep=;\r\r\ncity;kind\r\r\nRome;a\r\r\n", vec!["city", "kind"], 1, 1),
@@ -2051,7 +2090,9 @@ mod tests {
             ("#id,city\n1,Rome\n2,Oslo\n", vec!["#id", "city"], 2, 0),
             ("# id, city\n1,Rome\n", vec!["# id", " city"], 1, 0),
             ("#id,a,b\n1,x\n2,y\n", vec!["#id", "a", "b"], 2, 0),
-            ("#name,x\nRome,a,b\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 3, 0),
+            ("#name,x\nRome,a,1\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 3, 0),
+            ("#version: 2, build 7\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, 1),
+            ("#a, b\nReport\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, 2),
             ("Sales, 2026\na,b,c\nx,2,3\ny,2,3\n", vec!["Sales", " 2026"], 3, 0),
             ("title\ncity,amount\n", vec!["title"], 1, 0),
             ("sep=;\n", vec!["sep=", ""], 0, 0),

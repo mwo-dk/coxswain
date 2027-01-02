@@ -1024,6 +1024,7 @@
  "notice.tesseract": "Instala tesseract para buscar las palabras en escaneos, capturas de pantalla e imágenes",
  "notice.tesseract_install": "Instala tesseract para buscar las palabras en escaneos, capturas de pantalla e imágenes: {command}",
  "notice.tika_no_runtime": "Leer otros formatos con Apache Tika está activado, pero no hay podman ni docker instalados: instala uno para leer archivos OneNote, XPS, CHM y Outlook.",
+ "notice.unfinished_copy": "Una sesión anterior terminó antes de completar una copia y la dejó en {path} ({size}). Es una copia sin terminar y se puede eliminar. Coxswain no lo hace por su cuenta, porque no puede estar seguro de que todo lo que contiene sea suyo: mira primero qué hay dentro.",
  "notice.unknown_actions": "config.toml asigna teclas a acciones que esta versión no conoce, así que se omiten: {names}. Una versión más nueva de Coxswain las conoce; si no, revisa la ortografía.",
  "notice.wc_tool_missing": "El historial de {system} se lee con {program}, que no está instalado: instálalo para ver el historial del servidor.",
  "notice.zfs": "Nuevo: tus archivos están en ZFS. {key} sobre una carpeta lista sus snapshots: recórrelos como carpetas, compara un archivo con el actual, copia de vuelta lo que había",

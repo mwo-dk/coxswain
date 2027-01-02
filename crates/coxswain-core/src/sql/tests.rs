@@ -444,7 +444,7 @@ mod with_duckdb {
         let p = d.join("t.csv");
         for (text, above, rows) in [
             ("# made by x\n# on Monday\na,b\n1,2\n3,4\n", 2, vec![["1", "2"], ["3", "4"]]),
-            ("# made, by, x\r\na,b\r\n1,2\r\n", 1, vec![["1", "2"]]),
+            ("# made, by, x\r\na,b\r\n1,2\r\n3,4\r\n", 1, vec![["1", "2"], ["3", "4"]]),
             ("Report 2026\n\na,b\n1,2\n", 1, vec![["1", "2"]]),
             ("\u{feff}Report\ra,b\r1,2\r", 1, vec![["1", "2"]]),
             ("# File: x, y\n# Date: 1, 2\n\na,b\n1,2\n# a note\n", 2, vec![["1", "2"], ["# a note", ""]]),
@@ -463,10 +463,55 @@ mod with_duckdb {
             assert_eq!(got.rows, rows, "{text:?}");
         }
         // Wider than what stands above it, `#` lines and Excel's own first line among them.
-        for (text, above) in [("# File: x, y\n# Date: 1, 2\n\na,b,c\n1,2,3\n", 2), ("sep=;\na;b;c\n1;2;3\n", 1), ("\"Title\nmore\"\na,b,c\n1,2,3\n", 2), ("# say \"hi\", a, b, c, d\na,b,c\n1,2,3\n", 1), ("Key: x\nDate: y\n\na\tb\tc\n1\t2\t3\n", 2)] {
+        for (text, above) in [("# File: x, y\n# Date: 1, 2\n\na,b,c\n1,2,3\n", 2), ("sep=;\na;b;c\n1;2;3\n", 1), ("\"Title\nmore\"\na,b,c\n1,2,3\n", 2), ("# say \"hi\", a, b, c, d\na,b,c\n1,2,3\n1,2,3\n", 1), ("Key: x\nDate: y\n\na\tb\tc\n1\t2\t3\n", 2)] {
             std::fs::write(&p, text).unwrap();
             let got = ask(&p, Format::Csv, "SELECT a, b, c FROM data").unwrap();
-            assert_eq!((got.rows, got.above), (vec![vec!["1".to_string(), "2".into(), "3".into()]], above), "{text:?}");
+            assert_eq!((&got.rows[0], got.above), (&vec!["1".to_string(), "2".into(), "3".into()], above), "{text:?}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// #2099: the preview and a query take the same line for the header, whatever its `#`.
+    #[test]
+    fn a_hash_header_names_the_columns_in_the_preview_and_in_a_query() {
+        let d = dir("hash");
+        let p = d.join("t.csv");
+        for (text, names, above, first) in [
+            ("#id,a,b\n1,x\n2,y\n", vec!["#id", "a", "b"], 0, vec!["1", "x", ""]),
+            ("# id, a, b\n1,x\n2,y\n", vec!["# id", "a", "b"], 0, vec!["1", "x", ""]),
+            ("#id,a,b\n1,x,5\n2,y,6\n", vec!["#id", "a", "b"], 0, vec!["1", "x", "5"]),
+            ("# id, a, b\n1,x,5\n2,y,6\n", vec!["# id", "a", "b"], 0, vec!["1", "x", "5"]),
+            ("#name,x\nRome,a,1\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 0, vec!["Rome", "a", "1"]),
+            ("#city;n;note\r\nRome;1\r\nOslo;2\r\n", vec!["#city", "n", "note"], 0, vec!["Rome", "1", ""]),
+            ("\n#id,a,b\n1,2\n2,3\n", vec!["#id", "a", "b"], 0, vec!["1", "2", ""]),
+            ("\r\n\r\nname;n\r\n2;x\r\n3;y\r\n", vec!["name", "n"], 0, vec!["2", "x"]),
+            // Comments: under them a line names the columns.
+            ("# made, by, me\na,b\n1,2\n3,4\n", vec!["a", "b"], 1, vec!["1", "2"]),
+            ("# File: x, y\n# Date: 1, 2\n\na,b\n1,2\n3,4\n", vec!["a", "b"], 2, vec!["1", "2"]),
+            ("\n# id,name,qty\n1,Rome\n2,Oslo\n", vec!["# id", "name", "qty"], 0, vec!["1", "Rome", ""]),
+            ("#version: 2, build 7\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#Exported by me, today\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#generated,2026\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#a, b\nReport\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, vec!["1", "a", "2"]),
+            ("#a,b,c,d,e\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#by me, today\r\n#again, a, b, c\r\n\r\nid,name,qty\r\n1,a,2\r\n2,b,3\r\n", vec!["id", "name", "qty"], 2, vec!["1", "a", "2"]),
+            ("## a, b, c\n# d, e\na,b,c\n1,2,3\n4,5,6\n", vec!["a", "b", "c"], 2, vec!["1", "2", "3"]),
+        ] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            assert_eq!(got.columns[..names.len()], names, "{text:?}");
+            assert_eq!((got.above, &got.rows[0][..first.len()]), (above, &first.iter().map(|c| c.to_string()).collect::<Vec<_>>()[..]), "{text:?}");
+            let said = if above > 0 { crate::t!("sql.above", "lines" => above) } else { String::new() };
+            // DuckDB leaves out the blanks around a name.
+            let (shown, rows, above) = crate::preview::tables::header(&p);
+            assert_eq!((shown.iter().map(|n| n.trim()).collect::<Vec<_>>(), above), (names, said), "{text:?}");
+            assert_eq!(got.rows.len(), rows, "{text:?}");
+        }
+        // Too little for the preview to be sure of: it keeps the line, a query leaves it out.
+        for text in ["#version: 2, build 7\nid,name,qty\n1,a,2\n", "#a,b,c,d,e\nid,name,city\nx,Bo,Rome\ny,Al,Oslo\n", "# a, b, c, d\nid,name,city\nx,Bo,Rome\ny,Al,Oslo\n"] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT id, name FROM data").unwrap();
+            assert_eq!((got.above, got.rows.len()), (1, text.lines().count() - 2), "{text:?}");
         }
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -756,6 +801,37 @@ mod with_duckdb {
             let got = ask(&p, Format::Csv, "SELECT * FROM data");
             assert!(got.as_ref().is_err_and(|e| e.starts_with("Invalid Input Error")), "refused: {:?}: {got:?}", String::from_utf8_lossy(broken));
         }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A title or comments above a table whose lines end both ways: left out and said, as where
+    /// they end alike, wherever the odd line end is; a quote in the title keeps the file refused.
+    #[test]
+    fn a_title_over_mixed_line_ends_is_left_out_and_said() {
+        let d = dir("ends-title");
+        let p = d.join("t.csv");
+        for (text, above) in [
+            ("Sales 2026\nname,n\nAda,40\nBo,2\n", 1),
+            ("Sales 2026\n\nname;n\nAda;40\nBo;2\n", 1),
+            ("\u{feff}Sales 2026\nname;n\nAda;40\nBo;2\n", 1),
+            ("# by a program\n# on Friday\nname,n\nAda,40\nBo,2\n", 2),
+            ("sep=;\nname;n\nAda;40\nBo;2\n", 1),
+        ] {
+            std::fs::write(&p, text).unwrap();
+            let one = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            assert_eq!((&one.rows[..], one.above, one.mixed_ends), (&[["Ada", "40"].map(String::from).to_vec(), ["Bo", "2"].map(String::from).to_vec()][..], above, false), "{text:?}");
+            let (_, rows, said) = crate::preview::tables::header(&p);
+            assert!(rows == 2 && !said.is_empty(), "the preview does the same: {text:?}");
+            for odd in 0..text.matches('\n').count() {
+                let mut n = 0;
+                let both: String = text.split_inclusive('\n').map(|l| { n += 1; if n == odd + 1 { l.replace('\n', "\r\n") } else { l.into() } }).collect();
+                std::fs::write(&p, &both).unwrap();
+                let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap_or_else(|e| panic!("{both:?}: {e}"));
+                assert_eq!((got.columns, got.rows, got.above), (one.columns.clone(), one.rows.clone(), above), "{both:?}");
+            }
+        }
+        std::fs::write(&p, "\"Sales\n2026\"\nname,n\r\nAda,40\nBo,2\n").unwrap();
+        assert!(ask(&p, Format::Csv, "SELECT * FROM data").is_err());
         std::fs::remove_dir_all(d).unwrap();
     }
 

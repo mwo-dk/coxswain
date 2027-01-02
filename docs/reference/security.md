@@ -76,10 +76,10 @@ Three renderers are not npm packages but files kept in the repository:
 
 | Viewer | Where | Version | Notes |
 |---|---|---|---|
-| draw.io viewer | `gui/public/vendor/drawio/` | tag `v32.0.2` of [jgraph/drawio](https://github.com/jgraph/drawio), unmodified | Every path it would take from diagrams.net (shape libraries, styles, the image proxy, maths) is pointed at a local folder that does not exist, so it fetches nothing. Diagrams that use draw.io's extra shape libraries show those shapes as plain boxes. |
+| draw.io viewer | `gui/public/vendor/drawio/` | tag `v32.0.2` of [jgraph/drawio](https://github.com/jgraph/drawio), the file's SHA-256 checked | Every path it would take from diagrams.net (shape libraries, styles, the image proxy, maths) is pointed at a local folder that does not exist, so it fetches nothing. Diagrams that use draw.io's extra shape libraries show those shapes as plain boxes. Made by `gui/drawio/build.mjs`: unmodified but for its copy of DOMPurify, which cleans the labels and is replaced by the version the app itself uses, so that a fix there reaches both (a test fails when the two differ). |
 | Netron | `gui/public/vendor/netron/` | tag `v9.3.2` of [lutzroeder/netron](https://github.com/lutzroeder/netron), its source archive's SHA-256 checked | Made by `gui/netron/build.mjs`: Netron's view and its ONNX, TensorFlow Lite, Core ML and Keras readers, unmodified, bundled with Coxswain's own host in place of Netron's browser host; its telemetry class is cut out, and its Python, pickle and other readers are left out (the build fails if the PyTorch or pickle readers or the telemetry end up in it). It runs in a frame sandboxed to scripts, with no origin and a policy that allows no connection ([Neural network models](../previews/neural-networks.md#safety)). |
 
-Each is updated by hand (Netron by changing the version and SHA-256 in `build.mjs` and running it); the README next to each says the tag it came from.
+Each is updated by hand (draw.io and Netron by changing the version and SHA-256 in their `build.mjs` and running it); the README next to each says the tag it came from.
 
 ## The release pipeline
 

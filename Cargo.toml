@@ -68,13 +68,6 @@ candle-core = { path = "vendor/candle-core" }
 # system. vendor/drag is 2.1.1 with gtk, gdk and gdkx11 0.19 and nothing else changed. Drop this
 # when drag moves to gtk 0.19.
 drag = { path = "vendor/drag" }
-# shortcut: patched parquet without chrono until apache/arrow-rs#12345 is released; then drop the patch.
-# vendor/parquet is parquet 60.2.0 with that pull request's src/record/api.rs (dates and timestamps
-# formatted by plain arithmetic) and chrono moved to its dev-dependencies, as upstream; its tests,
-# benches and examples are left out; Zstandard pages are read and written with ruzstd (pure Rust),
-# which the tests need to write such files. The preview unpacks every page itself, so a build from
-# crates.io, which this does not reach, reads the same files (`preview::parquet_rows`).
-parquet = { path = "vendor/parquet" }
 # vendor/libduckdb-sys is libduckdb-sys 1.20001.0 (DuckDB 2.0.1) as published, its duckdb.tar.gz
 # the same bytes, with two changes made to the sources as they are unpacked
 # (`src/bundled_sources.rs`, `build_bundled_cc.rs`): `platform.hpp` leaves out glibc's

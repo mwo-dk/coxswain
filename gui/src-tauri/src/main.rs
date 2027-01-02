@@ -564,21 +564,60 @@ async fn search_level(level: coxswain_core::settings::Level, ctx: tauri::State<'
 
 // ---------------------------------------------------------------- action menu and hints
 
-/// The action menu for what is under the cursor: each heading with its actions' names.
-#[tauri::command]
-fn action_menu(mut subject: coxswain_core::menu::Subject, ctx: tauri::State<Ctx>) -> Vec<(String, Vec<&'static str>)> {
-    subject.jump = ctx.cfg().type_to_jump(true);
-    coxswain_core::menu::actions(&subject, true).into_iter().map(|(g, v)| (g.label(), v.into_iter().map(Action::name).collect())).collect()
+/// The entry under the cursor, sent with the page's subject when nothing is marked.
+#[derive(serde::Deserialize)]
+struct Cursor {
+    path: PathBuf,
+    is_dir: bool,
 }
 
-/// The hint for what is under the cursor: its id and text. `last`: the subject the hint on show
-/// was picked for, and its id.
+/// The action menu's subject: `counted`, with marks that were counted while their disk did not
+/// answer counted again (`marks`).
+fn menu_subject(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>, marks: impl FnOnce() -> Option<coxswain_core::menu::Subject>) -> coxswain_core::menu::Subject {
+    let again = subject.by_name && subject.marked > 0 && cursor.is_none();
+    match again.then(marks).flatten() {
+        Some(now) => subject.with_counts(now),
+        None => counted(subject, cursor),
+    }
+}
+
+/// The page's subject (where it is, the marked entries' counts), with the entry under the cursor
+/// counted here as marked ones are (`Subject::counting`): a disk image, a Polyglot book or a
+/// model's blob is known by its bytes, so this runs on a blocking thread.
+fn counted(subject: coxswain_core::menu::Subject, cursor: Option<Cursor>) -> coxswain_core::menu::Subject {
+    match cursor {
+        Some(c) => subject.counting(&[&Entry { path: c.path, is_dir: c.is_dir, ..Default::default() }]),
+        None => subject,
+    }
+}
+
+/// The action menu for what is under the cursor: each heading with its actions' names.
 #[tauri::command]
-async fn hint(subject: coxswain_core::menu::Subject, last: Option<(coxswain_core::menu::Subject, String)>, app: tauri::AppHandle) -> Res<Option<(&'static str, String)>> {
+async fn action_menu(tab: u64, subject: coxswain_core::menu::Subject, cursor: Option<Cursor>, app: tauri::AppHandle) -> Res<Vec<(String, Vec<&'static str>)>> {
+    let tabs = app.clone();
     with_ctx(app, move |ctx| {
+        let mut subject = menu_subject(subject, cursor, || tabs.state::<tabs::Tabs>().marked_subject(tab));
+        subject.jump = ctx.cfg().type_to_jump(true);
+        Ok(coxswain_core::menu::actions(&subject, true).into_iter().map(|(g, v)| (g.label(), v.into_iter().map(Action::name).collect())).collect())
+    })
+    .await
+}
+
+/// The hint for what is under the cursor: its id and text, and the subject as counted, which the
+/// page sends back as `last` with the id of the hint on show.
+#[tauri::command]
+async fn hint(
+    subject: coxswain_core::menu::Subject,
+    cursor: Option<Cursor>,
+    last: Option<(coxswain_core::menu::Subject, String)>,
+    app: tauri::AppHandle,
+) -> Res<(Option<(&'static str, String)>, coxswain_core::menu::Subject)> {
+    with_ctx(app, move |ctx| {
+        let subject = counted(subject, cursor);
         // The counts in memory, shared with `hint_once`: state.json is read and written only when
         // one changes (or another app wrote it), not each time the cursor moves.
-        Ok(coxswain_core::menu::hint(&subject, &ctx.cfg(), last.as_ref().map(|(s, id)| (s, id.as_str()))))
+        let h = coxswain_core::menu::hint(&subject, &ctx.cfg(), last.as_ref().map(|(s, id)| (s, id.as_str())));
+        Ok((h, subject))
     })
     .await
 }
@@ -4093,6 +4132,36 @@ mod tests {
         }
     }
 
+    /// Shift+F10 on a file whose disk does not answer: what its name tells is listed, its
+    /// contents are not waited for, under the cursor and marked alike.
+    #[test]
+    fn a_file_whose_disk_does_not_answer_is_counted_by_its_name() {
+        let d = std::env::temp_dir().join(format!("coxswain-gui-test-silent-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("story.pdb");
+        let mut book = vec![0u8; 80];
+        book[60..68].copy_from_slice(b"TEXtREAd");
+        std::fs::write(&path, book).unwrap();
+        let books = || {
+            let s = counted(Default::default(), Some(Cursor { path: path.clone(), is_dir: false }));
+            let marked = coxswain_core::menu::Subject::of(&[&Entry { path: path.clone(), ..Default::default() }]);
+            (s.files, s.ebooks, marked.files, marked.ebooks)
+        };
+        assert_eq!(books(), (1, 1, 1, 1));
+        let silent = coxswain_core::clouds::silence(&d);
+        assert_eq!(books(), (1, 0, 1, 0));
+        // The marks as the page keeps them, counted by name.
+        let mark = [Entry { path: path.clone(), ..Default::default() }];
+        let now = || coxswain_core::menu::Subject::of(&[&mark[0]]);
+        let kept = coxswain_core::menu::Subject { marked: 1, git: true, ..now() };
+        silent.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(books(), (1, 1, 1, 1), "it answers again");
+        let menu = menu_subject(kept, None, || Some(now()));
+        assert_eq!((menu.ebooks, menu.marked, menu.git, menu.by_name), (1, 1, true, false), "the menu counts the marks again");
+        menu_subject(menu, None, || panic!("counted already"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn a_listing_sends_a_path_only_where_the_page_cannot_join_it() {
         let e = |name: &str, path: PathBuf| Entry { name: name.into(), path, is_dir: false, is_symlink: false, is_exec: false, hidden: false, size: 0, modified: 0, created: 0, online: false, referenced: 0, origin: PathBuf::new() };
@@ -4197,7 +4266,7 @@ mod tests {
         // The open folder compare, held in memory; a file compare's next difference stopped.
         "compare_next_stop", "folders_close", "folders_diff_only", "folders_state",
         // Words, settings and texts built in or already loaded.
-        "inside_forget", "chess_looks", "chess_memory", "action_menu", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
+        "inside_forget", "chess_looks", "chess_memory", "settings_find", "manual_contents", "manual_page", "manual_follow", "history_graph", "branch_name",
         "plain_error", "media_from_memory", "changes", "whisper_name", "rename_shown", "rename_typed", "undo_next", "code_language", "storage_place", "cloud_fetch",
         "viruses_facts", "split_sizes", "split_size", "sealed_close", "meaning_pull", "web_link",
         // The window and its views: they need the main thread.
