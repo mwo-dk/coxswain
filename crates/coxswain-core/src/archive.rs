@@ -8005,7 +8005,7 @@ pub(crate) mod tests {
     }
 
     /// A file with a hole (GNU tar's `S`) as `name` in `b`: 512 bytes of `x` after 512 of nothing.
-    /// `sized`: with its size in a record too, which `PaxSized` leaves to the tar crate.
+    /// `sized`: with its size in a record too, which `PaxSized` does not follow.
     #[cfg(unix)]
     fn with_a_hole(b: &mut tar::Builder<Vec<u8>>, name: &str, sized: bool) {
         if sized {
@@ -8190,18 +8190,20 @@ pub(crate) mod tests {
             assert_eq!(std::fs::read_to_string(&at).unwrap(), "new", "{}", at.display());
         }
         assert!(crate::fs::lost_entries(&into).1.is_empty());
-        // Files with holes, as `PaxSized` gives them and as it leaves them to the crate.
-        let mut b = tar::Builder::new(vec![]);
-        for (name, sized) in [("holes/one", false), ("holes/two", true)] {
-            with_a_hole(&mut b, name, sized);
-        }
-        std::fs::write(d.join("h.tar"), b.into_inner().unwrap()).unwrap();
+        // A file with a hole; one `PaxSized` does not follow is refused, so none reaches the tar crate.
         let Some((_d, into)) = crate::fs::hands_down("out-of-archives-holes") else { return };
-        let whole = extract(&d.join("h.tar"), &into).unwrap();
-        for name in ["one", "two"] {
-            assert_eq!(std::fs::read(whole.join("holes").join(name)).unwrap(), [[0u8; 512], [b'x'; 512]].concat(), "{name}");
+        for sized in [false, true] {
+            let mut b = tar::Builder::new(vec![]);
+            with_a_hole(&mut b, "holes/one", sized);
+            let a = d.join(format!("h-{sized}.tar"));
+            std::fs::write(&a, b.into_inner().unwrap()).unwrap();
+            let out = extract(&a, &into);
+            assert_eq!(out.is_err(), sized);
+            if let Ok(whole) = out {
+                assert_eq!(std::fs::read(whole.join("holes/one")).unwrap(), [[0u8; 512], [b'x'; 512]].concat());
+            }
         }
-        assert_eq!(crate::fs::lost_entries(&into), (4, vec![]));
+        assert_eq!(crate::fs::lost_entries(&into), (3, vec![]));
         // An old tar, whose folder is a file with `/` at the end of its name.
         let mut b = tar::Builder::new(vec![]);
         for (name, text) in [("dir/", ""), ("dir/a", "a")] {
