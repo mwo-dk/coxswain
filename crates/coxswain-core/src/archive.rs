@@ -171,6 +171,11 @@ fn search_kind(path: &Path) -> Option<Kind> {
     ending_kind(path).or_else(|| crate::container_image::layout_index(path).then_some(Kind::Image))
 }
 
+/// `opens` as far as the name alone tells, no disk asked: not `.vhd`, `.img` or `index.json`.
+pub(crate) fn opens_by_name(path: &Path) -> bool {
+    ending_kind(path).or_else(|| ends_in(path, OPEN_ONLY)).is_some() || crate::disk_image::open_on() && crate::disk_image::sure(path)
+}
+
 /// `path` opens like a folder: an archive, or a disk image when those open.
 pub fn opens(path: &Path) -> bool {
     named_kind(path).is_some()
