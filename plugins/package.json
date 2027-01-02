@@ -1,5 +1,8 @@
 {
   "name": "coxswain-plugins-js",
   "private": true,
-  "workspaces": ["sdk-js", "samples/js"]
+  "workspaces": ["sdk-js", "samples/js"],
+  "overrides": {
+    "minimatch": "^11.0.25"
+  }
 }
