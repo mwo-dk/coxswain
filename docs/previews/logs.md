@@ -11,7 +11,7 @@ columns, and its stack traces fold under the line they belong to.
 ![The desktop app with launch.log under the cursor in Documents: the preview pane at the right shows the buttons Follow Shift+F, Stop at errors Shift+E, Level: All levels e, Show only lines with & and Fold traces z above the log's lines, numbered 1 to 6 and then 10, the DEBUG line dim, the WARN line yellow and the ERROR line red, and traces folded under the lines](../screenshots/logs-gui.png)
 *launch.log in the desktop app's preview: its three lines of stack trace are folded under the ERROR line, so the next line is the file's line 10.*
 
-![The terminal app's viewer in Classic blue on telemetry.jsonl: the title names JSON Lines, UTF-8 and 5 lines, a header row time, level, msg, thrust_kn, user above five rows in columns coloured by level (debug grey italics, warn yellow, error red), the line Line 1 · 100% · traces folded and the key line starting F follow · E stop at errors](../screenshots/logs-tui.png)
+![The terminal app's viewer in Classic blue on telemetry.jsonl: the title names JSON Lines, UTF-8 and 5 lines, a header row time, level, msg, thrust_kn, user above five rows in columns coloured by level (debug grey italics, warn yellow, error red), the hint that names the log's keys and the key line starting F follow · E stop at errors](../screenshots/logs-tui.png)
 *telemetry.jsonl in the terminal app's viewer, its fields as columns (**c**).*
 
 ## Contents
@@ -105,7 +105,7 @@ A line is coloured by its level, in the theme's colours:
 
 | Level | Colour | From |
 |---|---|---|
-| Error | the git-deleted red | `ERROR`, `ERR`, `FATAL`, `CRIT`, `CRITICAL`, `PANIC`, `SEVERE`, `[error]`, `[crit]`, `[alert]`, `[emerg]` |
+| Error | red, as light or dark as the background needs for it to be read | `ERROR`, `ERR`, `FATAL`, `CRIT`, `CRITICAL`, `PANIC`, `SEVERE`, `[error]`, `[crit]`, `[alert]`, `[emerg]` |
 | Warning | the git-modified yellow | `WARN`, `WARNING`, `[warn]` |
 | Info | the git-added green | `INFO`, `NOTICE`, `[info]`, `[notice]` |
 | Debug | the hidden grey | `DEBUG`, `TRACE`, `VERBOSE`, `[debug]` |
