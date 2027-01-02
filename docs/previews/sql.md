@@ -276,7 +276,9 @@ the table's separator in it (`Exported: Monday, 4 May` over a table with commas)
 instead; take the comma out of it, or delete the line.
 
 A `#` line with more than one field is the header when a name follows the `#` at once (`#id,name`),
-also when the rows have fewer fields or more. With a blank after the `#` it is a comment, but the
+also when the rows have fewer fields or more. It is a comment (`#version: 2, build 7`) when it has
+fewer or more fields than the table and the next line without a `#` can name the columns: as many
+fields as the table, each starting with a letter. With a blank after the `#` it is a comment, but the
 header (`# id, name`) when it stands right above rows with as many fields, or has more fields than
 the rows and no other line below can name the columns. The preview's table has the same
 header then; a title or a comment that it is not sure of it keeps, where a query leaves it out.

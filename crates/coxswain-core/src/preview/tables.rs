@@ -440,9 +440,8 @@ pub(crate) fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usiz
 }
 
 /// The bytes and the records of `top` above a table with this separator, when they are surely a
-/// title or comments: each blank, of one field, or a `# ` comment that is no header right above rows
-/// as wide ([`comment`]); and under
-/// them a table that is surely one: every record as wide, no fewer rows than title lines and two at
+/// title or comments: each blank, of one field, or a `#` line that is no header ([`comment`]); and
+/// under them a table that is surely one: every record as wide, no fewer rows than title lines and two at
 /// least, every name in its header starting with a letter, and over a column of numbers. A file of
 /// one column whose texts hold commas is none of that.
 fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
@@ -460,9 +459,15 @@ fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
     }
     let width = records.iter().rev().find(|r| !r.1)?.3.len();
     let wide = |at: usize| records.get(at).map_or(0, |r| if r.2 { 0 } else { r.3.len() });
+    // The first plain line below, looked for once for all the `#` lines above it.
+    let mut below = (0, false);
     let n = (0..records.len()).find(|&at| {
         let (_, blank, hash, r) = &records[at];
-        !(*blank || r.len() == 1 || *hash && comment(&r[0], r.len(), width, wide(at + 1)))
+        if *hash && below.0 <= at {
+            let plain = (at + 1..records.len()).find(|&i| !records[i].1 && !records[i].2);
+            below = plain.map_or((records.len(), false), |i| (i, names(&records[i].3, width)));
+        }
+        !(*blank || r.len() == 1 || *hash && comment(&r[0], r.len(), width, wide(at + 1), below.1))
     })?;
     let named = records[..n].iter().filter(|(_, blank, hash, _)| !blank && !hash).count();
     let mut table = records[n..].iter().filter(|r| !r.1).map(|r| &r.3);
@@ -481,19 +486,35 @@ fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
     sure.then(|| (records[n - 1].0, n))
 }
 
-/// Whether a `#` line of `n` fields above a table `width` wide may be a comment, its first field and
-/// the fields of the plain line right under it given. `#id` is a name, `# ` and `##` start a comment;
-/// but as wide as the table and right above a line as wide, it may be the header. One wider than the
-/// table may be a header over short rows too: the table under it tells ([`titles`]).
-pub(crate) fn comment(first: &[u8], n: usize, width: usize, under: usize) -> bool {
-    matches!(first, [b'#', b' ' | b'#', ..]) && (n != width || under != n)
+/// Whether a `#` line of `n` fields above a table `width` wide may be a comment: its first field is
+/// given, the fields of the plain line right under it, and whether the first plain line below it
+/// [`names`] the columns. `# ` and `##` start a comment; but as wide as the table and right above a
+/// line as wide, it may be the header. One wider than the table may be a header over short rows too:
+/// the table under it tells ([`titles`]). `#id` is a name, unless another line names the columns
+/// (`#version: 2, build 7` over `id,name,qty`).
+pub(crate) fn comment(first: &[u8], n: usize, width: usize, under: usize, named: bool) -> bool {
+    if matches!(first, [b'#', b' ' | b'#', ..]) { n != width || under != n } else { n != width && named }
 }
 
-/// The columns of a CSV as the preview names them, and what it says of the lines above them.
+/// Whether a line of these fields looks like the header of a table `width` wide: as wide, and every
+/// field starts with a letter.
+pub(crate) fn names(cells: &[Vec<u8>], width: usize) -> bool {
+    cells.len() == width && cells.iter().all(|c| String::from_utf8_lossy(c).trim_start().starts_with(char::is_alphabetic))
+}
+
+/// The columns of a CSV as the preview names them, its rows, and what it says of the lines above.
 #[cfg(test)]
-pub(crate) fn header(path: &Path) -> (Vec<String>, String) {
+pub(crate) fn header(path: &Path) -> (Vec<String>, usize, String) {
     let s = Tables::start(Files::path(path), "sheet").unwrap();
-    (s.tables[0].columns.clone(), s.left_out.clone())
+    let until = Instant::now() + crate::test_limit(Duration::from_secs(10));
+    let rows = loop {
+        if let (Count::Exact(rows), false) = s.count_of(0) {
+            break rows;
+        }
+        assert!(Instant::now() < until, "the count ends");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    (s.tables[0].columns.clone(), rows as usize, s.left_out.clone())
 }
 
 impl Tables {
@@ -2083,7 +2104,8 @@ mod tests {
             ("#id,city\n1,Rome\n2,Oslo\n", vec!["#id", "city"], 2, 0),
             ("# id, city\n1,Rome\n", vec!["# id", " city"], 1, 0),
             ("#id,a,b\n1,x\n2,y\n", vec!["#id", "a", "b"], 2, 0),
-            ("#name,x\nRome,a,b\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 3, 0),
+            ("#name,x\nRome,a,1\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 3, 0),
+            ("#version: 2, build 7\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, 1),
             ("Sales, 2026\na,b,c\nx,2,3\ny,2,3\n", vec!["Sales", " 2026"], 3, 0),
             ("title\ncity,amount\n", vec!["title"], 1, 0),
             ("sep=;\n", vec!["sep=", ""], 0, 0),

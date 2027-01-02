@@ -908,9 +908,9 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     let text = head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head);
     let lines = lines(text);
     let blank = lines.iter().take_while(|l| l.is_empty()).count();
-    // Whether the preview leaves lines out too: only then may a `#` line as wide as the table, which
-    // DuckDB takes for the header, or wider be a comment.
-    let sure = crate::preview::tables::above(path, text, head.len() < 1 << 16).is_some();
+    // Whether the preview leaves a title or comments out too, not blank lines alone: then a `#` line
+    // as wide as the table, which DuckDB takes for the header, or wider may be a comment.
+    let sure = crate::preview::tables::above(path, text, head.len() < 1 << 16).is_some_and(|(left, ..)| text[..left].iter().any(|b| !matches!(b, b'\r' | b'\n')));
     if width > 1 && skipped <= blank && !sure {
         return plain; // Blank lines above the header are no rows.
     }
@@ -963,23 +963,36 @@ fn lines(text: &[u8]) -> Vec<&[u8]> {
 
 /// How many fields the preview's reader finds in a line.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
-fn fields(mut line: &[u8], sep: u8) -> usize {
+fn fields(line: &[u8], sep: u8) -> usize {
+    cells(line, sep).len()
+}
+
+/// A line's fields, as the preview's reader gives them.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn cells(mut line: &[u8], sep: u8) -> Vec<Vec<u8>> {
     let mut cells = vec![];
     let _ = crate::preview::tables::record(&mut line, sep, Some(&mut cells), None);
-    cells.len()
+    cells
 }
 
 /// The lines at the top that are a title or comments over a table `width` wide: blank, of one
 /// field, Excel's `sep=;`, or a `#` line that is no header, as the preview tells them
 /// ([`comment`](crate::preview::tables::comment)); one wider than the table, or right above a row of
-/// another width, only when `sure`.
+/// another width, only when `sure` or when a line below names the columns.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn notes(lines: &[&[u8]], sep: u8, width: usize, sure: bool) -> usize {
-    let row = |at: usize| {
+    use crate::preview::tables::{comment, names};
+    // The first plain line below, looked for once for all the `#` lines above it.
+    let mut below = (0, false);
+    let mut row = |at: usize| {
         let n = fields(lines[at], sep);
+        if lines[at].starts_with(b"#") && below.0 <= at {
+            let plain = (at + 1..lines.len()).find(|&i| !lines[i].is_empty() && !lines[i].starts_with(b"#"));
+            below = plain.map_or((lines.len(), false), |i| (i, names(&cells(lines[i], sep), width)));
+        }
         let under = lines.get(at + 1).filter(|l| !l.starts_with(b"#")).map_or(0, |l| fields(l, sep));
         let note = match lines[at] {
-            l @ [b'#', ..] => (sure || n < width || n == width && under < 2) && crate::preview::tables::comment(l, n, width, under),
+            l @ [b'#', ..] => (sure || below.1 || n < width || n == width && under < 2) && comment(l, n, width, under, below.1),
             l => l.get(..4).is_some_and(|l| l.eq_ignore_ascii_case(b"sep=")),
         };
         n > 1 && !note

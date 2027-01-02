@@ -481,13 +481,19 @@ mod with_duckdb {
             ("# id, a, b\n1,x\n2,y\n", vec!["# id", "a", "b"], 0, vec!["1", "x", ""]),
             ("#id,a,b\n1,x,5\n2,y,6\n", vec!["#id", "a", "b"], 0, vec!["1", "x", "5"]),
             ("# id, a, b\n1,x,5\n2,y,6\n", vec!["# id", "a", "b"], 0, vec!["1", "x", "5"]),
-            ("#name,x\nRome,a,b\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 0, vec!["Rome", "a", "b"]),
+            ("#name,x\nRome,a,1\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 0, vec!["Rome", "a", "1"]),
             ("#city;n;note\r\nRome;1\r\nOslo;2\r\n", vec!["#city", "n", "note"], 0, vec!["Rome", "1", ""]),
             ("\n#id,a,b\n1,2\n2,3\n", vec!["#id", "a", "b"], 0, vec!["1", "2", ""]),
             ("\r\n\r\nname;n\r\n2;x\r\n3;y\r\n", vec!["name", "n"], 0, vec!["2", "x"]),
             // Comments: under them a line names the columns.
             ("# made, by, me\na,b\n1,2\n3,4\n", vec!["a", "b"], 1, vec!["1", "2"]),
             ("# File: x, y\n# Date: 1, 2\n\na,b\n1,2\n3,4\n", vec!["a", "b"], 2, vec!["1", "2"]),
+            ("\n# id,name,qty\n1,Rome\n2,Oslo\n", vec!["# id", "name", "qty"], 0, vec!["1", "Rome", ""]),
+            ("#version: 2, build 7\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#Exported by me, today\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#generated,2026\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#a,b,c,d,e\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#by me, today\r\n#again, a, b, c\r\n\r\nid,name,qty\r\n1,a,2\r\n2,b,3\r\n", vec!["id", "name", "qty"], 2, vec!["1", "a", "2"]),
             ("## a, b, c\n# d, e\na,b,c\n1,2,3\n4,5,6\n", vec!["a", "b", "c"], 2, vec!["1", "2", "3"]),
         ] {
             std::fs::write(&p, text).unwrap();
@@ -496,8 +502,15 @@ mod with_duckdb {
             assert_eq!((got.above, &got.rows[0][..first.len()]), (above, &first.iter().map(|c| c.to_string()).collect::<Vec<_>>()[..]), "{text:?}");
             let said = if above > 0 { crate::t!("sql.above", "lines" => above) } else { String::new() };
             // DuckDB leaves out the blanks around a name.
-            let (shown, above) = crate::preview::tables::header(&p);
+            let (shown, rows, above) = crate::preview::tables::header(&p);
             assert_eq!((shown.iter().map(|n| n.trim()).collect::<Vec<_>>(), above), (names, said), "{text:?}");
+            assert_eq!(got.rows.len(), rows, "{text:?}");
+        }
+        // Too little for the preview to be sure of: it keeps the line, a query leaves it out.
+        for text in ["#version: 2, build 7\nid,name,qty\n1,a,2\n", "#a,b,c,d,e\nid,name,city\nx,Bo,Rome\ny,Al,Oslo\n", "# a, b, c, d\nid,name,city\nx,Bo,Rome\ny,Al,Oslo\n"] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT id, name FROM data").unwrap();
+            assert_eq!((got.above, got.rows.len()), (1, text.lines().count() - 2), "{text:?}");
         }
         std::fs::remove_dir_all(d).unwrap();
     }

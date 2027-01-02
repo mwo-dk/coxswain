@@ -225,8 +225,8 @@ tab after the table) still shows them. This is done only where the line can be n
   which has two rows or more and a column of numbers.
 
 Anything else stays in the table, and the first line names the columns: a file of one column whose
-texts hold commas, a header that starts with `#` (`#id,name`, or `# id, name` right above rows with
-as many fields), a title over a table without numbers, or one with the table's separator in it
+texts hold commas, a header that starts with `#` (`#id,name` with no other line of names under it, or
+`# id, name` right above rows with as many fields), a title over a table without numbers, or one with the table's separator in it
 (`Exported: Monday, 4 May` over a table with commas). Delete such a title to see the table under it.
 [SQL over the file](sql.md#does-a-query-over-a-csv-see-every-row-of-the-file) tells a header from a
 comment by the same rule, but leaves out titles and comments that the table keeps.
