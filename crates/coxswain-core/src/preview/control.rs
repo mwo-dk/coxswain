@@ -150,6 +150,8 @@ pub struct Told {
 enum After {
     /// This file, as the line had it.
     Picked(String),
+    /// No file: the question was left.
+    Left,
     /// What became of its change, as said.
     Decided(String),
 }
@@ -209,16 +211,17 @@ impl Controller {
     /// The session's answer to `after`: a file it cannot use leaves the line there for another,
     /// and why it fails is said beside what became of its change.
     fn follow<S: Asked + ?Sized>(&mut self, s: &mut S, after: Option<After>, r: Result<Next, Error>, now: Instant) -> Told {
+        let lasts = |e: &Error| !matches!(e, Error::Stale | Error::Capped(_) | Error::Stopped);
         match (after, r) {
+            // Never asked again at once, which would hold the user there.
+            (Some(After::Left), Ok(Next::PickFile(_))) => Told { answer: Answer::View, said: None },
             // The preview stopped meanwhile: it says so itself.
             (Some(After::Decided(_)), Err(Error::NothingProposed)) => Told { answer: Answer::Stopped, said: None },
-            (Some(after), Err(e)) if !matches!(e, Error::Stale | Error::Capped(_) | Error::Stopped) => match after {
-                After::Picked(start) => {
-                    self.picking = true;
-                    Told { answer: Answer::PickFile { prompt: self.prompt.clone(), start }, said: Some(e.to_string()) }
-                }
-                After::Decided(said) => Told { answer: Answer::Same, said: Some(format!("{said} · {e}")) },
-            },
+            (Some(After::Picked(start)), Err(e)) if lasts(&e) => {
+                self.picking = true;
+                Told { answer: Answer::PickFile { prompt: self.prompt.clone(), start }, said: Some(e.to_string()) }
+            }
+            (Some(After::Decided(said)), Err(e)) if lasts(&e) => Told { answer: Answer::Same, said: Some(format!("{said} · {e}")) },
             (_, r) => self.answer(s, r, now),
         }
     }
@@ -289,12 +292,7 @@ impl Controller {
         };
         self.picking = false;
         let r = s.picked(source, now);
-        Ok(match (typed, r) {
-            (Some(typed), r) => self.heard(s, Some(After::Picked(typed.into())), r, now),
-            // Left: never asked again at once, which would hold the user there.
-            (None, Ok(Next::PickFile(_))) => Told { answer: Answer::View, said: None },
-            (None, r) => self.heard(s, None, r, now),
-        })
+        Ok(self.heard(s, Some(typed.map_or(After::Left, |t| After::Picked(t.into()))), r, now))
     }
 
     /// Whether a change is being fetched.
@@ -537,6 +535,15 @@ mod tests {
         assert_eq!(c.late(&mut s, true, failed(), now).said, Some(format!("{} · odd", t!("propose.discarded"))));
         s.owed = 0;
         assert_eq!(c.late(&mut s, true, failed(), now).answer, Answer::Failed("odd".into()));
+        // A question left is not put again at once, however late a plugin asks it.
+        let mut p = Controller::new(&s.files, true);
+        assert!(matches!(p.late(&mut s, false, ask(), now).answer, Answer::PickFile { .. }));
+        s.owed = 1;
+        s.next.push(Ok(Next::Same));
+        assert_eq!(p.pick(&mut s, None, now).unwrap().answer, Answer::Same);
+        s.owed = 0;
+        assert_eq!(p.late(&mut s, true, ask(), now).answer, Answer::View);
+        assert!(!p.picking());
         // Stopped while the change was shown: nothing odd is said.
         s.next.push(Err(Error::NothingProposed));
         assert_eq!(c.discard(&mut s, now), Told { answer: Answer::Stopped, said: Some(t!("propose.discarded")) });

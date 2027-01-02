@@ -242,10 +242,12 @@
     picking = null;
     const typed = path?.trim() || null;
     const r = await send({ picked: typed });
+    // A panel clicked while the file was read keeps the keys.
+    const free = document.activeElement === document.body || root?.contains(document.activeElement);
     if (typed && !r && !gone && !picking) {
       picking = was;
-      tick().then(() => root?.querySelector(".pick-file input")?.focus());
-    } else if (here && !gone && !picking && ["view", "same"].includes(r?.next)) {
+      if (free) tick().then(() => root?.querySelector(".pick-file input")?.focus());
+    } else if (here && free && !gone && !picking && ["view", "same"].includes(r?.next)) {
       tick().then(() => root?.querySelector("[data-index][tabindex='0']")?.focus());
     }
   }
