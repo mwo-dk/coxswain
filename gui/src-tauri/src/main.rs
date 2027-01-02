@@ -1659,8 +1659,8 @@ async fn models_action(what: String, id: String, said: Option<String>, app: taur
             said
         }
         "unload" => {
-            index.unload();
-            Ok(coxswain_core::t!("models.unloaded", "model" => all.iter().find(|e| e.id == id).map_or(id.as_str(), |e| e.name.as_str())))
+            let now = blocking(move || Ok(index.unload())).await?;
+            Ok(models::unloaded_text(all.iter().find(|e| e.id == id).map_or(id.as_str(), |e| e.name.as_str()), now))
         }
         "unused" => {
             let gone: Vec<models::Entry> = all.into_iter().filter(|e| !e.in_use).collect();
