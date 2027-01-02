@@ -1048,7 +1048,7 @@ jobs:
         with:
           packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
           recommends: false
-      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+      - uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "14.5"
@@ -1132,7 +1132,7 @@ jobs:
         env:
           SUMS: ${{ needs.freebsd.outputs.sums }}
         run: cd built && sha256sum --strict -c - <<<"$SUMS"
-      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+      - uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
         env:
           TAG: ${{ needs.draft.outputs.tag }}
         with:
@@ -1204,7 +1204,7 @@ jobs:
         with:
           packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
           recommends: false
-      - uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d # v1.5.3
+      - uses: vmactions/netbsd-vm@95591e4c694c9b657f0e8ecb0497b3b9043d6259 # v1.5.4
         if: matrix.sys == 'netbsd'
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
@@ -1231,7 +1231,7 @@ jobs:
             mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
             for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
             rm -rf target
-      - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+      - uses: vmactions/openbsd-vm@e134fcc94e49365caeaf8934e490b79381d4b1b4 # v1.5.0
         if: matrix.sys == 'openbsd'
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
@@ -1252,7 +1252,7 @@ jobs:
             mkdir out && cp target/release/coxswain target/release/coxswain-gui out/
             for b in out/coxswain out/coxswain-gui; do grep -aq duckdb_api "$b" || { echo "::error::$b was built without SQL (DuckDB)"; exit 1; }; done
             rm -rf target
-      - uses: vmactions/omnios-vm@aeee92416495d9685b2997d954f6b063ae5b832d # v1.3.8
+      - uses: vmactions/omnios-vm@1995d6b3842e005f2cfde74b9c49d44139fc21cb # v1.3.9
         if: matrix.sys == 'illumos'
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
@@ -1631,7 +1631,7 @@ jobs:
         with:
           packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
           recommends: false
-      - uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
+      - uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
         env:
           TAG: ${{ needs.draft.outputs.tag }}
           COMMIT: ${{ needs.version.outputs.rehearsal == 'true' && needs.draft.outputs.sha || '' }}
