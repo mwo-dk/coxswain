@@ -387,6 +387,30 @@ pub(crate) fn beside(c: &gguf_file::Content, context: usize) -> u64 {
     estimate(c, context).saturating_add(widened)
 }
 
+/// Values more that candle keeps for `c` on a processor: the layers' matrices once more, laid
+/// out for its quick kernels (`repack_x86.rs`: 6 bits a weight for Q4_K, 10 for Q6_K, 9 for
+/// Q8_0; ARM's are no larger). None where the processor has no such kernel.
+pub(crate) fn repacked(c: &gguf_file::Content) -> u64 {
+    use candle_core::quantized::GgmlDType as T;
+    #[cfg(target_arch = "x86_64")]
+    if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")) {
+        return 0;
+    }
+    c.tensor_infos
+        .iter()
+        .filter(|(n, i)| n.starts_with("blk.") && i.shape.dims().len() == 2)
+        .map(|(_, i)| {
+            let bits = match i.ggml_dtype {
+                T::Q4K => 6,
+                T::Q6K => 10,
+                T::Q8_0 => 9,
+                _ => 0,
+            };
+            (elements(i).unwrap_or(0) as u64).saturating_mul(bits) / 32
+        })
+        .fold(0u64, u64::saturating_add)
+}
+
 pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
     use gguf_file::Value as V;
     // By its name after the architecture, whichever that is: Gemma's code looks under several.
@@ -944,7 +968,10 @@ fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Resul
             .read_to_end(&mut head)
             .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
         match read_header(&mut io::Cursor::new(&head), head.len() as u64, size) {
-            Ok(c) => return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(false)), c)),
+            Ok(c) => {
+                let more = if crate::chat::metal(false) { 0 } else { repacked(&c) };
+                return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(false)).saturating_add(more), c));
+            }
             // The header goes on past what was read: four times as much, up to `HEAD_MOST`.
             Err(Unsafe::Short) if (head.len() as u64) == want && want < HEAD_MOST.min(size) => want = (want * 4).min(HEAD_MOST).min(size),
             Err(e) => return Err(e.said(file)),
@@ -1587,6 +1614,13 @@ pub(crate) mod tests {
         let (ffn, hidden) = (TINY.ffn, TINY.hidden);
         assert_eq!(up.shape.dims(), [ffn, hidden]);
         assert_eq!(beside(&half, cpu), estimate(&half, cpu) + (ffn * hidden / 2) as u64);
+        // On a processor with a kernel for them its 4-bit matrices are held once more, in 6 bits.
+        half.tensor_infos.get_mut("blk.0.ffn_up.weight").unwrap().ggml_dtype = candle_core::quantized::GgmlDType::Q4K;
+        #[cfg(target_arch = "x86_64")]
+        let kernel = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
+        #[cfg(not(target_arch = "x86_64"))]
+        let kernel = true;
+        assert_eq!(repacked(&half), if kernel { (ffn * hidden * 6 / 32) as u64 } else { 0 });
         // The memory a model wants: its weights twice, then what candle keeps beside, once.
         assert_eq!(Facts::ram_with(2_000_000_000, 0), 8);
         assert_eq!(Facts::ram_with(2_000_000_000, 5_000_000_000), 16, "2 × 2 + 5 + 4 = 13");

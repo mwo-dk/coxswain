@@ -107,13 +107,13 @@ impl Model {
     }
 
     /// Seconds of work a second of sound takes here, with `engine`: on a Mac's GPU (an
-    /// installed whisper.cpp there uses Metal), else from the processor's speed (`chat::cpu_ns`),
+    /// installed whisper.cpp there uses Metal), else from the processor's speed (`chat::cpu_speed`),
     /// the one measure every model's estimate goes by. None while the processor is not measured.
     pub fn rate(&self, metal: bool, wait: bool) -> Option<f64> {
         if metal {
             return Some(METAL * self.cost);
         }
-        crate::chat::cpu_ns(wait).map(|ns| CPU * ns * self.cost)
+        crate::chat::cpu_speed(wait).map(|s| CPU * s.plain * self.cost)
     }
 }
 
@@ -210,7 +210,7 @@ impl Pick {
             Pick::Suggested(m) => m.rate(metal, wait),
             Pick::Named { .. } => {
                 let cost = self.download()?.1.cost;
-                if metal { Some(METAL * cost) } else { crate::chat::cpu_ns(wait).map(|ns| CPU * ns * cost) }
+                if metal { Some(METAL * cost) } else { crate::chat::cpu_speed(wait).map(|s| CPU * s.plain * cost) }
             }
         }
     }

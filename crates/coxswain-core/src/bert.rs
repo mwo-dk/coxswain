@@ -159,3 +159,36 @@ impl Norm {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use candle_core::DType;
+    use candle_transformers::models::bert::BertModel;
+
+    /// The numbers are those of candle's own model, whichever curve the model uses and whether or
+    /// not its file names the whole model first. (Small, so candle's pool is not started.)
+    #[test]
+    fn it_gives_what_candles_own_model_gives() {
+        let (config, _, weights) = crate::hub_models::tests::tiny_bert(40, 8, 32);
+        let config: Config = serde_json::from_slice(&config).unwrap();
+        let named = candle_core::safetensors::load_buffer(&weights, &Device::Cpu).unwrap();
+        let prefixed: std::collections::HashMap<_, _> = named.iter().map(|(k, v)| (format!("bert.{k}"), v.clone())).collect();
+        let ids = [3u32, 17, 5, 39, 1, 0, 22];
+        for act in [HiddenAct::Gelu, HiddenAct::GeluApproximate, HiddenAct::Relu] {
+            let config = Config { hidden_act: act, ..config.clone() };
+            let vb = |w| VarBuilder::from_tensors(w, DType::F32, &Device::Cpu);
+            let ours = Bert::load(vb(named.clone()), &config).unwrap().forward(&ids).unwrap();
+            assert_eq!(Bert::load(vb(prefixed.clone()), &config).unwrap().forward(&ids).unwrap(), ours);
+            let input = Tensor::new(&ids, &Device::Cpu).unwrap().unsqueeze(0).unwrap();
+            let theirs = BertModel::load(vb(named.clone()), &config).unwrap().forward(&input, &input.zeros_like().unwrap(), None).unwrap();
+            let theirs = theirs.flatten_all().unwrap().to_vec1::<f32>().unwrap();
+            assert_eq!(ours.len(), theirs.len());
+            for (a, b) in ours.iter().zip(&theirs) {
+                assert!((a - b).abs() < 1e-5, "{act:?}: {a} and {b}");
+            }
+        }
+        let model = Bert::load(VarBuilder::from_tensors(named, DType::F32, &Device::Cpu), &config).unwrap();
+        assert!(model.forward(&[1; 33]).is_err(), "more words than it has places for");
+    }
+}

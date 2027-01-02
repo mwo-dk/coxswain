@@ -669,16 +669,17 @@ pub(crate) mod tests {
         d
     }
 
-    /// A BERT model one layer deep and eight numbers wide, as the three files of a repository.
-    pub(crate) fn tiny_bert(vocab: usize, hidden: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    /// A BERT model one layer deep, `hidden` numbers wide, for at most `long` words, as the three
+    /// files of a repository.
+    pub(crate) fn tiny_bert(vocab: usize, hidden: usize, long: usize) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         let config = serde_json::json!({
             "model_type": "bert", "vocab_size": vocab, "hidden_size": hidden, "num_hidden_layers": 1,
             "num_attention_heads": 2, "intermediate_size": 16, "hidden_act": "gelu", "hidden_dropout_prob": 0.0,
-            "max_position_embeddings": 32, "type_vocab_size": 2, "initializer_range": 0.02, "layer_norm_eps": 1e-12, "pad_token_id": 0
+            "max_position_embeddings": long, "type_vocab_size": 2, "initializer_range": 0.02, "layer_norm_eps": 1e-12, "pad_token_id": 0
         });
         let mut tensors: Vec<(String, Vec<usize>)> = vec![
             ("embeddings.word_embeddings.weight".into(), vec![vocab, hidden]),
-            ("embeddings.position_embeddings.weight".into(), vec![32, hidden]),
+            ("embeddings.position_embeddings.weight".into(), vec![long, hidden]),
             ("embeddings.token_type_embeddings.weight".into(), vec![2, hidden]),
             ("embeddings.LayerNorm.weight".into(), vec![hidden]),
             ("embeddings.LayerNorm.bias".into(), vec![hidden]),
@@ -740,7 +741,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_safetensors_header_is_read_within_bounds() {
-        let (_, _, file) = tiny_bert(40, 8);
+        let (_, _, file) = tiny_bert(40, 8, 32);
         let (values, words) = safetensors_values(&file, file.len() as u64).unwrap();
         assert_eq!(words, vec![40, 8]);
         assert_eq!(values * 4 + 8 + u64::from_le_bytes(file[..8].try_into().unwrap()), file.len() as u64);
@@ -773,7 +774,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_model_for_search_by_meaning_is_downloaded_once_and_a_newer_one_goes_beside_it() {
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let files = vec![("config.json", config.clone(), false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", weights.clone(), true), ("README.md", b"hi".to_vec(), false)];
         let (url, asked) = hub(vec![("org/tiny-e5", "aaaaaaaa11", files)]);
         let models = scratch("embed");
@@ -805,7 +806,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_model_that_is_not_one_for_search_by_meaning_is_refused_before_the_download() {
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let refuse = |name: &'static str, files: Vec<(&'static str, Vec<u8>, bool)>| {
             let (url, asked) = hub(vec![("org/x", "aaaaaaaa11", files)]);
             let models = scratch(name);
@@ -846,7 +847,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_repository_says_how_a_model_pools_and_what_it_is_asked() {
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let files = vec![
             ("config.json", config, false),
             ("tokenizer.json", tok, false),
@@ -909,7 +910,7 @@ pub(crate) mod tests {
     #[test]
     fn a_downloaded_model_runs_and_a_damaged_one_is_refused_at_load() {
         use crate::meaning::{Embedder, Spec};
-        let (config, tok, weights) = tiny_bert(40, 8);
+        let (config, tok, weights) = tiny_bert(40, 8, 32);
         let files = |w: Vec<u8>| vec![("config.json", config.clone(), false), ("tokenizer.json", tok.clone(), false), ("model.safetensors", w, true)];
         let (url, _) = hub(vec![("org/run", "aaaaaaaa11", files(weights.clone()))]);
         let models = scratch("run");

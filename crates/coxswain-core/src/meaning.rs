@@ -869,9 +869,9 @@ impl Embedder {
     /// scores nothing, so the ones after it keep their place.
     pub fn passages(&self, texts: &[String]) -> Vec<Vec<f32>> {
         let texts: Vec<String> = texts.iter().map(|t| format!("{}{t}", self.spec.passage)).collect();
-        // By length, so each batch is padded to about its own length: passages of several
-        // files, short and long mixed, would otherwise each cost as much as the longest. The
-        // padding is masked, so each vector is the same either way.
+        // By length, so on a GPU each batch is padded to about its own length: passages of
+        // several files, short and long mixed, would otherwise each cost as much as the longest.
+        // The padding is masked, so each vector is the same either way.
         let mut order: Vec<usize> = (0..texts.len()).collect();
         order.sort_by_key(|&i| texts[i].len());
         let sorted: Vec<&str> = order.iter().map(|&i| texts[i].as_str()).collect();
@@ -3637,21 +3637,19 @@ mod tests {
         }
         let d = std::env::temp_dir().join(format!("coxswain-own-threads-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        // Wide enough that a batch is 131,072 numbers: candle's pool takes steps from 65,536.
-        let (config, tok, weights) = crate::hub_models::tests::tiny_bert(40, 512);
+        // One text is 65,536 numbers here, from which candle gives a step to its pool.
+        let (config, tok, weights) = crate::hub_models::tests::tiny_bert(40, 256, 256);
         for (name, bytes) in [("config.json", config), ("tokenizer.json", tok), ("model.safetensors", weights)] {
             std::fs::write(d.join(name), bytes).unwrap();
         }
-        let spec = Spec { id: "tiny".into(), dir: d.clone(), dims: 512, pooling: crate::hub_models::Pooling::Mean, query: String::new(), passage: String::new(), tokens: 32, memory: 0 };
+        let spec = Spec { id: "tiny".into(), dir: d.clone(), dims: 256, pooling: crate::hub_models::Pooling::Mean, query: String::new(), passage: String::new(), tokens: 256, memory: 0 };
         let e = Embedder::from_spec(spec, true).unwrap();
-        let threads = || -> std::collections::BTreeMap<_, _> {
-            let tasks = std::fs::read_dir("/proc/self/task").unwrap().flatten();
-            tasks.map(|t| (t.file_name(), std::fs::read_to_string(t.path().join("comm")).unwrap_or_default())).collect()
-        };
+        let threads = || std::fs::read_dir("/proc/self/task").unwrap().flatten().map(|t| t.file_name()).collect::<std::collections::BTreeSet<_>>();
         let before = threads();
-        let made = e.passages(&vec!["w1 w2 w3 w4 ".repeat(8); 2 * CPU_BATCH]);
-        assert!(made.len() == 2 * CPU_BATCH && made.iter().all(|v| v.iter().any(|x| *x != 0.0)), "it made vectors");
-        assert_eq!(threads(), before, "threads came while passages were read");
+        let made = e.passages(&["w1 w2 w3 w4 ".repeat(64)]);
+        assert!(made.len() == 1 && made[0].iter().any(|x| *x != 0.0), "it made a vector");
+        let came: Vec<_> = threads().difference(&before).map(|t| std::fs::read_to_string(format!("/proc/self/task/{}/comm", t.to_string_lossy()))).collect();
+        assert!(came.is_empty(), "threads came while a passage was read: {came:?}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
