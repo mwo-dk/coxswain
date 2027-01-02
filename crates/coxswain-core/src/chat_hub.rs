@@ -388,27 +388,46 @@ pub(crate) fn beside(c: &gguf_file::Content, context: usize) -> u64 {
 }
 
 /// Values more that candle keeps for `c` on a processor: the layers' matrices once more, laid
-/// out for its quick kernels (`repack_x86.rs`: 6 bits a weight for Q4_K, 10 for Q6_K, 9 for
-/// Q8_0; ARM's are no larger). None where the processor has no such kernel.
+/// out for its quick kernels.
 pub(crate) fn repacked(c: &gguf_file::Content) -> u64 {
     use candle_core::quantized::GgmlDType as T;
-    #[cfg(target_arch = "x86_64")]
-    if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")) {
-        return 0;
-    }
+    let (q4k, q6k, q8) = repacked_bits();
     c.tensor_infos
         .iter()
         .filter(|(n, i)| n.starts_with("blk.") && i.shape.dims().len() == 2)
         .map(|(_, i)| {
             let bits = match i.ggml_dtype {
-                T::Q4K => 6,
-                T::Q6K => 10,
-                T::Q8_0 => 9,
+                T::Q4K => q4k,
+                T::Q6K => q6k,
+                T::Q8_0 => q8,
                 _ => 0,
             };
             (elements(i).unwrap_or(0) as u64).saturating_mul(bits) / 32
         })
         .fold(0u64, u64::saturating_add)
+}
+
+/// The bits a weight takes in that second copy for Q4_K, Q6_K and Q8_0, by the kernels this
+/// processor has, as candle chooses them (`repack_x86.rs`'s `select` and `amx_available`,
+/// `repack.rs`'s `PackedKind`): 0 where it makes none.
+fn repacked_bits() -> (u64, u64, u64) {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")) {
+            return (0, 0, 0);
+        }
+        let wide = is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vnni");
+        // AMX (tiles and 8-bit products) reads a prompt from a third copy, 10 bits a weight.
+        let amx = cfg!(target_os = "linux") && wide && std::arch::x86_64::__cpuid_count(7, 0).edx >> 24 & 3 == 3;
+        (if amx { 16 } else { 6 }, 10, if wide || is_x86_feature_detected!("avxvnni") { 9 } else { 0 })
+    }
+    #[cfg(target_arch = "aarch64")]
+    {
+        use std::arch::is_aarch64_feature_detected as has;
+        if has!("dotprod") || has!("i8mm") { (6, 10, 9) } else { (0, 0, 0) }
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    (0, 0, 0)
 }
 
 pub(crate) fn sane(c: &gguf_file::Content) -> Result<(), String> {
@@ -1614,13 +1633,9 @@ pub(crate) mod tests {
         let (ffn, hidden) = (TINY.ffn, TINY.hidden);
         assert_eq!(up.shape.dims(), [ffn, hidden]);
         assert_eq!(beside(&half, cpu), estimate(&half, cpu) + (ffn * hidden / 2) as u64);
-        // On a processor with a kernel for them its 4-bit matrices are held once more, in 6 bits.
+        // On a processor with a kernel for them its 4-bit matrices are held once more.
         half.tensor_infos.get_mut("blk.0.ffn_up.weight").unwrap().ggml_dtype = candle_core::quantized::GgmlDType::Q4K;
-        #[cfg(target_arch = "x86_64")]
-        let kernel = is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma");
-        #[cfg(not(target_arch = "x86_64"))]
-        let kernel = true;
-        assert_eq!(repacked(&half), if kernel { (ffn * hidden * 6 / 32) as u64 } else { 0 });
+        assert_eq!(repacked(&half), (ffn * hidden) as u64 * repacked_bits().0 / 32);
         // The memory a model wants: its weights twice, then what candle keeps beside, once.
         assert_eq!(Facts::ram_with(2_000_000_000, 0), 8);
         assert_eq!(Facts::ram_with(2_000_000_000, 5_000_000_000), 16, "2 × 2 + 5 + 4 = 13");

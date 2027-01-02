@@ -42,8 +42,10 @@ These are suggestions, never forced: any other GGUF model can be named instead
 | Qwen3 14B | `builtin:qwen3-14b` | 8.4 GB | about 12 GB | A Mac with Apple silicon and 32 GB or more: knows more, reasons better, reads twice as much of your files |
 
 Only the models the machine has the memory for are offered (Qwen3 1.7B always): a machine with
-8 GB sees one, with 16 GB two, with 32 GB or more all three. The *Memory* column is the
-machine's memory the guide and Settings go by.
+8 GB sees one, with 16 GB two, with 32 GB or more all three. The *Memory* column is what
+the model takes on a Mac's GPU. On a processor candle keeps its matrices a second time, laid out for
+its quick kernels, so Qwen3 4B takes about 6 GB there and Qwen3 14B about 21 GB; both still fit in
+the machines they are offered on.
 
 All three are Qwen3 models by Alibaba's Qwen team, under the Apache 2.0 licence, in 4-bit GGUF form
 (`Q4_K_M`). They know over a hundred languages, so a Danish question about English notes is
@@ -82,8 +84,9 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    memory with what it needs beside its weights: *… needs about 40 GB of memory, more than this
    machine has (16 GB). Pick a smaller file, such as one quantised to fewer bits.* The memory a
    model is said to need in the list of models is advice (twice its weights, what candle keeps
-   beside them, and 4 GB for the rest); this refusal is the hard floor (its weights and that
-   working memory together more than the machine has).
+   beside them, and 4 GB for the rest); this refusal is the hard floor (its weights, on a
+   processor with the second copy of its matrices, and that working memory together more than the
+   machine has).
 3. **The tokenizer.** The repository's own `tokenizer.json`, else that of the model its header
    says it was made from (a GGUF repository by a third party seldom has one), else the one the
    GGUF file carries itself: its `tokenizer.ggml.*` entries are built into a tokenizer, so a
@@ -283,24 +286,22 @@ or until you [silence it](servers.md#why-does-it-say-a-server-would-be-faster-an
 
 ## How quick it is
 
-Measured on an Intel Core Ultra 9 185H (22 threads, no GPU used), a short question over two
-small files:
+On a processor it depends on what that processor can do. candle has quick kernels for 4-bit
+models on x86-64 with AVX2 (nearly every PC since 2015; quicker still with AVX-VNNI or AVX-512)
+and on ARM: with them a prompt is read five to ten times as fast as the answer is written.
+Measured with models of the same size and shape with a prompt at the processor's cap (about 1,000
+tokens: the rules and the closest passages), the model loaded:
 
-| Model | First word | Then |
-|---|---|---|
-| Qwen3 1.7B | 9–13 s | 6–11 words (tokens) a second |
-| Qwen3 4B Instruct | about 40 s | 3–4 tokens a second |
-| Qwen3 14B | about 110 s | 1.5 tokens a second |
+| Model | Processor | First word | Then |
+|---|---|---|---|
+| Qwen3 1.7B | 16 cores with AVX-512 | 4–5 s | 30–48 tokens (about ¾ of a word each) a second |
+| Qwen3 1.7B | Core Ultra 9 185H, busy with other work | 14 s | 23 tokens a second |
+| Qwen3 1.7B | Core Ultra 9 185H, without the quick kernels | 65–70 s | 8–10 tokens a second |
+| Qwen3 4B Instruct | 16 cores with AVX-512 | 9–13 s | 17 tokens a second |
 
-With the prompt at the processor's cap (about 1,000 tokens: the rules and five passages) and
-the model loaded, Qwen3 1.7B took 65–70 s to its first word on that machine (with other work on it), reading
-14–15 tokens a second and writing 8–10. The estimate said 74–76 s. Qwen3 4B Instruct took 271 s; the estimate said 251 s. Qwen3 14B took 561 s, reading 1.8 tokens a
-second and writing 1.4; the estimate said 578 s. On a processor Qwen3 14B proves that it works,
-not that it is worth the wait: it is meant for a Mac's GPU.
-
-On a processor the prompt is read at about the speed the answer is written, so a question with
-five passages of your files waits a minute or more for its first word. A Mac's GPU reads the
-prompt in one go and writes many times faster. With a graphics card, a model server is quicker
+Qwen3 14B takes about four times as long as Qwen3 4B. On a processor it proves that it works,
+not that it is worth the wait: it is meant for a Mac's GPU, which reads the prompt in one go and
+writes many times faster. With a graphics card, a model server is quicker
 still and can run larger models ([Smart search in a few minutes](setup.md)).
 
 ## The estimate for this processor
@@ -308,14 +309,14 @@ still and can run larger models ([Smart search in a few minutes](setup.md)).
 How quick the built-in model is on a processor depends on that processor far more than on a
 Mac's GPU, so Coxswain measures it before it recommends anything. The first time the guide's
 step 4 or *Settings → Ask* shows the built-in models on a machine without Metal, it runs a short
-probe: the work that takes nearly all of the model's time (a 4-bit `Q4_K` matrix of Qwen3 1.7B's
-size times a few rows of a prompt, as candle does it), for 0.2 seconds, with no download. From
-that it works out how many tokens a second the model reads and writes, and how long a question
+probe: the two kinds of work a model is made of (a 4-bit `Q4_K` matrix of Qwen3 1.7B's size times
+a few rows of a prompt, as candle does it, and a plain 32-bit one), for 0.1 seconds each, with no
+download. From that it works out how many tokens a second the model reads and writes, and how long a question
 with a full prompt (about 1,000 tokens on a processor) waits for its first word once the model is
 loaded:
 
 *On this processor: about 74 s to the first word, then 7.4 words a second (too slow to recommend;
-a model server answers more quickly)*
+a model server answers more quickly)*, on one without candle's quick kernels
 
 | Where | What you see |
 |---|---|
@@ -342,8 +343,8 @@ a model server answers more quickly)*
   deleting the file does too.
 - **On a Mac's GPU** there is no probe and no line: the GPU reads a prompt in one go, and the
   guide recommends as before. With *Use the CPU only* on, a Mac is measured like any processor.
-- **How close it is.** On the Core Ultra 9 185H above it said 74–76 s where the real
-  answer took 65–70 s, 251 s for Qwen3 4B where it took 271 s, and 578 s for Qwen3 14B where it took 561 s. It is an estimate: other programs busy on the processor, a laptop
+- **How close it is.** Mostly within a quarter of the real time, for models of Qwen3 1.7B's and
+  4B's sizes on two processors and with each of candle's kernels. It is an estimate: other programs busy on the processor, a laptop
   on battery or a hot processor make the model slower than it says, and the first question waits
   a few seconds more while the model loads.
 
@@ -463,7 +464,7 @@ the choice does: choose another model, or keep this one and read past it.
 #### Why does Coxswain choose Ollama over the built-in model?
 
 When Ollama (or Lemonade, LM Studio, llama.cpp) runs a chat model on your graphics card, it
-answers in seconds where a built-in model on the processor takes a minute or more. So the guide's
+answers in seconds, and runs a larger model than the processor could. So the guide's
 step 4 and *Settings → Ask* with Ask off suggest the server's model first. Deleting the built-in
 model in use never takes it by itself: you choose it. On a Mac the built-in models run on the GPU and stay a good first choice
 when no server answers; when one does, its models are listed first, and a larger one is a tip.

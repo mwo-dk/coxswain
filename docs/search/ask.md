@@ -126,8 +126,8 @@ to repeat a word for ever) stops after about 750 words, not minutes later.
 | Built in, on a Mac's GPU | 8,192 tokens; Qwen3 14B 16,384 | 20 KB; 45 KB with Qwen3 14B |
 | Built in, on the processor | 2,048 tokens | 2.5 KB: the closest three or four passages |
 
-The processor keeps the small one because candle reads a prompt at 10 to 40 tokens a second
-there: a full context would mean minutes before the first word.
+The processor keeps the small one because one without candle's quick kernels reads a prompt at 10
+to 40 tokens a second: a full context would mean minutes before the first word.
 
 **Excerpts, not loose passages.** The 48 passages closest to the question (four of a file at
 most, from 16 files at most) are grouped by file, the file with the closest passage first. Each
