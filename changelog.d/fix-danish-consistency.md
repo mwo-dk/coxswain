@@ -1,0 +1,1 @@
+| **The Danish texts read through.** The wording of the newer screens and help is the same everywhere: one name for each app, for a model's repository and for cloud storage, and the hints on the status line (*korte tips*) are told apart from the tips about features. | [Languages](customise/languages.md) |
