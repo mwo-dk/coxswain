@@ -235,7 +235,9 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         if own {
             private(dir, Some(&tmp))?;
         }
-        if kept { over_as_it_was(&tmp, path, || over(&tmp, path, was)) } else { over(&tmp, path, was) }
+        // An entry from the folder that denies deleting keeps neither file (ZFS, macOS).
+        let name = || over(&tmp, path, was);
+        if kept { over_as_it_was(&tmp, path, name) } else { acl_aside(path, || acl_aside(&tmp, name)) }
     })();
     if done.is_err() {
         remove_passing(&tmp);
@@ -7325,9 +7327,15 @@ mod tests {
             .map(|(n, f)| if f.extension().unwrap() == "tar" { crate::archive::add(f, &[(format!("m{n}"), d.join("more"))], None) } else { super::replace(f, b"new", false) })
             .collect();
         let after = files.each_ref().map(|f| says(f));
+        // Those made there, each with the entry from the folder that denies deleting: the state, written
+        // over twice, and a save through a link whose file is gone (#2119).
+        let (state, link) = (d.join("state.json"), d.join("link.txt"));
+        std::os::unix::fs::symlink("gone.txt", &link).unwrap();
+        let mut made: Vec<_> = (0..3).map(|_| super::replace(&state, b"{}", true).map_err(|e| e.to_string())).collect();
+        made.push(crate::edit::save(&link, "x", crate::edit::Encoding::Utf8, false, None).map(drop).map_err(|e| format!("{e:?}")));
         let left: Vec<_> = std::fs::read_dir(&*d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.starts_with('.')).collect();
         // Looked at only once the scratch folder can go.
-        for f in &files {
+        for f in files.iter().chain([&state, &link]) {
             #[cfg(target_os = "macos")]
             run("/bin/chmod", &["-N"], f);
             #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
@@ -7336,6 +7344,7 @@ mod tests {
         }
         assert!(done.iter().all(|r| r.is_ok()), "{done:?}");
         assert_eq!(after, before);
+        assert!(made.iter().all(|r| r.is_ok()), "{made:?}");
         assert_eq!(left, [""; 0], "a passing name left");
         assert_eq!(tar::Archive::new(std::fs::File::open(&files[0]).unwrap()).entries().unwrap().count(), 3);
         assert_eq!(std::fs::read(&files[1]).unwrap(), b"new");

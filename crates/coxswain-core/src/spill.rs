@@ -426,6 +426,15 @@ fn sweep_staging_in(dir: &Path, wait: Duration) {
     }
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
+        // A list whose run was cut short before it got its name (`open_list`): empty. Not one of
+        // today: its run may be about to lock it.
+        if name.strip_prefix("new-").is_some_and(|n| run_of(n) == Some(n)) {
+            let day = Duration::from_secs(24 * 3600);
+            if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default() > day) && held(&e.path()) == Some(false) {
+                let _ = std::fs::remove_file(e.path());
+            }
+            continue;
+        }
         if name == run() || run_of(&name) != Some(name.as_str()) {
             continue;
         }
@@ -1610,6 +1619,29 @@ mod tests {
         sweep_old_temp(&d);
         assert!(!d.join("coxswain-archive-4000005-0").exists());
         assert!(outside.join("k").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A list cut short before it got its name goes at a later start; one of today stays, and one
+    /// that is held, and a file of another name.
+    #[test]
+    fn a_list_that_never_got_its_name_goes() {
+        let d = folder("unnamed");
+        let list = |name: &str, days: u32| {
+            let f = std::fs::File::create(d.join(name)).unwrap();
+            f.set_modified(SystemTime::now() - DAY * days).unwrap();
+            f
+        };
+        drop(list("new-4253_1f", 2));
+        drop(list("new-4254_1f", 0));
+        drop(list("new-things", 2));
+        let held = list("new-4255_1f", 2);
+        held.lock().unwrap();
+        sweep_staging_in(&d, SWEEP_WAIT);
+        let mut left: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["new-4254_1f", "new-4255_1f", "new-things"]);
+        drop(held);
         let _ = std::fs::remove_dir_all(&d);
     }
 
