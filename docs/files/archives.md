@@ -591,6 +591,19 @@ Yes: **Enter** on the `.zip` file, the last part, with the `.z01`, `.z02` … be
 the whole archive, read-only. A `.z01` part says on its facts which `.zip` it opens from
 ([Limits](#limits)).
 
+#### An extract failed. Is anything left behind?
+
+As a rule no: the new folder goes again with what came out so far, and the status line says why it
+failed. Stopped with **Esc** or **Stop**, it keeps what came out. While it is filled the new folder is
+open to you alone (`700`; not on Windows), and it gets the usual permissions of a new folder when it is
+done or stopped, so no one else can have put a file into it that would go too. Where others could all
+the same, it stays when anything is in it, and the error names it, with *Others may have put
+something in it: left as it is.*: on ZFS when the folder extracted into hands down an ACL that lets
+others add files, on UFS when it hands any ACL down, on a Mac when its entries cannot be held back
+meanwhile. Look into it and delete it yourself.
+On Windows, on a network share and on a FAT or exFAT disk it goes by its name, whoever put something in it.
+The same holds for a folder copied out of an archive with **F5** and for one copied from a cloud storage.
+
 #### Why does a 7z say its list of contents is too large?
 
 Coxswain reads a 7z's list as it is unpacked, so most 7z files open whatever their length, up to

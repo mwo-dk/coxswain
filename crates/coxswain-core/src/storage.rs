@@ -392,16 +392,10 @@ fn copy_out_in(cfg: &StorageConfig, root: &Path, src: &Path, dest: &Path) -> io:
     }
     let client = Client::of(store_of(cfg, &at.store)?)?;
     let plan = plan(&client, &at)?;
-    let tmp = crate::fs::beside(&to);
-    let r = fetch(&client, &at.bucket, &plan, &tmp).and_then(|()| crate::fs::put(&tmp, &to));
-    if r.is_err() {
-        if tmp.is_dir() {
-            crate::fs::remove_unfinished(&tmp);
-        } else {
-            crate::fs::remove_passing(&tmp);
-        }
-    }
-    r.map(|()| to)
+    let dir = crate::fs::passing_dir(&to, true)?;
+    let tmp = dir.path.join(to.file_name().unwrap_or_default());
+    let r = fetch(&client, &at.bucket, &plan, &tmp).and_then(|()| dir.put_out(&tmp, &to));
+    dir.end(r).map(|()| to)
 }
 
 /// What a copy fetches: one object, or a folder's objects, each with the folders it lands in.
