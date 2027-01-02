@@ -105,7 +105,7 @@ A line is coloured by its level, in the theme's colours:
 
 | Level | Colour | From |
 |---|---|---|
-| Error | the git-deleted red | `ERROR`, `ERR`, `FATAL`, `CRIT`, `CRITICAL`, `PANIC`, `SEVERE`, `[error]`, `[crit]`, `[alert]`, `[emerg]` |
+| Error | red, as light or dark as the background needs for it to be read | `ERROR`, `ERR`, `FATAL`, `CRIT`, `CRITICAL`, `PANIC`, `SEVERE`, `[error]`, `[crit]`, `[alert]`, `[emerg]` |
 | Warning | the git-modified yellow | `WARN`, `WARNING`, `[warn]` |
 | Info | the git-added green | `INFO`, `NOTICE`, `[info]`, `[notice]` |
 | Debug | the hidden grey | `DEBUG`, `TRACE`, `VERBOSE`, `[debug]` |

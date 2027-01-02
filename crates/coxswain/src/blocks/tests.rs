@@ -821,18 +821,41 @@ fn a_tinted_square_and_arrow_are_drawn_in_their_colours() {
     let b = term.backend().buffer();
     // The arrow under the board in the games view's green, the red square b2 halfway to red.
     let arrow = b.content.iter().find(|c| c.symbol() == "–").expect("an arrow");
-    assert_eq!(arrow.fg, Color::Rgb(21, 160, 27));
+    assert_eq!(Some(arrow.fg), tint_color(Tint::Green).map(|t| reads(t, Pen::new(&Theme::default()).base.bg)));
     let red = mix(Color::Rgb(220, 30, 30), boards::light_square(&boards::Boards::plain()));
     assert!(b.content.iter().any(|c| c.bg == red), "no red square");
 }
 
-/// #2098: XTree's and Paper's "deleted" is white, which drew a red square white.
+/// #2098: on Classic blue an error was dark red on blue, and a blue arrow's text blue on blue.
 #[test]
-fn a_plain_grids_red_and_yellow_squares_are_red_and_yellow_in_every_theme() {
+fn alerts_and_arrow_texts_read_in_every_theme() {
     for (name, theme) in Theme::builtin() {
         let pen = Pen::new(&theme);
-        assert_eq!((pen.square(Tint::Red), pen.square(Tint::Yellow)), (Some(Color::Rgb(220, 30, 30)), Some(Color::Rgb(240, 180, 0))), "{name}");
+        let Some(Color::Rgb(r, g, b)) = pen.base.bg else { panic!("{name}: no background") };
+        let on = |c: Color| if let Color::Rgb(x, y, z) = c { contrast([x, y, z], [r, g, b]) } else { 0.0 };
+        assert!(on(pen.alert) >= 4.5 && on(pen.role(Role::Error).fg.unwrap()) >= 4.5, "{name}: an error");
+        for t in [Tint::Green, Tint::Red, Tint::Yellow, Tint::Blue] {
+            assert!(on(reads(tint_color(t).unwrap(), pen.base.bg)) >= 4.5, "{name}: {t:?}");
+        }
+        let area = Rect::new(0, 0, 1, 1);
+        let mut buf = Buffer::empty(area);
+        put(&mut buf, 0, 0, &[('x', pen.role(Role::Error))], 1, pen.cursor);
+        let c = &buf.content[0];
+        assert_eq!((c.fg, Some(c.bg)), (reads(ALERT, pen.cursor.bg), pen.cursor.bg), "{name}: an error under the cursor");
     }
+    assert_eq!(reads(ALERT, Some(Color::Rgb(255, 255, 255))), ALERT, "no lighter or darker than it needs");
+}
+
+/// A plain grid's king in check keeps its side's colour; its square is tinted.
+#[test]
+fn a_king_in_check_has_a_red_square_on_a_plain_grid() {
+    let pen = Pen::new(&Theme::default());
+    let cells = [("chess:wK".to_string(), Marks::ALERT, Tint::None)];
+    let g = GridView { on: GridOn::Cells, w: 1, h: 1, cells: &cells, columns: &[], rows: &[], arrows: &[] };
+    let area = Rect::new(0, 0, 8, 1);
+    let mut buf = Buffer::empty(area);
+    draw_grid(&mut buf, &pen, &g, (0, 0), false, area);
+    assert!(buf.content.iter().any(|c| c.symbol() != " " && c.bg == mix(ALERT, pen.light)));
 }
 
 #[test]
@@ -1028,7 +1051,7 @@ fn a_chess_grid_is_drawn_as_the_games_view_drew_its_board() {
     assert!(s.starts_with("8 ") && s.contains("1 "), "ranks beside: {s}");
     assert!(s.contains(" a  b  c "), "files below, one a square: {s}");
     assert!(s.contains("→ d2–d4"), "the arrow below: {s}");
-    assert_eq!(find(&b, "–").fg, Color::Rgb(21, 160, 27));
+    assert_eq!(find(&b, "–").fg, reads(Color::Rgb(21, 160, 27), Pen::new(&Theme::default()).base.bg));
     assert_eq!(find(&b, "♚").fg, Color::Rgb(255, 255, 255));
     assert_eq!(find(&b, "♛").fg, Color::Rgb(0, 0, 0));
     // Figurines on the light squares mixed towards the dark; the last move's halfway to yellow.

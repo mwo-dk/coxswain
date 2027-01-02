@@ -347,6 +347,8 @@ scene("tui-tables.png", args=["/home/demo/Documents", "/home/demo/Documents"],
 scene("tui-sql.png", args=["/home/demo/Documents", "/home/demo/Documents"],
       keys=START + ["wait:1", "Down*29", "F3", "wait:2", "q", "BSpace*31",
                     "type:SELECT outcome, count(*) AS launches, min(date) AS first FROM launch GROUP BY outcome", "Enter", "wait:3"])
+# A JSON Lines log full screen: its columns, each row in its level's colour.
+scene("logs-tui.png", args=["/home/demo/Documents", "/home/demo"], keys=START + ["Down*43", "F3", "wait:3"])
 # A PDF full screen (#1354): its first page drawn in half blocks, in the Pictures tab.
 scene("tui-pdf.png", args=["/home/demo/Documents", "/home/demo"], size=(120, 40),
       keys=START + ["Down*23", "F3", "wait:3"])

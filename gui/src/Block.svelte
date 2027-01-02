@@ -1011,14 +1011,14 @@
   /* A text's or hex view's lines are as wide as they are: the list scrolls sideways (#1571). */
   .text .line, .bytes .line { width: max-content; min-width: max(100%, var(--longest, 0px)); box-sizing: border-box; }
   .wline.numbered { display: flex; gap: 0.6em; }
-  .wline.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
+  .wline.cursor { background: var(--cursor-bg); color: var(--cursor-fg); --alert-fg: var(--cursor-alert-fg); }
   .wrapped { line-height: 1.5; }
   .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
   /* A blank line keeps its height: the gap between a mail's paragraphs (#1573). */
   .wline { min-height: 1em; }
   .blk :global(.lines.wrapped.prose) { font-family: inherit; }
   .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }
-  .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
+  .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); --alert-fg: var(--cursor-alert-fg); }
   .no { flex: none; color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
   .grid-a11y { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
@@ -1113,6 +1113,8 @@
   .gcell.target::after { content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgb(0 0 0 / 0.3); pointer-events: none; }
   .gcell.target.occupied::after { width: 90%; height: 90%; box-sizing: border-box; background: none; border: calc(var(--cell) * 0.07) solid rgb(0 0 0 / 0.35); }
   .gcell.alert { color: var(--alert-fg); }
+  /* A king in check: its picture takes no colour, so its square does, over any other tint. */
+  .gcell.alert.occupied::before { background-image: linear-gradient(rgb(220 30 30 / 0.5), rgb(220 30 30 / 0.5)); }
   .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
   .arrows { pointer-events: none; width: 100%; height: 100%; stroke: var(--accent-bg); stroke-width: 0.08; opacity: 0.8; }
   /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the
@@ -1175,7 +1177,7 @@
   .r-changed { color: var(--git-modified-fg); }
   .r-match, .r-hit { color: var(--search-hit-fg); font-weight: bold; }
   .r-warning { color: var(--git-modified-fg); }
-  .r-error { color: var(--git-deleted-fg); }
+  .r-error { color: var(--alert-fg); }
   /* highlight.js tokens, as Preview.svelte colours them (`view::TOKENS`). */
   .hljs :global(.hljs-keyword),
   .hljs :global(.hljs-selector-tag),

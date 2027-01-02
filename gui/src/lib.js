@@ -255,6 +255,7 @@ export function applyTheme(theme, gui, look = "modern", crt = false) {
   // No slot is red in every theme, nor readable on its own panel.
   const panel = isHex(theme.panel?.bg) ? theme.panel.bg : "#000000";
   root.setProperty("--alert-fg", alertFg(isHex(theme.preview?.bg) ? theme.preview.bg : panel));
+  root.setProperty("--cursor-alert-fg", alertFg(isHex(theme.cursor?.bg) ? theme.cursor.bg : panel));
   root.setProperty("--dialog-alert-fg", alertFg(isHex(theme.dialog?.bg) ? theme.dialog.bg : panel));
   root.setProperty("--font", gui.font);
   root.setProperty("--icon-font", [gui.icon_font, '"Coxswain Nerd Symbols"'].filter(Boolean).join(", "));
