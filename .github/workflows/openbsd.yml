@@ -81,7 +81,7 @@ jobs:
         with:
           packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
           recommends: false
-      - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+      - uses: vmactions/openbsd-vm@e134fcc94e49365caeaf8934e490b79381d4b1b4 # v1.5.0
         with:
           cpu: 4 # as GitHub's runner: by default the VM gets every CPU of the host (32 on our own runner), and that many links at once outgrow its memory
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
@@ -203,7 +203,7 @@ jobs:
         with:
           packages: qemu-utils qemu-system-x86 ovmf # what each pinned vmactions action's install() asks for on x86_64
           recommends: false
-      - uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+      - uses: vmactions/openbsd-vm@e134fcc94e49365caeaf8934e490b79381d4b1b4 # v1.5.0
         with:
           disable-cache: "true" # no VM image cache: the 10 GB go to compiled dependencies (.github/actions/target-cache)
           release: "7.9"

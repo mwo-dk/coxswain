@@ -103,7 +103,7 @@ what = "Microsoft's C memory allocator, compiled into the terminal app's static 
 license = "MIT"
 source = "https://github.com/microsoft/mimalloc"
 crate = "libmimalloc-sys"
-crate_files = ["c_src/mimalloc/v3/LICENSE"]
+crate_files = ["mimalloc/LICENSE"]
 
 [[bundled]]
 name = "Syntax definitions of the terminal app's viewer"
