@@ -1391,7 +1391,7 @@ fn a_slow_session_never_holds_the_keys() {
 }
 
 /// A plugin's SVG drawn on the session's thread, however long it takes (its child may take
-/// 2 seconds): the UI loop turns meanwhile, keys are answered, and the picture's alt text stands
+/// seconds): the UI loop turns meanwhile, keys are answered, and the picture's alt text stands
 /// in its place until it comes (#1634).
 #[test]
 fn the_ui_loop_turns_while_a_picture_is_drawn() {

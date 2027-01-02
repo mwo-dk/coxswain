@@ -9,7 +9,8 @@ use std::time::Duration;
 /// This process's memory held to `bytes`, and no core file: its address space on Unix (enforced
 /// on Linux, the BSDs and illumos; macOS does not enforce it, so a parent watches the child's
 /// footprint with `resident`), a job of its own on Windows. With `cpu`, its processor time too
-/// (user time on Windows), against a child its parent can no longer stop. False when a limit
+/// (user time on Windows): what its work may cost, on a busy machine too, and also when its parent
+/// can no longer stop it. False when a limit
 /// could not be set.
 pub(crate) fn limit_process(bytes: u64, cpu: Option<Duration>) -> bool {
     limit(bytes, bytes, false, cpu)
@@ -32,14 +33,15 @@ fn limit(data: u64, space: u64, private: bool, cpu: Option<Duration>) -> bool {
     {
         // Never above the hard limit the process has (a login class's datasize on OpenBSD):
         // lowering it needs no privilege, raising it does.
-        let set = |what, n: u64| {
+        let set_to = |what, soft: u64, hard: u64| {
             let mut old = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
             // SAFETY: getrlimit writes the struct it is given.
-            let n = if unsafe { libc::getrlimit(what, &mut old) } == 0 { (n as libc::rlim_t).min(old.rlim_max) } else { n as libc::rlim_t };
-            let r = libc::rlimit { rlim_cur: n, rlim_max: n };
+            let most = if unsafe { libc::getrlimit(what, &mut old) } == 0 { old.rlim_max } else { hard as libc::rlim_t };
+            let r = libc::rlimit { rlim_cur: (soft as libc::rlim_t).min(most), rlim_max: (hard as libc::rlim_t).min(most) };
             // SAFETY: setrlimit reads the struct it is given.
             unsafe { libc::setrlimit(what, &r) == 0 }
         };
+        let set = |what, n: u64| set_to(what, n, n);
         set(libc::RLIMIT_CORE, 0);
         // OpenBSD has no address-space limit: its data size holds the heap and anonymous maps.
         #[cfg(target_os = "openbsd")]
@@ -58,7 +60,9 @@ fn limit(data: u64, space: u64, private: bool, cpu: Option<Duration>) -> bool {
             let _ = (data, private);
             set(libc::RLIMIT_AS, space) || cfg!(target_os = "macos")
         };
-        held && cpu.is_none_or(|t| set(libc::RLIMIT_CPU, t.as_secs().max(1)))
+        // The hard limit a second later: at the soft one the system sends SIGXCPU, which says why
+        // the process ended; at the hard one, SIGKILL.
+        held && cpu.is_none_or(|t| set_to(libc::RLIMIT_CPU, t.as_secs().max(1), t.as_secs().max(1) + 1))
     }
     #[cfg(windows)]
     {

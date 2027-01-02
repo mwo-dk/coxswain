@@ -1188,7 +1188,7 @@ impl Preview for Live {
             // plugin that makes new revisions on every tick cannot keep the host drawing: only the
             // user's input fills it. A view the user's act made is drawn as the user scrolls it,
             // within `FREE_DRAWS` of wall time; past it each draw pays fuel for its time. A draw
-            // stopped at its deadline or memory cap stops the session, as a capped call does.
+            // stopped at its time, deadline or memory cap stops the session, as a capped call does.
             if !self.drawn.contains_key(&(block, revision)) {
                 let (call, _) = self.engine.fuel();
                 let free = self.user_view && !self.free_draws.is_zero();
@@ -1203,7 +1203,7 @@ impl Preview for Live {
                     let past = took.saturating_sub(self.free_draws);
                     self.free_draws = self.free_draws.saturating_sub(took);
                     if !past.is_zero() {
-                        let fuel = (call as u128 * past.as_nanos() / CALL_TIME.as_nanos()).clamp(u128::from(call / 20), u128::from(call)) as u64;
+                        let fuel = (call as u128 * past.as_nanos() / CALL_TIME.as_nanos()).clamp(u128::from(call / 20), u128::from(u64::MAX)) as u64;
                         let left = self.engine.fuel().1;
                         self.engine.spend(fuel.min(left));
                     }

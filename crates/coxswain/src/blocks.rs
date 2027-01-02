@@ -2653,7 +2653,7 @@ impl Viewer {
             // done within a frame is drawn at once, a slower one when a later draw finds it done
             // (the view is busy meanwhile, so the app draws again).
             // Until it comes, its alt text (or "Reading…") stands in its place, as in the desktop
-            // app: a plugin's SVG can take its 2 seconds on the session's thread (#1634).
+            // app: a plugin's SVG can take seconds on the session's thread (#1634).
             let waiting = |buf: &mut Buffer| {
                 let text = if alt.is_empty() { t!("preview.reading") } else { alt.to_string() };
                 Paragraph::new(text).style(pen.dim).wrap(Wrap { trim: false }).render_into(pic_area, buf)

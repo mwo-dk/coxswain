@@ -7,16 +7,19 @@
 //!
 //! Two engines run them, with the same contract, seal and limits: wasmtime, which compiles them,
 //! and on OpenBSD and NetBSD, where it does not run, wasmi, which interprets them (#1198,
-//! `interp`; `cfg(wasmtime)` is made by `build.rs`).
+//! `interp`; `cfg(wasmtime)` is made by `build.rs`). A program carries the one of its system; the
+//! tests have wasmi everywhere, so it is tested on every system too.
 
 #[cfg(wasmtime)]
 pub mod cache;
+#[cfg(any(test, not(wasmtime)))]
 mod cabi;
 pub mod check;
 pub mod content;
 mod engine;
 mod handed;
 pub mod install;
+#[cfg(any(test, not(wasmtime)))]
 mod interp;
 pub mod limits;
 pub mod manifest;
@@ -30,6 +33,7 @@ pub mod svg;
 mod types;
 #[cfg(wasmtime)]
 mod wasi;
+#[cfg(any(test, not(wasmtime)))]
 mod wasi_interp;
 #[cfg(wasmtime)]
 mod wasm;
