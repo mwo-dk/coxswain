@@ -1256,7 +1256,7 @@ mod tests {
             let mut b = Buffer::new(text);
             assert_eq!(b.replace_all("\"", "'"), text.matches('"').count());
         };
-        crate::assert_costs_at_most(20, || run(&small), || run(&big));
+        crate::assert_costs_at_most(32, || run(&small), || run(&big));
         let mut b = Buffer::new("a-b-a\nnone\nA");
         assert_eq!(b.replace_all("a", "x\ny"), 3);
         assert_eq!(b.text(), "x\ny-b-x\ny\nnone\nx\ny");

@@ -8234,7 +8234,8 @@ pub(crate) mod tests {
             // One that is there, written anew with one file more, twice: the second time over one
             // that may not be deleted.
             let there = into.join(name);
-            std::fs::copy(&a, &there).unwrap();
+            // Not the system's copy, which sets a mode after and so drops them on ZFS.
+            crate::fs::copy(&a, &there).unwrap();
             std::fs::write(d.join("more"), "m").unwrap();
             for more in ["more", "again"] {
                 add(&there, &[(more.into(), d.join("more"))], None).unwrap();

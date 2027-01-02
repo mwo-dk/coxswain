@@ -302,7 +302,8 @@ pub(crate) fn slow_test_machine() -> bool {
 
 /// That `bad` (a crafted input) costs at most `times` what `good` (a plain one of the same
 /// size) does, or that work grows no faster than it should (`good` at size n, `bad` at 8n and
-/// `times` 20: linear work takes 8 times as long, quadratic 64):
+/// `times` 32: linear work takes 8 times as long, and more where it no longer fits the
+/// processor's cache; quadratic 64):
 /// both timed here and now, so a slow or busy machine slows both alike and only the ratio
 /// counts. Busy moments only ever add time, so each is tried again, up to five times, and the
 /// least time of each is compared. Each should take some milliseconds at least, to be measured.

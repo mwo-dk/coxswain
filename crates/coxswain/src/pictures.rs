@@ -686,7 +686,7 @@ pub fn svg(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let bytes = bytes.to_vec();
-    let started = std::thread::Builder::new().name("svg".into()).spawn(move || {
+    let started = std::thread::Builder::new().name("svg".into()).stack_size(SVG_STACK).spawn(move || {
         let img = std::panic::catch_unwind(|| svg_now(&bytes, side)).ok().flatten();
         DRAWING.store(false, Ordering::Release);
         let _ = tx.send(img);
@@ -703,6 +703,9 @@ pub fn svg(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
 const SVG_BYTES: usize = 8 * 1024 * 1024;
 #[cfg(feature = "games")]
 const SVG_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+/// The stack of the thread that draws it. Only what is used takes memory.
+#[cfg(feature = "games")]
+const SVG_STACK: usize = 64 << 20;
 
 #[cfg(feature = "games")]
 fn svg_now(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {

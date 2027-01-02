@@ -4310,7 +4310,7 @@ mod tests {
         };
         let (small, large) = (ring(6_000), ring(48_000));
         // 8 times the files: about 8 times the work, never 64.
-        crate::assert_costs_at_most(20, || check(&small), || check(&large));
+        crate::assert_costs_at_most(32, || check(&small), || check(&large));
     }
 
     #[test]
@@ -4337,7 +4337,7 @@ mod tests {
             assert!(refused.iter().zip(items).all(|(r, i)| r.starts_with(&*i.from.to_string_lossy())));
         };
         let (small, large) = (chain(2_000), chain(16_000));
-        crate::assert_costs_at_most(20, || check(&small), || check(&large));
+        crate::assert_costs_at_most(32, || check(&small), || check(&large));
         // One that is free holds the rest of the chain behind it.
         let items = chain(5);
         let mut refused = vec![];
@@ -4356,7 +4356,7 @@ mod tests {
             assert!(wrote.iter().all(|(asked, took)| by.get(asked.as_path()) == Some(&took)));
         };
         let (small, large) = (pairs(5_000), pairs(40_000));
-        crate::assert_costs_at_most(20, || check(&small), || check(&large));
+        crate::assert_costs_at_most(32, || check(&small), || check(&large));
         // A name written twice: the first counts, as before.
         let twice = vec![(PathBuf::from("/d/a"), PathBuf::from("/d/a")), (PathBuf::from("/d/a"), PathBuf::from("/d/a (2)"))];
         assert_eq!(written(&twice).get(Path::new("/d/a")), Some(&&PathBuf::from("/d/a")));

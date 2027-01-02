@@ -2610,11 +2610,17 @@ pub(crate) fn over_as_it_was(tmp: &Path, to: &Path, name: impl FnOnce() -> io::R
             use std::os::unix::fs::MetadataExt;
             let _ = from.metadata().and_then(|m| acl_last(&onto, m.mode(), m.gid(), |f| acl.set_on(f)));
         }
-        // Left with neither its old rules nor its own: its owner's alone.
+        // Left with neither its old rules nor its own: its owner's alone, by an ACL or by its bits
+        // (ZFS may refuse a change of mode where there is one); an error when neither took.
         if carry_acl(to, &from, &onto, cut).is_err() {
             #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
-            let _ = HeldAcl::clear(&onto);
-            onto.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(&from.metadata()?, Cut::ToOwner)))?;
+            let closed = HeldAcl::clear(&onto).is_ok();
+            #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+            let closed = false;
+            let bits = from.metadata().and_then(|m| onto.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(&m, Cut::ToOwner))));
+            if !closed {
+                bits?;
+            }
         }
     }
     Ok(())
