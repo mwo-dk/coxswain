@@ -366,7 +366,7 @@ pub(crate) mod tests {
         let mat = |tabs: usize| {
             format!(" 3 point match\n\n Game 1\n Anna : 0\tBram : 0\n  1) 31: 8/5 6/5{}42: 8/4 6/4\n", "\t".repeat(tabs))
         };
-        let (short, long) = (mat(4_000), mat(32_000));
+        let (short, long) = (mat(12_000), mat(96_000));
         assert_eq!(parse(&long).games.len(), 1);
         crate::assert_costs_at_most(16, || drop(parse(&short)), || drop(parse(&long)));
     }

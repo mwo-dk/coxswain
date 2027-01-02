@@ -91,15 +91,36 @@ reported as it is; nothing is copied then.
 
 On FreeBSD, the other BSDs, illumos, Linux and macOS the copy keeps what a rename keeps, as far
 as the other disk and your rights allow: each file's and folder's date and permissions, its
-extended attributes (a SELinux label, a tag, and on Linux an ACL; not on illumos), its owner
+extended attributes (a SELinux label, a tag; not on illumos), its ACL on FreeBSD, NetBSD,
+illumos and Linux (when its group came too) and on macOS, its owner
 (run as root) and its group (one you are in), and two names of one file (a hard link) stay one
 file there (up to 65,536 such files in one move; past them, or when the file or its copy changed
 meanwhile, each name is a file of its own). A
 folder that you may not write (`555`, a read-only checkout) is opened for the move and has its
-own permissions again on the other disk, or where it was when the move fails or is stopped. A
+own permissions again on the other disk, or where it was when the move fails or is stopped; one
+with an ACL on FreeBSD, NetBSD, illumos or an NFSv4 server is not opened, as that could drop the
+ACL, so the move is refused unless you may write there without it (as root); a `chmod u+w` of your
+own before the move may drop the ACL too. When
+a copy's ACL was set in part and cannot be taken off again, the move fails and the original stays. A
 folder the move made on the other disk is yours alone (`700`) while its files go in, and stays
 so when the move fails or is stopped, so undo can empty and remove it; it gets its original's
-permissions, and as root its owner and group, once everything in it is over. When root's move of
+permissions, and as root its owner and group, once everything in it is over; a file gets its
+owner, group and extended attributes while it is still closed to everyone else, before it has
+its name. A file or folder whose group the other disk or your rights do not take gives its group
+and others only what both had (`664` becomes `644`, `705` becomes `700`), and one whose ACL does
+not come over (the other disk has none or another kind, or an NFSv4 server keeps another than the one it was given)
+is its owner's alone (`600`, `700`), so it is never open to
+more people than its original, but for an ACL the folder it goes into gives what is made in it.
+On macOS the ACL comes last, once the original
+is gone, and with it the permissions for others; a file whose ACL says it may not be deleted
+(`everyone deny delete`) stays where it is, as its original could not be removed, and
+what a folder with such an ACL holds is brought back.
+On Linux the rule for an ACL that does not come over holds for an NFSv4 server's too, when it says
+more than the permissions do. On ZFS a file or folder whose ACL denies deleting it also stays where
+it is, and nothing is left on the other disk. A link gets
+its owner (run as root) and group on FreeBSD, Linux and macOS, and no extended attributes; on
+NetBSD, OpenBSD and illumos it is yours. On a disk that shows another owner for a folder just
+made, the folder stays yours alone (`700`). When root's move of
 another user's folder stops half way, that user cannot open the folder it left until it is undone
 or moved again. A
 file that also has a name outside what you move ends up as two files, one on each disk. A link's
