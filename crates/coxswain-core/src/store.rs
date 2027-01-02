@@ -10154,10 +10154,16 @@ mod tests {
         scan(&store, &cfg, &stop).unwrap();
         // A server that searches while it is asked, and makes the machine busy at the third asking.
         let (asked, back) = (fake_embed_server(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
-        let url = format!("http://{}", back.local_addr().unwrap());
+        let at = back.local_addr().unwrap();
+        let url = format!("http://{at}");
         store.ms_per_passage.store(1000, Ordering::Relaxed);
         std::thread::scope(|s| {
-            s.spawn(|| {
+            let (store, stop) = (&store, &stop);
+            // OpenBSD now and then never wakes who waits in a plain connect (#2115).
+            let connect = |to| std::net::TcpStream::connect_timeout(&to, crate::test_limit(std::time::Duration::from_secs(10)));
+            // The listener is its own: a check that fails in it closes the port, and the next
+            // request is refused instead of waiting for ever.
+            s.spawn(move || {
                 for n in 1.. {
                     let Ok((mut c, _)) = back.accept() else { return };
                     if stop.load(Ordering::Relaxed) {
@@ -10167,7 +10173,7 @@ mod tests {
                     if n == 3 {
                         store.gate.set(true);
                     }
-                    let mut to = std::net::TcpStream::connect(asked.trim_start_matches("http://")).unwrap();
+                    let mut to = connect(asked.trim_start_matches("http://").parse().unwrap()).unwrap();
                     let (mut c2, mut to2) = (c.try_clone().unwrap(), to.try_clone().unwrap());
                     std::thread::spawn(move || std::io::copy(&mut c2, &mut to2));
                     let _ = std::io::copy(&mut to, &mut c);
@@ -10176,12 +10182,12 @@ mod tests {
             });
             store.set_engine(crate::meaning::Engine::from_config(&SearchConfig { meaning_url: url.clone(), ..cfg.clone() }));
             store.gate.set(false);
-            let more = embed(&store, &stop, None);
+            let more = embed(store, stop, None);
             let (left, done) = store.meaning_counts();
             store.gate.set(false);
-            let rest = embed(&store, &stop, None);
+            let rest = embed(store, stop, None);
             stop.store(true, Ordering::Relaxed);
-            let _ = std::net::TcpStream::connect(back.local_addr().unwrap());
+            let _ = connect(at);
             assert!(more.unwrap(), "there is more to do");
             assert!(left > 0 && left + done == 40, "{left} left, {done} done");
             assert!(!rest.unwrap());
