@@ -154,7 +154,7 @@ coxswain-gui ~/Pictures/cat.jpg
 | | Terminal app | Desktop app |
 |---|---|---|
 | No folders named | Both panels open in the current folder | The last session comes back ([What the apps remember](session.md)); the current folder is added to the left pane as a new tab unless one of its tabs already shows it |
-| Folders named | Left and right panel | With a saved session, the first folder is added to the left pane as a new tab; without one, left and right pane |
+| Folders named | Left and right panel | With a saved session, the first folder shows in the left pane, in the tab that has it or in a new one; without one, left and right pane |
 | Started from a desktop menu (current folder `/`) | – | Your home folder takes the place of the current folder |
 
 Every flag: [Command-line flags](../reference/command-line-flags.md).
