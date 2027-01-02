@@ -304,7 +304,7 @@ test("a name that is no text stays marked in every path cut from one that goes t
   assert.equal(parent(`${odd}/in`), odd);
   assert.ok(isOdd(parent(`${odd}/in`)) && isOdd(basename(odd)));
   assert.equal(parent(odd), "/d", "the folder it is in is the very one");
-  assert.ok(!isOdd("/d/a\uFFFDb") && !isOdd(undefined));
+  assert.ok(!isOdd("/d/a\uFFFDb") && !isOdd(undefined) && !isOdd(0) && !isOdd(7));
   assert.deepEqual(crumbs(`${odd}/in`, "/home/me").map((c) => isOdd(c.path)), [false, false, true, true]);
 });
 

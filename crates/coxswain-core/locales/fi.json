@@ -5989,6 +5989,7 @@
  "sql.stop_tip": "Pysäyttää käynnissä olevan kyselyn; Esc tekee saman",
  "sql.running": "Kyselyä suoritetaan… Esc pysäyttää sen",
  "sql.done": "Kysely antoi {rows} riviä: ne ovat SQL-välilehdellä",
+ "sql.above": "taulukon yläpuolelta pois jätettyjä rivejä: {lines}",
  "sql.cut": "Kysely antoi enemmän rivejä kuin säilytetään: ensimmäiset {rows} ovat SQL-välilehdellä",
  "sql.hint": "Paina SQL… suorittaaksesi kyselyn tälle tiedostolle. Tiedosto on taulu {table}: SELECT * FROM {table} LIMIT 100. Vastaus näkyy tässä.",
  "sql.stopped": "Kysely pysäytettiin",

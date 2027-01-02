@@ -5989,6 +5989,7 @@
  "sql.stop_tip": "Abian dagoen kontsulta gelditzen du; Esc-ek gauza bera egiten du",
  "sql.running": "Kontsulta exekutatzen… Esc-ek gelditzen du",
  "sql.done": "Kontsultak {rows} errenkada eman ditu: SQL fitxan daude",
+ "sql.above": "taularen gainean kanpo utzitako lerroak: {lines}",
  "sql.cut": "Kontsultak gordetzen direnak baino errenkada gehiago eman ditu: lehen {rows}ak SQL fitxan daude",
  "sql.hint": "Sakatu SQL… fitxategi honen gainean kontsulta bat exekutatzeko. Fitxategia {table} taula da: SELECT * FROM {table} LIMIT 100. Erantzuna hemen agertzen da.",
  "sql.stopped": "Kontsulta geldituta",
