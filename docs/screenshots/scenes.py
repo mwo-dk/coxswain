@@ -485,7 +485,7 @@ def mk_plugin_files():
     return run
 
 
-scene("plugin-preview-tui.png", args=["/home/demo/Documents/samples", "/home/demo"], guide=False, setup=mk_plugin_files(),
+scene("plugin-preview-tui.png", args=["/home/demo/Documents/samples", "/home/demo"], setup=mk_plugin_files(),
       config='plugins.types = { smp = "sample/smp" }\n', keys=["wait:2", "Down", "F3", "wait:3"], needs=plugins_here)
 scene("plugins-settings-tui.png", args=at("plugins"), guide=False, setup=mk_plugin(), keys=["wait:2", "Down"], needs=plugins_here)
 
