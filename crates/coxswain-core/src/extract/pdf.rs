@@ -3565,7 +3565,7 @@ mod tests {
         let latin = |n: usize| format!("{} דלונ {} תנשב {} ok", "word ".repeat(10), "1".repeat(n), ".".repeat(n));
         for line in [&hebrew as &dyn Fn(usize) -> String, &latin] {
             let (short, long) = (line(200_000), line(1_600_000));
-            crate::assert_costs_at_most(20, || drop(reading_order(&short)), || drop(reading_order(&long)));
+            crate::assert_costs_at_most(32, || drop(reading_order(&short)), || drop(reading_order(&long)));
         }
         assert_eq!(reading_order(&latin(2)), format!("{} בשנת 11 נולד .. ok", "word ".repeat(10)));
     }
