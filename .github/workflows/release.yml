@@ -1580,6 +1580,7 @@ jobs:
       freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign, verify, crates-pack, rehearse, publish,
       freebsd-port, # a rehearsal's: it builds from the branch deleted here (a release's draft goes only when publish failed, and then it is skipped)
+      kits, # a rehearsal's: it checks out the branch deleted here
     ]
     if: always() && (needs.version.outputs.rehearsal == 'true' || (needs.draft.outputs.id != '' && needs.publish.result != 'success'))
     runs-on: ubuntu-24.04
