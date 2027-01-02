@@ -466,7 +466,7 @@ jobs:
         run: |
           # termux-docker starts a login shell that drops -e variables: the version goes into
           # the command (it is X.Y.Z, checked above).
-          docker run --rm -v "$PWD:/src:ro" termux/termux-docker:aarch64 bash -c "
+          docker run --rm -v "$PWD:/src:ro" termux/termux-docker:aarch64@sha256:79a8f193dbe58ff951313341e5951588183b3a48debc082395939fdf415f2f32 bash -c "
             set -e
             # As termux.yml: the primary repository, and everything upgraded first, since a new
             # rust does not start on the image's older libraries (libssl.so.4, v3.0.0's check).

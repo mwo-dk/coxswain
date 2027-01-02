@@ -35,7 +35,10 @@ mod wasi_interp;
 #[cfg(wasmtime)]
 mod wasm;
 pub mod program;
+#[cfg(unix)]
+mod by_path;
 pub mod sandbox;
+mod watched;
 
 pub use engine::Plugin;
 pub use session::{KIND, Live, MAX_SESSIONS, kind_of, plugin_kind};

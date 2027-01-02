@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Bring the container images Coxswain pins up to date.
 
-Every image Coxswain uses is written as `name:tag@sha256:…` (the multi-arch index digest): its
-defaults in `crates/coxswain-core/src` (`preview_tools::IMAGES`), and the `FROM` lines of
-`packaging/images/*/Dockerfile`. The pins the docs name (`docs/`, `README.md`) move with them.
+Every image Coxswain uses is written as `name:tag@sha256:…` (the digest the tag names: a
+multi-arch index's, or a single manifest's for a one-architecture tag): its defaults in
+`crates/coxswain-core/src` (`preview_tools::IMAGES`), the `FROM` lines of
+`packaging/images/*/Dockerfile`, and the images CI runs (`flatpak.yml`'s container, the Termux
+image in `termux.yml` and `release-check.yml`). The pins the docs name (`docs/`, `README.md`) move with them.
 This asks each image's registry (anonymously, as for any public image) which digest its tag has
 now, writes the new ones into those files, and prints a Markdown table of what changed, old to
 new. Nothing changed: no output. Run it before a release, check each image's release notes and
@@ -25,7 +27,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-HOLDS_PINS = re.compile(r"crates/coxswain-core/src/.+\.rs|packaging/images/[^/]+/Dockerfile")
+HOLDS_PINS = re.compile(r"crates/coxswain-core/src/.+\.rs|packaging/images/[^/]+/Dockerfile|\.github/workflows/(?:flatpak|termux|release-check)\.yml")
 # Pages that name pins, whole or cut short (`@sha256:2b93…`); not the changelog, which keeps old ones.
 DOCS = re.compile(r"(?!docs/changelog\.md$)docs/.+\.md|README\.md")
 PINNED = re.compile(r"\b((?:[a-z0-9.-]+\.[a-z]{2,}/)?[a-z0-9._/-]+):([\w.-]+)@(sha256:[0-9a-f]{64})")

@@ -9,7 +9,8 @@
 //! | Linux | Landlock (the disk) and a seccomp filter (sockets, new processes, other processes' signals and memory) |
 //! | macOS | The system's sandbox profile language, through `/usr/bin/sandbox-exec`, started by a helper with an empty environment |
 //! | Windows | An AppContainer of its own with no capabilities, in a job that allows one process |
-//! | OpenBSD, NetBSD, illumos | None: a program runs only once trusted (#1703) |
+//! | OpenBSD | `unveil` (the disk) and `pledge` (everything else), both kept across the exec |
+//! | NetBSD, illumos, Android | None: programs do not run there, trusted or not (#1703) |
 //!
 //! Every sandbox fails closed: when it cannot be set up, the program does not start, and only
 //! the user's trust runs it, unsandboxed.
@@ -20,6 +21,8 @@ mod freebsd;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "openbsd")]
+mod openbsd;
 #[cfg(windows)]
 pub(super) mod windows;
 
@@ -28,10 +31,14 @@ pub(super) use freebsd::Prepared;
 #[cfg(target_os = "linux")]
 pub(super) use linux::Prepared;
 #[cfg(target_os = "macos")]
-pub(super) use macos::{Child, command, footprint};
+pub(super) use macos::{Child, command, footprint, used};
 
-/// Whether this system has a sandbox for programs at all.
-pub const HAS: bool = cfg!(any(target_os = "freebsd", target_os = "linux", target_os = "macos", windows));
+#[cfg(target_os = "openbsd")]
+pub(super) use openbsd::Prepared;
+
+/// Whether this system has a sandbox for programs at all. Where it has none, no program runs
+/// (`Program::new`).
+pub const HAS: bool = cfg!(any(target_os = "freebsd", target_os = "linux", target_os = "macos", target_os = "openbsd", windows));
 
 /// Whether an untrusted program can run in the sandbox here: why not, when it cannot (a kernel
 /// without Landlock, a system without the sandbox). Asked once.
@@ -47,6 +54,8 @@ fn check() -> Result<(), String> {
     return linux::ready();
     #[cfg(target_os = "macos")]
     return macos::ready();
+    #[cfg(target_os = "openbsd")]
+    return openbsd::ready();
     #[cfg(windows)]
     return Ok(());
     #[allow(unreachable_code)]

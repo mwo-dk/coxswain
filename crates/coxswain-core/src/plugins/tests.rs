@@ -1314,6 +1314,10 @@ fn claiming_many_files_looks_at_the_plugins_folder_once() {
 /// sandbox where the system has one (untrusted, it runs nowhere else).
 #[test]
 fn an_installed_program_is_handed_a_file_it_claims() {
+    // No program runs, or is installed, where there is none (#1703).
+    if !sandbox::HAS {
+        return;
+    }
     let _one = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
     // The sample program (`examples/plugin_program.rs`), which CI builds beside the tests.
     let exe = format!("plugin_program{}", std::env::consts::EXE_SUFFIX);
