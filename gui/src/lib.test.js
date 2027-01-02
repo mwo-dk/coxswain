@@ -384,3 +384,13 @@ test("only the newest ask's answer is taken, whatever order they come in", async
   await Promise.all(all);
   assert.deepEqual(got, ["untrusted"]);
 });
+
+test("a list taller than WebKit lays out is scrolled to its very end", async () => {
+  const { scrollBox } = await pick("MOST_PIXELS", "scrollBox");
+  assert.deepEqual(scrollBox(2000, 400), { box: 2000, scale: 1 });
+  assert.deepEqual(scrollBox(100, 400), { box: 100, scale: 1 });
+  const full = 125e6 * 20;
+  const { box, scale } = scrollBox(full, 400);
+  assert.ok(box < 2 ** 25);
+  assert.ok(Math.abs((box - 400) * scale - (full - 400)) < 1, "the last pixel scrolled to is the list's last");
+});

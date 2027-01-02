@@ -6,7 +6,7 @@
   import { onDestroy, tick } from "svelte";
   import { ui, reloadAll } from "./app.svelte.js";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { invoke, convertFileSrc, basename, isOldPicture } from "./lib.js";
+  import { invoke, convertFileSrc, basename, isOldPicture, scrollBox } from "./lib.js";
   import { t, tn } from "./i18n.svelte.js";
   import { hljs } from "./hl.js";
   import { whereChoices, placeFor, meant } from "./blocks.js";
@@ -48,6 +48,10 @@
   m.tryClose = (quit) => tryClose(quit);
   const total = $derived(st.total ?? 0);
   const shown = $derived(Math.ceil(height / ROW) + 2);
+  /** How far the box is scrolled. Taller than WebKit lays out (binary files over 26 MB), it is
+   *  scrolled through `scale` times faster, and starts at a whole row. */
+  let top = $state(0);
+  const { box, scale } = $derived(scrollBox(total * ROW, height));
 
   /** Compares anew; `reopen` false (back from F1 → Features) keeps the comparison open, and the
    *  lines taken over that are not saved yet. */
@@ -88,19 +92,37 @@
   }
 
   function scrolled() {
-    const f = Math.floor(body.scrollTop / ROW);
+    if (body.scrollTop === top) return;
+    top = body.scrollTop;
+    const f = Math.max(0, Math.min(Math.floor((top * scale) / ROW), total - Math.floor(height / ROW)));
     if (f !== first) {
       first = f;
       fetchRows();
     }
   }
 
+  /** Row `f` at the top, or as near as the end lets it. */
+  function show(f) {
+    f = Math.max(0, Math.min(f, total - Math.floor(height / ROW)));
+    body.scrollTop = (f * ROW) / scale;
+    top = body.scrollTop;
+    first = scale > 1 ? f : Math.floor(top / ROW);
+    return fetchRows();
+  }
+
+  /** Scrolled `scale` times faster, a turn of the wheel would pass hundreds of rows: by rows. */
+  function wheel(ev) {
+    if (scale === 1 || !ev.deltaY || ev.ctrlKey) return;
+    ev.preventDefault();
+    show(first + Math.sign(ev.deltaY) * Math.max(1, Math.round(Math.abs(ev.deltaY) / (ev.deltaMode ? 1 : ROW))));
+  }
+
   async function go(r) {
     cur = Math.max(0, Math.min(r, total - 1));
     await tick();
     if (!body) return;
-    if (cur * ROW < body.scrollTop || (cur + 1) * ROW > body.scrollTop + body.clientHeight) body.scrollTop = Math.max(0, (cur - Math.floor(shown / 3)) * ROW);
-    scrolled();
+    const at = scale > 1 ? first * ROW : body.scrollTop;
+    if (cur * ROW < at || (cur + 1) * ROW > at + body.clientHeight) await show(cur - Math.floor(shown / 3));
   }
 
   // Between binary files the next difference is read for, maybe to the end of two big files:
@@ -142,7 +164,7 @@
       const [c, f] = [cur, first];
       await start(false);
       [cur, first] = [c, f];
-      if (body) body.scrollTop = f * ROW;
+      if (body) show(f);
       said = t("compare.saved");
       // Saved while the app was closing (the question's Save, Ctrl+S, Save over): it closes.
       if (m.quitAfter) close();
@@ -349,9 +371,9 @@
       {/if}
     </div>
   {:else}
-    <div class="body mono" bind:this={body} bind:clientHeight={height} onscroll={scrolled}>
-      <div style:height="{total * ROW}px" class="space">
-        <div class="rows" style:transform="translateY({first * ROW}px)">
+    <div class="body mono" bind:this={body} bind:clientHeight={height} onscroll={scrolled} onwheel={wheel}>
+      <div style:height="{box}px" class="space">
+        <div class="rows" style:transform="translateY({scale > 1 ? top : first * ROW}px)">
           {#each rows as r, i (first + i)}
             {@const at = first + i}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

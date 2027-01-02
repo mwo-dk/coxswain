@@ -95,6 +95,14 @@ export const watchList = (tabs, extra, more) => [...new Set([...tabs.flatMap((t)
 /** Whether a name from the backend is no text, or a path goes through one (`names.rs`): it is
  *  shown, and every command on it is refused. A preview's row has its number for a path. */
 export const isOdd = (p) => typeof p === "string" && p.includes("\0");
+/** The most pixels a scrolling box is made: WebKit lays out up to about 2^25. */
+const MOST_PIXELS = 2 ** 24;
+/** The box a list `full` pixels high scrolls in, seen through `height`: how high it is made
+ *  (`box`), and how many of the list's pixels one of its own stands for (`scale`, 1 while all fit). */
+export const scrollBox = (full, height) => {
+  const box = Math.min(full, MOST_PIXELS);
+  return { box, scale: box > height ? Math.max(1, (full - height) / (box - height)) : 1 };
+};
 /** Asks that may overlap: `ask(promise, ok, bad)` hands on the newest one's answer alone, whatever
  *  order they come in. */
 export const newestOnly = () => {
