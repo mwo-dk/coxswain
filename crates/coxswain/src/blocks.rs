@@ -39,7 +39,7 @@ use coxswain_core::preview::{
     self as pv, Arena, Block as B, Count, Error, Event, Files, Got, GridKeys, GridOn, Host, Marks, Next, PictureSource, Preview, Proposal, Role, Source, Step, Stop, Target, Tint, Want, Arrow,
 };
 use coxswain_core::preview::{place, propose, weblink};
-use coxswain_core::preview_keys;
+use coxswain_core::preview_keys::{self, Act};
 use coxswain_core::t;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -194,18 +194,28 @@ const MOST_ITEMS: usize = 100_000;
 
 /// A text of the arena, cut to `most` bytes on a character's edge, within the budget.
 fn text(a: &Arena<'_>, t: &pv::Text<'_>, most: usize, b: &Budget) -> String {
-    let s = match t {
-        pv::Text::Borrowed(s) => *s,
+    b.text(whole(a, t), most)
+}
+
+/// A text of the arena; empty when its range is wrong.
+fn whole<'t>(a: &'t Arena<'_>, t: &'t pv::Text<'_>) -> &'t str {
+    match t {
+        pv::Text::Borrowed(s) => s,
         pv::Text::Made(r) => a.made.get(r.start as usize..r.end as usize).unwrap_or(""),
-    };
-    b.text(s, most).to_string()
+    }
+}
+
+/// Where a span goes; a link longer than a link may be, or past the budget, is left out, not cut.
+fn link(a: &Arena<'_>, s: &pv::Span<'_>, b: &Budget) -> Option<String> {
+    let l = whole(a, s.link.as_ref()?);
+    (l.len() <= LONGEST_LINK && b.take(l.len())).then(|| l.to_string())
 }
 
 fn styled(a: &Arena<'_>, r: &Range<u32>, b: &Budget) -> Styled {
     part(&a.spans, r)
         .iter()
         .take_while(|_| b.take(std::mem::size_of::<Run>()))
-        .map(|s| Run { text: text(a, &s.text, LONGEST, b), role: s.role, link: s.link.as_ref().map(|l| text(a, l, LONGEST_LINK, b)) })
+        .map(|s| Run { text: text(a, &s.text, LONGEST, b), role: s.role, link: link(a, s, b) })
         .collect()
 }
 
@@ -1350,10 +1360,10 @@ impl Viewer {
         self.moved = true;
         // The file previewed, in the pager (p, a text block's) or the editor, as the built-in
         // viewer has them.
-        let pager = key.code == KeyCode::Char('p') && !key.ctrl && !key.alt && !key.shift && self.text_focused();
+        let pager = self.focused().is_some_and(|(_, p)| preview_keys::act(&p.block, &key) == Some(Act::Pager));
         if matches!(action, Some(Action::Edit | Action::EditHere)) || pager {
             return match self.file() {
-                Some(f) if key.code == KeyCode::Char('p') => Outcome::Pager(f),
+                Some(f) if pager => Outcome::Pager(f),
                 Some(f) => Outcome::Edit(f, action.unwrap_or(Action::Edit)),
                 None => {
                     self.said = Some(t!("preview.no_file_here"));
@@ -1426,24 +1436,16 @@ impl Viewer {
             self.pointed = Some((p.id, now()));
         }
         let (id, rev) = (p.id, p.revision);
-        let code = key.code;
-        let ch = match code {
-            KeyCode::Char(c) if !key.ctrl && !key.alt => Some(c),
-            _ => None,
-        };
+        let act = preview_keys::act(&p.block, &key);
         match &p.block {
             B::Text { lines, .. } => {
                 let n = lines.get();
-                if ch == Some('/') {
-                    return self.typing = Some(Typing::Query { block: id, value: String::new() });
-                }
-                if ch == Some('n') {
-                    return self.next_hit(id, rev, !key.shift, n);
-                }
-                match ch {
-                    Some('g') => return self.typing = Some(Typing::Line { block: id, value: String::new() }),
-                    Some('l') => return self.numbers = !self.numbers,
-                    Some('w') => {
+                match act {
+                    Some(Act::Filter) => return self.typing = Some(Typing::Query { block: id, value: String::new() }),
+                    Some(Act::Hit(by)) => return self.next_hit(id, rev, by > 0, n),
+                    Some(Act::Goto) => return self.typing = Some(Typing::Line { block: id, value: String::new() }),
+                    Some(Act::Numbers) => return self.numbers = !self.numbers,
+                    Some(Act::Wrap) => {
                         let given = matches!(p.block, B::Text { wrap: true, .. });
                         let s = self.state(id, rev);
                         s.wrap = Some(!s.wrap.unwrap_or(given));
@@ -1458,20 +1460,20 @@ impl Viewer {
                 let picks = pickable(s, s.cursor);
                 if !picks.is_empty() {
                     let at = s.span.and_then(|k| picks.iter().position(|&p| p == k));
-                    match (code, at) {
-                        (KeyCode::Enter, Some(i)) => {
+                    match (act, at) {
+                        (Some(Act::Pick), Some(i)) => {
                             let target = Target::Span(s.cursor, picks[i]);
                             s.span = None;
                             return self.send(Event::Pick(id, target));
                         }
-                        (KeyCode::Enter, None) => return s.span = Some(picks[0]),
-                        (KeyCode::Right, Some(i)) => return s.span = Some(picks[(i + 1) % picks.len()]),
-                        (KeyCode::Left, Some(i)) => return s.span = Some(picks[(i + picks.len() - 1) % picks.len()]),
+                        (Some(Act::Pick), None) => return s.span = Some(picks[0]),
+                        (Some(Act::Side(1)), Some(i)) => return s.span = Some(picks[(i + 1) % picks.len()]),
+                        (Some(Act::Side(_)), Some(i)) => return s.span = Some(picks[(i + picks.len() - 1) % picks.len()]),
                         _ => {}
                     }
                 }
                 self.state(id, rev).span = None;
-                if code == KeyCode::Enter {
+                if act == Some(Act::Pick) {
                     let cursor = self.state(id, rev).cursor;
                     let link = self.state(id, rev).lines.get(cursor).and_then(|l| l.iter().find_map(|r| r.link.clone()));
                     return match link {
@@ -1480,52 +1482,50 @@ impl Viewer {
                     };
                 }
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Left => s.left = s.left.saturating_sub(8),
-                    KeyCode::Right => s.left = s.left.saturating_add(8),
-                    _ => text_key(s, code, n),
+                match act {
+                    Some(Act::Side(by)) => s.left = s.left.saturating_add_signed(by as isize * 8),
+                    _ => text_key(s, act, n),
                 }
             }
             B::Bytes { range, .. } => {
                 let n = range.end.saturating_sub(range.start).div_ceil(16);
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Left => s.left = s.left.saturating_sub(8),
-                    KeyCode::Right => s.left = s.left.saturating_add(8),
-                    _ => rows_key(s, code, n),
+                match act {
+                    Some(Act::Side(by)) => s.left = s.left.saturating_add_signed(by as isize * 8),
+                    _ => rows_key(s, act, n),
                 }
             }
             B::Table { rows, columns, sorted, query } => {
                 let n = rows.get();
-                match (code, ch) {
-                    (_, Some('s')) => self.sort(id, view.texts(columns).len() as u32, *sorted),
+                match act {
+                    Some(Act::Sort) => self.sort(id, view.texts(columns).len() as u32, *sorted),
                     // The query box starts with the query now.
-                    (_, Some('/')) if query.is_some() => self.typing = Some(Typing::Query { block: id, value: query.map(|q| view.text(q).to_string()).unwrap_or_default() }),
-                    (_, Some('n')) if query.is_some() => self.next_hit(id, rev, !key.shift, n),
-                    (KeyCode::Enter, _) if n > 0 => {
+                    Some(Act::Filter) => self.typing = Some(Typing::Query { block: id, value: query.map(|q| view.text(q).to_string()).unwrap_or_default() }),
+                    Some(Act::Hit(by)) => self.next_hit(id, rev, by > 0, n),
+                    Some(Act::Pick) if n > 0 => {
                         let c = self.state(id, rev).cursor;
                         self.send(Event::Pick(id, Target::Row(c)));
                     }
-                    (KeyCode::Left, _) => self.state(id, rev).left = self.state(id, rev).left.saturating_sub(1),
-                    (KeyCode::Right, _) => {
+                    Some(Act::Column(by)) => {
                         let most = view.texts(columns).len().saturating_sub(1);
                         let s = self.state(id, rev);
-                        s.left = (s.left + 1).min(most);
+                        // Never further than the last column, but not back to it when a draw left it past.
+                        s.left = if by > 0 { (s.left + 1).min(most) } else { s.left.saturating_sub(1) };
                     }
-                    _ => rows_key(self.state(id, rev), code, n),
+                    _ => rows_key(self.state(id, rev), act, n),
                 }
             }
             B::Tree { roots, columns, sorted } => {
                 let n = tree_rows(self.state(id, rev), roots.get());
-                match (code, ch) {
-                    (_, Some('s')) => self.sort(id, view.texts(columns).len() as u32, *sorted),
-                    (KeyCode::Enter | KeyCode::Right | KeyCode::Left, _) => {
+                match act {
+                    Some(Act::Sort) => self.sort(id, view.texts(columns).len() as u32, *sorted),
+                    Some(Act::Pick | Act::Open(_)) => {
                         let roots = roots.get();
                         let s = self.state(id, rev);
                         let Some((parent, index, _)) = locate(s, roots, s.cursor) else { return };
                         let Some((node, children)) = s.kids.get(&parent).and_then(|w| w.get(index)).map(|n| (n.id, n.children)) else { return };
                         // A node the session does nothing with opens or closes (#1358).
-                        if code == KeyCode::Enter {
+                        if act == Some(Act::Pick) {
                             let alone = !self.driver.waiting();
                             let r = self.driver.event(Event::Pick(id, Target::Node(node)), now());
                             let was_open = self.state(id, rev).open.contains_key(&node);
@@ -1543,11 +1543,11 @@ impl Viewer {
                             return self.toggle(toggle);
                         }
                         let s = self.state(id, rev);
-                        match code {
+                        match act {
                             // A node already open (the same id twice, or under itself) is not
                             // opened again: open nodes form a tree, never a cycle.
-                            KeyCode::Right if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
-                            KeyCode::Left if s.open.remove(&node).is_none() => {
+                            Some(Act::Open(true)) if children > 0 && !s.open.contains_key(&node) => _ = s.open.insert(node, (parent, index, children)),
+                            Some(Act::Open(false)) if s.open.remove(&node).is_none() => {
                                 // On a closed node: up to its parent.
                                 if let Some(p) = parent
                                     && let Some(&(pp, pi, _)) = s.open.get(&p)
@@ -1560,68 +1560,47 @@ impl Viewer {
                         let n = tree_rows(s, roots);
                         keep_in_sight(s, n);
                     }
-                    _ => rows_key(self.state(id, rev), code, n),
+                    _ => rows_key(self.state(id, rev), act, n),
                 }
             }
             B::Picture { regions, .. } => {
                 let n = part(&view.regions, regions).len() as u32;
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = (s.x.min(n - 1) + 1) % n,
-                    KeyCode::Left | KeyCode::Up if n > 0 => s.x = (s.x.min(n - 1) + n - 1) % n,
-                    KeyCode::Enter if n > 0 => {
+                match act {
+                    Some(Act::Move(by, _)) if n > 0 => s.x = around(s.x, by, n),
+                    Some(Act::Pick) if n > 0 => {
                         let r = s.x.min(n - 1);
                         self.send(Event::Pick(id, Target::Region(r)));
                     }
                     _ => {}
                 }
             }
-            B::Pager { current, .. } => match code {
-                KeyCode::Left | KeyCode::PageUp => self.send(Event::Step(id, Step::By(-1))),
-                KeyCode::Right | KeyCode::PageDown => self.send(Event::Step(id, Step::By(1))),
-                KeyCode::Home => self.send(Event::Step(id, Step::First)),
-                KeyCode::End => self.send(Event::Step(id, Step::Last)),
-                KeyCode::Enter => self.send(Event::Pick(id, Target::Item(*current))),
-                _ => {}
-            },
-            B::Timeline { current, .. } => {
-                let page = self.state(id, rev).page.max(1) as i64;
-                match code {
-                    KeyCode::Up | KeyCode::Left => self.send(Event::Step(id, Step::By(-1))),
-                    KeyCode::Down | KeyCode::Right => self.send(Event::Step(id, Step::By(1))),
-                    KeyCode::PageUp => self.send(Event::Step(id, Step::By(-page))),
-                    KeyCode::PageDown => self.send(Event::Step(id, Step::By(page))),
-                    KeyCode::Home => self.send(Event::Step(id, Step::First)),
-                    KeyCode::End => self.send(Event::Step(id, Step::Last)),
-                    KeyCode::Enter => self.send(Event::Pick(id, Target::Item(*current))),
+            B::Pager { .. } | B::Timeline { .. } | B::Grid { keys: GridKeys::Step, .. } => {
+                let current = match p.block {
+                    B::Pager { current, .. } | B::Timeline { current, .. } => current,
+                    // Enter picks the position shown (a game: plays the engine line stepped through).
+                    _ => 0,
+                };
+                match act {
+                    Some(Act::Step(by)) => self.send(Event::Step(id, by)),
+                    Some(Act::Steps(by)) => {
+                        let page = self.state(id, rev).page.max(1) as i64;
+                        self.send(Event::Step(id, Step::By(page * i64::from(by))));
+                    }
+                    Some(Act::Pick) => self.send(Event::Pick(id, Target::Item(current))),
                     _ => {}
                 }
             }
-            // A board that steps (`GridKeys::Step`): the arrows walk the game, as the old views'.
-            B::Grid { keys: GridKeys::Step, .. } => match code {
-                KeyCode::Left => self.send(Event::Step(id, Step::By(-1))),
-                KeyCode::Right => self.send(Event::Step(id, Step::By(1))),
-                KeyCode::Up => self.send(Event::Step(id, Step::Aside(-1))),
-                KeyCode::Down => self.send(Event::Step(id, Step::Aside(1))),
-                KeyCode::Home => self.send(Event::Step(id, Step::First)),
-                KeyCode::End => self.send(Event::Step(id, Step::Last)),
-                // Enter picks the position shown (a game: plays the engine line stepped through).
-                KeyCode::Enter => self.send(Event::Pick(id, Target::Item(0))),
-                _ => {}
-            },
             B::Grid { columns, rows, .. } => {
                 let (w, h) = ((*columns).min(64), (*rows).min(64));
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Left => s.x = s.x.saturating_sub(1),
-                    KeyCode::Right => s.x = s.x.saturating_add(1).min(w.saturating_sub(1)),
-                    KeyCode::Up => s.y = s.y.saturating_sub(1),
-                    KeyCode::Down => s.y = s.y.saturating_add(1).min(h.saturating_sub(1)),
-                    KeyCode::Home => s.x = 0,
-                    KeyCode::End => s.x = w.saturating_sub(1),
-                    KeyCode::PageUp => s.y = 0,
-                    KeyCode::PageDown => s.y = h.saturating_sub(1),
-                    KeyCode::Enter if w > 0 && h > 0 => {
+                let (right, low) = (w.saturating_sub(1), h.saturating_sub(1));
+                // The first cell, the last, or where the cursor is.
+                let edge = |to: i32, at: u32, last: u32| if to < 0 { 0 } else if to > 0 { last } else { at };
+                match act {
+                    Some(Act::Move(x, y)) => (s.x, s.y) = (s.x.saturating_add_signed(x).min(right), s.y.saturating_add_signed(y).min(low)),
+                    Some(Act::Edge(x, y)) => (s.x, s.y) = (edge(x, s.x, right), edge(y, s.y, low)),
+                    Some(Act::Pick) if w > 0 && h > 0 => {
                         let at = Target::Cell(s.x.min(w - 1), s.y.min(h - 1));
                         self.send(Event::Pick(id, at));
                     }
@@ -1632,12 +1611,10 @@ impl Viewer {
                 let bs = part(&view.buttons, buttons);
                 let n = bs.len() as u32;
                 let s = self.state(id, rev);
-                match code {
-                    KeyCode::Left | KeyCode::Up if n > 0 => s.x = s.x.min(n - 1).saturating_sub(1),
-                    KeyCode::Right | KeyCode::Down if n > 0 => s.x = s.x.saturating_add(1).min(n - 1),
-                    KeyCode::Home => s.x = 0,
-                    KeyCode::End => s.x = n.saturating_sub(1),
-                    KeyCode::Enter if n > 0 => {
+                match act {
+                    Some(Act::Move(by, _)) if n > 0 => s.x = s.x.min(n - 1).saturating_add_signed(by).min(n - 1),
+                    Some(Act::Ends(last)) => s.x = if last { n.saturating_sub(1) } else { 0 },
+                    Some(Act::Pick) if n > 0 => {
                         let b = bs[s.x.min(n - 1) as usize].id.clone();
                         self.press(&b);
                     }
@@ -1652,13 +1629,11 @@ impl Viewer {
             }
             B::Choice { id: cid, options, chosen, .. } => {
                 let n = view.texts(options).len() as u32;
-                let to = match code {
-                    KeyCode::Left | KeyCode::Up => chosen.checked_sub(1),
-                    KeyCode::Right | KeyCode::Down => chosen.checked_add(1).filter(|&c| c < n),
+                let to = match act {
+                    Some(Act::Move(by, _)) => chosen.checked_add_signed(by),
                     // Enter goes round the options, as r went round the games view's results.
-                    KeyCode::Enter if n > 0 => Some(chosen.saturating_add(1) % n),
-                    KeyCode::Home => Some(0),
-                    KeyCode::End => n.checked_sub(1),
+                    Some(Act::Pick) if n > 0 => Some(chosen.saturating_add(1) % n),
+                    Some(Act::Ends(last)) => if last { n.checked_sub(1) } else { Some(0) },
                     _ => None,
                 };
                 if let Some(to) = to.filter(|&to| to != *chosen && to < n) {
@@ -1673,11 +1648,8 @@ impl Viewer {
                 let chosen = self.chosen_tab(id, rev, *shown);
                 let at = tab_shown(chosen, *shown, &key, built_in).min(n.saturating_sub(1));
                 let s = self.state(id, rev);
-                let to = match code {
-                    KeyCode::Left if n > 0 => (at + n - 1) % n,
-                    KeyCode::Right if n > 0 => (at + 1) % n,
-                    _ => return,
-                };
+                let Some(Act::Tab(by)) = act.filter(|_| n > 0) else { return };
+                let to = around(at, by, n);
                 (s.tab, s.tab_at) = (Some(to), rev);
                 if built_in {
                     CHOSEN_TABS.with_borrow_mut(|c| c.insert(key, to));
@@ -2319,7 +2291,7 @@ impl Viewer {
             let want = if follows { 0..n } else { window(s.top, h, n, pv::MAX_LINES) };
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
                 let s = self.state(id, rev);
-                s.lines = Window::new(want, c.lines);
+                s.lines = Window::new(want, c.lines.into_iter().map(untabbed).collect());
                 s.numbers = c.numbers;
                 s.marks = c.marks.into_iter().collect();
             }
@@ -2984,43 +2956,44 @@ fn window(top: u64, h: u64, n: u64, most: u64) -> Range<u64> {
 }
 
 /// Up, Down, Page Up, Page Down, Home and End on rows: the cursor moves, the rows follow it.
-fn rows_key(s: &mut State, code: KeyCode, n: u64) {
+fn rows_key(s: &mut State, act: Option<Act>, n: u64) {
     let last = n.saturating_sub(1);
-    let page = s.page.max(1);
-    s.cursor = match code {
-        KeyCode::Up => s.cursor.saturating_sub(1),
-        KeyCode::Down => s.cursor.saturating_add(1).min(last),
-        KeyCode::PageUp => s.cursor.saturating_sub(page),
-        KeyCode::PageDown => s.cursor.saturating_add(page).min(last),
-        KeyCode::Home => 0,
-        KeyCode::End => last,
+    s.cursor = match act {
+        Some(Act::Move(_, by)) => s.cursor.saturating_add_signed(by.into()).min(last),
+        Some(Act::Screen(by)) => s.cursor.saturating_add_signed((s.page.max(1) as i64).saturating_mul(by.into())).min(last),
+        Some(Act::Ends(end)) => if end { last } else { 0 },
         _ => return,
     };
     keep_in_sight(s, n);
 }
 
+/// The one `by` places after `at` of `n` (at least one), past the last the first.
+fn around(at: u32, by: i32, n: u32) -> u32 {
+    (i64::from(at.min(n - 1)) + i64::from(by)).rem_euclid(i64::from(n)) as u32
+}
+
 /// A text block's keys: in a line taller than the block the arrows and Page Up and Down scroll its
 /// rows first; a line come to from below starts at its end.
-fn text_key(s: &mut State, code: KeyCode, n: u64) {
-    let (page, within) = ((s.page.max(1) as usize), s.within.min(s.tall));
-    let within = match code {
-        KeyCode::Down if within < s.tall => within + 1,
-        KeyCode::PageDown if within < s.tall => (within + page).min(s.tall),
-        KeyCode::Up if within > 0 => within - 1,
-        KeyCode::PageUp if within > 0 => within.saturating_sub(page),
-        _ => {
-            let from = s.cursor;
-            rows_key(s, code, n);
-            s.to_match = false;
-            if s.cursor != from || matches!(code, KeyCode::Home | KeyCode::End) {
-                // The draw keeps it within the line's rows.
-                s.within = if matches!(code, KeyCode::Up | KeyCode::PageUp | KeyCode::End) { usize::MAX } else { 0 };
-                (s.within_of, s.tall) = (s.cursor, 0);
-            }
-            return;
-        }
+fn text_key(s: &mut State, act: Option<Act>, n: u64) {
+    let within = s.within.min(s.tall);
+    // The rows a key goes: down when positive.
+    let by = match act {
+        Some(Act::Move(_, by)) => by as isize,
+        Some(Act::Screen(by)) => (s.page.max(1) as isize).saturating_mul(by as isize),
+        _ => 0,
     };
-    s.within = within;
+    if (by > 0 && within < s.tall) || (by < 0 && within > 0) {
+        s.within = within.saturating_add_signed(by).min(s.tall);
+        return;
+    }
+    let from = s.cursor;
+    rows_key(s, act, n);
+    s.to_match = false;
+    if s.cursor != from || matches!(act, Some(Act::Ends(_))) {
+        // The draw keeps it within the line's rows.
+        s.within = if by < 0 || act == Some(Act::Ends(true)) { usize::MAX } else { 0 };
+        (s.within_of, s.tall) = (s.cursor, 0);
+    }
 }
 
 fn keep_in_sight(s: &mut State, n: u64) {
@@ -3252,7 +3225,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 pen.base.bg.unwrap_or(Color::Reset)
             };
             // A tint is drawn under the thing, mixed with the square so the piece stays readable.
-            let mut st = pen.base.bg(pen.tint(tint).map_or(square, |t| mix(t, square)));
+            let mut st = pen.base.bg(tint_color(tint).map_or(square, |t| mix(t, square)));
             if marks.contains(Marks::LAST) {
                 st = st.patch(pen.marked);
             }
@@ -3263,7 +3236,8 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 st = st.patch(pen.hit);
             }
             if marks.contains(Marks::ALERT) {
-                st = st.fg(pen.alert);
+                // A piece keeps its side's colour: its square is tinted, as on a picture's board.
+                st = if side(&sym).is_some() { st.bg(mix(ALERT, st.bg.unwrap_or(square))) } else { st.fg(reads(ALERT, st.bg)) };
             }
             // What can be picked (shogi's pieces in hand), as the boards mark it: over the tint.
             #[cfg(feature = "games")]
@@ -3321,7 +3295,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
             if y >= area.bottom() || x >= area.right() {
                 break;
             }
-            let st = pen.tint(a.tint).map_or(pen.dim, |t| pen.base.fg(t).add_modifier(Modifier::BOLD));
+            let st = tint_color(a.tint).map_or(pen.dim, |t| pen.base.fg(reads(t, pen.base.bg)).add_modifier(Modifier::BOLD));
             let text = format!("{}→{}", name(a.from), name(a.to));
             x = buf.set_stringn(x, y, &text, area.right().saturating_sub(x) as usize, st).0.saturating_add(2);
         }
@@ -3342,7 +3316,6 @@ struct Pen {
     alert: Color,
     light: Color,
     dark: Color,
-    tints: [Option<Color>; 4],
     roles: [Style; 18],
 }
 
@@ -3351,7 +3324,7 @@ impl Pen {
         let base = sty(&theme.panel);
         let fg = |s: &coxswain_core::config::Style| sty(s).fg.map_or(base, |c| base.fg(c));
         let dim = faint(theme).bg(base.bg.unwrap_or(Color::Reset));
-        let alert = sty(&theme.git_deleted).fg.unwrap_or(Color::Red);
+        let alert = reads(ALERT, base.bg);
         let roles = [
             base,                                                          // Plain
             sty(&theme.header).bg(base.bg.unwrap_or(Color::Reset)),        // Heading
@@ -3383,28 +3356,9 @@ impl Pen {
             alert,
             // A board's squares: the brown board, in every build (the games module's own colours
             // follow the theme, and are not in a build without it).
-            tints: [
-                sty(&theme.git_added).fg.or(Some(Color::Green)),
-                sty(&theme.git_deleted).fg.or(Some(Color::Red)),
-                sty(&theme.git_modified).fg.or(Some(Color::Yellow)),
-                // No slot of every theme is blue: a mid blue, which still shows on Classic blue.
-                Some(Color::Rgb(0x3c, 0x78, 0xdc)),
-            ],
             light: Color::Rgb(0xf0, 0xd9, 0xb5),
             dark: Color::Rgb(0xb5, 0x88, 0x63),
             roles,
-        }
-    }
-
-    /// A tint's colour: the theme's own green, red and yellow (its git colours) and a blue, so
-    /// it reads in the theme; none for no tint.
-    fn tint(&self, t: Tint) -> Option<Color> {
-        match t {
-            Tint::None => None,
-            Tint::Green => self.tints[0],
-            Tint::Red => self.tints[1],
-            Tint::Yellow => self.tints[2],
-            Tint::Blue => self.tints[3],
         }
     }
 
@@ -3467,12 +3421,83 @@ fn lay_out(labels: &[String], width: u16) -> Vec<(u16, u16)> {
         .collect()
 }
 
+/// A line of a text, its tabs as spaces to the next stop of four columns, as the editor shows
+/// them. (In a name a tab is a control character, shown as `?`.) Columns are counted a character at
+/// a time, as lines are drawn: joined characters (an emoji family) are as wide as their parts.
+fn untabbed(mut l: Styled) -> Styled {
+    let wide = |s: &str| s.chars().map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)).sum::<usize>();
+    let mut col = 0;
+    for r in &mut l {
+        let mut parts = r.text.split('\t');
+        let mut text = parts.next().unwrap_or_default().to_string();
+        col += wide(&text);
+        for part in parts {
+            let to = 4 - col % 4;
+            text.extend(std::iter::repeat_n(' ', to));
+            text += part;
+            col += to + wide(part);
+        }
+        r.text = text;
+    }
+    l
+}
+
 fn plain(l: &Styled) -> String {
     l.iter().map(|r| r.text.as_str()).collect()
 }
 
 fn printable(s: &str) -> std::borrow::Cow<'_, str> {
     crate::ui::printable(s)
+}
+
+/// A comment's colours, as the games view drew them: green, red, yellow, and blue for any other.
+fn tint_rgb(t: Tint) -> (u8, u8, u8) {
+    match t {
+        Tint::Green => (21, 160, 27),
+        Tint::Red => (220, 30, 30),
+        Tint::Yellow => (240, 180, 0),
+        _ => (40, 90, 220),
+    }
+}
+
+/// The same in every theme, whose red and yellow are white in some and alike in others; none for
+/// no tint.
+fn tint_color(t: Tint) -> Option<Color> {
+    let (r, g, b) = tint_rgb(t);
+    (t != Tint::None).then_some(Color::Rgb(r, g, b))
+}
+
+/// An error's red and a king's in check, before it is made to read on what it stands on.
+pub(crate) const ALERT: Color = Color::Rgb(220, 30, 30);
+
+/// `c` so that text in it reads on `bg` (4.5 : 1 or more): as far towards white or black,
+/// whichever reads better there, as it takes. As `alertFg` in gui/src/lib.js. A background by name
+/// is taken as the desktop app draws it, none or one by number as black.
+pub(crate) fn reads(c: Color, bg: Option<Color>) -> Color {
+    let Color::Rgb(r, g, b) = c else { return c };
+    let on = match bg {
+        Some(Color::Rgb(r, g, b)) => [r, g, b],
+        Some(named) => coxswain_core::config::color_to_rgb(&named.to_string()).map_or([0; 3], |(r, g, b)| [r, g, b]),
+        None => [0; 3],
+    };
+    let far = if contrast([255; 3], on) >= contrast([0; 3], on) { 255.0 } else { 0.0 };
+    (0..=20)
+        .map(|k| [r, g, b].map(|v| (f32::from(v) + (far - f32::from(v)) * k as f32 / 20.0).round() as u8))
+        .find(|&c| contrast(c, on) >= 4.5)
+        .map_or(c, |[r, g, b]| Color::Rgb(r, g, b))
+}
+
+/// The contrast of two colours as WCAG counts it, 1 to 21.
+fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
+    let lum = |c: [u8; 3]| {
+        let [r, g, b] = c.map(|v| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    let (a, b) = (lum(a), lum(b));
+    a.max(b) / a.min(b)
 }
 
 /// Half of `a` over half of `b`: a tint on a square, both still seen. A colour that is not RGB
@@ -3519,7 +3544,13 @@ fn put(buf: &mut Buffer, x: u16, y: u16, cells: &[(char, Style)], w: usize, fill
         if col + cw > w {
             break;
         }
-        let st = if fill != Style::default() && row_bg.is_some() && fill.bg != st.bg { st.bg(row_bg.unwrap_or(Color::Reset)) } else { st };
+        let st = if fill != Style::default() && row_bg.is_some() && fill.bg != st.bg {
+            // An alert was made to read on the panel: on the cursor's row it is made to again.
+            let st = if st.fg == Some(reads(ALERT, st.bg)) { st.fg(reads(ALERT, row_bg)) } else { st };
+            st.bg(row_bg.unwrap_or(Color::Reset))
+        } else {
+            st
+        };
         let st = if fill.add_modifier.contains(Modifier::REVERSED) { st.add_modifier(Modifier::REVERSED) } else { st };
         buf.set_stringn(x + col as u16, y, c.to_string(), cw, st);
         col += cw;

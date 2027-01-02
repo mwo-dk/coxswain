@@ -70,7 +70,9 @@ These rules hold for every contributor and every Claude session in this reposito
   other code, platform code included, is tested on every system by the nightly run and in every
   Release run, the Saturday rehearsal among them; a red nightly is fixed like a red master. The
   *Dependencies* workflow runs on a pull request only when a `Cargo.toml`, `Cargo.lock`,
-  `deny.toml`, `gui/package*.json` or `tools/bom/` changes, *Fuzz targets* only when `fuzz/` does, and *Preview check* only when `gui/`, the code the previews read with, `Cargo.lock` or the check itself does. A release pull
+  `deny.toml`, `gui/package*.json`, the plugins' npm files (`plugins/package-lock.json` and every `package.json`
+  under `plugins/`) or `tools/bom/` changes, *Fuzz targets* only when `fuzz/` does, and *Preview
+  check* only when `gui/`, the code the previews read with, `Cargo.lock` or the check itself does. A release pull
   request (branch `release/X.Y.Z`) starts none of them: its Release run tests every system. CI on
   a pull request runs Linux and Windows on x64, only Linux when it changes texts alone (docs, README, `changelog.d/`,
   locales). It runs no macOS jobs (macOS runners are few and a pull request waited hours
@@ -80,7 +82,8 @@ These rules hold for every contributor and every Claude session in this reposito
   Apple silicon, and `release-check.yml` runs each release on both; `ci.yml`'s `macos` input
   picks the Mac); a change that needs macOS before it merges (the plugin
   sandbox, say) runs the full CI by hand on its branch (`gh workflow run ci.yml --ref <branch>`, with
-  `-f macos=macos-latest` for Apple silicon). The ARM machines
+  `-f macos=macos-latest` for Apple silicon, `-f mac_only=true` for the Mac's jobs
+  alone). The ARM machines
   (`ubuntu-24.04-arm`, `windows-11-arm`) run only on pushes to `master` and in Release runs. The
   only required check is *CI result*. Branches need not be up to date with `master`: master's
   own runs catch clashes.
@@ -275,8 +278,11 @@ needs it, and into this list.
   our own PR the same day.
 - **No legacy.** Dependencies stay current: Rust crates, npm packages, GitHub Actions and bundled
   viewers are upgraded (majors too, when the migration is contained) and every known advisory is
-  fixed; each source or security review includes this. Old code paths, compatibility shims,
-  deprecated APIs and dead options are removed, not carried along.
+  fixed; each source or security review includes this. The *Dependencies* workflow audits every
+  Cargo and npm lock file we build from, those of `fuzz/` and `plugins/` too, and runs when one
+  changes. `fresh-build.yml` compiles the published crates on Fridays (on Linux) with the newest version
+  of each library, as `cargo install` without `--locked` does (`tools/fresh-build.sh`). Old code paths,
+  compatibility shims, deprecated APIs and dead options are removed, not carried along.
 
 ## Every feature
 

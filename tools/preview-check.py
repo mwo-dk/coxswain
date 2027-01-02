@@ -462,6 +462,8 @@ def terminal(home, d, wanted):
                                                       "TMUX": f"/tmp/{server},0,0"}.items())
     screen = lambda: tmux("capture-pane", "-p", "-t", "check").stdout
     failed = False
+    # Held open: a server whose last session ends is on its way out, and may refuse the next one.
+    tmux("new-session", "-d", "-s", "keep", "cat")
     try:
         for kind in wanted:
             name, text, limit = TERMINAL[kind]

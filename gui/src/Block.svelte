@@ -10,7 +10,7 @@
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont, highlightChunk } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, nextHit, leftToButtons, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, around, nextHit, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows } from "./blocks.js";
   import { innerHeight } from "svelte/reactivity/window";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
@@ -28,6 +28,8 @@
   const st = $derived(b ? ctx.store(b.id, b.revision) : null);
   let cursor = $state(0);
   let cell = $state([0, 0]);
+  /** The part of a picture the keys are on. */
+  let region = $state(0);
   let tab = $state(-1);
   let el = $state();
   let width = $state(0);
@@ -517,13 +519,9 @@
   /** A key in this block (`preview_keys`): moves, steps and picks; the rest is the view's. */
   function keydown(e) {
     const k = keyString(e);
-    // A key a block has only where it uses it (`preview_keys::taken_by`): one this block leaves
-    // free goes on to the buttons; one it takes stops here, used or not.
-    const scoped = ctx.scoped.includes(k);
-    if (leftToButtons(b, k, ctx.scoped)) return;
-    const act = keyAct(b.type, k, b.steps);
-    if (scoped && !act && e.target === el) return void e.stopPropagation();
-    if (!act || act.focus || e.target !== el) return;
+    // A key the block has no use for goes on to the buttons.
+    const act = keyAct(b, k, ctx.view);
+    if (!act || e.target !== el) return;
     moved = true;
     revealTo = null;
     const n = rows.length;
@@ -537,7 +535,7 @@
       e.stopPropagation();
       return;
     }
-    if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && b.type !== "grid") return;
+    if (n === 0 && (act.move || act.screen || act.ends !== undefined || act === "pick") && ["text", "bytes", "table", "tree"].includes(b.type)) return;
     if (act === "wrap") toggleWrap();
     else if (act === "numbers") numbersOff = !numbersOff;
     else if (act === "goto") (goingTo = ""), tick().then(() => el.querySelector(".goto")?.focus());
@@ -545,9 +543,17 @@
     else if (act === "pager") ctx.say(t("preview.pager_terminal_app"));
     else if (act.side && !wrapped) scrollLines(act.side);
     else if (act.step) step(act.step);
-    else if (act.tab) chooseTab(Math.max(0, Math.min(b.labels.length - 1, shownTab + act.tab)));
-    else if (b.type === "grid" && act.move) {
-      cell = [Math.max(0, Math.min(b.columns - 1, cell[0] + act.move[0])), Math.max(0, Math.min(b.rows - 1, cell[1] + act.move[1]))];
+    else if (act.steps) step({ by: act.steps * screen });
+    else if (act.tab && b.labels.length) chooseTab(around(shownTab, act.tab, b.labels.length));
+    // A picture's parts, one after the other; what the cursor is on is said below.
+    else if (b.type === "picture" && act.move) ctx.say(b.regions[(region = around(Math.min(region, b.regions.length - 1), act.move[0], b.regions.length))][4]);
+    else if (b.type === "picture" && act === "pick") ctx.pick(b.id, { region: Math.min(region, b.regions.length - 1) }, el);
+    else if (b.type === "grid" && (act.move || act.edge)) {
+      const [right, low] = [b.columns - 1, b.rows - 1];
+      const edge = (to, at, last) => (to < 0 ? 0 : to > 0 ? Math.max(0, last) : at);
+      cell = act.edge
+        ? [edge(act.edge[0], cell[0], right), edge(act.edge[1], cell[1], low)]
+        : [Math.max(0, Math.min(right, cell[0] + act.move[0])), Math.max(0, Math.min(low, cell[1] + act.move[1]))];
       // The board may be scrolled in a low pane: the cursor stays in sight (#1998).
       tick().then(() => el.querySelector(".cur")?.scrollIntoView({ block: "nearest", inline: "nearest" }));
     }
@@ -561,7 +567,7 @@
       const at = tree.at(cursor);
       if (act.open || st.open.has(at.node?.id)) toggle(at.node, act.open);
       else if (at.parent !== null) for (let i = cursor - 1; i >= 0; i--) if (tree.at(i).node?.id === at.parent) return void (to(i), e.preventDefault(), e.stopPropagation());
-    } else if (act.column) sideways(act.column); else if (act === "sort" && b.columns.length) {
+    } else if (act.column) sideways(act.column); else if (act === "sort") {
       const [c, d] = nextSort(b.sorted, b.columns.length);
       ctx.send({ sort: [b.id, c, d] });
     } else if (act === "filter") {
@@ -758,7 +764,7 @@
               {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
             {:else}
               <!-- highlight.js's HTML: it escapes the text, so nothing in the file is read as HTML. -->
-              <span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render textSpans(e.v, i)}{/if}
+              <span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}<span>{@render textSpans(e.v, i)}</span>{/if}
             {/if}
           </div>
         {/snippet}
@@ -828,7 +834,7 @@
           <p class="more">{b.alt}</p>
         {/if}
         {#each b.regions as [x, y, w, h, tip], i (i)}
-          <button class="region {marked({ region: i })}" title={tip} aria-label={tip} style:left="{x * scale}px" style:top="{y * scale}px" style:width="{w * scale}px" style:height="{h * scale}px" onclick={(ev) => ctx.pick(b.id, { region: i }, ev.currentTarget)}></button>
+          <button class="region {marked({ region: i })}" class:cur={i === region} tabindex="-1" title={tip} aria-label={tip} style:left="{x * scale}px" style:top="{y * scale}px" style:width="{w * scale}px" style:height="{h * scale}px" onclick={(ev) => (el.focus(), (region = i), ctx.pick(b.id, { region: i }, ev.currentTarget))}></button>
         {/each}
       </div>
     {:else if b.type === "pager" || b.type === "timeline"}
@@ -1011,14 +1017,14 @@
   /* A text's or hex view's lines are as wide as they are: the list scrolls sideways (#1571). */
   .text .line, .bytes .line { width: max-content; min-width: max(100%, var(--longest, 0px)); box-sizing: border-box; }
   .wline.numbered { display: flex; gap: 0.6em; }
-  .wline.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
+  .wline.cursor { background: var(--cursor-bg); color: var(--cursor-fg); --alert-fg: var(--cursor-alert-fg); }
   .wrapped { line-height: 1.5; }
   .wline { margin: 0 0 0.3em; white-space: pre-wrap; overflow-wrap: anywhere; }
   /* A blank line keeps its height: the gap between a mail's paragraphs (#1573). */
   .wline { min-height: 1em; }
   .blk :global(.lines.wrapped.prose) { font-family: inherit; }
   .wline .r-match { background: var(--cursor-bg); color: var(--cursor-fg); border-radius: 2px; }
-  .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); }
+  .line.cursor { background: var(--cursor-bg); color: var(--cursor-fg); --alert-fg: var(--cursor-alert-fg); }
   .no { flex: none; color: var(--hidden-fg); min-width: 4ch; text-align: right; user-select: none; }
   .grid-a11y { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .head { display: flex; gap: 0.6em; border-bottom: 1px solid var(--border-fg); }
@@ -1044,7 +1050,7 @@
   .tree .label { flex-grow: 3; }
   .tree .cell, .tree .col { min-width: 7em; }
   .region { all: unset; position: absolute; cursor: pointer; }
-  .region:hover, .region:focus-visible, .region.selected { outline: 2px solid var(--accent-bg); }
+  .region:hover, .blk.picture:focus-visible .region.cur, .region.selected { outline: 2px solid var(--accent-bg); }
   .steps, .buttons { display: flex; gap: 0.4em; align-items: center; flex-wrap: wrap; }
   /* The block itself (class "buttons" too) is a column: its row of buttons starts at the left. */
   .blk.buttons { align-items: stretch; }
@@ -1059,6 +1065,8 @@
   .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi, .grid.go { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
   .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }
+  /* The alert's own colour does not read on its shade. */
+  .gcell.dark.alert { background: none; }
   .grid.points .gcell { background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
   /* The games' boards, as the games view drew them: squares in the `[chess] board` colours; a
      shogi board of wood with lines of ink; a xiangqi board of wood, its lines drawn under the
@@ -1110,27 +1118,29 @@
   /* A target: a dot on an empty square, a ring round a piece it takes. */
   .gcell.target::after { content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgb(0 0 0 / 0.3); pointer-events: none; }
   .gcell.target.occupied::after { width: 90%; height: 90%; box-sizing: border-box; background: none; border: calc(var(--cell) * 0.07) solid rgb(0 0 0 / 0.35); }
-  .gcell.alert { color: var(--st-red); }
+  .gcell.alert { color: var(--alert-fg); }
+  /* A king in check: its picture takes no colour, so its square does, over any other tint. */
+  .gcell.alert.occupied::before { background-image: linear-gradient(rgb(220 30 30 / 0.5), rgb(220 30 30 / 0.5)); }
   .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
   .arrows { pointer-events: none; width: 100%; height: 100%; stroke: var(--accent-bg); stroke-width: 0.08; opacity: 0.8; }
-  /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the theme's
-     colours: over the cell, or the arrow's own. */
-  .gcell.tint-green { --hl: color-mix(in srgb, var(--git-added-fg) 45%, transparent); }
-  .gcell.tint-red { --hl: color-mix(in srgb, var(--st-red) 45%, transparent); }
-  .gcell.tint-yellow { --hl: color-mix(in srgb, var(--st-yellow) 45%, transparent); }
-  .gcell.tint-blue { --hl: color-mix(in srgb, var(--directory-fg) 45%, transparent); }
+  /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the
+     terminal boards' colours (boards.rs, tint_rgb): over the cell, or the arrow's own. */
+  .gcell.tint-green { --hl: color-mix(in srgb, #15a01b 45%, transparent); }
+  .gcell.tint-red { --hl: color-mix(in srgb, #dc1e1e 45%, transparent); }
+  .gcell.tint-yellow { --hl: color-mix(in srgb, #f0b400 45%, transparent); }
+  .gcell.tint-blue { --hl: color-mix(in srgb, #285adc 45%, transparent); }
   .gcell.hit { --hl: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }
   .gcell.last { --hl: rgb(246 224 90 / 0.45); }
   .gcell.selected { --hl: rgb(90 160 246 / 0.5); }
-  .arrows .tint-green { stroke: var(--git-added-fg); }
-  .arrows .tint-red { stroke: var(--st-red); }
-  .arrows .tint-yellow { stroke: var(--st-yellow); }
-  .arrows .tint-blue { stroke: var(--directory-fg); }
+  .arrows .tint-green { stroke: #15a01b; }
+  .arrows .tint-red { stroke: #dc1e1e; }
+  .arrows .tint-yellow { stroke: #f0b400; }
+  .arrows .tint-blue { stroke: #285adc; }
   .piece, .stone { font-size: 1.6em; line-height: 1; }
   .code { font-size: 0.85em; }
   .hit { background: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }
   .selected { font-weight: bold; }
-  .alert { color: var(--st-red); }
+  .alert { color: var(--alert-fg); }
   .pickable { cursor: pointer; }
   /* What the side to move can pick (a piece to move, one in hand to drop): a ring in the theme's
      accent, edged dark inside so it shows on any square. coxswain-core sends it only where it
@@ -1173,7 +1183,7 @@
   .r-changed { color: var(--git-modified-fg); }
   .r-match, .r-hit { color: var(--search-hit-fg); font-weight: bold; }
   .r-warning { color: var(--git-modified-fg); }
-  .r-error { color: var(--git-deleted-fg); }
+  .r-error { color: var(--alert-fg); }
   /* highlight.js tokens, as Preview.svelte colours them (`view::TOKENS`). */
   .hljs :global(.hljs-keyword),
   .hljs :global(.hljs-selector-tag),

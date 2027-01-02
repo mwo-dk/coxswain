@@ -68,6 +68,8 @@ permissions:
 # nothing in it fits.
 env:
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static # read on Windows only, but part of the cache's key
+  CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
 
 # A newer push to a pull request cancels its older run. Called from another workflow, the group is
 # that run's own (github.* is the caller's there), so nothing cancels it.

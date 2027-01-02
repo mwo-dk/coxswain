@@ -821,9 +821,48 @@ fn a_tinted_square_and_arrow_are_drawn_in_their_colours() {
     let b = term.backend().buffer();
     // The arrow under the board in the games view's green, the red square b2 halfway to red.
     let arrow = b.content.iter().find(|c| c.symbol() == "–").expect("an arrow");
-    assert_eq!(arrow.fg, Color::Rgb(21, 160, 27));
+    assert_eq!(Some(arrow.fg), tint_color(Tint::Green).map(|t| reads(t, Pen::new(&Theme::default()).base.bg)));
     let red = mix(Color::Rgb(220, 30, 30), boards::light_square(&boards::Boards::plain()));
     assert!(b.content.iter().any(|c| c.bg == red), "no red square");
+}
+
+/// #2098: on Classic blue an error was dark red on blue, and a blue arrow's text blue on blue.
+#[test]
+fn alerts_and_arrow_texts_read_in_every_theme() {
+    // A theme of one's own may name its colours; the built-in ones do not.
+    let named = ["blue", "cyan", "gray", "white", "lightyellow", "dark-gray"].map(|bg| {
+        let mut theme = Theme::default();
+        (theme.panel.bg, theme.cursor.bg) = (bg.into(), bg.into());
+        (bg, theme)
+    });
+    for (name, theme) in Theme::builtin().into_iter().chain(named) {
+        let pen = Pen::new(&theme);
+        assert!(pen.base.bg.is_some(), "{name}: no background");
+        let (r, g, b) = coxswain_core::config::color_to_rgb(&theme.panel.bg).unwrap();
+        let on = |c: Color| if let Color::Rgb(x, y, z) = c { contrast([x, y, z], [r, g, b]) } else { 0.0 };
+        assert!(on(pen.alert) >= 4.5 && on(pen.role(Role::Error).fg.unwrap()) >= 4.5, "{name}: an error");
+        for t in [Tint::Green, Tint::Red, Tint::Yellow, Tint::Blue] {
+            assert!(on(reads(tint_color(t).unwrap(), pen.base.bg)) >= 4.5, "{name}: {t:?}");
+        }
+        let area = Rect::new(0, 0, 1, 1);
+        let mut buf = Buffer::empty(area);
+        put(&mut buf, 0, 0, &[('x', pen.role(Role::Error))], 1, pen.cursor);
+        let c = &buf.content[0];
+        assert_eq!((c.fg, Some(c.bg)), (reads(ALERT, pen.cursor.bg), pen.cursor.bg), "{name}: an error under the cursor");
+    }
+    assert_eq!(reads(ALERT, Some(Color::Rgb(255, 255, 255))), ALERT, "no lighter or darker than it needs");
+}
+
+/// A plain grid's king in check keeps its side's colour; its square is tinted.
+#[test]
+fn a_king_in_check_has_a_red_square_on_a_plain_grid() {
+    let pen = Pen::new(&Theme::default());
+    let cells = [("chess:wK".to_string(), Marks::ALERT, Tint::None)];
+    let g = GridView { on: GridOn::Cells, w: 1, h: 1, cells: &cells, columns: &[], rows: &[], arrows: &[] };
+    let area = Rect::new(0, 0, 8, 1);
+    let mut buf = Buffer::empty(area);
+    draw_grid(&mut buf, &pen, &g, (0, 0), false, area);
+    assert!(buf.content.iter().any(|c| c.symbol() != " " && c.bg == mix(ALERT, pen.light)));
 }
 
 #[test]
@@ -1019,7 +1058,7 @@ fn a_chess_grid_is_drawn_as_the_games_view_drew_its_board() {
     assert!(s.starts_with("8 ") && s.contains("1 "), "ranks beside: {s}");
     assert!(s.contains(" a  b  c "), "files below, one a square: {s}");
     assert!(s.contains("→ d2–d4"), "the arrow below: {s}");
-    assert_eq!(find(&b, "–").fg, Color::Rgb(21, 160, 27));
+    assert_eq!(find(&b, "–").fg, reads(Color::Rgb(21, 160, 27), Pen::new(&Theme::default()).base.bg));
     assert_eq!(find(&b, "♚").fg, Color::Rgb(255, 255, 255));
     assert_eq!(find(&b, "♛").fg, Color::Rgb(0, 0, 0));
     // Figurines on the light squares mixed towards the dark; the last move's halfway to yellow.
@@ -2157,6 +2196,32 @@ fn a_table_of_a_hundred_columns_keeps_them_readable_and_scrolls_to_the_last_by_a
     let s = screen(&mut v, 100, 20);
     assert!(s.contains("column_98") && s.contains("column_99"), "one back:\n{s}");
     std::fs::remove_dir_all(&d).ok();
+}
+
+/// #2092: a tab in a mail's text goes to the next stop of four columns, over its parts; it is no `?`.
+#[test]
+fn a_tab_in_a_text_goes_to_the_next_stop() {
+    use coxswain_core::preview::Session;
+    let run = |t: &str| Run { text: t.into(), ..Run::default() };
+    let line = untabbed(vec![run("\ta"), run("b\tc"), run("\t"), run("日本\t|")]);
+    assert_eq!(line.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["    a", "b  c", "   ", "日本    |"]);
+    // A family of three, joined, is drawn as its three emoji: six columns, then two to the stop.
+    assert_eq!(untabbed(vec![run("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\t|")])[0].text, "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}  |");
+
+    let d = scratch("tabs");
+    let p = d.join("note.eml");
+    std::fs::write(&p, "From: a@example.com\nSubject: Fuel\n\nhello\n\ttabbed\n").unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), coxswain_core::viewers::detect_any(&p), Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "note.eml".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 80, 20);
+    while !s.contains("tabbed") {
+        assert!(Instant::now() < limit, "no lines:\n{s}");
+        v.poll();
+        s = screen(&mut v, 80, 20);
+    }
+    assert!(s.contains("     tabbed") && !s.contains("?tabbed"), "{s}");
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
