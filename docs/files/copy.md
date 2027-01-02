@@ -220,9 +220,13 @@ name; those it inherited from its folder are not copied, as the copy inherits fr
 into. A copy whose entries cannot be set is yours alone (`600`), but on a disk that keeps no ACLs
 (FAT, some shares) it has its permissions and no ACL. A folder's own ACL is not copied. A folder copied into one that gives what is made in it an
 entry against deleting (`everyone deny delete`, handed down) gets that entry once it has its name. On FreeBSD, the other
-BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it. On ZFS, a folder that
-hands down such an entry (`everyone@:delete:fd:deny`) can be copied into as any other, and a copy that
-is stopped or fails leaves nothing there.
+BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it. On ZFS it keeps every
+entry that folder hands down, as with `cp`, before its original's permission bits: who the folder keeps
+out cannot read the copy either, and who it lets in can, also when the original was private. A move
+takes the file's own permissions along instead. A folder that hands down an entry against deleting
+(`everyone@:delete:fd:deny`) can be copied into as any other, and a copy that is stopped or fails leaves
+nothing there; the finished copy cannot be deleted either, by **Ctrl+Z** neither, until that entry is
+taken off it.
 
 #### Can I copy files into a zip?
 

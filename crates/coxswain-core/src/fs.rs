@@ -1766,9 +1766,15 @@ impl MadeDir {
         };
         // A set-group bit the system will not let this user set (FreeBSD, outside the folder's
         // group) is left off rather than the whole mode.
-        f.set_permissions(fs::Permissions::from_mode(mode)).or_else(|e| if mode & 0o2000 != 0 { f.set_permissions(fs::Permissions::from_mode(mode & !0o2000)) } else { Err(e) })
+        let set = |mode| if mask == Some(COPIED) { set_mode(f, mode) } else { f.set_permissions(fs::Permissions::from_mode(mode)) };
+        set(mode).or_else(|e| if mode & 0o2000 != 0 { set(mode & !0o2000) } else { Err(e) })
     }
 }
+
+/// What a copied folder gets of its original's mode: permission bits and the sticky one (a shared
+/// folder whose files only their owners may remove stays so), not set-user or set-group ones.
+#[cfg(unix)]
+const COPIED: u32 = 0o1777;
 
 /// The folders a copy made given their originals' dates and permission bits (the sticky one too), the innermost
 /// first, once all is in (#1789): a read-only one would have kept its files out, and each file
@@ -1776,12 +1782,11 @@ impl MadeDir {
 /// (a failed copy's, so it can be removed). On Windows nothing is set: a folder's ACLs are left as the system
 /// made them.
 fn settle(dirs: &[MadeDir], own: bool) {
-    // Permission bits and the sticky one (a shared folder whose files only their owners may
-    // remove stays so), not set-user or set-group ones. Given back, the outermost first: a
-    // folder its original kept from its owner can then be opened again.
+    // Given back, the outermost first: a folder its original kept from its owner can then be
+    // opened again.
     #[cfg(unix)]
     if own {
-        dirs.iter().rev().for_each(|d| drop(d.set(Some(0o1777))));
+        dirs.iter().rev().for_each(|d| drop(d.set(Some(COPIED))));
     } else {
         dirs.iter().for_each(|d| drop(d.set(None)));
     }
@@ -2142,7 +2147,8 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool, late: &
         }
         #[cfg(unix)]
         {
-            out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, late.cut(cut))))?;
+            let mode = file_mode(meta, late.cut(cut));
+            if moving { out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))? } else { set_mode(&out, mode)? }
         }
         // Its mode on the disk too: a move deletes the original next.
         if moving {
@@ -2167,6 +2173,25 @@ fn opened_as(src: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
     #[cfg(not(unix))]
     let _ = meta;
     Ok(f)
+}
+
+/// `mode` given to `f`, a copy just made. On ZFS a change of mode would drop the ACL entries it has
+/// from the folder it is in (`aclmode=discard`), and let in who they keep out (#2097): they stay, and
+/// the bits are set as entries after them, as the system's own new files have them. Refused, the copy
+/// keeps its owner's bits alone. Its owner can read it in any case: it is opened once more to get its
+/// name (`set_acl_aside`).
+#[cfg(unix)]
+fn set_mode(f: &fs::File, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if has_acl(f)
+        && let Some(acl) = HeldAcl::read(f)?.handed_down(mode | 0o400, f.metadata()?.is_dir())
+    {
+        f.set_permissions(fs::Permissions::from_mode(mode & 0o7700))?;
+        let _ = HeldAcl::set_text(f, &acl);
+        return Ok(());
+    }
+    f.set_permissions(fs::Permissions::from_mode(mode))
 }
 
 /// A copy's mode: its original's permission bits, not its set-user or set-group ones, less what
@@ -2233,7 +2258,8 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late:
         // its read-only flag, not its other attributes (compressed, a cloud placeholder's).
         #[cfg(unix)]
         {
-            out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(file_mode(meta, late.cut(cut))))?;
+            let mode = file_mode(meta, late.cut(cut));
+            if moving { out.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(mode))? } else { set_mode(&out, mode)? }
         }
         #[cfg(not(unix))]
         {
@@ -3022,9 +3048,20 @@ impl HeldAcl {
 
     /// The NFSv4 ACL of `f` replaced by its owner's rights alone; an error where there are none (UFS).
     fn clear(f: &fs::File) -> io::Result<()> {
+        Self::set_text(f, OWNER_ALONE)
+    }
+
+    /// The NFSv4 ACL written in `text` given to `f`.
+    fn set_text(f: &fs::File, text: &std::ffi::CStr) -> io::Result<()> {
         // SAFETY: a NUL-ended text; the ACL it gives is freed on drop.
-        let acl = unsafe { acl_from_text(OWNER_ALONE.as_ptr()) };
+        let acl = unsafe { acl_from_text(text.as_ptr()) };
         if acl.is_null() { Err(io::Error::last_os_error()) } else { HeldAcl(vec![(Self::NFS4, acl, Vec::new())]).set(f) }
+    }
+
+    /// `nfs4_handed_down`, of an NFSv4 ACL.
+    fn handed_down(&self, mode: u32, dir: bool) -> Option<std::ffi::CString> {
+        let [(Self::NFS4, _, text)] = &self.0[..] else { return None };
+        nfs4_handed_down(&String::from_utf8_lossy(text), mode, dir)
     }
 
     /// `nfs4_lets_none_in`, of an NFSv4 ACL.
@@ -3114,9 +3151,19 @@ impl HeldAcl {
 
     /// The ACL of `f` on ZFS replaced by its owner's rights alone.
     fn clear(f: &fs::File) -> io::Result<()> {
+        Self::set_text(f, OWNER_ALONE)
+    }
+
+    /// `nfs4_handed_down`, of an NFSv4 ACL.
+    fn handed_down(&self, mode: u32, dir: bool) -> Option<std::ffi::CString> {
+        nfs4_handed_down(&String::from_utf8_lossy(&self.1), mode, dir)
+    }
+
+    /// The NFSv4 ACL written in `text` given to `f`.
+    fn set_text(f: &fs::File, text: &std::ffi::CStr) -> io::Result<()> {
         let mut acl = std::ptr::null_mut();
         // SAFETY: a NUL-ended text and a place for the ACL it gives, freed on drop.
-        if unsafe { acl_fromtext(OWNER_ALONE.as_ptr(), &mut acl) } != 0 || acl.is_null() {
+        if unsafe { acl_fromtext(text.as_ptr(), &mut acl) } != 0 || acl.is_null() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         HeldAcl(acl, Vec::new()).set(f)
@@ -3170,6 +3217,32 @@ fn nfs4_lets_none_in(text: &str) -> bool {
                 _ => false,
             }
         })
+}
+
+/// The entries of the NFSv4 ACL `text` that came from the folder above (`I`), then `mode`'s
+/// permission bits as entries, in the form ZFS gives them itself; `None` when none came from there.
+#[cfg(any(test, target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+fn nfs4_handed_down(text: &str, mode: u32, dir: bool) -> Option<std::ffi::CString> {
+    let from_above = |e: &&str| e.rsplit(':').nth(1).is_some_and(|flags| flags.contains('I'));
+    let from_above: Vec<String> = text.split(['\n', ',']).map(str::trim).filter(from_above).map(str::to_string).collect();
+    if from_above.is_empty() {
+        return None;
+    }
+    let rights = |bits: u32, rest: &str| {
+        let on = |bit, c| if bits & bit != 0 { c } else { '-' };
+        let child = if dir { on(2, 'D') } else { '-' };
+        format!("{}{}{}{}-{child}{rest}", on(4, 'r'), on(2, 'w'), on(1, 'x'), on(2, 'p'))
+    };
+    let (owner, group, others) = (mode >> 6 & 7, mode >> 3 & 7, mode & 7);
+    // What a later entry would let in, and the bits do not, is denied before all; the owner, whom
+    // the group's refusal may hit too, is let in before that.
+    let first = [("owner@", owner & others & !group, "allow"), ("owner@", (group | others) & !owner, "deny"), ("group@", others & !group, "deny")];
+    let mut entries: Vec<String> = first.iter().filter(|(_, bits, _)| *bits != 0).map(|(who, bits, kind)| format!("{who}:{}:-------:{kind}", rights(*bits, "--------"))).collect();
+    entries.extend(from_above);
+    for (who, bits, rest) in [("owner@", owner, "aARWcCos"), ("group@", group, "a-R-c--s"), ("everyone@", others, "a-R-c--s")] {
+        entries.push(format!("{who}:{}:-------:allow", rights(bits, rest)));
+    }
+    std::ffi::CString::new(entries.join(if cfg!(any(target_os = "illumos", target_os = "solaris")) { "," } else { "\n" })).ok()
 }
 
 /// An NFSv4 client's ACL (`system.nfs4_acl`) read from an open file or folder, to set on another.
@@ -7250,6 +7323,71 @@ mod tests {
             bare(&into);
             std::fs::remove_dir_all(&into).unwrap();
         }
+    }
+
+    /// A copy keeps what the folder it goes into hands down (ZFS, #2097), and has its original's bits:
+    /// the very ACL the system's own `cp` gives a file there.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_copy_keeps_what_its_folder_hands_down() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-handed-down-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let (into, cps) = (d.join("into"), d.join("cp"));
+        for p in [&into, &cps] {
+            std::fs::create_dir(p).unwrap();
+            for entry in ["user:daemon:read_data/execute:fd:allow", "group@:read_data/write_data:fd:allow", "user:nobody:read_data:fd:deny"] {
+                let ran = |c: &mut Command| c.arg(p).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+                if !(ran(Command::new("chmod").arg(format!("A+{entry}"))) || ran(Command::new("setfacl").args(["-a", "0", entry]))) {
+                    eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+                    return;
+                }
+            }
+        }
+        let acl = |p: &std::path::Path| {
+            let held = super::HeldAcl::read(&std::fs::File::open(p).unwrap()).unwrap();
+            #[cfg(any(target_os = "freebsd", target_os = "netbsd"))]
+            let text = &held.0[0].2;
+            #[cfg(not(any(target_os = "freebsd", target_os = "netbsd")))]
+            let text = &held.1;
+            String::from_utf8(text.clone()).unwrap()
+        };
+        for mode in [0o644, 0o600, 0o755, 0o444, 0o604, 0o455] {
+            let src = d.join(format!("{mode:o}"));
+            std::fs::write(&src, "a").unwrap();
+            std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert!(Command::new("cp").arg(&src).arg(&cps).status().unwrap().success());
+            let (to, cp) = (super::copy(&src, &into).unwrap(), cps.join(src.file_name().unwrap()));
+            assert_eq!(acl(&to), acl(&cp), "{mode:o}");
+            assert_eq!(std::fs::metadata(&to).unwrap().permissions(), std::fs::metadata(&cp).unwrap().permissions(), "{mode:o}");
+        }
+        std::fs::File::create(d.join("large")).unwrap().set_len(super::STEP + 1).unwrap();
+        std::fs::create_dir_all(d.join("team/sub")).unwrap();
+        std::fs::write(d.join("team/sub/a"), "a").unwrap();
+        std::fs::set_permissions(d.join("team"), std::fs::Permissions::from_mode(0o1750)).unwrap();
+        std::fs::set_permissions(d.join("team/sub/a"), std::fs::Permissions::from_mode(0o640)).unwrap();
+        super::copy(&d.join("large"), &into).unwrap();
+        super::copy(&d.join("team"), &into).unwrap();
+        for name in ["large", "team", "team/sub", "team/sub/a"] {
+            let text = acl(&into.join(name));
+            // Numbers, so `nobody` is found by what it is denied.
+            assert!(text.split(['\n', ',']).any(|e| e.trim().starts_with("user:") && e.contains(":r---") && e.ends_with(":deny")), "{name}: {text}");
+        }
+        assert_eq!(std::fs::metadata(into.join("team")).unwrap().permissions().mode() & 0o7707, 0o1700);
+        // A move takes the file as it is along.
+        super::move_across(&d.join("644"), &into.join("moved"), &mut super::Moved::default()).unwrap();
+        assert!(!super::acl(&into.join("moved")));
+    }
+
+    /// What came from the folder above goes first, then the bits, as `cp` has them on OmniOS.
+    #[test]
+    fn handed_down_entries_stay_before_the_bits() {
+        let text = "user:60001:r-------------:------I:deny,owner@:rw-p--aARWcCos:-------:allow,group@:------a-R-c--s:-------:allow,everyone@:------a-R-c--s:-------:allow";
+        let to = |mode, dir| super::nfs4_handed_down(text, mode, dir).map(|t| t.into_string().unwrap().replace('\n', ","));
+        assert_eq!(to(0o644, false).unwrap(), "user:60001:r-------------:------I:deny,owner@:rw-p--aARWcCos:-------:allow,group@:r-----a-R-c--s:-------:allow,everyone@:r-----a-R-c--s:-------:allow");
+        assert_eq!(to(0o705, true).unwrap(), "owner@:r-x-----------:-------:allow,group@:r-x-----------:-------:deny,user:60001:r-------------:------I:deny,owner@:rwxp-DaARWcCos:-------:allow,group@:------a-R-c--s:-------:allow,everyone@:r-x---a-R-c--s:-------:allow");
+        assert_eq!(super::nfs4_handed_down("owner@:rw-p--aARWcCos:-------:allow", 0o644, false), None);
     }
 
     /// Whom an NFSv4 ACL lets put something in a folder, as both systems write it.
