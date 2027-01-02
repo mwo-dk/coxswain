@@ -549,9 +549,9 @@ fn entry_name(c: &Commit) -> String {
 }
 
 /// One line of `git ls-tree -l -z`: mode, kind, id, size, path.
-fn tree_line(rec: &[u8]) -> Option<(String, &'static str, u64, String)> {
-    let s = std::str::from_utf8(rec).ok()?;
-    let (meta, path) = s.split_once('\t')?;
+fn tree_line(rec: &[u8]) -> Option<(&[u8], &'static str, u64, String)> {
+    let tab = rec.iter().position(|&b| b == b'\t')?;
+    let (meta, path) = (std::str::from_utf8(&rec[..tab]).ok()?, &rec[tab + 1..]);
     let mut f = meta.split_whitespace();
     let (mode, kind, oid, size) = (f.next()?, f.next()?, f.next()?, f.next()?);
     let kind = match kind {
@@ -562,7 +562,7 @@ fn tree_line(rec: &[u8]) -> Option<(String, &'static str, u64, String)> {
         _ => "commit",
     };
     Some((
-        path.to_string(),
+        path,
         kind,
         size.parse().unwrap_or(0),
         oid.to_string(),
@@ -736,7 +736,8 @@ pub(crate) fn git_tree(base: &Path, rev: &str, inner: &str) -> io::Result<Vec<(S
         .split(|&b| b == 0)
         .filter_map(|rec| {
             let (p, kind, size, _) = tree_line(rec)?;
-            let name = p.strip_prefix(&prefix).filter(|n| !n.is_empty() && !n.contains('/'))?;
+            // One that is no text is left out: it would show as another file.
+            let name = std::str::from_utf8(p).ok()?.strip_prefix(&prefix).filter(|n| !n.is_empty() && !n.contains('/'))?;
             Some((name.to_string(), kind, size))
         })
         .collect())
@@ -829,19 +830,26 @@ pub(crate) fn git_write_tree(at: &At, rev: &str, to: &Path) -> io::Result<()> {
             continue;
         };
         let rel = if at.inner.is_empty() {
-            p.as_str()
-        } else if p == at.inner {
-            ""
+            p
+        } else if p == at.inner.as_bytes() {
+            b""
         } else {
-            match p.strip_prefix(&format!("{}/", at.inner)) {
+            match p.strip_prefix(format!("{}/", at.inner).as_bytes()) {
                 Some(r) => r,
                 None => continue,
             }
         };
+        // By its very bytes; where a name must be text, one that is none is refused, not left out.
+        #[cfg(unix)]
+        let rel = Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(rel));
+        #[cfg(not(unix))]
+        let rel = Path::new(std::str::from_utf8(rel).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidData, crate::images::odd(Path::new(&*String::from_utf8_lossy(rel))))
+        })?);
         // git never stores `..` or `.git`; refuse them anyway (and a `\\` or `C:` that Windows
         // reads as a path), so nothing lands outside `to` or makes a repository there. Also
         // what Windows reads as `.git`: `.GIT.` (trailing dots and spaces dropped), `GIT~1`.
-        let normal = Path::new(rel)
+        let normal = rel
             .components()
             .all(|c| matches!(c, Component::Normal(_)));
         let dot_git = |s: &str| {
@@ -850,12 +858,13 @@ pub(crate) fn git_write_tree(at: &At, rev: &str, to: &Path) -> io::Result<()> {
         };
         if !normal
             || rel
+                .to_string_lossy()
                 .split('/')
                 .any(|s| matches!(s, "." | "..") || dot_git(s))
         {
             continue;
         }
-        let dst = if rel.is_empty() {
+        let dst = if rel.as_os_str().is_empty() {
             to.to_path_buf()
         } else {
             to.join(rel)
@@ -1619,6 +1628,36 @@ pub(crate) mod tests {
         assert_eq!(got.len(), 2);
         assert!(got[0].len() == RECORD_MOST && got[0].iter().all(|&b| b == b'a'));
         assert_eq!(got[1], b"b");
+    }
+
+    /// A folder copied out of a commit has the files whose names are no text too, each with its
+    /// own contents.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_folder_copied_out_keeps_names_that_are_no_text() {
+        use std::os::unix::ffi::OsStrExt;
+        let Some(d) = repo("copy-odd") else { return };
+        let names = [std::ffi::OsStr::from_bytes(b"a\xffb"), std::ffi::OsStr::new("a\u{FFFD}b")];
+        std::fs::create_dir_all(d.join("sub").join(names[0])).unwrap();
+        std::fs::write(d.join("sub").join(names[0]).join("in"), "in").unwrap();
+        std::fs::write(d.join("sub").join(names[1]), "like").unwrap();
+        std::fs::write(d.join("sub/c").with_file_name(std::ffi::OsStr::from_bytes(b"c\xff")), "odd").unwrap();
+        assert!(crate::tools::command("git").arg("-C").arg(&d).args(["add", "-A"]).status().unwrap().success());
+        commit_as(&d, "me", 1_700_000_000, "one");
+        let rev = rev_oid(&d, "HEAD").unwrap();
+        for target in [d.clone(), d.join("sub")] {
+            let at = split(&path(&target, Some(&rev))).unwrap();
+            assert_eq!(measure(&at).unwrap(), (9, 3));
+            let out = d.join("out");
+            std::fs::create_dir_all(&out).unwrap();
+            let to = copy_out(&at, &out).unwrap();
+            let to = if target == d { to.join("sub") } else { to };
+            assert_eq!(std::fs::read(to.join(names[0]).join("in")).unwrap(), b"in");
+            assert_eq!(std::fs::read(to.join(names[1])).unwrap(), b"like");
+            assert_eq!(std::fs::read(to.join(std::ffi::OsStr::from_bytes(b"c\xff"))).unwrap(), b"odd");
+            std::fs::remove_dir_all(&out).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// A read cut short, by its budget or its reader, ends what the program started too.

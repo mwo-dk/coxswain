@@ -71,6 +71,46 @@ pub const MAX_STATE: usize = 64 * 1024;
 /// The most bytes one `text` or `proposed` call gives.
 pub const MAX_CHUNK: usize = 1024 * 1024;
 
+/// The longest text an app copies out of a session's arena: a line or note is cut at 64 KiB.
+pub const LONGEST: usize = 64 * 1024;
+/// The longest link target an app copies out.
+pub const LONGEST_LINK: usize = 2 * 1024;
+/// The bytes one view or chunk may take of an app's memory, in both apps (`Budget`).
+pub const BUDGET: usize = 32 * 1024 * 1024;
+
+/// What one view or chunk an app copies out of a session's arena may take of its memory. A
+/// session's ranges may overlap, so a small arena could otherwise be copied out many times over,
+/// and a file of 1 MB lines would be sent whole: each text is cut at `LONGEST` (a link at
+/// `LONGEST_LINK`), and past the budget texts come empty.
+pub struct Budget(std::cell::Cell<usize>);
+
+impl Default for Budget {
+    fn default() -> Budget {
+        Budget::new()
+    }
+}
+
+impl Budget {
+    pub fn new() -> Budget {
+        Budget(std::cell::Cell::new(BUDGET))
+    }
+    /// `n` bytes taken: false once the budget had less left.
+    pub fn take(&self, n: usize) -> bool {
+        let left = self.0.get();
+        self.0.set(left.saturating_sub(n));
+        n <= left
+    }
+    /// `s` cut to `most` bytes on a character's edge and taken from the budget, with what a
+    /// `String` holding it costs; empty past the budget.
+    pub fn text<'t>(&self, s: &'t str, most: usize) -> &'t str {
+        let mut end = s.len().min(most);
+        while !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        if self.take(end + std::mem::size_of::<String>()) { &s[..end] } else { "" }
+    }
+}
+
 /// Whether a plugin may show a sealed web view in the desktop app. Not on macOS (the owner,
 /// 14 Dec 2026) and not on Windows (16 Dec): their web views let a page's WebRTC (and on macOS its
 /// `preconnect`) out past any policy (`docs/previews/safety.md`, #1404). Coxswain's own viewers

@@ -92,7 +92,10 @@ every sheet while the preview is open.
 The count of a large file grows while it is counted: *at least 120,000* until it is done. The
 counting goes on beside the table, which can be scrolled at once. Sorting and filtering read
 every row once, and stop after 20 seconds with *Took too long*. A sort made while the count
-still runs is made again once it is done. A column is a column of the table's first level: a
+still runs is made again once it is done. A database's view, or a table without a rowid, is read
+in one go for a sort or a filter, and about 64 MB of the rows it then shows are kept (for one table
+at a time), so scrolling through them reads nothing again; past that each screen is one query. A
+column is a column of the table's first level: a
 Parquet file's nested field is one column.
 
 Each column is as wide as its name or its widest value shown, 40 characters at most (a Chinese,
@@ -107,8 +110,11 @@ narrow one a long value ends in `…`. Both apps say **←** **→** *Scroll a t
 applies: the key line and **Shift+F10** in the terminal app, the buttons' tooltips in the desktop
 app, and F1's *This preview* in both.
 
-A value is shown on one line, cut with `…` after 200 characters. A CSV field longer than 4 KiB is
-read that far and shown cut; a line past 4,096 fields shows the first 4,096.
+A value is shown on one line, cut with `…` after 200 characters, a dBase text field's too. A CSV
+field longer than 4 KiB is read that far and shown cut; a line past 4,096 fields shows the first
+4,096. A CSV line ends at a line feed, at CR LF (or CR CR LF), or at a CR alone (the *CSV
+(Macintosh)* that Excel for Mac saves); a record of more than 64 MB with no line end ends there, its last field
+shown cut, so a file without line ends opens at once.
 
 ![The desktop app with flights.parquet under the cursor: the preview pane says Parquet, with the tabs flights · 300 and Schema, a Filter line, and the table moved three columns to the right with →, so it starts at vehicle, then pad, crew, apogee_km and max_q cut at the pane's edge, each column as wide as its values, the ‹ › buttons at the right end of the header and the cursor on the third row](../screenshots/gui-tables.png)
 
