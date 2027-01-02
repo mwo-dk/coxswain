@@ -1,0 +1,1 @@
+| **Red and yellow arrows and squares on a game's board have their colours again in the desktop app.** A red arrow was drawn in blue, and a red or yellow square had no tint; the line of a preview that was stopped is red again too. | [Arrows and coloured squares](previews/chess.md#a-game-on-the-board) |
