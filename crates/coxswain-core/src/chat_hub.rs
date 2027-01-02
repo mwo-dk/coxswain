@@ -723,6 +723,9 @@ pub struct Facts {
     /// given on the processor: `chat::Model`'s memory counts them.
     #[serde(default)]
     pub memory: u64,
+    /// The keys and values `memory` leaves out (`turn`).
+    #[serde(default)]
+    pub turn: u64,
 }
 
 impl Facts {
@@ -755,7 +758,7 @@ impl Facts {
         }
         let hybrid = text("tokenizer.chat_template").is_some_and(|t| t.contains("enable_thinking"));
         let base = text("general.base_model.0.repo_url").and_then(|u| repo_of_url(&u));
-        Ok(Facts { architecture, context, layers, head, hybrid, base, memory: beside(c, crate::chat::context_on(true)) })
+        Ok(Facts { architecture, context, layers, head, hybrid, base, memory: beside(c, crate::chat::context_on(true)), turn: turn(c, crate::chat::context_on(true)) })
     }
 
     /// Memory the machine should have for a model of `bytes`, in GB: twice its weights and
@@ -1729,6 +1732,7 @@ pub(crate) mod tests {
         }
         let values = 2 * 32 * 3072 * 2048;
         assert_eq!(turn(&c, 2048), values, "1.6 GB");
+        assert_eq!(Facts::of(&c, "t.gguf").unwrap().turn, values, "known from its download on, for the estimate");
         // 1 GB is left beside a file of 7 GB.
         assert!(fits_memory(7 << 30, beside(&c, 2048), 8) && !room(&c, 7 << 30, 2048, 8));
         assert!(room(&c, 7 << 30, 2048, 16));

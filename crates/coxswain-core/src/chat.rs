@@ -10,7 +10,7 @@
 //! one, so its memory is freed.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,7 +46,8 @@ pub struct Model {
     /// adds for each token written: what the speed estimate scales by.
     layers: f64,
     head: f64,
-    /// Values kept beside the weights on a processor, as the header has it (`chat_hub::beside`).
+    /// Values kept beside the weights on a processor, as the header has it (`chat_hub::beside`
+    /// and `turn`).
     beside: u64,
     source: Source,
 }
@@ -264,28 +265,66 @@ pub fn estimate(m: &Model, cpu_only: bool, wait: bool) -> Option<Estimate> {
     if metal(cpu_only) || m.layers <= 0.0 {
         return None;
     }
-    cpu_speed(wait).map(|s| Estimate::of(m, s, room(m)))
+    // Asked together, so without waiting the header is being read while the probe runs.
+    let (speed, room) = (cpu_speed(wait), room(m, wait));
+    speed.map(|s| Estimate::of(m, s, room))
 }
 
 /// Whether `load` will have room for the quick kernels' layout of `m` on a processor: by its
-/// file's header, as there, read once; for a model not downloaded yet by what is known of it.
-fn room(m: &Model) -> bool {
-    static KNOWN: Mutex<BTreeMap<PathBuf, bool>> = Mutex::new(BTreeMap::new());
+/// file's header, as there; by what is known of the model where there is no file or its header
+/// cannot be read.
+fn room(m: &Model, wait: bool) -> bool {
     let ram = crate::setup::ram_gb();
-    let about = || crate::chat_hub::fits_memory(m.size(), m.beside + crate::chat_hub::repacked_about(m.layers * 1e6, m.head * 1e6), ram);
-    let Some(file) = m.folder().filter(|_| m.installed()).map(|d| d.join(m.files().0)) else { return about() };
-    if let Some(known) = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get(&file) {
-        return *known;
+    let file = m.folder().map(|d| d.join(m.files().0));
+    file.and_then(|f| room_in(f, m.context(true), ram, wait))
+        .unwrap_or_else(|| crate::chat_hub::fits_memory(m.size(), m.beside + crate::chat_hub::repacked_about(m.layers * 1e6, m.head * 1e6), ram))
+}
+
+/// The header's answer for the model in `file`, kept until the file is another (by its size and
+/// time). `wait` false does not touch the disk, which may not answer: it says what was found
+/// last, and has a thread look again.
+fn room_in(file: PathBuf, context: usize, ram: u64, wait: bool) -> Option<bool> {
+    type Known = (u64, Option<std::time::SystemTime>, bool);
+    static KNOWN: Mutex<BTreeMap<PathBuf, Known>> = Mutex::new(BTreeMap::new());
+    static LOOKING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    fn known() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, Known>> {
+        KNOWN.lock().unwrap_or_else(|e| e.into_inner())
     }
-    let read = || {
-        let mut f = std::fs::File::open(&file).ok()?;
-        let len = f.metadata().ok()?.len();
-        let c = crate::chat_hub::read_header(&mut f, crate::chat_hub::HEAD_MOST, len).ok()?;
-        Some(crate::chat_hub::room(&c, len, m.context(true), ram))
+    let look = move |file: &PathBuf| {
+        let read = || {
+            let mut f = std::fs::File::open(file).ok()?;
+            let about = f.metadata().ok()?;
+            let (len, time) = (about.len(), about.modified().ok());
+            let kept = known().get(file).copied().filter(|k| (k.0, k.1) == (len, time));
+            kept.or_else(|| {
+                let c = crate::chat_hub::read_header(&mut f, crate::chat_hub::HEAD_MOST, len).ok()?;
+                Some((len, time, crate::chat_hub::room(&c, len, context, ram)))
+            })
+        };
+        let found = read();
+        match found {
+            Some(k) => known().insert(file.clone(), k),
+            None => known().remove(file),
+        };
+        found.map(|k| k.2)
     };
-    let room = read().unwrap_or_else(about);
-    KNOWN.lock().unwrap_or_else(|e| e.into_inner()).insert(file, room);
-    room
+    if wait {
+        return look(&file);
+    }
+    let last = known().get(&file).map(|k| k.2);
+    let looking = || LOOKING.lock().unwrap_or_else(|e| e.into_inner());
+    // One thread for a file: a disk that does not answer holds no more.
+    if looking().insert(file.clone()) {
+        let f = file.clone();
+        let started = std::thread::Builder::new().name("coxswain-chat-header".into()).spawn(move || {
+            look(&f);
+            looking().remove(&f);
+        });
+        if started.is_err() {
+            looking().remove(&file);
+        }
+    }
+    last
 }
 
 /// Nanoseconds a weight takes on this processor, from `probe`.
@@ -481,7 +520,7 @@ impl Model {
             context,
             layers: facts.layers,
             head: facts.head,
-            beside: facts.memory,
+            beside: facts.memory.saturating_add(facts.turn),
             source: Source::Named { repo, file, have },
         }
     }
@@ -1415,6 +1454,49 @@ pub(crate) mod tests {
         // Matrices that take no time leave the rest: a processor is never said to be free.
         let none = Estimate::of(&MODELS[0], Speed { packed: 0.0, unpacked: 0.0, plain: 0.0055 }, true);
         assert!(none.first > 1.0 && none.write < 60.0, "{none:?}");
+    }
+
+    /// What a header said is kept while the file is the same, and a header that could not be read
+    /// leaves nothing behind.
+    #[test]
+    fn the_room_for_a_model_follows_its_file() {
+        let d = std::env::temp_dir().join(format!("coxswain-chat-room-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("m.gguf");
+        // A model with no end to its context: how many tokens are asked for decides.
+        let (few, most) = (2048, u32::MAX as usize);
+        let room = |context| room_in(file.clone(), context, 64, true);
+        assert_eq!(room(few), None, "no file");
+        let (model, _) = crate::chat_hub::tests::tiny_model_with("llama", "", vec![("llama.context_length".into(), gguf_file::Value::U32(u32::MAX))]);
+        std::fs::write(&file, &model).unwrap();
+        assert_eq!(room(few), Some(true));
+        assert_eq!(room(most), Some(true), "kept: the header is not read again");
+        std::fs::write(&file, b"no model").unwrap();
+        assert_eq!(room(few), None, "another file at the same place");
+        std::fs::write(&file, &model).unwrap();
+        assert_eq!(room(most), Some(false), "read again: neither the failure nor the first answer was kept");
+        assert_eq!(room_in(file.clone(), few, 64, false), Some(false), "without waiting, what was found last");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Without waiting, a file whose disk does not answer (a pipe nobody writes to) holds only the
+    /// thread that reads it, one for all who ask.
+    #[cfg(unix)]
+    #[test]
+    fn asking_without_waiting_does_not_touch_the_disk() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = std::env::temp_dir().join(format!("coxswain-chat-stalled-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("m.gguf");
+        let name = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
+        // SAFETY: a path that ends in NUL.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        for _ in 0..3 {
+            assert_eq!(room_in(file.clone(), 2048, 64, false), None);
+        }
+        // Let that thread go: the pipe's other end opened and closed.
+        drop(std::fs::OpenOptions::new().write(true).open(&file).unwrap());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
