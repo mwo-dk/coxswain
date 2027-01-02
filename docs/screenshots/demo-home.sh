@@ -6,10 +6,24 @@
 #   docs/screenshots/demo-home.sh DIR
 set -euo pipefail
 d="${1:?usage: demo-home.sh DIR}"
+d="${d%/}" # a symlink given as link/ is still seen as one
 here="$(cd "$(dirname "$0")" && pwd)"
-rm -rf "$d"
+# DIR is made again from nothing, so it is removed first, but only when this script made it
+# (its marker file is there) or it is empty: a real folder given by mistake is left alone.
+marker=.config/coxswain-demo-home # in a folder the demo home has anyway: no new entry in a picture
+if [ -e "$d" ] || [ -L "$d" ]; then
+  if [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$d/$marker" ]; then
+    rm -rf "$d"
+  elif [ -d "$d" ] && [ ! -L "$d" ] && [ -z "$(ls -A "$d")" ]; then
+    rmdir "$d"
+  else
+    echo "demo-home.sh: $d exists and is not a demo home made by this script (no $marker in it): nothing removed. A demo home made before the marker: remove it yourself, then run this again" >&2
+    exit 1
+  fi
+fi
 mkdir -p "$d"/{Desktop,Documents,Downloads,Music,Pictures,Videos,projects/rocket/src,projects/website}
 cd "$d"
+mkdir -p .config && : > "$marker"
 
 # Each git call an hour after the last, the last one an hour ago: a history with real dates.
 n=0
@@ -884,7 +898,8 @@ cat > "$d/Documents/Electronics/igniter.kicad_pcb" <<'EOF'
 )
 EOF
 # For Space (Alt+U): sizes of every kind, so the treemap has something to show. Sparse files:
-# they take no room on the disk, but their length is what Space and the folder sizes count.
+# they take no room on the disk, and their length is what the folder sizes count. Space counts what
+# the disk holds: scenes.py's mk_held gives them their length on the disk while its picture is taken.
 mkdir -p "$d/Videos/Flight 7" "$d/Music/Night Drive" "$d/Music/Podcasts" "$d/Pictures/Raw" "$d/VMs" "$d/Documents/Scans" "$d/projects/rocket/target/debug/deps"
 truncate -s 1800M "$d/Videos/Flight 7/launch.mp4"
 truncate -s 640M "$d/Videos/Flight 7/onboard-camera.mov"

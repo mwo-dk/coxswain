@@ -87,7 +87,7 @@ jobs:
           test -f result-gui/share/applications/coxswain.desktop
           # Every library found, and the wrapped program starts: as the search helper it needs
           # no display, and runs until it is stopped.
-          ! ldd result-gui/bin/.coxswain-gui-wrapped | grep 'not found'
+          if ldd result-gui/bin/.coxswain-gui-wrapped | grep 'not found'; then exit 1; fi
           export HOME=$(mktemp -d)
           timeout 5 result-gui/bin/coxswain-gui --index-helper || test $? = 124
       - name: xvfb

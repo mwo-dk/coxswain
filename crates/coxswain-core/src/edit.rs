@@ -208,12 +208,17 @@ pub fn save(path: &Path, text: &str, encoding: Encoding, crlf: bool, stamp: Opti
     let (flags, foreign) = existing.as_ref().map(crate::pinned::stat_of).transpose().map_err(io)?.map_or((0, false), |s| (s.flags, crate::pinned::foreign_flags(&s)));
     #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly")))]
     let (flags, foreign) = (0, false);
+    // When it was made, which the file written beside gets too (where the system can set it).
+    #[cfg(unix)]
+    let born = existing.as_ref().and_then(|f| crate::pinned::stat_of(f).ok()).and_then(|s| s.id.born);
+    #[cfg(not(unix))]
+    let born = None;
     let in_place = match (&existing, &old) {
         (Some(f), Some(m)) => foreign || !renamed_over_safely(f, m),
         _ => false,
     };
     if !in_place {
-        match beside(&target, &bytes, old.as_ref(), flags) {
+        match beside(&target, &bytes, old.as_ref(), flags, born) {
             Ok(()) => return std::fs::metadata(&target).map(|m| Stamp::of(&m)).map_err(io),
             // No new file there, its group or flags cannot be given to one, or the folder gives it
             // an ACL: in place, below.
@@ -249,11 +254,11 @@ fn renamed_over_safely(_: &std::fs::File, _: &std::fs::Metadata) -> bool {
 }
 
 /// `bytes` written to a file beside `target`, for this user alone until it has the old file's
-/// group and permissions (set before a byte is written) and after it is written its file
-/// `flags`, then renamed over it. The error, and whether to write in place instead: no new file
+/// group and permissions (set before a byte is written) and after it is written its creation
+/// date `born` (where the system can set one) and its file `flags`, then renamed over it. The error, and whether to write in place instead: no new file
 /// can be made there, the group or flags not given, or the folder gave it an ACL or attributes
 /// the old file had not (it would open the file to others).
-fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>, flags: u32) -> Result<(), (std::io::Error, bool)> {
+fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>, flags: u32, born: Option<(i64, u32)>) -> Result<(), (std::io::Error, bool)> {
     let dir = target.parent().unwrap_or(Path::new("."));
     // Short whatever the file's name, so a name near the system's limit still saves.
     let name: String = target.file_name().unwrap_or_default().to_string_lossy().chars().take(40).collect();
@@ -295,8 +300,10 @@ fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>, flags: u
             }
         }
         #[cfg(not(unix))]
-        let _ = (old, flags);
+        let _ = (old, flags, born);
         f.write_all(bytes).map_err(|e| (e, false))?;
+        #[cfg(unix)]
+        crate::pinned::give_birth(&f, born);
         // After the write: ZFS sets archive on every write by itself. A flag this user may not set
         // (the system's own) leaves the file to be written in place.
         #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "macos", target_os = "dragonfly"))]
@@ -1087,6 +1094,31 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&p).unwrap(), "new\n");
         }
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A save written beside keeps the file's creation date (#1906), where the system can set
+    /// one: an old date it was given (a time of last write older than its birth pulls the birth
+    /// back there) is the saved file's too. Skipped on a disk that keeps no birth time.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "macos"))]
+    #[test]
+    fn a_save_beside_keeps_the_files_creation_date() {
+        use std::os::unix::fs::MetadataExt;
+        let d = crate::fs::Scratch::named("edit-born");
+        let p = d.join("a.txt");
+        std::fs::write(&p, "old").unwrap();
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+        let before = std::fs::metadata(&p).unwrap();
+        if before.created().ok() != Some(old) {
+            eprintln!("this disk keeps no birth time that can be set: skipped");
+            return;
+        }
+        save(&p, "new", Encoding::Utf8, false, None).unwrap();
+        let after = std::fs::metadata(&p).unwrap();
+        assert_ne!(after.ino(), before.ino(), "written beside");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "new");
+        assert_eq!(after.created().unwrap(), old);
+        assert_ne!(after.modified().unwrap(), old, "dated by the save");
     }
 
     /// A file's flags a user may set (nodump) go with it to the file written beside.

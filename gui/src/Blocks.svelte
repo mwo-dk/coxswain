@@ -9,7 +9,7 @@
   import { invoke, webLink, keyString, keysToBoard, keyShown } from "./lib.js";
   import { ui, tab, item, otherTab, showInTab, focusPane, refreshUndo, reloadAll, convertEbook, makeExport, pageScripts } from "./app.svelte.js";
   import { t } from "./i18n.svelte.js";
-  import { buttonFor, buttonsOf, keyAct, isWeb, symbol, store, boardOf, dropTiles, pickStart, wakes, serial } from "./blocks.js";
+  import { buttonFor, buttonsOf, isWeb, symbol, store, boardOf, around, dropTiles, pickStart, wakes, serial } from "./blocks.js";
   import Block from "./Block.svelte";
 
   /** `opened`: what `preview_open` answered for this file (the door, Preview.svelte, opens it
@@ -104,9 +104,8 @@
     get builtIn() { return !opened.plugin; },
     /** The view is as high as what it shows (`fit`). */
     get fit() { return fit; },
-    /** The keys a block has only where it uses them (`preview_keys::SCOPED`); each block's
-     *  `free` names those it leaves to the buttons. */
-    get scoped() { return opened.scoped ?? []; },
+    /** The whole view: its buttons have keys, whichever block has the focus. */
+    get view() { return view; },
     /** The store of block `id` at `revision`: kept while that revision lasts; another revision
      *  or generation drops it (and its blob). */
     store(id, revision) {
@@ -434,9 +433,8 @@
       }
       return;
     }
-    const here = e.target.closest?.("[data-index]");
-    const act = keyAct(here?.dataset.type ?? "", k);
-    if (act?.focus) {
+    if (k === "Tab" || k === "Shift+Tab") {
+      const by = k === "Tab" ? 1 : -1;
       // Tab: the next or the previous part that takes keys (a block, a button, a choice, a
       // tab strip), by where it sits on the page from the focused element.
       // A link is a stop of its own in a block with no cursor (a note, a wrapped text: a
@@ -446,9 +444,9 @@
       let at = stops.indexOf(e.target);
       if (at < 0) {
         const later = stops.findIndex((x) => !!(e.target.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING));
-        at = (later < 0 ? stops.length : later) - (act.focus > 0 ? 1 : 0);
+        at = (later < 0 ? stops.length : later) - (by > 0 ? 1 : 0);
       }
-      const next = stops[(at + act.focus + stops.length) % stops.length];
+      const next = stops[around(at, by, stops.length)];
       if (next) {
         e.preventDefault();
         e.stopPropagation();

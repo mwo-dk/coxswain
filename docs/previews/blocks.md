@@ -46,13 +46,13 @@ says how, in both apps.
 | Bytes | A hex dump, 16 bytes a row with their offset and the printable characters; in a part narrower than a row **→** and **←** scroll sideways |
 | Table | Column names in the header colour, `▲` or `▼` after the sorted one; the cursor row in the cursor colour; a hit in the search colour |
 | Tree | Nodes with `▸` (closed) or `▾` (open), indented by level, columns on the right. A preview may open nodes and move the cursor itself, when it opens or when you go to something it names (a BOM's *→ DSA*) |
-| Picture | Two pixels a cell in half blocks (`▀`); a picked part reversed, its tip under the picture |
+| Picture | Two pixels a cell in half blocks (`▀`); a picked part reversed, its tip under the picture. The arrows go from part to part, **Enter** picks one; the desktop app frames the part and says its tip on the line below |
 | Pager | `‹ Page 3 of 12 ›`, and the page itself under it |
 | Steps | Numbered steps, the current one marked |
 | Board | Squares or points with their labels; chess pieces as figurines, draughts as `⛀` `⛂`; a board of points that is no xiangqi board as a Go board (lines, star points `╋`, stones `●`); any other piece as its name; the cursor square reversed, a selected one in the cursor colour, where it can go with `·` |
 | Buttons | `[f] Flip` side by side, the key in brackets where it is free; one that cannot be used now is faint |
 | Choice | Its label and every option, the chosen one marked |
-| Tabs | The tab names on the first row, the shown one marked; **←** and **→** switch (a click in the desktop app). The next file's tabs with the same names open on the one you chose last (a BOM's *Tree* or *Sunburst*), until you close the app |
+| Tabs | The tab names on the first row, the shown one marked; **←** and **→** switch, past the last back to the first (a click in the desktop app too). The next file's tabs with the same names open on the one you chose last (a BOM's *Tree* or *Sunburst*), until you close the app |
 | Sound, video, PDF, font | What it is, its kind and size: the desktop app plays or shows it |
 | Web view | *Desktop app only* |
 
@@ -62,8 +62,8 @@ says how, in both apps.
 |---|---|
 | **Tab** / **Shift+Tab** | The next or the previous part |
 | **↑ ↓ ← →** | Move in the part: rows, nodes, squares, steps; what **←** **→** do depends on the part with the focus. In a table **←** **→** move it sideways a column at a time (the key line says so while a table has the focus; the desktop app also has **‹** **›** at the header's right end); in a text or a hex dump **←** **→** scroll long lines sideways (the key line says *← → Scroll long lines sideways* while lines are cut at the edge, once the lines on screen have been read; the desktop app also has a scroll bar under the lines, and the wheel turned sideways or with **Shift** scrolls them); in a tree **→** opens a node and **←** closes it or goes to its parent; in a pager **←** **→** turn the page; on a game's board **← →** step through the moves, **↑ ↓** go to another variation, **Home** and **End** to the start and the end |
-| **PgUp** / **PgDn** | A screen up or down (a page in a pager); not on a board |
-| **Home** / **End** | The first or the last |
+| **PgUp** / **PgDn** | A screen up or down (a page in a pager). On a board with a cursor, the top or the bottom of its column, unless a button has the key |
+| **Home** / **End** | The first or the last; on a board with a cursor, the ends of its row |
 | **Enter** | Pick, open the link on the cursor's line, or press the button under the cursor. Some previews also follow the cursor in a table or tree as it rests a moment (a BOM's or provenance's details) |
 | **Enter** on a line with parts to pick | Choose the first part (a log's value, a fold's **▸ +n**), shown underlined; **←** **→** choose another; **Enter** again picks it. The key line then says *Enter: Choose a part of the line to pick*. In the desktop app, click the part |
 | **S** | In a table or tree: sort by the next column; again the other way |

@@ -1,0 +1,5 @@
+# What Flathub's generators import (cargo: aiohttp, tomlkit, PyYAML; node: aiohttp, PyYAML).
+# requirements.txt pins them and their dependencies with hashes: see its top.
+aiohttp
+tomlkit
+PyYAML
