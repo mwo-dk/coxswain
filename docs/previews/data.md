@@ -42,7 +42,7 @@ certificates as the facts that matter, with expiry coloured.
 |---|---|---|
 | `.json`, `.geojson`, `.yaml`, `.yml`, `.toml` | A tree with counts per level (`{12}` keys, `[3]` items), its keys in the file's order; every entry of a level is reached by scrolling; a YAML alias shows as `*name`, never expanded; the first 512 KB, 512 levels deep | Read in Rust: serde_json, [yaml-rust2](https://crates.io/crates/yaml-rust2), toml_edit |
 | `.jsonl`, `.ndjson` | Every line in the [log view](logs.md): a column per key (**Columns**), coloured by a `level` field, filtered by a key's value, followed as it is written | Built in, the same in both apps |
-| `.csv`, `.tsv` | [Every row as a table](#tables-every-row): the first line names the columns; comma, semicolon or tab, whichever the first line has most of (a `.tsv` is tab); **Source** for the text | Built in |
+| `.csv`, `.tsv` | [Every row as a table](#tables-every-row): the first line names the columns (a [title or comments above it](#a-csv-has-a-title-above-its-table-where-does-it-go) are left out); comma, semicolon or tab, whichever that line has most of (a `.tsv` is tab); **Source** for the text | Built in |
 | `.xlsx`, `.xlsm`, `.xlsb`, `.xls`, `.ods` | [Every row](#tables-every-row), a tab per sheet named as the workbook names it; each cell where the sheet has it; the first row as the header, or the columns named A, B, C … ([below](#tables-every-row)); the value a formula had when the file was saved, numbers and dates as the cell shows them (`12.5%`, `2026-03-14`); a merged cell's value in its first cell. A web page, XML or text named `.xls` shows as one sheet | Built in, the readers search uses |
 | `.dbf` | A dBase table: [every record](#tables-every-row) (not those marked deleted), and **Schema**: each field's type and length | Built in: [Old pictures and files](old-formats.md#dbase-tables) |
 | `.db`, `.sqlite`, `.sqlite3`, `.db3` | A tab per table and view (*name (view)*) with its row count, [every row](#tables-every-row), and **Schema**: each one's `CREATE` statement | [SQLite](https://sqlite.org/), opened read-only |
@@ -211,6 +211,17 @@ more shows on the right; **←** moves it back. In the desktop app the **‹** *
 right end of the header, or the wheel sideways (**Shift** and the wheel), do the same. A column
 is as wide as its name or its widest value, at most 40 characters; a longer value is cut with
 `…`.
+
+#### A CSV has a title above its table. Where does it go?
+
+It is left out of the table, so the line under it names the columns, and the status line says how
+many such lines there are: *lines above the table left out: 1*. **Source** (the file's text, the
+tab after the table) still shows them. Left out are lines of one field, Excel's `sep=;` and comment
+lines that start with `#`, when most of the lines under them have the same number of fields, two or
+more. So a file with one column keeps its first line as the column's name. A title with the table's
+separator in it (`Exported: Monday, 4 May` over a table with commas) names the columns: take the
+comma out of it, or delete the line. [SQL over the file](sql.md#does-a-query-over-a-csv-see-every-row-of-the-file)
+leaves out the same lines.
 
 #### Why does the row count say *at least*?
 

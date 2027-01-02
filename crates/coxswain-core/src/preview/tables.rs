@@ -8,7 +8,7 @@
 //! is read from the mark before it. Until the count is done a table's count is "at least" and
 //! the view is busy.
 
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -40,6 +40,8 @@ const MAX_FIELD: usize = 4096;
 const MAX_FIELDS: usize = 4096;
 /// CSV: the bytes kept of a line of its text.
 const TEXT_LINE: usize = 64 << 10;
+/// CSV: how much of the top is read for the lines above the table, as SQL over the file reads.
+const TOP: u64 = 1 << 16;
 /// The most tables of a database shown, each a tab.
 const MAX_TABLES: usize = 1000;
 const MAX_RECORD: u64 = if cfg!(test) { 1 << 16 } else { 64 << 20 };
@@ -143,8 +145,10 @@ enum Data {
     Parquet(parquet::file::metadata::ParquetMetaData, Arc<std::fs::File>),
     /// A workbook's sheets, read whole at open: each its cells (row, column, text) in order.
     Workbook(Vec<Vec<(u32, u32, String)>>),
-    /// `next`: the row the reader is at and its offset, so the next screen reads on.
-    Csv { file: BufReader<super::Reader>, sep: u8, utf8: bool, body: u64, next: Option<(u64, u64)> },
+    /// `start`: where the text starts, past a byte order mark. `heads`: the records before the
+    /// first row, at `body`: the header, and the title or comments above it. `next`: the row the
+    /// reader is at and its offset, so the next screen reads on.
+    Csv { file: BufReader<super::Reader>, sep: u8, utf8: bool, start: u64, heads: u64, body: u64, next: Option<(u64, u64)> },
 }
 
 impl std::fmt::Debug for Data {
@@ -397,6 +401,42 @@ pub(crate) fn separator(path: &Path, head: &[u8]) -> u8 {
     b",;\t".iter().copied().max_by_key(|s| (line.iter().filter(|b| *b == s).count(), *s == b',')).unwrap_or(b',')
 }
 
+/// The title or comments above the table of a CSV whose text starts with `top` (`whole`: that is
+/// all of it), by the rule SQL over the file has (`sql::notes`): their bytes, their records, their
+/// lines that are not blank, and the table's separator. None where the first record is the header,
+/// or no table follows: most records there as wide as each other, with two fields or more.
+fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, usize, u8)> {
+    let seps: &[u8] = if separator(path, b"") == b'\t' { b"\t" } else { b",;\t" };
+    let (rows, width, sep, ends) = seps
+        .iter()
+        .rev()
+        .map(|&sep| {
+            // Where each record ends; one cut off by the end of `top` says nothing.
+            let (mut ends, mut at, mut widths) = (vec![], 0, std::collections::HashMap::new());
+            let mut cells = vec![];
+            while let Ok(len @ 1..) = record(&mut &top[at..], sep, Some(&mut cells), None) {
+                at += len as usize;
+                if at == top.len() && !whole {
+                    break;
+                }
+                ends.push(at);
+                *widths.entry(cells.len()).or_insert(0usize) += 1;
+            }
+            let (width, rows) = widths.into_iter().filter(|(w, _)| *w > 1).max_by_key(|&(w, n)| (n, w)).unwrap_or_default();
+            (rows, width, sep, ends)
+        })
+        .max_by_key(|&(rows, width, ..)| (rows, width))?;
+    let begins = || std::iter::once(0).chain(ends.iter().copied());
+    let records: Vec<&[u8]> = begins().zip(&ends).map(|(from, &to)| top[from..to].trim_ascii_end()).collect();
+    if rows < 2 {
+        return None;
+    }
+    let n = crate::sql::notes(&records, sep, width);
+    let filled = records[n..].iter().filter(|r| !r.is_empty()).count();
+    let bytes = begins().nth(n)?;
+    (n > 0 && rows * 2 > filled).then(|| (bytes, n, crate::sql::lines(&top[..bytes]).iter().filter(|l| !l.is_empty()).count(), sep))
+}
+
 impl Tables {
     /// Whether this session shows a file of `kind` in `app`: the formats read here, their module
     /// on.
@@ -417,6 +457,8 @@ impl Tables {
         let table = |name: String, columns: Vec<String>, schema: Vec<String>, rowid: Option<&'static str>| Table { label: name.clone(), name, columns, schema, revision: 0, sorted: None, query: String::new(), order: None, kept: None, rowid, ordered_from: 0, first_row: vec![] };
         let mut index: Vec<Index> = vec![];
         let stop = Arc::new(AtomicBool::new(false));
+        // The lines above a CSV's table, which the status line says.
+        let mut left_out = 0;
         let (data, tables) = match format {
             Format::Sqlite => {
                 let db = Db::open(&path, stop.clone())?;
@@ -496,18 +538,37 @@ impl Tables {
             Format::Csv => {
                 let mut file = BufReader::new(files.open(0)?);
                 let head = file.fill_buf()?.to_vec();
-                let sep = separator(&path, &head);
+                let mut sep = separator(&path, &head);
                 let utf8 = crate::view::is_utf8(&head);
                 // A byte order mark is no part of the first column's name.
+                let mut start = 0;
                 if head.starts_with(&[0xef, 0xbb, 0xbf]) {
+                    start = 3;
                     file.consume(3);
                 }
                 let mut names = vec![];
-                let body = record(&mut file, sep, Some(&mut names), None)? + if head.starts_with(&[0xef, 0xbb, 0xbf]) { 3 } else { 0 };
+                let mut body = start + record(&mut file, sep, Some(&mut names), None)?;
+                let mut heads = 1;
+                // One field, Excel's `sep=;` or a `#`: maybe a title or comments above the table.
+                let text = &head[start as usize..];
+                if names.len() == 1 || text.starts_with(b"#") || text.get(..4).is_some_and(|t| t.eq_ignore_ascii_case(b"sep=")) {
+                    let mut top = vec![];
+                    file.seek(SeekFrom::Start(start))?;
+                    file.by_ref().take(TOP).read_to_end(&mut top)?;
+                    if let Some((bytes, records, lines, by)) = above(&path, &top, (top.len() as u64) < TOP) {
+                        file.seek(SeekFrom::Start(start + bytes as u64))?;
+                        sep = by;
+                        body = start + bytes as u64 + record(&mut file, sep, Some(&mut names), None)?;
+                        heads += records as u64;
+                        left_out = lines;
+                    } else {
+                        file.seek(SeekFrom::Start(body))?;
+                    }
+                }
                 let columns = names.iter().map(|n| csv_cell(n, utf8)).collect();
                 index.push(Index::default());
                 let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                (Data::Csv { file, sep, utf8, body, next: Some((0, body)) }, vec![table(name, columns, vec![], None)])
+                (Data::Csv { file, sep, utf8, start, heads, body, next: Some((0, body)) }, vec![table(name, columns, vec![], None)])
             }
         };
         let ods = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ods"));
@@ -525,7 +586,7 @@ impl Tables {
             hits: None,
             lines: None,
             text_hits: vec![],
-            status: String::new(),
+            status: if left_out > 0 { crate::t!("sql.above", "lines" => left_out) } else { String::new() },
             sql: None,
         };
         let sql_format = match format {
@@ -765,7 +826,7 @@ impl Tables {
                     }
                 }
             }
-            Data::Csv { file, sep, utf8, body, next } => {
+            Data::Csv { file, sep, utf8, body, next, .. } => {
                 // From where the last read stopped when that is nearer than the mark.
                 let (mut row, mut at) = (from - skip, mark.unwrap_or(*body));
                 match *next {
@@ -971,19 +1032,20 @@ impl Tables {
         matches!(self.data, Data::Csv { .. }).then_some(self.tables.len() as u32 + 2)
     }
 
-    /// Lines `from..` (at most `take`) of a CSV file's text: line 0 its header, then a line a
-    /// record (a line break inside quotes stays in its line), each to `each`, until it says stop.
+    /// Lines `from..` (at most `take`) of a CSV file's text: the title or comments above
+    /// the table, its header, then the rows, a line a record (a line break inside quotes stays in its line), each to `each`, until it says stop.
     fn text_lines(&mut self, from: u64, take: u64, mut each: impl FnMut(u64, &[u8]) -> bool) -> Result<(), Error> {
-        let Data::Csv { sep, body, .. } = &self.data else { return Ok(()) };
-        let (sep, body) = (*sep, *body);
-        // Line 0 from the file's start; line 1 + r, record r, from the mark before it.
-        let (start, mut line) = match from.checked_sub(1) {
-            None => (0, 0),
+        let Data::Csv { sep, start, heads, body, .. } = &self.data else { return Ok(()) };
+        let (sep, start, heads, body) = (*sep, *start, *heads, *body);
+        // The lines to the header from the file's start; line `heads` + r, row r, from the mark
+        // before it.
+        let (start, mut line) = match from.checked_sub(heads) {
+            None => (start, 0),
             Some(row) => {
                 let i = self.index.lock().unwrap_or_else(|e| e.into_inner());
                 match i[0].marks.get((row / CHECK) as usize) {
-                    Some(&m) => (m, row / CHECK * CHECK + 1),
-                    None => (body, 1),
+                    Some(&m) => (m, row / CHECK * CHECK + heads),
+                    None => (body, heads),
                 }
             }
         };
@@ -1291,9 +1353,10 @@ impl Preview for Tables {
             kids.push(out.block(1 + n, 0, Block::Note { lines: first..out.lines.len() as u32 }));
         }
         if let Some(id) = text {
+            let heads = if let Data::Csv { heads, .. } = &self.data { *heads } else { 0 };
             let lines = match self.seen[0].0 {
-                Count::Exact(r) => Count::Exact(r + 1),
-                Count::AtLeast(r) => Count::AtLeast(r + 1),
+                Count::Exact(r) => Count::Exact(r + heads),
+                Count::AtLeast(r) => Count::AtLeast(r + heads),
             };
             let language = out.text("");
             kids.push(out.block(id, 0, Block::Text { lines, language, wrap: false, header: None }));
@@ -1912,6 +1975,55 @@ mod tests {
         let firsts: Vec<String> = rows(&mut s, 1, 0..3).into_iter().map(|r| r[1].clone()).collect();
         assert_eq!(firsts, ["1840", "1852.5", "你好世界"]);
         assert_eq!((letters(0), letters(25), letters(26), letters(16383)), ("A".into(), "Z".into(), "AA".into(), "XFD".into()));
+        std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
+    }
+
+    /// #2091: a title or comments above the table are left out of it, as in SQL over the file, and
+    /// the status line says so; the text tab keeps them.
+    #[test]
+    fn csv_leaves_a_title_above_its_table_out_and_says_so() {
+        let p = temp("title.csv");
+        let said = |n: usize| if n > 0 { crate::t!("sql.above", "lines" => n) } else { String::new() };
+        for (text, columns, count, lines) in [
+            ("Sales 2026\ncity,amount\nRome,30\nOslo,20\n", vec!["city", "amount"], 2, 1),
+            ("\u{feff}\"Sales\n2026, all\"\r\n\r\ncity;amount\r\nRome;1,5\r\nOslo;2,5", vec!["city", "amount"], 2, 2),
+            ("# made by x, y\n# again\ncity\tamount\tkind\nRome\t1\ta\n", vec!["city", "amount", "kind"], 1, 2),
+            ("sep=;\ncity;amount\nRome;1\n", vec!["city", "amount"], 1, 1),
+            ("\ncity,amount\nRome,30\n", vec!["city", "amount"], 1, 0),
+            // The first line is the header: one column, a `#` name, a title too wide to be told.
+            ("city\nRome\nOslo\n", vec!["city"], 2, 0),
+            ("note\nRome\nall is well, said he\nOslo\n", vec!["note"], 3, 0),
+            ("#id,city\n1,Rome\n", vec!["#id", "city"], 1, 0),
+            ("# id, city\n1,Rome\n", vec!["# id", " city"], 1, 0),
+            ("Sales, 2026\na,b,c\n1,2,3\n", vec!["Sales", " 2026"], 2, 0),
+            ("title\ncity,amount\n", vec!["title"], 1, 0),
+        ] {
+            std::fs::write(&p, text).unwrap();
+            let mut s = open(&p, "sheet");
+            s.event(Event::Tick).unwrap();
+            assert_eq!(s.tables[0].columns, columns, "{text:?}");
+            assert_eq!((s.count_of(0).0, &s.status), (Count::Exact(count), &said(lines)), "{text:?}");
+            assert_eq!(rows(&mut s, 1, 0..count).len() as u64, count, "{text:?}");
+        }
+        // More rows than one mark: each found, in the table and as a line of the text.
+        let many: String = (0..700).map(|i| format!("r{i};{i}\n")).collect();
+        std::fs::write(&p, format!("Title\n\n# by x\nname;n\n{many}")).unwrap();
+        let mut s = open(&p, "sheet");
+        s.event(Event::Tick).unwrap();
+        assert_eq!(s.status, said(2), "blank lines are not counted");
+        assert_eq!(rows(&mut s, 1, 600..601), [["r600", "600"]]);
+        let id = s.text_block().unwrap();
+        let mut a = Arena::default();
+        s.view(&mut a);
+        assert!(a.blocks.iter().any(|b| matches!(b.block, Block::Text { lines: Count::Exact(704), .. })), "every line of the text");
+        for (from, want) in [(0, ["Title", ""]), (2, ["# by x", "name;n"]), (3, ["name;n", "r0;0"]), (604, ["r600;600", "r601;601"])] {
+            s.fetch(id, 0, Want::Lines(from..from + 2)).unwrap();
+            let mut a = Arena::default();
+            s.chunk(&mut a);
+            let lines: Vec<&str> = a.lines.iter().map(|l| if l.is_empty() { "" } else { a.str(&a.spans[l.start as usize].text) }).collect();
+            assert_eq!(lines, want, "from {from}");
+        }
+        drop(s);
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
 
