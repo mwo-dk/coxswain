@@ -1068,6 +1068,7 @@
  "ptools.would": "Instala {program}, o descarga su imagen{size}.",
  "ptools.would_install": "Instala {program}.",
  "ptools.would_runtime": "Instala {program}, o instala podman o docker y descarga su imagen{size}.",
+ "reading.older_reads": "Un Coxswain más antiguo que sigue abierto continúa leyendo: ciérralo para frenar eso también.",
  "remote.ambiguous": "No se hizo fetch: esta rama no tiene un remoto propio y el repositorio tiene varios, ninguno llamado origin. Configura el upstream de la rama en tu herramienta de git.",
  "remote.diverged": "No se hizo pull: esta rama y {upstream} avanzaron las dos, así que no puede hacer fast-forward. Coxswain nunca fusiona ni hace rebase: hazlo en tu herramienta de git.",
  "remote.jj_not_here": "jj no está instalado, o la configuración del propio repositorio sigue adentro: ejecuta jj git fetch tú.",

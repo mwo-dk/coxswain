@@ -80,8 +80,8 @@ pub const BUDGET: usize = 32 * 1024 * 1024;
 
 /// What one view or chunk an app copies out of a session's arena may take of its memory. A
 /// session's ranges may overlap, so a small arena could otherwise be copied out many times over,
-/// and a file of 1 MB lines would be sent whole: each text is cut at `LONGEST` (a link at
-/// `LONGEST_LINK`), and past the budget texts come empty.
+/// and a file of 1 MB lines would be sent whole: each text is cut at `LONGEST`, and past the
+/// budget only `…` comes of it.
 pub struct Budget(std::cell::Cell<usize>);
 
 impl Default for Budget {
@@ -101,13 +101,11 @@ impl Budget {
         n <= left
     }
     /// `s` cut to `most` bytes on a character's edge and taken from the budget, with what a
-    /// `String` holding it costs; empty past the budget.
-    pub fn text<'t>(&self, s: &'t str, most: usize) -> &'t str {
-        let mut end = s.len().min(most);
-        while !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        if self.take(end + std::mem::size_of::<String>()) { &s[..end] } else { "" }
+    /// `String` holding it costs; nothing of it past the budget. A text cut ends in `…`.
+    pub fn text(&self, s: &str, most: usize) -> String {
+        let end = s.floor_char_boundary(most);
+        let end = if self.take(end + std::mem::size_of::<String>()) { end } else { 0 };
+        if end < s.len() { format!("{}…", &s[..end]) } else { s.to_string() }
     }
 }
 

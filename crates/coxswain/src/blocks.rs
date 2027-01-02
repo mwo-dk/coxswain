@@ -194,18 +194,28 @@ const MOST_ITEMS: usize = 100_000;
 
 /// A text of the arena, cut to `most` bytes on a character's edge, within the budget.
 fn text(a: &Arena<'_>, t: &pv::Text<'_>, most: usize, b: &Budget) -> String {
-    let s = match t {
-        pv::Text::Borrowed(s) => *s,
+    b.text(whole(a, t), most)
+}
+
+/// A text of the arena; empty when its range is wrong.
+fn whole<'t>(a: &'t Arena<'_>, t: &'t pv::Text<'_>) -> &'t str {
+    match t {
+        pv::Text::Borrowed(s) => s,
         pv::Text::Made(r) => a.made.get(r.start as usize..r.end as usize).unwrap_or(""),
-    };
-    b.text(s, most).to_string()
+    }
+}
+
+/// Where a span goes; a link longer than a link may be, or past the budget, is left out, not cut.
+fn link(a: &Arena<'_>, s: &pv::Span<'_>, b: &Budget) -> Option<String> {
+    let l = whole(a, s.link.as_ref()?);
+    (l.len() <= LONGEST_LINK && b.take(l.len())).then(|| l.to_string())
 }
 
 fn styled(a: &Arena<'_>, r: &Range<u32>, b: &Budget) -> Styled {
     part(&a.spans, r)
         .iter()
         .take_while(|_| b.take(std::mem::size_of::<Run>()))
-        .map(|s| Run { text: text(a, &s.text, LONGEST, b), role: s.role, link: s.link.as_ref().map(|l| text(a, l, LONGEST_LINK, b)) })
+        .map(|s| Run { text: text(a, &s.text, LONGEST, b), role: s.role, link: link(a, s, b) })
         .collect()
 }
 

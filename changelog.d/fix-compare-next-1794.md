@@ -1,1 +1,0 @@
-| **Next difference between two big files no longer freezes the desktop app.** The looking runs off the window's thread; **Esc** or **Stop** ends it, and closing the window does too. | [Compare files](files/compare-files.md#documents-pictures-and-other-files) |
