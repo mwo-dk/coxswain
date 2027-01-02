@@ -655,7 +655,8 @@ impl Tables {
                 // One field, Excel's `sep=;`, a `#`, or lines its separator does not part as it parts
                 // the first: maybe a title or comments above the table.
                 let text = &head[start as usize..];
-                if names.len() == 1 || !even(text, sep, false) || text.starts_with(b"#") || text.get(..4).is_some_and(|t| t.eq_ignore_ascii_case(b"sep=")) {
+                let whole = files.size(0)? == head.len() as u64;
+                if names.len() == 1 || !even(text, sep, whole) || text.starts_with(b"#") || text.get(..4).is_some_and(|t| t.eq_ignore_ascii_case(b"sep=")) {
                     let mut top = vec![];
                     file.seek(SeekFrom::Start(start))?;
                     file.by_ref().take(TOP).read_to_end(&mut top)?;

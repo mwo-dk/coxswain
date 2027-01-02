@@ -528,6 +528,8 @@ mod with_duckdb {
             ("Sales, 2026\nBy me, today\n\nname;n\nAda;40\nBo;2\n", vec!["name", "n"], 2, 2),
             ("\u{feff}Sales; 2026\r\nname,n,m\r\nAda,40,x\r\nBo,2,y\r\n", vec!["name", "n", "m"], 2, 1),
             ("Sales, 2026\nname\tn\nAda\t40\nBo\t2\n", vec!["name", "n"], 2, 1),
+            // Only the last line tells that the first is a title.
+            ("Sales, 2026\nproduct, unit;n\nNut, box;4\nBolt, bag;2\nScrew;1\n", vec!["product, unit", "n"], 3, 1),
             // Ordinary files: the first line is the header.
             ("name,n\nAda,40\nBo,2\n", vec!["name", "n"], 2, 0),
             ("name;price\nAda;1,5\nBo;2,5\n", vec!["name", "price"], 2, 0),
