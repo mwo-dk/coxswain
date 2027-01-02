@@ -32,6 +32,9 @@ pub const OFFICE: &[&str] = &[
 /// Pages of a scanned PDF read, at most.
 const MAX_PAGES: u32 = 30;
 const TIMEOUT: Duration = Duration::from_secs(120);
+/// Time a scanned PDF gets in all, its pictures made and every page read: half a minute a page
+/// on a slow machine. A PDF of noise stops sooner, at its first page that takes `TIMEOUT`.
+const PDF_TIMEOUT: Duration = Duration::from_secs(900);
 
 /// Which of `PROGRAMS` are installed, looked for now: one installed while the helper runs is
 /// used from the next scan, a few stats per file read.
@@ -153,8 +156,8 @@ pub(crate) fn own_language() -> &'static str {
     }
 }
 
-/// The words tesseract finds in a picture.
-fn ocr(tesseract: &Path, picture: &Path) -> Option<String> {
+/// The words tesseract finds in a picture, given `limit`.
+fn ocr(tesseract: &Path, picture: &Path, limit: Duration) -> Option<String> {
     let args = [
         picture.as_os_str(),
         OsStr::new("stdout"),
@@ -163,7 +166,7 @@ fn ocr(tesseract: &Path, picture: &Path) -> Option<String> {
         OsStr::new("--psm"),
         OsStr::new("3"),
     ];
-    let out = tools::output(tesseract, &args, TIMEOUT, super::MAX_TEXT as u64)?;
+    let out = tools::output(tesseract, &args, limit, super::MAX_TEXT as u64)?;
     let text = String::from_utf8_lossy(&out).into_owned();
     // A picture without words gives a few stray letters.
     (text
@@ -181,12 +184,15 @@ pub fn picture(path: &Path, _max: u64) -> Option<String> {
     if camera_photo(path) {
         return None;
     }
-    ocr(&tesseract, path)
+    ocr(&tesseract, path, TIMEOUT)
 }
 
-/// The words on the pages of a PDF that has pictures of pages instead of text.
+/// The words on the pages of a PDF that has pictures of pages instead of text, all of it read
+/// within `PDF_TIMEOUT`.
 pub fn scanned_pdf(path: &Path) -> Option<String> {
     let (pdftoppm, tesseract) = (program("pdftoppm")?, program("tesseract")?);
+    let deadline = std::time::Instant::now() + PDF_TIMEOUT;
+    let left = || deadline.saturating_duration_since(std::time::Instant::now());
     let scratch = crate::fs::Scratch::new().ok()?;
     let last = MAX_PAGES.to_string();
     let prefix = scratch.join("page");
@@ -200,15 +206,48 @@ pub fn scanned_pdf(path: &Path) -> Option<String> {
         path.as_os_str(),
         prefix.as_os_str(),
     ];
-    tools::output(&pdftoppm, &args, TIMEOUT, 1024)?;
+    tools::output(&pdftoppm, &args, left().min(TIMEOUT), 1024)?;
     let mut pages: Vec<PathBuf> = std::fs::read_dir(&*scratch)
         .ok()?
         .flatten()
         .map(|e| e.path())
         .collect();
     pages.sort();
-    let text: Vec<String> = pages.iter().filter_map(|p| ocr(&tesseract, p)).collect();
+    let text = read_pages(&pages, left, |page, limit| {
+        let start = std::time::Instant::now();
+        match ocr(&tesseract, page, limit) {
+            Some(text) => Page::Words(text),
+            None if start.elapsed() >= limit => Page::TimedOut,
+            None => Page::NoWords,
+        }
+    });
     (!text.is_empty()).then(|| text.join("\n"))
+}
+
+/// What reading one page gave.
+enum Page {
+    Words(String),
+    NoWords,
+    TimedOut,
+}
+
+/// The words of each of `pages` by `read`, given the time `left`: none read once it is gone,
+/// and none after the first page that runs out of time (a PDF of noise would take each page's
+/// limit in turn).
+fn read_pages(pages: &[PathBuf], left: impl Fn() -> Duration, mut read: impl FnMut(&Path, Duration) -> Page) -> Vec<String> {
+    let mut text = vec![];
+    for page in pages {
+        let limit = left().min(TIMEOUT);
+        if limit.is_zero() {
+            break;
+        }
+        match read(page, limit) {
+            Page::Words(t) => text.push(t),
+            Page::NoWords => {}
+            Page::TimedOut => break,
+        }
+    }
+    text
 }
 
 /// An older Office file or a drawing, made into a PDF by LibreOffice and read as one.
@@ -277,15 +316,8 @@ fn profile_in(cache: &Path, name: &str) -> Result<String, String> {
 /// A folder as a `file:` URL: a space, `#`, `%` or a letter beyond ASCII in it percent-encoded,
 /// as in `C:\Users\John Doe`, which LibreOffice would not take as it is.
 pub(crate) fn file_url(path: &str) -> String {
-    let mut url = String::from("file:///");
-    for b in path.replace('\\', "/").trim_start_matches('/').bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.~/:".contains(&b) {
-            url.push(b as char);
-        } else {
-            url.push_str(&format!("%{b:02X}"));
-        }
-    }
-    url
+    let path = path.replace('\\', "/");
+    format!("file:///{}", crate::fs::percent_encode(path.trim_start_matches('/').as_bytes(), |b| b.is_ascii_alphanumeric() || b"-_.~/:".contains(&b)))
 }
 
 /// Puts `LIBREOFFICE_SETTINGS` into the profile at `profile`. LibreOffice rewrites the file as
@@ -364,6 +396,28 @@ fn has_make(tiff: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A scanned PDF of noise: reading stops at the first page that runs out of time, and
+    /// none starts once the file's time is gone. The pages read are counted.
+    #[test]
+    fn a_scanned_pdf_stops_at_its_first_page_out_of_time_and_at_its_deadline() {
+        let pages: Vec<PathBuf> = (0..30).map(|i| PathBuf::from(format!("page-{i:02}.png"))).collect();
+        let read = std::cell::Cell::new(0);
+        let text = read_pages(&pages, || PDF_TIMEOUT, |_, _| {
+            read.set(read.get() + 1);
+            if read.get() == 3 { Page::TimedOut } else { Page::Words("a page of words".into()) }
+        });
+        assert_eq!((read.get(), text.len()), (3, 2));
+        // Each page takes 100 s of a file's 900: nine are started, each given what is left.
+        let (spent, limits) = (std::cell::Cell::new(Duration::ZERO), std::cell::RefCell::new(vec![]));
+        let text = read_pages(&pages, || PDF_TIMEOUT.saturating_sub(spent.get()), |_, limit| {
+            limits.borrow_mut().push(limit);
+            spent.set(spent.get() + Duration::from_secs(100));
+            Page::NoWords
+        });
+        assert!(text.is_empty());
+        assert_eq!(*limits.borrow(), [[TIMEOUT; 8].as_slice(), &[Duration::from_secs(100)]].concat());
+    }
 
     /// A cache whose path is no valid text gets no profile: LibreOffice would use another one,
     /// without the lock on macros and links (#2000).

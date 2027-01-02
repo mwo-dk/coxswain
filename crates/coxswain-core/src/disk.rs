@@ -200,7 +200,7 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
             id: e.id.clone(),
             name: e.name.clone(),
             what: e.summary.clone(),
-            cost: t!("disk.model.cost"),
+            cost: std::iter::once(t!("disk.model.cost")).chain(e.instead.clone()).collect::<Vec<_>>().join(" · "),
             bytes: e.bytes,
             paths: vec![e.folder.clone()],
             kind: Kind::Model,
@@ -505,6 +505,9 @@ pub fn cleared(name: &str, freed: u64) -> String {
 
 // ---------------------------------------------------------------- outside the cache folder
 
+/// One at a time at `made_file`: two previews at once would each lose what the other notes.
+static MADE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Where Coxswain notes what it made outside its folder, so it clears nothing it did not make.
 fn made_file() -> Option<PathBuf> {
     Some(crate::helper::folder()?.join("made-outside.txt"))
@@ -556,6 +559,7 @@ const TOOLS: [&Tool; 4] = [&TECTONIC, &TYPST, &KICAD, &KICAD_SETTINGS];
 
 /// The folders noted, those still there, with the tool whose they are.
 fn made_outside() -> Vec<(&'static Tool, PathBuf)> {
+    let _one = MADE.lock().unwrap_or_else(|p| p.into_inner());
     let text = made_file()
         .and_then(|f| std::fs::read_to_string(f).ok())
         .unwrap_or_default();
@@ -571,6 +575,7 @@ fn made_outside() -> Vec<(&'static Tool, PathBuf)> {
 
 fn forget_made(paths: &[PathBuf]) {
     let Some(f) = made_file() else { return };
+    let _one = MADE.lock().unwrap_or_else(|p| p.into_inner());
     let text = std::fs::read_to_string(&f).unwrap_or_default();
     let kept: Vec<&str> = text
         .lines()
@@ -639,6 +644,7 @@ pub fn note_made(absent: &[PathBuf]) {
     let Some(f) = made_file().filter(|_| !made.is_empty()) else {
         return;
     };
+    let _one = MADE.lock().unwrap_or_else(|p| p.into_inner());
     note_in(&f, &made);
 }
 
@@ -1010,8 +1016,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         note_made(&present(&KICAD_SETTINGS));
         note_made(&present(&KICAD_SETTINGS));
-        let text = std::fs::read_to_string(made_file().unwrap()).unwrap();
-        assert_eq!(text.lines().filter(|l| Path::new(l) == d).count(), 1, "{text}");
+        assert_eq!(made_outside().iter().filter(|(_, p)| *p == d).count(), 1);
         let row = yours().into_iter().find(|i| i.id == KICAD_SETTINGS.id).expect("listed");
         assert!(!row.clear && row.kind == Kind::Yours && !goes(&row, true, true));
         assert!(made_outside().iter().any(|(t, p)| t.id == KICAD_SETTINGS.id && *p == d));

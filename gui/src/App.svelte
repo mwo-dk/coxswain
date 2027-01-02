@@ -3,9 +3,9 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { listen } from "@tauri-apps/api/event";
-  import { ui, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, pauseReading, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, moveTab, moveTabOther, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual, withChanges } from "./app.svelte.js";
+  import { ui, withChanges, openFind, init, gamesOf, tab, pane, otherTab, item, load, cd, up, openHistory, openSnapshots, openPackage, openGitView, switchBranch, newBranch, gitTool, openGitConfig, keyOf, makeSearchable, stopSearchable, watchJob, stopJob, makeExport, stopExport, pageScripts, pageScriptsFollow, scanViruses, stopViruses, longFiles, pauseReading, convertMedia, stopMedia, previewWith, makeChecksums, verifyChecksums, stopWork, splitFile, joinParts, convertEbook, stopEbook, transcribe, openSpace, openReplace, openAttrs, addTab, closeTab, moveTab, moveTabOther, goBack, goForward, openItem, pickItem, ociIndex, toggleMark, mark, pick, sortTab, readWhenShown, targets, reloadAll, refreshDisks, snapshot, setTheme, themeIds, themeName, nextView, measureFolders, columnMenu, subject, hooks, refreshUndo, actionLabel, visibleTabs, compareFolders, remoteRun, stopRemote, refreshBin, openBin, openStorage, binAct, openManual, oddName } from "./app.svelte.js";
   import { failure } from "./errors.js";
-  import { invoke, textWindowIn, watchList, keyString, basename, parent, quote, isArchive, diskName, packFormat, LOCKED, inside, keyOwner, fkeyAction, setModulesOff, moduleOff } from "./lib.js";
+  import { invoke, textWindowIn, watchList, keyString, basename, isOdd, parent, quote, isArchive, diskName, packFormat, LOCKED, inside, keyOwner, fkeyAction, setModulesOff, moduleOff } from "./lib.js";
   import { t, tn, num } from "./i18n.svelte.js";
   import Sidebar from "./Sidebar.svelte";
   import Pane from "./Pane.svelte";
@@ -207,8 +207,17 @@
     if (from.every((x) => parent(x) === dest)) return; // dropped where it came from
     const n = describe(from);
     const fixed = own ? readOnlyKey(own.tab) : null;
+    // The system hands a name that is no text over changed: never the file it then looks like.
+    const sure = invoke("drop_sure", { paths });
+    sure.catch(() => {});
     const go = (isMove) => (isMove && fixed ? (ui.status = t(fixed)) : transferTo(from, dest, dest, isMove, n));
     const [copy, mv] = await invoke("drop_keys").catch(() => [false, false]);
+    try {
+      await sure;
+    } catch (err) {
+      // Whole: it names the file.
+      return void (ui.modal = { ...failure(t("app.drop_title", { what: n, folder: basename(dest) || dest }), err), text: String(err), details: "" });
+    }
     if (copy !== mv) return go(mv);
     const hint = await invoke("hint_once", { id: "drop_keys" }).catch(() => false);
     ui.modal = {
@@ -251,7 +260,8 @@
     const all = paths.length;
     if (all <= 1) return t(`error.${kind}`, { what });
     return (lines) => {
-      const failed = kind === "pack" ? all : Math.min(lines, all);
+      // One whose name is no text has the whole of it refused before anything is done.
+      const failed = kind === "pack" || paths.some(isOdd) ? all : Math.min(lines, all);
       const p = { done: num(all - failed), all: num(all) };
       return { copy: () => tn("error.counted_copy", failed, p), move: () => tn("error.counted_move", failed, p), extract: () => tn("error.counted_extract", failed, p), trash: () => tn("error.counted_trash", failed, p), delete: () => tn("error.counted_delete", failed, p), pack: () => tn("error.counted_pack", failed, p) }[kind]();
     };
@@ -332,6 +342,7 @@
   };
   const transferTo = (paths, base, dest, isMove, what = describe(paths)) =>
     intoBin(dest) ||
+    (isOdd(dest) && ((ui.status = oddName(dest)), true)) ||
     op((password, only) => invoke(isMove ? "rename" : "copy", { paths: only ?? paths, base, dest, password }), t(isMove ? "status.moved" : "status.copied", { what }), what, failTitle(isMove ? "move" : "copy", paths, what));
 
   async function transfer(isMove, dest = otherTab().dir) {
@@ -587,6 +598,7 @@
     copy_path: () => {
       const e = item();
       if (!e || e.name === "..") return;
+      if (isOdd(e.name)) return void (ui.status = oddName(e.name));
       ui.cmd = (ui.cmd && !ui.cmd.endsWith(" ") ? ui.cmd + " " : ui.cmd) + quote(e.name, ui.cfg.sep === "\\") + " ";
       cmdInput?.focus();
     },
@@ -631,6 +643,7 @@
       const tb = tab();
       const e = item(tb);
       if (!e || e.name === ".." || readOnly()) return;
+      if (isOdd(e.name)) return void (ui.status = oddName(e.name));
       const what = describe([e.path]);
       // A newline or an escape in the name shows as its picture (␊, ␛), and comes back as it
       // was: text left as shown renames nothing.
@@ -820,6 +833,8 @@
       // Inside an archive the sizes come with the listing; in cloud storage nothing is measured.
       if (tb.storage) return void (ui.status = t("storage.no_summary"));
       if (!dirs.length || tb.archive) return;
+      const odd = dirs.find(isOdd);
+      if (odd) return void (ui.status = oddName(basename(odd)));
       ui.status = tn("app.measuring", dirs.length);
       await measureFolders(tb, dirs);
       ui.status = "";
@@ -829,6 +844,8 @@
       const t = tab();
       const names = (await pick(t, t.marks.count ? "marked" : "all")).map((e) => e.name);
       if (!names.length) return;
+      const odd = names.find(isOdd);
+      if (odd) return void (ui.status = oddName(odd));
       ui.modal = { kind: "rename", dir: t.dir, names, pattern: "", replacement: "", ci: false, global: false, whole: false, plan: [], error: "" };
       dialogs.replan();
     },

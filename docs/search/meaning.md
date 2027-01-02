@@ -43,7 +43,8 @@ It needs *Words inside files*: choosing the level or the button turns them on to
    `about:` first: `about: brændstof`.
 
 **Turn it off:** *Turn off* in Settings (or `coxswain --meaning off`) stops it and keeps the model.
-**Delete the model** (or `coxswain --meaning delete`) turns it off and deletes the model.
+**Delete the model** (or `coxswain --meaning delete`) turns it off and deletes the model, once you
+have said yes to what follows ([Deleting the model in use](models.md#deleting-the-model-in-use)).
 `coxswain --meaning` alone prints `on` or `off`, and with the built-in model a second line with
 where it runs: `Built-in model · on the GPU (Metal)`.
 
@@ -155,16 +156,21 @@ say what the model is.
 |---|---|
 | Which models | A BERT model for sentence vectors in the form of the e5 and bge models: `config.json` (with `"model_type": "bert"`), `tokenizer.json` and one `model.safetensors`. The number of numbers per vector comes from `config.json`. Other families (RoBERTa and its multilingual kin) and repositories whose `modules.json` has a layer after the pooling (a *Dense* layer) are refused, with the reason, because their vectors would not be the model's |
 | Pooling and prompts | From the repository's own files when it has them: `1_Pooling/config.json` (the mean of the words, or the first token) and `config_sentence_transformers.json` (what goes before a question and a passage). Without them: the mean, and the e5 and nomic names get their prefixes (`query: `, `passage: `) |
-| Checks | Before the download: the headers are read within bounds (a few megabytes), every size must be one a real model has, the tensors must lie in the file, and the memory the model would take must fit this machine's. Weights need a SHA-256 in the Hub's listing (a file kept in git has none and is refused). When the model loads, a panic in reading it is caught: the model is refused, the app goes on |
-| Where | `models/hfe--owner--repository--` and eight characters of the revision, next to the others; listed under [Built-in models](models.md) as *for search by meaning* |
+| Checks | Before the download: the headers are read within bounds (a few megabytes), every size must be one a real model has (eight positions or more, for one), the tensors must lie in the file, and the memory the model would take must fit this machine's. Weights need a SHA-256 in the Hub's listing (a file kept in git has none and is refused). After the download the kept files are checked again: `config.json` must be the very bytes read before, and the weights' header must still agree with it; if not, the unfinished folder is deleted and the reason shown. When the model loads, a panic in reading it is caught: the model is refused, the app goes on |
+| Where | `models/hfe--owner--repository--` and eight characters of the revision, next to the others, with the name as the Hub spells it, whatever case you typed; listed under [Built-in models](models.md) as *for search by meaning* |
 
 **Choosing it asks first.** Vectors of two models cannot be compared, so using another model makes
 every file's vectors again. That is never a side effect:
 
 - You choose it in **Settings → Finding files → Meaning → Built-in model for the vectors →
   *A model from Hugging Face…*** (desktop app), or the same row in the terminal app's Settings
-  (**F12**), or `coxswain --meaning builtin OWNER/REPOSITORY`. Typing the name only downloads the
-  model beside the one in use; nothing is read again yet.
+  (**F12**), or `coxswain --meaning builtin OWNER/REPOSITORY`. The size and the server are shown
+  before anything is downloaded: in the desktop app **Download and use it** turns into *Download
+  owner/repository (128 MB, huggingface.co)*, and a second press downloads it; the terminal app
+  asks the same with `[y/N]`. The download goes beside the model in use; nothing is read again yet.
+  Should the model your settings name be gone from the disk, turning search by meaning on says its
+  size in the same way first. One download into a model's folder runs at a time: a second Coxswain
+  says *another download is under way*.
 - Then Settings says how many files are read again and about how long that takes on this machine,
   and asks: **Change and re-read** or **Keep the current model**. Until you say yes, the model you
   have keeps working, and its vectors stay.
@@ -307,7 +313,8 @@ doing. It gets its vectors whenever the app leaves it alone for five minutes.
 Both apps say why, in red: Settings on the *Meaning* line of *Finding files* (desktop) and the status line of
 Find's *About this* group (both apps), and a [notice](../panels/notices.md) in the status line of both (in the desktop app also under *Settings → Overview → What's new*). *No
 vectors: …* is the server or the model: Ollama not running (`systemctl start ollama`), or the
-model not pulled (`ollama pull bge-m3`, or *Pull* in Settings). *Reading stopped: …* means a scan
+model not pulled (`ollama pull bge-m3`, or *Pull* in Settings), or a built-in model whose files are
+damaged: delete it under *Built-in models* and choose it again. *Reading stopped: …* means a scan
 failed before the vectors' turn; vectors come only after the text is read. Before 1.26.4 a store
 whose Markdown files were read again after an update failed every scan that way, silently, and
 vectors stopped after the first few hundred files: 1.26.4 mends such a store by itself.
@@ -413,11 +420,12 @@ more specific words.
 Yes, if it is a BERT model for sentence vectors with `model.safetensors`, `tokenizer.json` and
 `config.json` ([Another model, by name](#another-model-by-name)). In Settings → Finding files →
 Meaning, pick *Built-in model for the vectors* → *A model from Hugging Face…*, type
-`owner/repository` and press **Download and use it**. The download changes nothing; then Settings
+`owner/repository` and press **Download and use it**. The button then shows the size and the
+server; press it again to download. The download changes nothing; then Settings
 says how many files are read again and about how long it takes, and **Change and re-read** does it.
 **Keep the current model** leaves everything as it was. In the terminal app:
 `coxswain --meaning builtin owner/repository`, which asks the same. A model Coxswain cannot run is
-refused before the download with the reason.
+refused before the download with the reason, in your language.
 
 #### Will a newer version of my model read all my files again?
 

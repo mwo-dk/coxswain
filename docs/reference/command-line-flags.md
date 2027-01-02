@@ -78,6 +78,8 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
                            file's vectors are then made again, which is asked first
   --meaning cpu|auto       the built-in model on the CPU only, or on the Mac's GPU (Metal)
                            when it has one (auto, the default)
+  --meaning again          read every file again, when what was read is kept but not searched:
+                           the model changed under its name, or its server does not say
   --meaning bench [URL MODEL]  time the model on 64 passages and say what the files to go take;
                            with a server and model named, that server is tried instead
   --meaning ask MODEL|off  Ask in Find: the chat model on that server, or on the Chat server
@@ -116,9 +118,9 @@ coxswain [LEFT] [RIGHT]      a folder, or a file to open its folder with the cur
 | `--setup-search` | The guided setup of search inside files, by meaning and Ask: see [below](#--setup-search) |
 | `--index-service [on\|off]` | The search helper with your session: see [below](#--index-service) |
 | `--reading [pause [TIME]\|resume]` | Pauses the search helper's reading, for a benchmark, say: see [below](#--reading) |
-| `--meaning [on\|off\|delete\|ollama\|server\|builtin\|cpu\|auto\|ask\|bench]` | Search by meaning: see [below](#--meaning) |
+| `--meaning [on\|off\|delete\|ollama\|server\|builtin\|cpu\|auto\|again\|ask\|bench]` | Search by meaning: see [below](#--meaning) |
 | `--models` | Lists the [built-in models](../search/models.md) on the disk, leftovers too: for each its folder's name, its name, *for Ask · 8.4 GB · in use · loaded on the CPU, about 8.4 GB of memory · last used 2026-10-08*, and its folder; then *Delete all not in use (…): coxswain --models delete unused* when there is something to free |
-| `--models delete NAME` | Deletes one, named by its folder's name, its id (`qwen3-14b`) or its name; the one in use asks *[y/N]* first and says what comes instead (*Ask now uses qwen3:8b.*). No such model: exit status 1 |
+| `--models delete NAME` | Deletes one, named by its folder's name, its id (`qwen3-14b`) or its name; the one in use says what follows (*Ask then uses Qwen3 4B, built in.*) and asks *[y/N]* before anything is deleted or saved. No such model: exit status 1 |
 | `--models update NAME` | For a model you named from Hugging Face (by its folder's name, `owner/repository/file.gguf` or its name): asks the Hub for a newer revision of its file and downloads it beside the one there, which stays, listed as an older version. Prints *A newer version of … is downloaded and used; …* or *… is the newest version already: nothing was downloaded.* A suggestion: *… is no model from Hugging Face: its files are fixed.* ([Any model from Hugging Face](../search/ask-builtin.md#any-model-from-hugging-face)) |
 | `--models delete unused` | Deletes every model not in use, unfinished downloads and older versions included: *Deleted 2 not in use: 9.4 GB freed.* |
 | `--disk` | Every place Coxswain keeps things ([Disk use](disk-use.md)): under *In Coxswain's cache folder*, *Built-in models* and *Outside Coxswain's folder, caused by it*, each with the name to clear it by, its size, its file name, path, what it holds and what clearing costs; then *Built again on their own: 12.9 MB, coxswain --disk clear rebuildable* |
@@ -140,7 +142,7 @@ coxswain: unknown option --model
 did you mean --models?
 coxswain --help lists them
 $ coxswain --meaning of
-coxswain: unknown value of for --meaning: it takes on, off, delete, ollama, server, builtin, cpu, auto, ask, bench
+coxswain: unknown value of for --meaning: it takes on, off, delete, ollama, server, builtin, cpu, auto, again, ask, bench
 did you mean --meaning off?
 $ coxswain nowhere
 coxswain: no such folder or file: nowhere
@@ -157,20 +159,21 @@ new search helper with the new settings. See [Search by meaning](../search/meani
 
 | Flag | Does |
 |---|---|
-| `--meaning` | Prints `on` when `[search] meaning` is on and its engine is ready (the built-in model downloaded, or a server set), else `off`. With the built-in model on, a second line says where it runs: `Built-in model · on the GPU (Metal)`, `Built-in model · on the CPU`, or on a Mac that could not use its GPU `Built-in model · on the CPU (this Mac has no Metal GPU to use)` |
+| `--meaning` | Prints `on` when `[search] meaning` is on and its engine is ready (the built-in model downloaded, or a server set), else `off`. With the built-in model on, a second line says where it runs: `Built-in model · on the GPU (Metal)`, `Built-in model · on the CPU`, or on a Mac that could not use its GPU `Built-in model · on the CPU (this Mac has no Metal GPU to use)`. When what was read is kept but not searched, it says why and names `--meaning again` |
 | `--meaning cpu` | The built-in model on the CPU only, on a Mac too: sets `meaning_device = "cpu"` |
 | `--meaning auto` | The built-in model on the Mac's GPU (Metal) when it can, the CPU elsewhere: sets `meaning_device = "auto"`, the default |
-| `--meaning on` | Downloads the built-in model (multilingual-e5-small, about 465 MB) if it is not there, showing `Downloading: 42 %`, then sets `meaning = true`. It does not change `meaning_engine` |
+| `--meaning again` | Has every file's meaning read again with the model in use, when what was read is [kept but not searched](../search/servers.md#the-model-changed-under-its-name-what-now), and ends a [pause by hand](../search/idle-reading.md#pause-it-by-hand); else it says that no files wait |
+| `--meaning on` | Downloads the built-in model (multilingual-e5-small, about 465 MB) if it is not there, showing `Downloading: 42 %`, then sets `meaning = true`. It does not change `meaning_engine`. With a server on another machine set, it first says where the text of your files is sent, and asks. When `meaning_builtin` names a model from Hugging Face that is not there, it says that model's size and the server and asks `y` first |
 | `--meaning off` | Sets `meaning = false`. The model stays on disk |
-| `--meaning delete` | Sets `meaning = false` and deletes the model folder |
+| `--meaning delete` | Deletes the built-in embedding model. When search by meaning uses it, says what follows, asks `[y/N]`, and sets `meaning = false` ([Deleting the model in use](../search/models.md#deleting-the-model-in-use)) |
 | `--meaning ollama [MODEL]` | Uses Ollama on this machine (`http://localhost:11434`) with `MODEL`, default `bge-m3`. When Ollama lacks the model it pulls it first: `Pulling bge-m3 with Ollama…`. Sets `meaning_engine = "ollama"`, `meaning_model` and `meaning = true` |
-| `--meaning server URL MODEL` | Uses a server with the OpenAI API at `URL` (for example `http://localhost:8000/api/v1` for Lemonade) with `MODEL`. It first asks the server for its models, so a wrong address fails here, not later. Sets `meaning_engine = "openai"`, `meaning_url`, `meaning_model` and `meaning = true` |
+| `--meaning server URL MODEL` | Uses a server with the OpenAI API at `URL` (for example `http://localhost:8000/api/v1` for Lemonade) with `MODEL`. It first asks the server for its models, so a wrong address fails here, not later. Before that it says what is read again, and where the text of your files is sent when the server is on another machine, and asks. Sets `meaning_engine = "openai"`, `meaning_url`, `meaning_model` and `meaning = true` |
 | `--meaning builtin` | Back to the built-in model: sets `meaning_engine = "builtin"`, then does `--meaning on` |
 | `--meaning builtin default` | The model the search began with: sets `meaning_builtin = ""` after asking, since another model makes every file's vectors again |
-| `--meaning builtin OWNER/REPO[@REVISION]` | A model for the vectors from Hugging Face (a BERT model with `model.safetensors` and `tokenizer.json`): downloads its newest revision when none of the repository is there (nothing changes by that), then says how many files are read again and about how long, asks `y`, and sets `meaning_engine = "builtin"` and `meaning_builtin = "OWNER/REPO@revision"`. With a revision, only a download already there is taken ([Another model, by name](../search/meaning.md#another-model-by-name)) |
+| `--meaning builtin OWNER/REPO[@REVISION]` | A model for the vectors from Hugging Face (a BERT model with `model.safetensors` and `tokenizer.json`): says the size and the server and asks `y` before it downloads the newest revision, when none of the repository is there (nothing changes by that), then says how many files are read again and about how long, asks `y`, and sets `meaning_engine = "builtin"` and `meaning_builtin = "OWNER/REPO@revision"`. With a revision, only a download already there is taken. Without a terminal to answer in (a script), nothing is downloaded and the exit status is 1; `echo y \|` before it answers the first question ([Another model, by name](../search/meaning.md#another-model-by-name)) |
 | `--meaning bench [URL MODEL]` | Times the configured model on 64 passages and prints how many it does a second, and how long the files still to go would take at that speed. With `URL MODEL` it tries that OpenAI-API server instead, without changing `config.toml` ([How fast is it here?](../search/meaning.md#how-fast-is-it-here-and-would-another-model-be-faster)) |
 | `--meaning ask MODEL` | [Ask](../search/ask.md)'s chat model, on the *Chat server* (`ask_url`) when one is set, else the vectors' server (Ollama here with the built-in model). On Ollama a missing model is pulled first; an OpenAI-style server must list it. Sets `ask_model`. `--meaning ask off` empties it |
-| `--meaning ask builtin:qwen3-1.7b` | [The built-in chat model](../search/ask-builtin.md) instead, with no server: downloads it from huggingface.co (or your [model mirror](../search/models.md#where-models-come-from)) once (1.0 GB; `builtin:qwen3-4b` is 2.3 GB, `builtin:qwen3-14b` 8.4 GB), showing `Downloading: 42 %`, then sets `ask_model`. `--meaning ask delete` deletes the built-in chat models (the named ones too), and empties `ask_model` when it named one |
+| `--meaning ask builtin:qwen3-1.7b` | [The built-in chat model](../search/ask-builtin.md) instead, with no server: downloads it from huggingface.co (or your [model mirror](../search/models.md#where-models-come-from)) once (1.0 GB; `builtin:qwen3-4b` is 2.3 GB, `builtin:qwen3-14b` 8.4 GB), showing `Downloading: 42 %`, then sets `ask_model`. `--meaning ask delete` deletes the built-in chat models (the named ones too). When Ask or its questions about code use one, it says what follows, asks `[y/N]`, and empties `ask_model` and `ask_code_model` where they named one |
 | `--meaning ask builtin:OWNER/REPO/FILE.gguf` | Any GGUF file on Hugging Face (or your model mirror) whose architecture the built-in models run (qwen3, qwen2, llama, phi3, gemma3, glm4): its repository listed, its header read (another architecture is refused here), its file and a `tokenizer.json` (its own, or the one of the model it was made from) downloaded and checked, then `ask_model` set. `builtin:OWNER/REPO` lists the repository's GGUF files with their sizes first and asks *Which one (1–9)? Enter alone cancels.* A page's or a file's address after `builtin:` works too ([Any model from Hugging Face](../search/ask-builtin.md#any-model-from-hugging-face)) |
 
 `--meaning server` without both a URL and a model prints

@@ -592,9 +592,39 @@ fn bounds_said(ran: bool, stderr: &str) -> Option<bool> {
 /// The last progress line of every pull under way, by image, for the apps to show.
 static PULLING: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
+/// How many times an image was pulled or removed in this run (`changes`): what was learnt about
+/// the images (`convert`'s thumbnail engines) holds until it moves.
+static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn changes() -> u64 {
+    CHANGES.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub(crate) fn changed() {
+    CHANGES.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
 /// The latest progress line of every pull under way, by image.
 pub fn pulling() -> BTreeMap<String, String> {
     PULLING.lock().unwrap().clone()
+}
+
+/// `image` pulled when it is not there yet, each progress line given to `said` as it comes;
+/// `stop` ends the pull too: it runs on a scoped thread that watches `stop`.
+pub fn pull_with_progress(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool, mut said: impl FnMut(&str)) -> Result<(), String> {
+    if crate::tools::image_size(rt, image).is_some() {
+        return Ok(());
+    }
+    std::thread::scope(|scope| {
+        let puller = scope.spawn(|| pulls::in_job(rt, image, stop));
+        while !puller.is_finished() {
+            if let Some(line) = pulling().get(image) {
+                said(line);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        puller.join().map_err(|_| crate::t!("convert.failed", "status" => "pull"))?
+    })
 }
 
 /// Pull (or update) `image`, streaming its progress into `pulling()`. Not covered by any
@@ -661,8 +691,8 @@ pub fn pull_until(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool) 
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
                 }
-                let _ = child.kill();
-                let _ = child.wait();
+                // What the runtime started is ended by it, on the SIGTERM.
+                crate::tools::end(&mut child, false);
                 return Err(t!("convert.pull_stopped", "image" => short(image)));
             }
             if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
@@ -682,6 +712,8 @@ pub fn pull_until(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool) 
         let _ = std::fs::remove_dir_all(t);
     }
     PULLING.lock().unwrap().remove(image);
+    // Even a failed or stopped pull: the runtime may hold the image by now all the same.
+    changed();
     result
 }
 
@@ -1229,6 +1261,7 @@ pub fn remove(rt: &Path, what: &str) -> Result<(), String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
+    changed();
     if out.status.success() {
         return Ok(());
     }

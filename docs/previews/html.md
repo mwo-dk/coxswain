@@ -115,11 +115,12 @@ a browser does.
 
 #### Is a very large HTML file cut off?
 
-No. The viewer reads the whole page, up to 64 MB, as a browser does: it fills the pane and
+Not up to 4 MB: the viewer reads the whole page, as a browser does, and it fills the pane and
 scrolls to its end. A report that brings its own search box shows the box, but typing in it
 does nothing, since no script runs; open it with **Enter** and search there. **Source**
-shows the first 512 KB of its text (*Showing the first 512 KB*). The terminal app draws up to
-16 MB of it.
+shows the first 512 KB of its text (*Showing the first 512 KB*). A larger page is shown as its
+source, highlighted, as a text file is: drawing it would take the desktop app's own thread for
+seconds. The terminal app draws up to 16 MB of it.
 
 ---
 [← Previous: Documents](documents.md) · [Next: Run a page's own scripts →](html-scripts.md)

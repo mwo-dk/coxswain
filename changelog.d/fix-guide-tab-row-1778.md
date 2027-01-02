@@ -1,0 +1,1 @@
+| **The first-run guide in the desktop app no longer lists Tab (other panel) while one pane is shown.** The row comes back when the guide is opened again with two panes. | [The first-run guide](panels/first-run.md#the-steps) |

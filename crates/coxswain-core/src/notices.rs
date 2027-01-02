@@ -175,7 +175,10 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             all.push(Notice { image: Some(image.clone()), ..Notice::new(image_id(image, build), text, Some("previews")) });
         }
     }
-    if let Some(why) = status.meaning_error.as_ref().filter(|_| status.meaning) {
+    // The model has other weights under its name: told once for each, the user decides.
+    if let (Some(crate::store::Held::Changed(weights)), Some(text)) = (&status.meaning_held, status.held_text()) {
+        all.push(Notice::new(format!("meaning-changed:{weights}"), text, Some("search_meaning")));
+    } else if let Some(why) = status.meaning_error.as_ref().filter(|_| cfg.search.meaning) {
         all.push(Notice::new(
             format!("error:{why}"),
             t!("notice.meaning_error", "why" => why),
@@ -728,7 +731,14 @@ fn name_for(state: &mut AppState, gpu: &str) -> bool {
     true
 }
 
-/// Remember a notice as seen, and the version in use.
+/// Dismissed search and meaning errors kept, the last dismissed: each why has an id of its own.
+/// A count, not whether each is still live: the helper's status comes after the start, and an
+/// error dismissed for good would come back at each start before it.
+const ERRORS_KEPT: usize = 8;
+
+/// Remember a notice as seen, and the version in use. Ids that carry changing text do not pile
+/// up in state.json: a newer build of an image replaces the older one's, and only the newest
+/// `ERRORS_KEPT` errors are kept (a folder sync's go at start, `forget_gone`).
 pub fn dismiss(state: &mut AppState, id: &str) {
     // One silence of a far disk's bin kept per disk: each new one has an id of its own.
     if let Some(top) = id.strip_prefix("bin-silent:").and_then(|r| r.rsplit_once(':')).map(|(t, _)| t) {
@@ -738,9 +748,30 @@ pub fn dismiss(state: &mut AppState, id: &str) {
     if !state.notices_dismissed.iter().any(|d| d == id) {
         state.notices_dismissed.push(id.to_string());
     }
+    let image = |d: &str| d.strip_prefix("image-newer:").and_then(|r| r.rsplit_once('@')).map(|(image, _)| image.to_string());
+    if let Some(mine) = image(id) {
+        state.notices_dismissed.retain(|d| d == id || image(d).is_none_or(|i| i != mine));
+    }
+    if id.starts_with("error:") {
+        let errors = state.notices_dismissed.iter().filter(|d| d.starts_with("error:")).count();
+        let mut over = errors.saturating_sub(ERRORS_KEPT);
+        state.notices_dismissed.retain(|d| {
+            let old = over > 0 && d.starts_with("error:") && d != id;
+            over -= usize::from(old);
+            !old
+        });
+    }
     if id.starts_with("new-") {
         state.seen_version = crate::update::VERSION.to_string();
     }
+}
+
+/// Dismissed ids starting with `prefix` whose notice can never come back, as `live` (every id
+/// of that kind that still can) says, dropped. Whether any was.
+pub fn forget_gone(dismissed: &mut Vec<String>, prefix: &str, live: &[String]) -> bool {
+    let before = dismissed.len();
+    dismissed.retain(|d| !d.starts_with(prefix) || live.contains(d));
+    dismissed.len() != before
 }
 
 /// The id the Ollama tip had before a tip's id said what it advises: it silences that tip for
@@ -770,6 +801,29 @@ pub fn started(state: &mut AppState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ids that carry changing text do not pile up: a newer build of an image replaces the
+    /// older one's, errors keep the newest few, and a folder sync's go once its record has.
+    #[test]
+    fn dismissed_ids_of_changing_text_do_not_pile_up() {
+        let mut st = AppState { notices_dismissed: vec!["cloud".into()], ..Default::default() };
+        for build in ["1", "2", "3"] {
+            dismiss(&mut st, &image_id("docker.io/a/b:1", build));
+        }
+        dismiss(&mut st, &image_id("docker.io/a/b:1@sha256:x", "9"));
+        for i in 0..20 {
+            dismiss(&mut st, &format!("error:disk full {i}"));
+        }
+        let errors: Vec<_> = st.notices_dismissed.iter().filter(|d| d.starts_with("error:")).cloned().collect();
+        assert_eq!(errors, (12..20).map(|i| format!("error:disk full {i}")).collect::<Vec<_>>());
+        assert!(st.notices_dismissed.contains(&image_id("docker.io/a/b:1", "3")) && st.notices_dismissed.contains(&image_id("docker.io/a/b:1@sha256:x", "9")));
+        assert_eq!(st.notices_dismissed.iter().filter(|d| d.starts_with("image-newer:")).count(), 2, "{:?}", st.notices_dismissed);
+        st.notices_dismissed.extend(["sync-aside:a".to_string(), "sync-aside:b".to_string()]);
+        assert!(forget_gone(&mut st.notices_dismissed, "sync-aside:", &["sync-aside:b".into()]));
+        assert!(!st.notices_dismissed.contains(&"sync-aside:a".to_string()) && st.notices_dismissed.contains(&"sync-aside:b".to_string()));
+        assert!(!forget_gone(&mut st.notices_dismissed, "sync-aside:", &["sync-aside:b".into()]));
+        assert_eq!(st.notices_dismissed[0], "cloud", "other ids stay");
+    }
 
     #[test]
     fn media_played_from_memory_is_said_once_in_the_desktop_app() {
@@ -897,6 +951,7 @@ mod tests {
             meaning_ms_per_passage: 0,
             meaning_engine: String::new(),
             meaning_error: None,
+            meaning_held: None,
             meaning_runs: None,
             chat_loaded: None,
             error: None,
@@ -949,6 +1004,14 @@ mod tests {
         }
         dismiss(&mut state, "tesseract");
         assert_eq!(ids(&state, &status), None);
+
+        // A model changed under its name is told once, and again when it changes once more.
+        let changed = |weights: &str| Status { meaning: true, meaning_done: 7, meaning_held: Some(crate::store::Held::Changed(weights.into())), ..status.clone() };
+        let told = next(&cfg, &changed("2"), &state, false).unwrap();
+        assert!(told.text.contains('7') && told.settings == Some("search_meaning"), "{told:?}");
+        dismiss(&mut state, &told.id);
+        assert_eq!(ids(&state, &changed("2")), None);
+        assert!(ids(&state, &changed("3")).is_some());
 
         state.seen_version = "0.9.0".into();
         assert_eq!(
@@ -1006,10 +1069,14 @@ mod tests {
         // Search stalled: said at once, and again when the reason changes.
         status.meaning_error = Some("http://localhost:11434: Connection refused".into());
         assert_eq!(ids(&state, &status), None, "not while meaning is off");
-        status.meaning = true;
+        // By the settings: a built-in model that cannot be loaded leaves it off in the helper.
+        let mut on = cfg.clone();
+        on.search.meaning = true;
+        let cfg = on;
         let n = next(&cfg, &status, &state, true).unwrap();
         assert!(n.text.contains("Connection refused"), "{}", n.text);
         dismiss(&mut state, &n.id);
+        status.meaning = true;
         status.meaning_error = None;
         status.error = Some("constraint failed".into());
         assert!(

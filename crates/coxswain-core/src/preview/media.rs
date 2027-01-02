@@ -318,6 +318,9 @@ impl Preview for Media {
             "image" => {
                 let mime = picture_mime(&ext).ok_or_else(|| Error::Failed("not of this kind".into()))?;
                 let (width, height) = dimensions(&path);
+                if terminal {
+                    facts = crate::facts::of(&path).unwrap_or_default();
+                }
                 // Larger than the terminal app decodes itself (in bytes, or a side or the pixels):
                 // made here, within `pictures`' caps.
                 let large = size > TERMINAL_DECODES || width.max(height) > TERMINAL_SIDE || u64::from(width) * u64::from(height) > TERMINAL_PIXELS;
@@ -344,7 +347,8 @@ impl Preview for Media {
                     return Err(Error::Failed("not of this kind".into()));
                 }
                 if terminal {
-                    facts = crate::pictures::facts(&path).unwrap_or_default();
+                    // A TIFF's EXIF too.
+                    facts = crate::facts::of(&path).unwrap_or_default();
                 }
                 Shown::Made { pages, page: page.min(pages.saturating_sub(1)), image }
             }
