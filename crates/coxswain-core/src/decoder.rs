@@ -146,7 +146,7 @@ impl Decoder {
                 Ok::<_, candle_core::Error>((g.matrix(&format!("{p}.attn_{which}.weight"))?, bias))
             };
             let when = |yes: bool, name: &str| if yes { norm(format!("{p}.{name}.weight")).map(Some) } else { Ok(None) };
-            let slides = gemma && (i + 1) % every > 0;
+            let slides = gemma && !(i + 1).is_multiple_of(every);
             let after = matches!(arch, "gemma3" | "glm4");
             let own = matches!(arch, "gemma3" | "qwen3");
             Ok(Layer {
