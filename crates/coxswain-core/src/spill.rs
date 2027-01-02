@@ -154,6 +154,13 @@ fn staging_dir() -> Option<PathBuf> {
     Some(crate::helper::folder()?.join("staging"))
 }
 
+/// Where the notes of what was left are: among the lists; a test's apart from the others', whose
+/// notices they would be.
+fn notes_dir() -> Option<PathBuf> {
+    let dir = staging_dir()?;
+    Some(if cfg!(test) { dir.join(format!("notes-{:?}", std::thread::current().id())) } else { dir })
+}
+
 /// A passing name is about to be written in `dir`: noted once per folder in this run, so a crash
 /// leaves a list of where to look. Folders inside a passing one go with it and are not noted.
 pub(crate) fn staging_in(dir: &Path) {
@@ -551,7 +558,7 @@ fn note_here(path: &Path, whole: bool) {
     if std::fs::symlink_metadata(path).is_err() {
         return;
     }
-    if let Some(lists) = staging_dir().filter(|d| crate::fs::private_dir(d).is_ok()) {
+    if let Some(lists) = notes_dir().filter(|d| crate::fs::private_dir(d).is_ok()) {
         note_left(&lists, path, whole);
     }
 }
@@ -580,7 +587,7 @@ fn lefts(lists: &Path) -> Vec<(PathBuf, Left)> {
 
 /// The unfinished copies the starts left, for the notices. The disks they are on are not asked.
 pub fn left() -> Vec<Left> {
-    staging_dir().map(|d| lefts(&d).into_iter().map(|(_, l)| l).collect()).unwrap_or_default()
+    notes_dir().map(|d| lefts(&d).into_iter().map(|(_, l)| l).collect()).unwrap_or_default()
 }
 
 /// The notes of those the user has taken away since; one whose disk is not there stays.
