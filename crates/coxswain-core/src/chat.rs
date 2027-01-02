@@ -10,6 +10,7 @@
 //! one, so its memory is freed.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -44,6 +45,8 @@ pub struct Model {
     /// adds for each token written: what the speed estimate scales by.
     layers: f64,
     head: f64,
+    /// Values kept beside the weights on a processor, as the header has it (`chat_hub::beside`).
+    beside: u64,
     source: Source,
 }
 
@@ -77,6 +80,7 @@ pub const MODELS: &[Model] = &[
         context: CONTEXT,
         layers: 1409.0,
         head: 311.0,
+        beside: 285_474_816,
         source: Source::Suggested(&[
             Pinned {
                 repo: "unsloth/Qwen3-1.7B-GGUF",
@@ -96,6 +100,7 @@ pub const MODELS: &[Model] = &[
         context: CONTEXT,
         layers: 3633.0,
         head: 389.0,
+        beside: 381_943_808,
         source: Source::Suggested(&[
             Pinned {
                 repo: "unsloth/Qwen3-4B-Instruct-2507-GGUF",
@@ -116,6 +121,7 @@ pub const MODELS: &[Model] = &[
         context: 16_384,
         layers: 13212.0,
         head: 778.0,
+        beside: 478_412_800,
         source: Source::Suggested(&[
             Pinned {
                 repo: "unsloth/Qwen3-14B-GGUF",
@@ -257,10 +263,28 @@ pub fn estimate(m: &Model, cpu_only: bool, wait: bool) -> Option<Estimate> {
     if metal(cpu_only) || m.layers <= 0.0 {
         return None;
     }
-    // As `load` decides, by the size alone: the file's header may not be here yet.
-    let beside = 300_000_000 + crate::chat_hub::repacked_about((m.layers + m.head) * 1e6);
-    let room = crate::chat_hub::fits_memory(m.size(), beside, crate::setup::ram_gb());
-    cpu_speed(wait).map(|s| Estimate::of(m, s, room))
+    cpu_speed(wait).map(|s| Estimate::of(m, s, room(m)))
+}
+
+/// Whether `load` will have room for the quick kernels' layout of `m` on a processor: by its
+/// file's header, as there, read once; for a model not downloaded yet by what is known of it.
+fn room(m: &Model) -> bool {
+    static KNOWN: Mutex<BTreeMap<PathBuf, bool>> = Mutex::new(BTreeMap::new());
+    let ram = crate::setup::ram_gb();
+    let about = || crate::chat_hub::fits_memory(m.size(), m.beside + crate::chat_hub::repacked_about(m.layers * 1e6, m.head * 1e6), ram);
+    let Some(file) = m.folder().filter(|_| m.installed()).map(|d| d.join(m.files().0)) else { return about() };
+    if let Some(known) = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get(&file) {
+        return *known;
+    }
+    let read = || {
+        let mut f = std::fs::File::open(&file).ok()?;
+        let len = f.metadata().ok()?.len();
+        let c = crate::chat_hub::read_header(&mut f, crate::chat_hub::HEAD_MOST, len).ok()?;
+        Some(crate::chat_hub::room(&c, len, m.context(true), ram))
+    };
+    let room = read().unwrap_or_else(about);
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner()).insert(file, room);
+    room
 }
 
 /// Nanoseconds a weight takes on this processor, from `probe`.
@@ -456,6 +480,7 @@ impl Model {
             context,
             layers: facts.layers,
             head: facts.head,
+            beside: facts.memory,
             source: Source::Named { repo, file, have },
         }
     }
@@ -869,7 +894,7 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
         return Err(Fail::Said(crate::chat_hub::too_big(&gguf, len, values)));
     }
     // The quick kernels want a layout of their own: only where there is room for it too.
-    let pack = crate::chat_hub::fits_memory(len, values.saturating_add(crate::chat_hub::repacked(&content)), ram);
+    let pack = crate::chat_hub::room(&content, len, m.context(device.is_cpu()), ram);
     let own = m.is_named().then(|| text("tokenizer.chat_template")).flatten();
     let (eos_id, bos_id) = (number("tokenizer.ggml.eos_token_id"), number("tokenizer.ggml.bos_token_id"));
     // The tokenizer and the template first: what is wrong with them is said before the weights

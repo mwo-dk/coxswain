@@ -393,12 +393,16 @@ pub(crate) fn repacked(c: &gguf_file::Content) -> u64 {
     use candle_core::quantized::GgmlDType as T;
     let (q4k, q6k, q8) = repacked_bits();
     let own_output = c.tensor_infos.contains_key("output.weight");
+    let head = if own_output { "output.weight" } else { "token_embd.weight" };
     c.tensor_infos
         .iter()
         .filter(|(n, i)| i.shape.dims().len() == 2 && !(own_output && *n == "token_embd.weight"))
-        .map(|(_, i)| {
+        .map(|(n, i)| {
             let bits = match i.ggml_dtype {
                 T::Q4K => q4k,
+                // The output layer is only asked for one token at a time, for which x86-64's
+                // kernels have no layout of Q6_K.
+                T::Q6K if cfg!(target_arch = "x86_64") && n == head => 0,
                 T::Q6K => q6k,
                 T::Q8_0 => q8,
                 // ARM's alone has these, at about their own size.
@@ -410,11 +414,29 @@ pub(crate) fn repacked(c: &gguf_file::Content) -> u64 {
         .fold(0u64, u64::saturating_add)
 }
 
-/// The same for a model known only by its size: one of `weights` weights in a mix of kinds as
-/// Q4_K_M files have it, a quarter of it Q6_K.
-pub(crate) fn repacked_about(weights: f64) -> u64 {
+/// The same for a model not downloaded yet, by the weights of its layers and its output layer:
+/// a mix of kinds as Q4_K_M files have it, a quarter of the layers and all of the output Q6_K.
+pub(crate) fn repacked_about(layers: f64, head: f64) -> u64 {
     let (q4k, q6k, _) = repacked_bits();
-    (weights * (3 * q4k + q6k) as f64 / 4.0 / 32.0) as u64
+    let head = if cfg!(target_arch = "x86_64") { 0.0 } else { head * q6k as f64 };
+    ((layers * (3 * q4k + q6k) as f64 / 4.0 + head) / 32.0) as u64
+}
+
+/// Values of the keys and values of `context` tokens that [`memory`] leaves out, as it always
+/// has (Qwen3's are in it, and Gemma's tables there are larger than its keys and values). Too
+/// little to refuse a model that has run for, but not to lay its matrices out on top of.
+fn turn(c: &gguf_file::Content, context: usize) -> u64 {
+    if matches!(architecture(c), "qwen3" | "gemma3") {
+        return 0;
+    }
+    let most = Sizes::all(c).iter().map(|(_, z)| (2 * z.blocks * z.kv * z.width).saturating_mul(z.context.min(context as i128))).max();
+    most.unwrap_or(0).clamp(0, i128::from(u64::MAX)) as u64
+}
+
+/// Whether a machine of `ram_gb` GB has room for the quick kernels' layout of `c`, a file of
+/// `len` bytes given `context` tokens, beside all else the model takes.
+pub(crate) fn room(c: &gguf_file::Content, len: u64, context: usize, ram_gb: u64) -> bool {
+    fits_memory(len, beside(c, context).saturating_add(turn(c, context)).saturating_add(repacked(c)), ram_gb)
 }
 
 /// The bits a weight takes in that layout for Q4_K, Q6_K and Q8_0, by the kernels this
@@ -423,13 +445,16 @@ pub(crate) fn repacked_about(weights: f64) -> u64 {
 fn repacked_bits() -> (u64, u64, u64) {
     #[cfg(target_arch = "x86_64")]
     {
-        if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")) {
+        let avx2 = is_x86_feature_detected!("avx2");
+        let wide = is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vnni");
+        let vnni = wide || (avx2 && is_x86_feature_detected!("avxvnni"));
+        // Only the plain AVX2 kernels ask for FMA.
+        if !(vnni || (avx2 && is_x86_feature_detected!("fma"))) {
             return (0, 0, 0);
         }
-        let wide = is_x86_feature_detected!("avx512f") && is_x86_feature_detected!("avx512vnni");
         // AMX (tiles and 8-bit products) reads a prompt from a third copy, 10 bits a weight.
         let amx = cfg!(target_os = "linux") && wide && std::arch::x86_64::__cpuid_count(7, 0).edx >> 24 & 3 == 3;
-        (if amx { 16 } else { 6 }, 10, if wide || is_x86_feature_detected!("avxvnni") { 9 } else { 0 })
+        (if amx { 16 } else { 6 }, 10, if vnni { 9 } else { 0 })
     }
     #[cfg(target_arch = "aarch64")]
     {
@@ -1647,12 +1672,45 @@ pub(crate) mod tests {
         // On a processor with a kernel for them its 4-bit matrices are laid out for it too.
         half.tensor_infos.get_mut("blk.0.ffn_up.weight").unwrap().ggml_dtype = candle_core::quantized::GgmlDType::Q4K;
         assert_eq!(repacked(&half), (ffn * hidden) as u64 * repacked_bits().0 / 32);
+        // The output layer's Q6_K has no such layout on x86-64, its own or its words' rows.
+        let kind = |c: &mut gguf_file::Content, name: &str, kind| c.tensor_infos.get_mut(name).unwrap().ggml_dtype = kind;
+        kind(&mut half, "blk.0.ffn_up.weight", candle_core::quantized::GgmlDType::F32);
+        let words = elements(&half.tensor_infos["token_embd.weight"]).unwrap() as u64;
+        let q6k = if cfg!(target_arch = "x86_64") { 0 } else { repacked_bits().1 };
+        half.tensor_infos.remove("output.weight");
+        kind(&mut half, "token_embd.weight", candle_core::quantized::GgmlDType::Q6K);
+        assert_eq!(repacked(&half), words * q6k / 32);
+        let words_info = &half.tensor_infos["token_embd.weight"];
+        let info = gguf_file::TensorInfo { ggml_dtype: words_info.ggml_dtype, shape: words_info.shape.clone(), offset: words_info.offset };
+        half.tensor_infos.insert("output.weight".into(), info);
+        assert_eq!(repacked(&half), words * q6k / 32, "once, not its words' too");
+
         // The memory a model wants: its weights twice, then what candle keeps beside, once.
         assert_eq!(Facts::ram_with(2_000_000_000, 0), 8);
         assert_eq!(Facts::ram_with(2_000_000_000, 5_000_000_000), 16, "2 × 2 + 5 + 4 = 13");
         assert_eq!(Facts::ram_with(2_000_000_000, 9_000_000_000), 32, "2 × 2 + 9 + 4 = 17");
 
         assert!(facts.memory > 4096 * 2, "Qwen3's cache on the CPU is counted");
+    }
+
+    /// The keys and values of a Llama, which the check that refuses a model has never counted,
+    /// count where its matrices would be laid out: a machine with room for the one and not the
+    /// other runs it the small way.
+    #[test]
+    fn a_turns_keys_and_values_count_for_the_quick_way_alone() {
+        use gguf_file::Value as V;
+        let (real, _) = tiny_model("llama", CHATML);
+        let mut c = read_header(&mut io::Cursor::new(&real), real.len() as u64, real.len() as u64).unwrap();
+        for (k, n) in [("block_count", 32), ("attention.head_count", 32), ("attention.head_count_kv", 32), ("embedding_length", 3072), ("context_length", 4096)] {
+            c.metadata.insert(format!("llama.{k}"), V::U32(n));
+        }
+        let values = 2 * 32 * 3072 * 2048;
+        assert_eq!(turn(&c, 2048), values, "1.6 GB");
+        // 1 GB is left beside a file of 7 GB.
+        assert!(fits_memory(7 << 30, beside(&c, 2048), 8) && !room(&c, 7 << 30, 2048, 8));
+        assert!(room(&c, 7 << 30, 2048, 16));
+        c.metadata.insert("general.architecture".into(), V::String("qwen3".into()));
+        assert_eq!(turn(&c, 2048), 0, "in `beside` already");
     }
 
     /// A key longer than any real one is refused before it is read.

@@ -105,7 +105,14 @@ impl Decoder {
         let (heads, kv, hidden) = (size("attention.head_count")?, size("attention.head_count_kv")?, size("embedding_length")?);
         let Some(eps) = factor("attention.layer_norm_rms_epsilon") else { bail!("cannot find {prefix}.attention.layer_norm_rms_epsilon in metadata") };
         let gemma = arch == "gemma3";
-        let width = if matches!(arch, "qwen3" | "gemma3" | "glm4") { size("attention.key_length")? } else { hidden / heads };
+        let width = if matches!(arch, "qwen3" | "gemma3" | "glm4") { size("attention.key_length")? } else { hidden.checked_div(heads).unwrap_or(0) };
+        // Not reached with a header `chat_hub::read_header` let through.
+        if [heads, kv, hidden, width].contains(&0) {
+            bail!("{prefix}: {heads} heads, {kv} key-value heads, {hidden} wide, a head {width}")
+        }
+        if !heads.is_multiple_of(kv) {
+            bail!("{prefix}: {heads} heads cannot share {kv} key-value heads")
+        }
         // What of a head is turned, and whether its pairs lie side by side.
         let (turned, pairs) = match arch {
             "llama" => (size("rope.dimension_count")?, true),
@@ -419,6 +426,9 @@ impl Gguf<'_> {
     fn tensor(&self, name: &str) -> Result<QTensor> {
         let Some(info) = self.c.tensor_infos.get(name) else { bail!("cannot find tensor {name}") };
         let (elems, block) = (info.shape.elem_count(), info.ggml_dtype.block_size());
+        if !elems.is_multiple_of(block) {
+            bail!("tensor {name}: {elems} values, not whole blocks of {block}")
+        }
         let from = self.c.tensor_data_offset.saturating_add(info.offset) as usize;
         let len = elems / block * info.ggml_dtype.type_size();
         let all = self.bytes.all();
@@ -695,6 +705,28 @@ mod tests {
                 }
             }
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Sizes that leave nothing to share or to split are an error, never a division by zero.
+    #[test]
+    fn sizes_that_do_not_divide_are_refused() {
+        let dir = std::env::temp_dir().join(format!("coxswain-decoder-sizes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("m.gguf");
+        model("llama", GgmlDType::Q4K, 0, &file);
+        for (name, n, says) in [("attention.head_count", 0, "0 heads"), ("attention.head_count_kv", 0, "0 key-value"), ("embedding_length", 3, "a head 0"), ("attention.head_count_kv", 3, "cannot share")] {
+            let mut f = std::fs::File::open(&file).unwrap();
+            let mut c = gguf_file::Content::read(&mut f).unwrap();
+            c.metadata.insert(format!("llama.{name}"), Value::U32(n));
+            let why = Decoder::load("llama", &c, &f, true).err().unwrap().to_string();
+            assert!(why.contains(says), "{name} {n}: {why}");
+        }
+        let mut f = std::fs::File::open(&file).unwrap();
+        let mut c = gguf_file::Content::read(&mut f).unwrap();
+        c.tensor_infos.get_mut("blk.0.attn_q.weight").unwrap().shape = (3, 100).into();
+        let why = Decoder::load("llama", &c, &f, true).err().unwrap().to_string();
+        assert!(why.contains("whole blocks"), "{why}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
