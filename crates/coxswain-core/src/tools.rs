@@ -94,10 +94,11 @@ fn image_size_within(rt: &Path, image: &str, limit: Duration) -> Option<u64> {
 pub const ASK_RUNTIME: Duration = Duration::from_secs(15);
 
 /// `capture` of a program that is not the file this thread reads: its time limit is not noted
-/// as that file taking too long (`took_too_long`), and what was noted before stays.
+/// as that file taking too long (`took_too_long`), and what was noted before stays. Nor is it
+/// ended when the search helper's backlog gives way (`gentle::aside`).
 pub fn capture_aside(c: Command, timeout: Duration, max: u64) -> std::io::Result<std::process::Output> {
     let before = took_too_long();
-    let out = capture(c, timeout, max);
+    let out = crate::gentle::aside(|| capture(c, timeout, max));
     let _ = took_too_long();
     if before {
         note_too_long();
@@ -153,8 +154,9 @@ pub fn user_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Line {
     pub cmd: String,
-    /// On Windows, the values the line names as `%COXSWAIN_n%`.
-    pub env: Vec<(String, String)>,
+    /// The values the line reads by name, as `"${COXSWAIN_n}"` or `%COXSWAIN_n%`: file names
+    /// as the system has them, not always valid text.
+    pub env: Vec<(String, OsString)>,
     /// An F2 entry that may read a file's name as code (`menu_rule`): asked first, with the
     /// line as `shown` gives it.
     pub ask: bool,
@@ -293,33 +295,35 @@ impl Line {
     /// variable instead, which cmd.exe replaces with `s` as it is: it would expand a `%PATH%`
     /// in `s` even inside quotes, but never what a variable holds. (A `"`, which no Windows
     /// file name has, keeps `quote`'s doubling: a variable holding one would end the quotes.)
-    pub fn word(&mut self, s: &str) -> String {
+    /// A name that is no valid text is a variable on every system: as text it would be another.
+    pub fn word(&mut self, s: impl AsRef<std::ffi::OsStr>) -> String {
+        let Some(s) = s.as_ref().to_str() else { return self.held(s.as_ref()) };
         let q = crate::config::quote(s);
         // (cmd.exe reads `a,b` as two words, and a `2` before a `>` as a descriptor.)
         let raw = q == s && !s.contains(',') && !s.bytes().all(|b| b.is_ascii_digit());
         if cfg!(windows) && !raw && !s.contains('"') {
-            let name = format!("COXSWAIN_{}", self.env.len());
-            let w = format!("\"%{name}%\"");
-            self.env.push((name, s.into()));
-            w
+            self.held(s.as_ref())
         } else {
             q
         }
     }
 
     /// `s` as a word of a template the user wrote (F2's entries): on Unix a variable the line
-    /// sets before it (`COXSWAIN_n='…'`), read as `"${COXSWAIN_n}"`, so whatever quotes, `$(…)`
+    /// sets before it (from an argument, `command`), read as `"${COXSWAIN_n}"`, so whatever quotes, `$(…)`
     /// or comments the template has around it, sh only ever expands the value, never reads it
     /// as code. On Windows `word`.
-    pub fn var(&mut self, s: &str) -> String {
-        if cfg!(windows) {
-            return self.word(s);
-        }
+    pub fn var(&mut self, s: impl AsRef<std::ffi::OsStr>) -> String {
         // Always a variable, even for a plain name: next to the template's text a raw `2` in
         // `sort %f>out` would be a file descriptor, and `$%f` a variable.
+        if cfg!(windows) { self.word(s) } else { self.held(s.as_ref()) }
+    }
+
+    /// `s`, byte for byte, as a variable of the line.
+    fn held(&mut self, s: &std::ffi::OsStr) -> String {
         let name = format!("COXSWAIN_{}", self.env.len());
-        self.env.push((name.clone(), s.into()));
-        format!("\"${{{name}}}\"")
+        let w = if cfg!(windows) { format!("\"%{name}%\"") } else { format!("\"${{{name}}}\"") };
+        self.env.push((name, s.into()));
+        w
     }
 
     /// The line as it reads with its values in, for showing. In one pass over the line: a
@@ -329,19 +333,29 @@ impl Line {
     }
 
     /// `shown`, with the line's own text put through `text` and each value (quoted) through
-    /// `value`.
+    /// `value`. A byte that is no valid text is shown as `\xff`, not put through `value`.
     pub fn shown_by(&self, text: impl Fn(&str) -> String, value: impl Fn(&str) -> String) -> String {
+        let said = |v: &std::ffi::OsStr, quote: &dyn Fn(&str) -> String| -> String {
+            v.as_encoded_bytes().utf8_chunks().map(|c| value(&quote(c.valid())) + &c.invalid().iter().map(|b| format!("\\x{b:02x}")).collect::<String>()).collect()
+        };
+        let quoted = |v: &std::ffi::OsStr| match v.to_str() {
+            Some(v) => value(&crate::config::quote(v)),
+            None => format!("'{}'", said(v, &|s| s.replace('\'', "'\\''"))),
+        };
         let pairs: Vec<(String, String)> = self
             .env
             .iter()
-            .flat_map(|(k, v)| [(format!("\"${{{k}}}\""), crate::config::quote(v)), (format!("${{{k}}}"), v.clone()), (format!("%{k}%"), v.clone())])
+            .flat_map(|(k, v)| {
+                let plain = said(v, &str::to_string);
+                [(format!("\"${{{k}}}\""), quoted(v)), (format!("${{{k}}}"), plain.clone()), (format!("%{k}%"), plain)]
+            })
             .collect();
         let (mut out, mut own, mut rest) = (String::new(), String::new(), self.cmd.as_str());
         'scan: while let Some(c) = rest.chars().next() {
             for (from, to) in &pairs {
                 if let Some(r) = rest.strip_prefix(from.as_str()) {
                     out += &text(&std::mem::take(&mut own));
-                    out += &value(to);
+                    out += to;
                     rest = r;
                     continue 'scan;
                 }
@@ -373,11 +387,17 @@ impl Line {
         }
         #[cfg(not(windows))]
         {
-            // `var`'s values, set by the line itself: an environment would not reach a host
-            // program through flatpak-spawn.
-            let set: String = self.env.iter().map(|(k, v)| format!("{k}={}\n", crate::config::quote(v))).collect();
+            // The values are arguments, which sh hands on byte for byte and never reads as code;
+            // the line takes them and drops them. (An environment would not reach a host
+            // program through flatpak-spawn.)
             let mut c = user_command("sh");
-            c.arg("-c").arg(set + &self.cmd);
+            if self.env.is_empty() {
+                c.arg("-c").arg(&self.cmd);
+                return c;
+            }
+            let set: String = self.env.iter().enumerate().map(|(i, (k, _))| format!("{k}=${{{}}}\n", i + 1)).collect();
+            c.arg("-c").arg(format!("{set}shift {}\n{}", self.env.len(), self.cmd)).arg("sh");
+            c.args(self.env.iter().map(|(_, v)| v));
             c
         }
     }
@@ -1045,14 +1065,6 @@ pub(crate) fn with_path(before: &str, path: &Path) -> std::ffi::OsString {
 /// `child` and everything it started, ended, and reaped. On Unix the group is killed only when
 /// `child` leads it, which is a group `own_group` made; on Windows `taskkill /T` ends its tree.
 pub fn kill_tree(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        // Not reaped yet, so the pid is still this child's and its group ours.
-        let pid = child.id() as libc::pid_t;
-        if unsafe { libc::getpgid(pid) } == pid {
-            unsafe { libc::kill(-pid, libc::SIGKILL) };
-        }
-    }
     #[cfg(windows)]
     let _ = command("taskkill")
         .args(["/T", "/F", "/PID", &child.id().to_string()])
@@ -1060,8 +1072,40 @@ pub fn kill_tree(child: &mut Child) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    let _ = child.kill();
-    let _ = child.wait();
+    #[cfg(unix)]
+    // SAFETY: takes a plain number; not reaped yet, so the pid is still this child's.
+    let leads = unsafe { libc::getpgid(child.id() as libc::pid_t) } == child.id() as libc::pid_t;
+    #[cfg(not(unix))]
+    let leads = false;
+    end(child, leads);
+}
+
+/// `child`, not reaped yet, ended and reaped, with its group when it `leads` one (Unix). Killed
+/// again till it is gone: NetBSD loses a SIGKILL that comes while a program is being started (one
+/// in a hundred sent at once), and a wait would then last as long as the program. There the group
+/// is killed a few times more before `child` is reaped, for what it had just started: after that
+/// its id may be another's.
+/// How every program is ended for good, also those `Run` does not run: a `wait` after it answers
+/// at once with how the program ended. `leads` only for one in a group of its own that is not
+/// reaped yet.
+// shortcut: on NetBSD what it started is missed when its start takes longer than those 30 ms.
+pub(crate) fn end(child: &mut Child, leads: bool) {
+    let mut again = if leads && cfg!(target_os = "netbsd") { 5 } else { 0 };
+    let mut nap = Duration::from_millis(1);
+    loop {
+        #[cfg(unix)]
+        if leads {
+            // SAFETY: a signal to the group the child leads; its id is taken until it is reaped.
+            unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+        }
+        let _ = child.kill();
+        if again == 0 && !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        again = again.max(1) - 1;
+        std::thread::sleep(nap);
+        nap = (nap * 2).min(Duration::from_millis(100));
+    }
 }
 
 thread_local! {
@@ -1252,8 +1296,7 @@ pub fn run_stoppable(mut c: Command, dir: &Path, cap: usize, stop: &std::sync::a
         }
     }
     if ended.is_none() {
-        let _ = child.kill();
-        let _ = child.wait();
+        end(&mut child, false);
     }
     over.store(true, Ordering::SeqCst);
     // The readers take what is waiting and stop, never waiting on a pipe a program it started
@@ -1354,6 +1397,47 @@ pub fn low(program: &std::path::Path) -> Command {
 mod tests {
     use super::*;
 
+    /// A program that works for the backlog ends as soon as the machine is wanted, long before its
+    /// time limit, and is not taken for one that ran too long; one a user waits for goes on.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_for_the_backlog_gives_way() {
+        let gate = std::sync::Arc::new(crate::gentle::Gate::default());
+        gate.set(true);
+        let mut c = command("sh");
+        c.args(["-c", "sleep 3600"]);
+        let e = crate::gentle::backlog(&gate, || capture(c, Duration::from_secs(3600), 10)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::Interrupted);
+        assert!(crate::gentle::was_cut_short() && !took_too_long());
+        // What ends its container meanwhile is not ended itself.
+        let mut c = command("sh");
+        c.args(["-c", "sleep 0.2; echo gone"]);
+        let out = crate::gentle::backlog(&gate, || capture_aside(c, Duration::from_secs(3600), 10)).unwrap();
+        assert!(out.stdout == b"gone\n" && !crate::gentle::was_cut_short());
+        let mut c = command("sh");
+        c.args(["-c", "echo done"]);
+        assert_eq!(capture(c, Duration::from_secs(3600), 10).unwrap().stdout, b"done\n");
+    }
+
+    /// Programs ended as they start are gone at once, however early the kill comes.
+    #[cfg(unix)]
+    #[test]
+    fn programs_killed_as_they_start_are_ended() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..200 {
+                let mut c = command("sh");
+                c.args(["-c", "exec sleep 3600"]);
+                kill_tree(&mut own_group(&mut c).spawn().unwrap());
+                let mut alone = c.spawn().unwrap();
+                end(&mut alone, false);
+                assert!(!alone.wait().unwrap().success(), "how it ended is still known");
+            }
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(crate::test_limit(Duration::from_secs(30))).expect("ended");
+    }
+
     /// A command that prints without end costs the cap's worth of bytes, not the app's memory,
     /// and is ended there (#1796).
     #[cfg(unix)]
@@ -1427,12 +1511,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_stuck_runtime_is_not_waited_for_for_ever() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-stuck-rt-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let (rt, started) = (d.join("podman"), d.join("started"));
-        std::fs::write(&rt, format!("#!/bin/sh\ntouch '{}'\nexec sleep 600\n", started.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\ntouch '{}'\nexec sleep 600\n", started.display()));
         let (tx, rx) = std::sync::mpsc::channel();
         let asked = rt.clone();
         std::thread::spawn(move || tx.send(image_size_within(&asked, "x", Duration::from_secs(1))).unwrap());

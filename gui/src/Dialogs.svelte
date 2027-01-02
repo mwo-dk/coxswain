@@ -241,6 +241,7 @@
       return runSearch();
     }
     if (off.off === "busy") return runSearch();
+    if (off.off === "meaning_changed") return void (ui.modal = { kind: "settings", section: "search_meaning" });
     if (off.off === "not_read") {
       ui.cfg = withChanges(await invoke("find_read_too", { dir: off.detail }).catch((e) => ((ui.status = String(e)), {})));
       return runSearch();
@@ -250,7 +251,8 @@
   /** A model is slow here: the better one is taken (and Find asks again), or Settings opens at
    *  its line, which says what to do. */
   async function takeBetter(poor) {
-    if (!poor.button) return void (ui.modal = { kind: "settings", section: poor.ask ? "ask_model" : "meaning_engine" });
+    // Another model for the vectors is asked about, in Settings.
+    if (!poor.button || !poor.ask) return void (ui.modal = { kind: "settings", section: poor.ask ? "ask_model" : "meaning_engine" });
     ui.cfg = withChanges(await invoke("save_settings", { changes: poor.changes }).catch((e) => ((ui.status = String(e)), {})));
     askChecked = null;
     runSearch();

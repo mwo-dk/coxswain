@@ -21,7 +21,7 @@ flowchart LR
   file -- "edited by hand, or changed<br/>in the other app: next start" --> both["Both apps"]
 ```
 
-![The Settings window at Finding files: the areas on the left under a Find a setting field; on the right the status block with Names, Words, Meaning and Ask and their Set up buttons, then How far should Find look? with Names and text chosen](../screenshots/gui-settings.png)
+![The Settings window at Finding files: the areas on the left under a Find a setting field; on the right the status block with Names, Words and its Pause… button, Meaning and Ask and their Set up buttons, then How far should Find look? with Names and text chosen](../screenshots/gui-settings.png)
 *Settings at Finding files, opened with `coxswain-gui --settings=search`.*
 
 ## Contents
@@ -145,7 +145,7 @@ is read when an app starts again.
 | *Looks* | The theme and the language: *Nord · English (United Kingdom)* | Opens Looks |
 | *Privacy and updates* | What can leave this machine and where to, one line each (*The update check, at start and then once a day → api.github.com*, or the channel your copy came from first), or *Nothing leaves this machine.* | Opens Privacy and updates |
 | **Set up…** | | Opens the [setup guide](../search/setup.md) for words, meaning and Ask |
-| **Show the guide again** | *The first-run guide: the two panels, how far Find looks, looks, container images (when podman or docker is found) and privacy.* | Opens the [first-run guide](../panels/first-run.md) at its first step |
+| **Show the guide again** | *The first-run guide: the panels, how far Find looks, looks, container images (when podman or docker is found) and privacy.* | Opens the [first-run guide](../panels/first-run.md) at its first step |
 | *What's new* | *For you*: the tips, each with **Show me** and **Dismiss**; then the versions you have not read, and *Earlier versions: N* folded | **Show me** opens the tip's area. Once *What's new* is in sight, the versions count as read and the count on the gear goes |
 
 Nothing in Overview is kept in `config.toml`. See [Notices and what's new](../panels/notices.md).
@@ -469,7 +469,8 @@ needs and the rows above it scroll.
 
 A level that needs a model starts the [setup guide](../search/setup.md) (`coxswain
 --setup-search`) on the plain terminal, as **Set up…** does; Settings is back when it ends,
-with what the guide chose. Changing the model that reads meaning asks first, at the bottom:
+with what the guide chose. Changing the model that reads meaning asks first, at the bottom
+(*Working out what this change costs…* stands there while the files are counted; **Esc** cancels):
 **Enter** changes it and reads every file's meaning again, **Esc** keeps the current one.
 
 Changes are used at once: the theme (`tui_theme`), glyphs and language show straight away, a

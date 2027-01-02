@@ -276,7 +276,7 @@ pub(crate) fn sweep(rt: &Path) {
     if !docker {
         c.arg("--external");
     }
-    let Ok(out) = crate::tools::capture(c, std::time::Duration::from_secs(30), 4 << 20) else {
+    let Ok(out) = crate::tools::capture_aside(c, std::time::Duration::from_secs(30), 4 << 20) else {
         return;
     };
     if !out.status.success() {
@@ -285,7 +285,7 @@ pub(crate) fn sweep(rt: &Path) {
     for (id, storage) in leftovers(&String::from_utf8_lossy(&out.stdout), &started) {
         let mut c = crate::tools::command(rt);
         c.arg("rm").args(storage.then_some("--storage")).arg(id).stdin(Stdio::null());
-        let _ = crate::tools::capture(c, std::time::Duration::from_secs(30), 4096);
+        let _ = crate::tools::capture_aside(c, std::time::Duration::from_secs(30), 4096);
     }
 }
 
@@ -551,7 +551,7 @@ pub fn bounds_work(rt: &Path, image: &str) -> bool {
     if let Some(k) = BOUNDS.lock().unwrap().get(&key) {
         return *k;
     }
-    let out = crate::tools::capture(
+    let out = crate::tools::capture_aside(
         {
             let mut c = crate::tools::command(rt);
             c.args(["run", "--rm", "--pull=never", "--network=none", "--memory=64m", "--pids-limit=16", "--name", &name("bounds"), "--entrypoint", "true", image]);
@@ -592,9 +592,39 @@ fn bounds_said(ran: bool, stderr: &str) -> Option<bool> {
 /// The last progress line of every pull under way, by image, for the apps to show.
 static PULLING: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
+/// How many times an image was pulled or removed in this run (`changes`): what was learnt about
+/// the images (`convert`'s thumbnail engines) holds until it moves.
+static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn changes() -> u64 {
+    CHANGES.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub(crate) fn changed() {
+    CHANGES.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+}
+
 /// The latest progress line of every pull under way, by image.
 pub fn pulling() -> BTreeMap<String, String> {
     PULLING.lock().unwrap().clone()
+}
+
+/// `image` pulled when it is not there yet, each progress line given to `said` as it comes;
+/// `stop` ends the pull too: it runs on a scoped thread that watches `stop`.
+pub fn pull_with_progress(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool, mut said: impl FnMut(&str)) -> Result<(), String> {
+    if crate::tools::image_size(rt, image).is_some() {
+        return Ok(());
+    }
+    std::thread::scope(|scope| {
+        let puller = scope.spawn(|| pulls::in_job(rt, image, stop));
+        while !puller.is_finished() {
+            if let Some(line) = pulling().get(image) {
+                said(line);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+        puller.join().map_err(|_| crate::t!("convert.failed", "status" => "pull"))?
+    })
 }
 
 /// Pull (or update) `image`, streaming its progress into `pulling()`. Not covered by any
@@ -661,8 +691,8 @@ pub fn pull_until(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool) 
                         std::thread::sleep(std::time::Duration::from_millis(100));
                     }
                 }
-                let _ = child.kill();
-                let _ = child.wait();
+                // What the runtime started is ended by it, on the SIGTERM.
+                crate::tools::end(&mut child, false);
                 return Err(t!("convert.pull_stopped", "image" => short(image)));
             }
             if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
@@ -682,6 +712,8 @@ pub fn pull_until(rt: &Path, image: &str, stop: &std::sync::atomic::AtomicBool) 
         let _ = std::fs::remove_dir_all(t);
     }
     PULLING.lock().unwrap().remove(image);
+    // Even a failed or stopped pull: the runtime may hold the image by now all the same.
+    changed();
     result
 }
 
@@ -1229,6 +1261,7 @@ pub fn remove(rt: &Path, what: &str) -> Result<(), String> {
         .stdin(Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
+    changed();
     if out.status.success() {
         return Ok(());
     }
@@ -1869,19 +1902,17 @@ def456 coxswain-media-20-500-1 exited
     #[cfg(unix)]
     #[test]
     fn images_stop_pull_ends_it_and_removes_its_folder() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-test-stop-pull-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let rt = d.join("podman");
         // `slow:1` downloads into its TMPDIR until killed; anything else is pulled at once.
-        std::fs::write(&rt, format!("#!/bin/sh
+        crate::test_script(&rt, format!("#!/bin/sh
 [ \"$2\" = slow:1 ] || exit 0
 echo \"$TMPDIR\" > {0}/tmpdir
 echo part > \"$TMPDIR/blob\"
 echo 'Copying blob 1'
 exec sleep 60
-", d.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+", d.display()));
         let image = "slow:1";
         let stopper = std::thread::spawn({
             let d = d.clone();
@@ -1913,12 +1944,10 @@ exec sleep 60
     #[cfg(unix)]
     #[test]
     fn images_move_pins_pulls_the_new_and_removes_the_old() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-test-pins-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let rt = d.join("podman");
-        std::fs::write(&rt, format!("#!/bin/sh\ncase \"$1 $2\" in\n'image inspect') grep -qxF \"$5\" {0}/has || exit 1; case \"$4\" in *RepoTags*) echo '[]';; *Id*) echo \"$5\";; *) echo 1;; esac;;\n'image rm') echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\ncase \"$1 $2\" in\n'image inspect') grep -qxF \"$5\" {0}/has || exit 1; case \"$4\" in *RepoTags*) echo '[]';; *Id*) echo \"$5\";; *) echo 1;; esac;;\n'image rm') echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display()));
         std::fs::write(d.join("has"), "a:1@sha256:old\nb:1\n").unwrap();
         let pairs = [("a:1@sha256:old", "a:1@sha256:new"), ("b:1", "b:1@sha256:new"), ("c:1@sha256:gone", "c:1@sha256:new")].map(|(o, n)| (o.to_string(), n.to_string()));
         let pulled = std::cell::RefCell::new(vec![]);
@@ -1941,12 +1970,10 @@ exec sleep 60
     #[cfg(unix)]
     #[test]
     fn images_missing_pins_are_asked_for_together() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-test-missing-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let rt = d.join("podman");
-        std::fs::write(&rt, format!("#!/bin/sh\necho call >> {}/calls\necho id\necho 'x/a@sha256:aa: image not known' >&2\necho 'Error: No such image: x/b:1@sha256:bb' >&2\necho 'x/d@sha256:dd: storage is locked' >&2\nexit 1\n", d.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\necho call >> {}/calls\necho id\necho 'x/a@sha256:aa: image not known' >&2\necho 'Error: No such image: x/b:1@sha256:bb' >&2\necho 'x/d@sha256:dd: storage is locked' >&2\nexit 1\n", d.display()));
         let pairs = ["x/a:1@sha256:aa", "x/b:1@sha256:bb", "x/c:1@sha256:cc", "x/d:1@sha256:dd", "x/a:1"].map(|o| (o.to_string(), "new".to_string()));
         let mut got: Vec<String> = missing(&rt, &pairs).into_iter().collect();
         got.sort();
@@ -1961,15 +1988,13 @@ exec sleep 60
     #[cfg(unix)]
     #[test]
     fn images_update_keeps_an_old_copy_another_name_points_at() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-test-update-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let rt = d.join("podman");
         // ids/<name> and tags/<name or id>: what inspect says; rm logs its argument.
         // Termux has no /bin/sh: the shell is under $PREFIX.
         let sh = std::env::var_os("PREFIX").map(|p| Path::new(&p).join("bin/sh")).filter(|p| p.exists()).unwrap_or_else(|| "/bin/sh".into());
-        std::fs::write(&rt, format!("#!{1}\nf=$(echo \"$5\" | tr / _)\ncase \"$1 $2 $4\" in\n'image inspect {{{{.Id}}}}') cat {0}/ids/$f;;\n'image inspect {{{{json .RepoTags}}}}') cat {0}/tags/$f;;\n'image rm'*) echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display(), sh.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!{1}\nf=$(echo \"$5\" | tr / _)\ncase \"$1 $2 $4\" in\n'image inspect {{{{.Id}}}}') cat {0}/ids/$f;;\n'image inspect {{{{json .RepoTags}}}}') cat {0}/tags/$f;;\n'image rm'*) echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display(), sh.display()));
         let w = |f: &str, s: &str| std::fs::write(d.join(f), s).unwrap();
         let rm = || std::fs::read_to_string(d.join("rm.log")).unwrap_or_default();
         let image = "docker.io/library/alpine:3";

@@ -205,6 +205,7 @@ impl Program {
             Error::Load(if self.sandboxed { format!("the program cannot be started in its sandbox: {e}") } else { format!("the program cannot be started: {e}") })
         })?;
         let pid = child.id();
+        let runs = crate::gentle::program_runs(child.id());
         let err = Arc::new(Mutex::new((Vec::new(), 0u64)));
         // The pipes are read and written by threads of their own, never joined: a child the
         // program started may hold them open after it is gone, and no call waits past its
@@ -223,8 +224,7 @@ impl Program {
         let (stdin, stdout) = match threads {
             Ok(t) => t,
             Err(e) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                end(&mut child);
                 return Err(Error::Load(e.to_string()));
             }
         };
@@ -239,13 +239,13 @@ impl Program {
             Ok(d) => d,
             Err(e) => {
                 let mut c = child.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = c.kill();
-                let _ = c.wait();
+                end(&mut c);
                 return Err(Error::Load(e.to_string()));
             }
         };
         Ok(Process {
             child,
+            _runs: runs,
             stdin,
             stdout: BufReader::new(stdout),
             handed: super::handed::Handed::new(files),
@@ -374,12 +374,24 @@ impl Program {
         match pipes {
             (Some(i), Some(o), Some(e)) => Ok((child, i, o, e)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                end(&mut child);
                 Err(std::io::Error::other("no pipes"))
             }
         }
     }
+}
+
+/// `c` ended and reaped: by its own PID, what a trusted program started being its own; on macOS
+/// and Windows as the sandbox's `Child` ends it. The watchdog kills once only: the call it cuts
+/// short, or the session's end, comes here.
+fn end(c: &mut Child) {
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    crate::tools::end(c, false);
 }
 
 /// How a program ended, as its status says: on macOS a sandboxed program's comes through its
@@ -599,6 +611,7 @@ impl Watch {
 /// A running program: one session.
 pub(super) struct Process {
     child: Arc<Mutex<Child>>,
+    _runs: crate::gentle::Run,
     stdin: In,
     stdout: BufReader<Out>,
     /// The files it asked for, as the engines hand them (`handed`).
@@ -634,8 +647,7 @@ impl Drop for Process {
         // By its own PID, then reaped; on macOS a sandboxed program's through its helper, or
         // the group made for it (`sandbox::macos::Child`).
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = c.kill();
-        let _ = c.wait();
+        end(&mut c);
     }
 }
 
@@ -679,8 +691,7 @@ impl Process {
     /// or the group made for it (`sandbox::macos::Child`).
     fn kill(&self) {
         let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = c.kill();
-        let _ = c.wait();
+        end(&mut c);
     }
 
     /// One call: `input` when it is made for the user (it fills the store again). The answer,
@@ -1141,7 +1152,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let entry = dir.join(s.entry.file_name().unwrap());
-            std::fs::copy(&s.entry, &entry).unwrap();
+            crate::test_copy(&s.entry, &entry);
             Own { p: Program::open(entry, dir, sandboxed).unwrap() }
         }
     }
@@ -1739,7 +1750,7 @@ mod tests {
         let dir = root.join("plugin");
         std::fs::create_dir_all(&dir).unwrap();
         let c = claim("lines");
-        std::fs::copy(&sample().entry, dir.join(&c.manifest.entry)).unwrap();
+        crate::test_copy(&sample().entry, &dir.join(&c.manifest.entry));
         let toml = format!("[plugin]\nid = \"sample-program\"\nname = \"Sample program\"\npublisher = \"Coxswain tests\"\nversion = \"1.0.0\"\ncontract = \"0.2\"\nkind = \"program\"\nentry = \"{}\"\narch = [\"{}\"]\n[[reads]]\nid = \"lines\"\nname = \"Sample\"\nextensions = [\"txt\"]\n", c.manifest.entry, std::env::consts::ARCH);
         std::fs::write(dir.join("plugin.toml"), &toml).unwrap();
         let c = registry::Claim { manifest: manifest::parse(toml.as_bytes()).unwrap(), dir: dir.clone(), read: "lines".into() };
@@ -1988,8 +1999,9 @@ mod tests {
     /// A program someone holds open for writing: the bytes hashed are the old ones, the rest of the
     /// write is still to come. It does not start as it was hashed, and the next start, the write
     /// done, hashes the new bytes. On Windows it is not even opened.
-    /// illumos starts such a file, and of macOS it is not known.
-    #[cfg(any(windows, target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+    /// illumos starts such a file, and of macOS it is not known. NetBSD starts no program (it has no
+    /// sandbox); should it one day, its execvp tries such a file again for ever: call execve there.
+    #[cfg(any(windows, target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
     #[test]
     fn a_program_being_written_as_it_is_hashed_does_not_start_as_it_was() {
         if !super::super::sandbox::HAS {

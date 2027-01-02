@@ -27,6 +27,22 @@ pub const ARCHITECTURES: &[&str] = &["qwen3", "qwen2", "llama", "phi3", "gemma3"
 
 /// The file in a model's folder that says what was downloaded.
 pub const RECORD: &str = "coxswain-model.json";
+/// The most a `RECORD` is read to: a larger one is no record of ours.
+const MOST_RECORD: u64 = 1 << 20;
+
+/// The `RECORD` in `dir`, of either kind of download (this module's `Record`, a model of
+/// `hub_models`): read through `fs::read_small_bytes`, at most `MOST_RECORD`.
+pub(crate) fn read_record<T: serde::de::DeserializeOwned>(dir: &Path) -> Option<T> {
+    serde_json::from_slice(&crate::fs::read_small_bytes(&dir.join(RECORD), MOST_RECORD).ok()?).ok()
+}
+
+/// `record` written to `dir`'s `RECORD` last, by a rename: a folder without it is an
+/// unfinished download.
+pub(crate) fn write_record<T: Serialize>(dir: &Path, record: &T) -> io::Result<()> {
+    let part = dir.join(format!("{RECORD}.part"));
+    std::fs::write(&part, serde_json::to_vec_pretty(record).map_err(io::Error::other)?)?;
+    crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, dir.join(RECORD)))
+}
 
 /// The start of every such folder's name.
 pub const FOLDER: &str = "hf--";
@@ -49,6 +65,8 @@ const MOST_ALIGNMENT: i128 = 1 << 16;
 #[derive(Debug, PartialEq)]
 pub(crate) enum Unsafe {
     Short,
+    NotGguf,
+    /// Any other fault, in English, for a bug report.
     Bad(String),
 }
 
@@ -56,8 +74,9 @@ impl Unsafe {
     /// What is wrong with `file`'s header, in words.
     pub(crate) fn said(self, file: &str) -> String {
         let why = match self {
-            Unsafe::Short => format!("the header goes on past {} MB or past the end", HEAD_MOST >> 20),
-            Unsafe::Bad(why) => why,
+            Unsafe::Short => t!("ask.gguf_short", "size" => HEAD_MOST >> 20),
+            Unsafe::NotGguf => t!("ask.gguf_not"),
+            Unsafe::Bad(detail) => t!("ask.gguf_bad", "detail" => detail),
         };
         t!("ask.hub_unreadable", "file" => file, "why" => why)
     }
@@ -189,7 +208,7 @@ pub(crate) fn header_bounded<R: Read + Seek>(r: &mut R, within: u64) -> Result<(
     let mut w = Walk { r, end, wide: true, items: 0 };
     let magic = w.u32()?;
     if magic != 0x4655_4747 {
-        return bad(format!("not a GGUF file (magic 0x{magic:08x})"));
+        return Err(Unsafe::NotGguf);
     }
     w.wide = match w.u32()? {
         1 => false,
@@ -783,7 +802,7 @@ pub fn newest_in(models: &Path, repo: &str, file: &str) -> Option<(PathBuf, Reco
 /// The record of the download in `dir`, when it is whole: its record read, its files there
 /// at their lengths.
 pub fn whole(dir: &Path) -> Option<Record> {
-    let r: Record = serde_json::from_slice(&std::fs::read(dir.join(RECORD)).ok()?).ok()?;
+    let r: Record = read_record(dir)?;
     let there = |f: &Fetched| std::fs::metadata(dir.join(&f.name)).is_ok_and(|m| m.len() == f.len);
     // A tokenizer without a file is the weights file's own (`gguf_tokenizer`).
     (there(&r.gguf) && (r.tokenizer.name.is_empty() || there(&r.tokenizer))).then_some(r)
@@ -810,6 +829,9 @@ pub struct HubFile {
 
 #[derive(Deserialize)]
 struct Listing {
+    /// The repository's name as the Hub spells it.
+    #[serde(default)]
+    id: Option<String>,
     sha: String,
     #[serde(default)]
     siblings: Vec<Sibling>,
@@ -841,6 +863,12 @@ pub(crate) fn agent(hub: &str) -> ureq::Agent {
 
 /// The newest revision of `repo` on `hub` and its files.
 pub(crate) fn listing(hub: &str, repo: &str) -> Result<(String, Vec<HubFile>), String> {
+    listing_as(hub, repo).map(|(_, sha, files)| (sha, files))
+}
+
+/// The same, with the repository's name as the Hub spells it (its case), when that is the name
+/// typed in other case.
+pub(crate) fn listing_as(hub: &str, repo: &str) -> Result<(String, String, Vec<HubFile>), String> {
     crate::meaning::check_hub(hub)?;
     let url = format!("{hub}/api/models/{repo}/revision/main?blobs=true");
     let mut res = agent(hub).get(&url).call().map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
@@ -852,7 +880,8 @@ pub(crate) fn listing(hub: &str, repo: &str) -> Result<(String, Vec<HubFile>), S
     }
     let body = res.body_mut().with_config().limit(32 << 20).read_to_vec().map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
     let l: Listing = serde_json::from_slice(&body).map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
-    if l.sha.len() < 8 || !l.sha.chars().all(|c| c.is_ascii_alphanumeric()) {
+    // A commit's hash: hexadecimal, as the folders and the settings carry its first eight characters.
+    if l.sha.len() < 8 || !l.sha.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(crate::meaning::fetch_failed(hub, "no revision").to_string());
     }
     let files = l
@@ -865,7 +894,8 @@ pub(crate) fn listing(hub: &str, repo: &str) -> Result<(String, Vec<HubFile>), S
             name: s.rfilename,
         })
         .collect();
-    Ok((l.sha, files))
+    let canonical = l.id.filter(|id| id.eq_ignore_ascii_case(repo) && valid_repo(id)).unwrap_or_else(|| repo.to_string());
+    Ok((canonical, l.sha, files))
 }
 
 /// Whether the built-in models can take `name` among a repository's files: a GGUF file in one
@@ -968,7 +998,8 @@ fn tokenizer(hub: &str, repo: &str, revision: &str, files: &[HubFile], base: Opt
         Ok(_) => Ok(None),
         Err(own) => {
             let said = t!("ask.hub_no_tokenizer", "repo" => repo, "base" => base.unwrap_or("?"));
-            let why: Vec<String> = why.into_iter().chain([format!("its own: {own}")]).collect();
+            let own = t!("ask.gguf_bad", "detail" => own);
+            let why: Vec<String> = why.into_iter().chain([t!("ask.hub_own", "why" => own)]).collect();
             Err(format!("{said} ({})", why.join("; ")))
         }
     }
@@ -1047,10 +1078,7 @@ pub(crate) fn download_from(hub: &str, models: &Path, repo: &str, file: &str, ne
         facts,
         downloaded: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
     };
-    // Written last, by a rename: a folder without it is an unfinished download.
-    let part = dir.join(format!("{RECORD}.part"));
-    std::fs::write(&part, serde_json::to_vec_pretty(&record).map_err(io::Error::other)?)?;
-    crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&part, dir.join(RECORD)))?;
+    write_record(&dir, &record)?;
     Ok(dir)
 }
 
@@ -1185,6 +1213,13 @@ pub(crate) mod tests {
     /// each file's bytes, a range of them when asked for one. The paths asked come back on
     /// the channel.
     pub(crate) fn hub(repos: Vec<(&'static str, &'static str, Vec<(&'static str, Vec<u8>, bool)>)>) -> (String, std::sync::mpsc::Receiver<String>) {
+        hub_gated(repos, &[])
+    }
+
+    /// The same Hub, where the files named in `gated` (`owner/repository/file`) are listed but
+    /// refused with 401 when asked for, as a repository behind a login does. A repository's
+    /// listing is found by its name in any case, as the Hub does.
+    pub(crate) fn hub_gated(repos: Vec<(&'static str, &'static str, Vec<(&'static str, Vec<u8>, bool)>)>, gated: &'static [&'static str]) -> (String, std::sync::mpsc::Receiver<String>) {
         use sha2::Digest;
         use std::io::{BufRead, BufReader, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1205,8 +1240,9 @@ pub(crate) mod tests {
                 }
                 tx.send(path.clone()).ok();
                 let mut body: Option<Vec<u8>> = None;
+                let mut refused = false;
                 for (repo, rev, files) in &repos {
-                    if path == format!("/api/models/{repo}/revision/main?blobs=true") {
+                    if path.to_lowercase() == format!("/api/models/{repo}/revision/main?blobs=true").to_lowercase() {
                         let siblings: Vec<serde_json::Value> = files
                             .iter()
                             .map(|(n, b, lfs)| {
@@ -1214,15 +1250,18 @@ pub(crate) mod tests {
                                 if *lfs { serde_json::json!({ "rfilename": n, "size": b.len(), "lfs": { "sha256": sha, "size": b.len() } }) } else { serde_json::json!({ "rfilename": n, "size": b.len() }) }
                             })
                             .collect();
-                        body = Some(serde_json::to_vec(&serde_json::json!({ "sha": rev, "siblings": siblings })).unwrap());
+                        body = Some(serde_json::to_vec(&serde_json::json!({ "id": repo, "sha": rev, "siblings": siblings })).unwrap());
                     }
                     for (n, b, _) in files {
-                        if path == format!("/{repo}/resolve/{rev}/{n}") {
+                        if path == format!("/{repo}/resolve/{rev}/{n}") && gated.contains(&format!("{repo}/{n}").as_str()) {
+                            refused = true;
+                        } else if path == format!("/{repo}/resolve/{rev}/{n}") {
                             body = Some(range.map_or(b.clone(), |end| b[..(end + 1).min(b.len())].to_vec()));
                         }
                     }
                 }
                 let (status, body) = match body {
+                    _ if refused => ("401 Unauthorized", b"{}".to_vec()),
                     Some(b) => ("200 OK", b),
                     None => ("404 Not Found", b"{}".to_vec()),
                 };
@@ -1269,6 +1308,14 @@ pub(crate) mod tests {
         assert_ne!(dir, dir2);
         assert!(whole(&dir).is_some(), "the older version stays");
         assert_eq!(all_in(&models).len(), 2);
+        // A record grown past `MOST_RECORD` (spaces after it) is not read: no download there.
+        let mut grown = std::fs::read(dir.join(RECORD)).unwrap();
+        grown.resize(MOST_RECORD as usize + 1, b' ');
+        std::fs::write(dir.join(RECORD), &grown).unwrap();
+        assert!(whole(&dir).is_none(), "a record larger than MOST_RECORD");
+        grown.truncate(MOST_RECORD as usize);
+        std::fs::write(dir.join(RECORD), &grown).unwrap();
+        assert!(whole(&dir).is_some(), "one of MOST_RECORD bytes is read");
         std::fs::remove_dir_all(&models).unwrap();
     }
 
@@ -1324,7 +1371,7 @@ pub(crate) mod tests {
             Err(Unsafe::Bad(why)) => assert!(why.contains(says), "{why}"),
             other => panic!("{says}: {other:?}"),
         };
-        bad(b"GGML\x03\0\0\0".to_vec(), "not a GGUF");
+        assert_eq!(check(b"GGML\x03\0\0\0"), Err(Unsafe::NotGguf));
         bad(crafted(u64::MAX, 1, &[]), "tensors");
         bad(crafted(0, 1 << 40, &[]), "entries");
         bad(crafted(0, 1, &entry(8, &(1u64 << 31).to_le_bytes())), "text of");
@@ -1630,7 +1677,28 @@ pub(crate) mod tests {
         let (gguf, _) = tiny_model_with("qwen3", CHATML, vec![("tokenizer.ggml.model".into(), Value::String("llama".into()))]);
         let (url, _) = hub(vec![("org/bad-GGUF", "aaaaaaaa11", vec![("bad-Q8_0.gguf", gguf, true)])]);
         let err = download_from(&url, &models, "org/bad-GGUF", "bad-Q8_0.gguf", false, &Progress::default()).unwrap_err().to_string();
-        assert!(err.contains("tokenizer.json") && err.contains("its own:"), "{err}");
+        assert!(err.contains("tokenizer.json") && err.contains("its own: ") && err.contains("detail: "), "{err}");
+        let _ = std::fs::remove_dir_all(&models);
+    }
+
+    /// A base model behind a login lists its `tokenizer.json` and refuses it: the one-byte probe
+    /// before the weights are downloaded meets the 401, and the file's own tokenizer is taken.
+    #[test]
+    fn a_base_that_lists_its_tokenizer_and_refuses_it_is_left_for_the_files_own() {
+        let (gguf, tok) = tiny_model_with("qwen3", CHATML, own_tokenizer());
+        let repos = || vec![("org/own-GGUF", "aaaaaaaa11", vec![("own-Q8_0.gguf", gguf.clone(), true)]), ("org/base", "bbbbbbbb11", vec![("tokenizer.json", tok.clone(), false)])];
+        let models = scratch("gated");
+        let (url, asked) = hub_gated(repos(), &["org/base/tokenizer.json"]);
+        let dir = download_from(&url, &models, "org/own-GGUF", "own-Q8_0.gguf", false, &Progress::default()).unwrap();
+        let paths: Vec<String> = asked.try_iter().collect();
+        assert!(paths.iter().any(|p| p == "/org/base/resolve/bbbbbbbb11/tokenizer.json"), "the base was probed: {paths:?}");
+        let r = whole(&dir).unwrap();
+        assert!(r.tokenizer.name.is_empty(), "the file's own tokenizer, not the base's");
+        std::fs::remove_dir_all(&models).unwrap();
+        // The same base, not gated: its tokenizer is the one taken.
+        let (url, _) = hub(repos());
+        let dir = download_from(&url, &models, "org/own-GGUF", "own-Q8_0.gguf", false, &Progress::default()).unwrap();
+        assert_eq!(whole(&dir).unwrap().tokenizer.repo, "org/base");
         let _ = std::fs::remove_dir_all(&models);
     }
 

@@ -142,7 +142,10 @@ gave it, and opens in your browser only after **Enter** or **Y**.
 ## Only what is on screen is read
 
 A table of a million rows, a text of a gigabyte, a tree of an archive: the app asks the preview
-for what is on screen and a screen before and after, and keeps it while you look. A sort or a
+for what is on screen and a screen before and after, and keeps it while you look. The desktop
+app keeps the lines and rows of three screens either side; those further away are let go, and
+asked for again when you scroll back to them. A line longer than 64 KB is cut there in both
+apps, and the desktop app colours code off the window's own thread. A sort or a
 filter gives the part a new revision, and the app asks again. Bytes and pictures of the file
 are read by the app itself, only the range shown.
 
@@ -285,7 +288,8 @@ lines and not a log in columns, and **W** says so on the status line otherwise.
 #### Is a large file read whole when I open its preview?
 
 No. Only the rows, lines, nodes or bytes on screen are asked for, with a screen's margin, and
-asked again only when you move past them or the preview sorts or filters.
+asked again only when you move past them or the preview sorts or filters. What you scrolled
+far past is let go, so scrolling through a log of gigabytes holds a few screens of it, not all.
 
 ---
 [← Previous: Safety, speed and limits](safety.md) · [Next: Proposed changes →](proposed-edits.md)

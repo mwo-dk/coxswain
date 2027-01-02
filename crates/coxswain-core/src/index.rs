@@ -225,7 +225,8 @@ impl Index {
             ..Default::default()
         };
         for root in roots {
-            let children = ix.scan(root, before, ix.looks_in(root));
+            // Its hits would be paths in the folder a root that is no text looks like.
+            let children = if root.to_str().is_some() { ix.scan(root, before, ix.looks_in(root)) } else { vec![] };
             let name = root.to_string_lossy().into_owned();
             ix.push_tree(
                 NONE,
@@ -593,13 +594,14 @@ impl Index {
             return vec![];
         };
         rd.flatten()
-            .map(|de| Scanned {
-                name: de.file_name().to_string_lossy().into_owned(),
+            // A name that is no text is left out: a hit would lead to the file it looks like.
+            .filter_map(|de| Some(Scanned {
+                name: de.file_name().into_string().ok()?,
                 // d_type from readdir: no stat, and symlinks are not followed.
                 is_dir: de.file_type().is_ok_and(|t| t.is_dir()),
                 children: vec![],
                 stamp: None,
-            })
+            }))
             .filter(|s| !(s.is_dir && self.excluded(&dir.join(&s.name), &s.name)))
             .collect()
     }
@@ -765,13 +767,20 @@ impl Index {
     // ------------------------------------------------------------ persistence
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
+        Index::put(&self.write_beside(path)?, path)
+    }
+
+    /// The index written whole beside `path`, for `put`: apart, so the wait for a program that
+    /// holds the old one (Windows) is not under the index's lock.
+    fn write_beside(&self, path: &Path) -> io::Result<PathBuf> {
         crate::fs::private(path.parent().unwrap_or(Path::new(".")), None)?;
         let tmp = crate::fs::passing(path);
-        let done = self.write_to(&tmp, path);
-        if done.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        done
+        self.write_to(&tmp, path).inspect_err(|_| drop(fs::remove_file(&tmp)))?;
+        Ok(tmp)
+    }
+
+    fn put(tmp: &Path, path: &Path) -> io::Result<()> {
+        crate::fs::while_held(crate::fs::SHORT, || fs::rename(tmp, path)).inspect_err(|_| drop(fs::remove_file(tmp)))
     }
 
     fn write_to(&self, tmp: &Path, path: &Path) -> io::Result<()> {
@@ -810,8 +819,7 @@ impl Index {
         w.write_all(&at.to_le_bytes())?;
         w.write_all(&ms.to_le_bytes())?;
         w.into_inner()?.sync_all()?;
-        crate::fs::private(path.parent().unwrap_or(Path::new(".")), Some(tmp))?;
-        fs::rename(tmp, path)
+        crate::fs::private(path.parent().unwrap_or(Path::new(".")), Some(tmp))
     }
 
     pub fn load(path: &Path) -> io::Result<Index> {
@@ -1399,7 +1407,10 @@ impl Service {
         let mut claimed = 0;
         let mut rebuild_at = Instant::now();
         while !self.stopped.load(Ordering::Relaxed) {
-            if rebuild_at <= Instant::now() {
+            // The hourly look at the whole disk waits for an idle machine, a day at most; not the
+            // first, nor where it is all that follows the changes.
+            let wait = watcher.is_some() && self.state() == State::Ready && (rebuild_at.elapsed() < Duration::from_secs(86_400) && crate::gentle::helper_waits() || crate::gentle::helper_paused());
+            if rebuild_at <= Instant::now() && !wait {
                 // Archives that have not changed since are not read again.
                 let fresh = Index::build(
                     &roots,
@@ -1413,8 +1424,9 @@ impl Service {
                 }
                 *self.index.write().unwrap() = fresh;
                 // Not saved, the index is built again at every start: helper.log says why.
-                if let Some(c) = &cache
-                    && let Err(e) = self.index.read().unwrap().save(c)
+                let beside = cache.as_ref().map(|c| (c, self.index.read().unwrap().write_beside(c)));
+                if let Some((c, made)) = beside
+                    && let Err(e) = made.and_then(|tmp| Index::put(&tmp, c))
                     && crate::helper::SERVING.load(Ordering::Relaxed)
                 {
                     crate::helper::note_once(format!(
@@ -1866,6 +1878,21 @@ mod tests {
         assert!(!m("!tax") && !m("invoice") && !m("case: tax") && !m("folder:"));
         assert!(m("case: Tax") && m("file:"));
         assert!(matcher("  ").is_none());
+    }
+
+    /// A hit is a path as text: a file or folder whose name is none is left out, as it would lead
+    /// to the one it looks like.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_name_that_is_no_text_is_no_hit() {
+        let d = tree("odd-name");
+        let odd = d.join(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"walrus\xff"));
+        fs::create_dir(&odd).unwrap();
+        fs::write(odd.join("walrus-in"), "").unwrap();
+        fs::write(d.join("walrus"), "").unwrap();
+        let ix = Index::build(std::slice::from_ref(&d), &[], None, None);
+        assert_eq!(names(&ix, "walrus"), ["walrus"]);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

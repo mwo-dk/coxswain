@@ -575,7 +575,7 @@ pub fn png(path: &Path, bytes: Option<&[u8]>, page: usize, side: u32, to: &Path)
     let w = std::io::BufWriter::new(File::create(&tmp).map_err(|e| e.to_string())?);
     let enc = image::codecs::png::PngEncoder::new_with_quality(w, image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Adaptive);
     image.write_with_encoder(enc).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, to).map_err(|e| e.to_string())?;
+    crate::fs::while_held(crate::fs::SHORT, || std::fs::rename(&tmp, to)).map_err(|e| e.to_string())?;
     Ok(Some(pages))
 }
 

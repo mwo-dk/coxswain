@@ -10,7 +10,7 @@ replace's undo copies, what a folder sync set aside) last, each removed only on 
 [Where things are kept](where-things-are-kept.md) has every path on each
 system; this page is about the room they take and getting it back.
 
-![Settings at Privacy and updates with Disk use open: search.db with "read again on its own, at half speed", index.bin, previews/, peek/, libreoffice-profile/, helper.log, clamav/ and scratch/, each with its size, what clearing costs, Show in panel and Clear](../screenshots/settings-disk-use.png)
+![Settings at Privacy and updates with Disk use open: search.db with "read again on its own", index.bin, previews/, peek/, libreoffice-profile/, helper.log, clamav/ and scratch/, each with its size, what clearing costs, Show in panel and Clear](../screenshots/settings-disk-use.png)
 *Settings → Privacy and updates → Disk use in the desktop app.*
 
 ## Contents
@@ -40,7 +40,7 @@ system; this page is about the room they take and getting it back.
 
 | Row | What it holds | Clearing it costs | In *Clear everything* |
 |---|---|---|---|
-| `search.db` (with `-wal`, `-shm`) | The search store: the text of your files, every file's size and date, folder totals, duplicate hashes, meaning vectors, and the transcripts of speech, which stay when it is cleared | It is read again on its own, at half speed; until then Find finds fewer words in files, and search by meaning has to make its vectors again | Yes |
+| `search.db` (with `-wal`, `-shm`) | The search store: the text of your files, every file's size and date, folder totals, duplicate hashes, meaning vectors, and the transcripts of speech, which stay when it is cleared | It is read again on its own; until then Find finds fewer words in files, and search by meaning has to make its vectors again | Yes |
 | *search.db: changes of commits* | The text of what each commit changed, inside `search.db`, when [Text of each commit's changes](../search/history.md#the-text-of-the-changes) is on; shown only then | The option is turned off: the text goes when the search helper next starts, `search.db` gives the room back, and Settings says how much was freed. Commit messages stay | No |
 | `index.bin` | The name index, saved so Find has every name at once when the helper starts | Built again on its own: Find by name waits a few minutes on a large disk | Yes |
 | `previews/` | PDFs, SVGs and pages made by LaTeX, LibreOffice, PlantUML and pandoc, and the EPUBs and covers calibre made of e-books, and the [guide pages you translated](../panels/full-guide.md#translate-this-page) (`previews/guide-sections/`); those not shown for 30 days go by themselves, and past 4 GB the ones shown longest ago | Made again the next time each file is shown | Yes |
@@ -54,7 +54,7 @@ system; this page is about the room they take and getting it back.
 | `libreoffice-profile/` (and `libreoffice-index-profile/`) | LibreOffice's own profiles for previews and for reading old Office files | Made again the next time LibreOffice runs | Yes |
 | `clamav/` | ClamAV's virus database, for [Scan for viruses](../files/virus-scan.md); shown when there is one | Fetched again from database.clamav.net before the next virus scan | Yes |
 | `helper.log` | When the search helper started and left, and what failed; the whole text of an error the status line said short | The record is gone. It is emptied, not deleted, since the helper writes to it | No |
-| A built-in model (*Qwen3 4B*, *multilingual-e5-small*, *Whisper*, a left-over) | Its weights ([Built-in models](../search/models.md)) | Downloaded again when needed; the one in use gives way to the recommended choice (*Whisper* in use: transcribing is turned off) | Only when ticked, and never the one in use |
+| A built-in model (*Qwen3 4B*, *multilingual-e5-small*, *Whisper*, a left-over) | Its weights ([Built-in models](../search/models.md)) | Downloaded again when needed; on the row of the one in use, what follows for Ask, search by meaning or transcribing ([Deleting the model in use](../search/models.md#deleting-the-model-in-use)) | Only when ticked, and never the one in use |
 | *Tectonic* | Tectonic's cache of TeX packages, made by a LaTeX preview | Downloaded again the next time tectonic builds a document, yours too | Only when ticked |
 | *Typst* | Typst's cache of packages, made by a Typst preview | Downloaded again the next time typst builds a document that uses a package, yours too | Only when ticked |
 | *KiCad* | kicad-cli's cache, made by a KiCad preview or export | Made again the next time kicad-cli runs, yours too | Only when ticked |
@@ -102,8 +102,9 @@ How each is cleared:
 - **A folder of runs' folders** (`peek/`, `nested/`, `scratch/`, `media/` …, `cbv/`): only the
   folders of runs that ended go. Each running app and search helper holds its own list in
   `staging/`, so a copy it shows now or a conversion it runs now is never taken from under it.
-- **A built-in model in use** gives way first: Ask or search by meaning takes the recommended
-  choice, saved, and the line says which (as under [Built-in models](../search/models.md)).
+- **A built-in model in use** says before it goes what follows: Ask takes another built-in model
+  you have or turns off, search by meaning turns off and keeps what it read (as under
+  [Built-in models](../search/models.md#deleting-the-model-in-use)).
 - **A container image** is removed with `podman image rm <name>` (or docker's). No container is
   ever started. An image a container still uses is refused by podman, and its words are shown.
   What it says was freed is only what really went: the layers no other image uses, measured
@@ -183,7 +184,7 @@ In Coxswain's cache folder
   store               284 KB  search.db
                               /home/me/.cache/coxswain/search.db
                               The search store: the text of your files, …
-                              Clearing it: read again on its own, at half speed; …
+                              Clearing it: read again on its own; …
   index               16.4 KB  index.bin
 …
 Built again on their own: 12.9 MB, coxswain --disk clear rebuildable
@@ -214,8 +215,8 @@ system's ([Where things are kept](where-things-are-kept.md#on-each-system)).
 
 Everything in the list but your models, what is outside and your own files comes back by itself. **Clear
 everything that can be built again** takes the search store, the name index, previews, archive
-copies, LibreOffice profiles and ClamAV's virus database. The cost is time: the search store is read again at half speed
-(**Read now** in Settings → *Finding files* reads at full speed), and Find by name waits for the
+copies, LibreOffice profiles and ClamAV's virus database. The cost is time: the search store is read again once the
+machine is [idle](../search/idle-reading.md) (**Read now** in Settings → *Finding files* reads it at once), and Find by name waits for the
 index.
 
 #### Will it delete container images or a Tectonic cache that are mine?

@@ -6,7 +6,7 @@ While a laptop runs on its battery, the [search helper](helper.md) does not read
 make vectors or [transcribe speech](transcripts.md): it waits until the mains is back, so search does not drain the battery. Searching
 itself goes on as usual.
 
-![Settings at Finding files: Names, Files on this machine; Words, Files read: 101 · waiting: 124 · 352 KB on disk, under it Paused while the machine runs on its battery., and the button Read now; Meaning and Ask off with their Set up… buttons](../screenshots/search-battery-paused.png)
+![Settings at Finding files: Names, Files on this machine; Words, Files read: 129 · waiting: 129 · 424 KB on disk, under it Paused while the machine runs on its battery., and the buttons Read now and Pause…; Meaning and Ask off with their Set up… buttons](../screenshots/search-battery-paused.png)
 
 ## How to use it
 
@@ -71,8 +71,8 @@ Until the backlog is done. After that, new files wait for the mains again.
 
 #### Does a file it cannot read keep it paused?
 
-No. Whether anything waits is asked when the pause begins (and again
-after a change the watcher followed), and after that only whether the mains is back. A file
+No. Whether anything waits is asked when the pause begins, once a minute after that, and
+after a change the watcher followed; in between only whether the mains is back. A file
 dated in the future, or one that cannot be opened to make its hash, does not count: with
 nothing else to do, the *Paused while the machine runs on its battery.* line goes away. It is
 tried again with the next scan once the mains is back.
@@ -87,4 +87,4 @@ back.
 Asking costs a little each time, and a pause that starts half a minute late costs nothing.
 
 ---
-[← Previous: The search helper](helper.md) · [Next: Search settings →](settings.md)
+[← Previous: Reading when the machine is idle](idle-reading.md) · [Next: Search settings →](settings.md)

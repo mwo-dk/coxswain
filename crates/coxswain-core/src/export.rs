@@ -348,19 +348,7 @@ fn read_most(file: &Path) -> Result<String, String> {
 
 /// The image pulled, when it is not there yet; `stop` ends the pull.
 fn pull(rt: &Path, image: &str, stop: &AtomicBool, said: &mut impl FnMut(Said)) -> Result<(), String> {
-    if crate::tools::image_size(rt, image).is_some() {
-        return Ok(());
-    }
-    std::thread::scope(|scope| {
-        let puller = scope.spawn(|| crate::images::pulls::in_job(rt, image, stop));
-        while !puller.is_finished() {
-            if let Some(line) = crate::images::pulling().get(image) {
-                said(Said::Pulling(line));
-            }
-            std::thread::sleep(Duration::from_millis(300));
-        }
-        puller.join().map_err(|_| t!("convert.failed", "status" => "pull"))?
-    })
+    crate::images::pull_with_progress(rt, image, stop, |line| said(Said::Pulling(line)))
 }
 
 
@@ -674,21 +662,7 @@ fn png_diagram(png: &[u8]) -> Option<String> {
 
 /// `%3C` as `<`, as JavaScript's decodeURIComponent; anything not encoded stays.
 fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
-        {
-            out.push(v);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8_lossy(&crate::fs::percent_decode(s.as_bytes())).into_owned()
 }
 
 /// The names of a diagram's pages, in order ("Page 2" for one without); one for a bare
@@ -1122,7 +1096,7 @@ mod tests {
         assert_eq!(svg_diagram(&svg).as_deref(), Some(xml));
         assert_eq!(pages(xml), ["Overview & more".to_string(), t!("export.page", "n" => 2)]);
         // A PNG with the diagram, percent-encoded, deflated in a zTXt chunk.
-        let encoded: String = xml.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        let encoded = crate::fs::percent_encode(xml.as_bytes(), |b| b.is_ascii_alphanumeric());
         let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::default());
         z.write_all(encoded.as_bytes()).unwrap();
         let chunk = |kind: &[u8], data: &[u8]| [&(data.len() as u32).to_be_bytes()[..], kind, data, &[0, 0, 0, 0]].concat();

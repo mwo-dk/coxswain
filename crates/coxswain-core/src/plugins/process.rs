@@ -57,7 +57,7 @@ pub(super) fn run(mut c: Command, input: &[u8], out: Option<u64>, memory: u64, k
             Ok(Some(s)) => break Ended::Itself(s),
             Ok(None) if !large && keep_waiting(pid, started.elapsed()) => std::thread::sleep(Duration::from_millis(10)),
             _ => {
-                let _ = child.kill();
+                crate::tools::end(&mut child, false);
                 let got = child.wait().ok();
                 if !large {
                     break Ended::Late;

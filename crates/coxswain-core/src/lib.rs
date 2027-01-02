@@ -23,6 +23,7 @@ pub mod chess;
 #[path = "off/chess.rs"]
 pub mod chess;
 pub mod bsd;
+mod busy;
 pub mod chat;
 pub mod chat_hub;
 pub mod hub_models;
@@ -55,6 +56,7 @@ pub mod find;
 pub mod flags;
 pub mod clock;
 pub mod fs;
+pub mod gentle;
 #[cfg(feature = "geodata")]
 pub mod geo;
 #[cfg(not(feature = "geodata"))]
@@ -110,6 +112,10 @@ pub mod pictures;
 pub mod pinned;
 #[cfg(feature = "plugins")]
 pub mod plugins;
+// Public for the fuzz target alone, which `facts` would hide a panic from.
+#[cfg(feature = "media")]
+#[doc(hidden)]
+pub mod photo_exif;
 #[cfg(any(target_os = "illumos", target_os = "solaris"))]
 mod ports;
 pub mod preview;
@@ -237,7 +243,7 @@ impl TestProgram {
         std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
         let to = dir.join(exe.file_name().unwrap());
         if std::fs::hard_link(&exe, &to).is_err() {
-            std::fs::copy(&exe, &to).unwrap();
+            test_copy(&exe, &to);
         }
         Self(dir, to)
     }
@@ -252,6 +258,34 @@ impl Drop for TestProgram {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// Writes `text` to `path`, runnable, for a test to run at once. Another process writes it: a
+/// child that another test forks while this process holds the file open for writing keeps it
+/// open until its exec, and running it meanwhile fails with "Text file busy" (ETXTBSY).
+#[cfg(all(unix, any(test, feature = "test-helpers")))]
+#[doc(hidden)]
+pub fn test_script(path: &std::path::Path, text: impl AsRef<[u8]>) {
+    use std::io::Write;
+    let mut sh = std::process::Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin.take().unwrap().write_all(text.as_ref()).unwrap();
+    assert!(sh.wait().unwrap().success(), "{path:?} not written");
+}
+
+/// `test_script` for a program already there: on Unix `cp` copies it, so this process never
+/// holds the copy open for writing.
+#[cfg(any(test, feature = "test-helpers"))]
+#[doc(hidden)]
+pub fn test_copy(from: &std::path::Path, to: &std::path::Path) {
+    #[cfg(unix)]
+    assert!(std::process::Command::new("cp").arg(from).arg(to).status().unwrap().success(), "{to:?} not copied");
+    #[cfg(not(unix))]
+    std::fs::copy(from, to).unwrap();
 }
 
 /// Whether the tests run on a slow machine: `COXSWAIN_SLOW_CI=1`, or a BSD or illumos.
@@ -334,4 +368,36 @@ fn folder_event(dir: &std::path::Path, gone: bool) -> notify::Event {
         e = e.add_path(first.path());
     }
     e
+}
+
+thread_local! {
+    static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What `work` (a reader of someone else's file) gives; none when it panics. The panic hook is
+/// not called for that: the terminal app's would give the terminal back as the program ended.
+pub(crate) fn unpanicked<T>(work: impl FnOnce() -> T) -> Option<T> {
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let loud = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            if !QUIET.get() {
+                loud(panic);
+            }
+        }));
+    });
+    let before = QUIET.replace(true);
+    let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+    QUIET.set(before);
+    got.ok()
+}
+
+#[cfg(test)]
+mod unpanicked_tests {
+    #[test]
+    fn a_reader_that_panics_gives_nothing() {
+        assert_eq!(super::unpanicked(|| 7), Some(7));
+        assert_eq!(super::unpanicked(|| -> u8 { panic!("a damaged file") }), None);
+        assert!(!super::QUIET.get(), "a later panic is told again");
+    }
 }

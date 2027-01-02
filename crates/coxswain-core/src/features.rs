@@ -146,6 +146,7 @@ pub const FEATURES: &[Feature] = &[
     f("cloud_files", "search/cloud-files.md", &[]),
     f("removable_disks", "search/removable-disks.md", &[]),
     f("meaning", "search/meaning.md", &[Search]),
+    f("meaning_model", "search/meaning.md", &[Settings]),
     f("long_files", "search/long-files.md", &[LongFiles, ActionMenu, Settings]),
     f("servers", "search/servers.md", &[]),
     f("ask", "search/ask.md", &[Ask, Search, ClipCopy]),
@@ -153,6 +154,7 @@ pub const FEATURES: &[Feature] = &[
     f("ask_builtin", "search/ask-builtin.md", &[Ask]),
     f("models", "search/models.md", &[Settings]),
     f("helper", "search/helper.md", &[]),
+    f("idle_reading", "search/idle-reading.md", &[PauseReading, ActionMenu, Settings]),
     f("battery", "search/battery.md", &[]),
     f("search_settings", "search/settings.md", &[Settings]),
     // previews
