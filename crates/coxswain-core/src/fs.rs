@@ -2303,8 +2303,10 @@ pub(crate) fn set_mode_at(p: &Path, to: fs::Permissions) -> io::Result<()> {
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        if let Ok(f) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p) {
-            return set_mode(&f, to.mode() & 0o7777);
+        match fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p) {
+            Ok(f) => return set_mode(&f, to.mode() & 0o7777),
+            Err(e) if fs::symlink_metadata(p)?.is_symlink() => return Err(e),
+            Err(_) => {}
         }
     }
     fs::set_permissions(p, to)
@@ -2337,6 +2339,30 @@ fn narrowed(mode: u32) -> u32 {
     mode & !0o077 | both << 3 | both
 }
 
+/// All of `from` into `out` (new, empty), a megabyte at a time with Stop looked at between them, a
+/// run of zeros skipped, not written: a sparse file stays sparse. How many bytes it is long.
+pub(crate) fn copy_with_holes(from: &mut dyn io::Read, out: &mut fs::File) -> io::Result<u64> {
+    use std::io::{Seek, Write};
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        crate::stop::check()?;
+        let n = match from.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if buf[..n].iter().all(|&b| b == 0) {
+            out.seek(io::SeekFrom::Current(n as i64))?;
+        } else {
+            out.write_all(&buf[..n])?;
+        }
+    }
+    let end = out.stream_position()?;
+    out.set_len(end)?;
+    Ok(end)
+}
+
 /// A large file to `to`, in steps of a megabyte with Stop looked at between them, under a
 /// passing name beside it (`.name.coxswain-tmp-…`) until it is whole: a copy cut short, even
 /// by a crash, never stands under the real name.
@@ -2344,7 +2370,6 @@ fn narrowed(mode: u32) -> u32 {
 // attributes and streams, are given up for Stop; copyfile(3) and CopyFileExW with their
 // progress callbacks would keep them.
 fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late: &mut Late) -> io::Result<Id> {
-    use std::io::{Read, Seek, Write};
     let tmp = beside(to);
     let mut from = opened_as(src, meta)?;
     // For this user alone while it is written: a private file's half copy is never readable
@@ -2360,24 +2385,7 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late:
     }
     *late = Late::of(&from, &out, moving);
     let r = (|| {
-        let mut buf = vec![0u8; 1 << 20];
-        loop {
-            crate::stop::check()?;
-            let n = match from.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
-            };
-            // A run of zeros is skipped, not written: a sparse file stays sparse.
-            if buf[..n].iter().all(|&b| b == 0) {
-                out.seek(io::SeekFrom::Current(n as i64))?;
-            } else {
-                out.write_all(&buf[..n])?;
-            }
-        }
-        let end = out.stream_position()?;
-        out.set_len(end)?;
+        copy_with_holes(&mut from, &mut out)?;
         // A move's owner, group and extended attributes, as `copy_whole` gives them.
         #[cfg(unix)]
         let cut = if moving { keep_on(meta, Some(&from), Onto::Handle(&out)) } else { Cut::Nothing };

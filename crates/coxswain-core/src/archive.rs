@@ -2505,6 +2505,27 @@ fn below(to: &Path, p: &Path) -> Option<PathBuf> {
     plain.then(|| p.components().filter(|c| matches!(c, Normal(_))).fold(to.to_path_buf(), |at, c| at.join(c)))
 }
 
+/// The folder `dir` in `to` (or `to` itself) and those on the way to it, each made or a folder that
+/// is there: never through a link, which another user may have put in a folder they may write to.
+// shortcut: each is looked at and then used by name, as the tar crate does it, so a link put there
+// in that instant is followed; folders held open (`pinned::Dir`) would end that.
+fn folders_in(to: &Path, dir: &Path) -> io::Result<()> {
+    let mut at = to.to_path_buf();
+    for part in dir.strip_prefix(to).map_err(io::Error::other)?.components() {
+        at.push(part);
+        match std::fs::create_dir(&at) {
+            Err(e) => match std::fs::symlink_metadata(&at) {
+                Ok(m) if m.is_dir() => {}
+                Ok(m) if m.is_symlink() => return Err(io::Error::other(format!("{}: {}", at.display(), crate::t!("pinned.link")))),
+                Ok(_) => return Err(crate::fs::exists(&at)),
+                Err(_) => return Err(e),
+            },
+            r => r?,
+        }
+    }
+    Ok(())
+}
+
 /// A tar's files, hard links and folders into `to`, as `tar::Archive::unpack` does, its
 /// folders last so a read-only one does not keep out what is in it. Symbolic links (which may
 /// point anywhere, and need a right of their own on Windows) and devices are left out. A name
@@ -2543,20 +2564,20 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
             // A sparse file: written here, its holes kept as holes, if the disk has room for it; on
             // ZFS every file, as the crate's change of mode drops the ACL entries it has from its
             // folder. One of no plain name the crate leaves out, so it is left out here too.
-            if t.is_file() && (HANDS_DOWN || spot.sparse().is_some()) {
+            if !t.is_hard_link() && (HANDS_DOWN || t.is_file() && spot.sparse().is_some()) {
                 let Some(took) = &took else { continue };
                 let name = took.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let (mode, secs) = (e.header().mode().unwrap_or(0o644), e.header().mtime().unwrap_or(0));
                 let size = e.size();
                 let r = (|| {
                     let dir = took.parent().unwrap_or(to);
-                    std::fs::create_dir_all(dir)?;
+                    folders_in(to, dir)?;
                     // Never written through a link made by an entry before it.
                     crate::fs::remove_passing(took);
                     let mut f = File::create_new(took)?;
                     match spot.sparse() {
                         Some(s) => stored.sparse_into(&mut f, dir, &name, &s, s.data)?,
-                        None if io::copy(&mut e, &mut f)? != size => return Err(io::ErrorKind::UnexpectedEof.into()),
+                        None if crate::fs::copy_with_holes(&mut e, &mut f)? != size => return Err(io::ErrorKind::UnexpectedEof.into()),
                         None => {}
                     }
                     #[cfg(unix)]
@@ -2600,7 +2621,7 @@ fn unpack_tar(mut tar: tar::Archive<Box<dyn ReadSeek>>, spot: &Spot, archive: &P
         #[cfg(unix)]
         if HANDS_DOWN {
             let Some(at) = d.path().ok().and_then(|p| below(to, &p)) else { continue };
-            std::fs::create_dir_all(&at)?;
+            folders_in(to, &at)?;
             // Not where it was given before, as one that cannot be read.
             if let Ok(f) = File::open(&at) {
                 f.set_modified(crate::fs::epoch(d.header().mtime().unwrap_or(0)))?;
@@ -7988,6 +8009,58 @@ pub(crate) mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// A file with a hole (GNU tar's `S`) as `name` in `b`: 512 bytes of `x` after 512 of nothing.
+    /// `sized`: with its size in a record too, which `PaxSized` leaves to the tar crate.
+    #[cfg(unix)]
+    fn with_a_hole(b: &mut tar::Builder<Vec<u8>>, name: &str, sized: bool) {
+        if sized {
+            b.append_pax_extensions([("size", &b"512"[..])]).unwrap();
+        }
+        let mut h = tar::Header::new_gnu();
+        h.set_path(name).unwrap();
+        h.set_mode(0o644);
+        h.set_size(512);
+        h.set_entry_type(tar::EntryType::GNUSparse);
+        let g = h.as_gnu_mut().unwrap();
+        g.sparse[0].offset.copy_from_slice(b"00000001000\0");
+        g.sparse[0].numbytes.copy_from_slice(b"00000001000\0");
+        g.realsize.copy_from_slice(b"00000002000\0");
+        h.set_cksum();
+        b.append(&h, &[b'x'; 512][..]).unwrap();
+    }
+
+    /// Nothing of a tar lands where a link leads that is put in its folder while it comes out.
+    #[cfg(unix)]
+    #[test]
+    fn a_tar_s_entry_never_goes_through_a_link_in_its_folder() {
+        let d = crate::pictures::tests::folder("tar-link");
+        for kind in ["file", "hole", "folder", "file/deeper"] {
+            let (name, rest) = kind.split_once('/').map_or(("sub/x", ""), |_| ("sub/x/y", "deeper"));
+            let mut b = tar::Builder::new(vec![]);
+            if kind == "hole" {
+                with_a_hole(&mut b, name, false);
+            } else {
+                let mut h = tar::Header::new_gnu();
+                h.set_mode(0o755);
+                h.set_size(0);
+                h.set_entry_type(if kind == "folder" { tar::EntryType::Directory } else { tar::EntryType::Regular });
+                b.append_data(&mut h, name, &b""[..]).unwrap();
+            }
+            let a = d.join("a.tar");
+            std::fs::write(&a, b.into_inner().unwrap()).unwrap();
+            let (to, outside) = (d.join("to"), d.join("outside"));
+            std::fs::create_dir_all(&to).unwrap();
+            std::fs::create_dir_all(&outside).unwrap();
+            std::os::unix::fs::symlink(&outside, to.join("sub")).unwrap();
+            let k = super::kind(&a).unwrap();
+            let Kind::Tar(pack) = k else { panic!("{k:?}") };
+            let (tar, spot) = tar_reader_noting(&a, k, None, &Work::default()).unwrap();
+            assert!(unpack_tar(tar, &spot, &a, pack, &to).is_err(), "{kind} {rest}");
+            assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "{kind} {rest}");
+            std::fs::remove_dir_all(&to).unwrap();
+        }
+    }
+
     /// What comes out of an archive keeps the ACL entries its folder hands down (ZFS, #2100).
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     #[test]
@@ -8044,6 +8117,18 @@ pub(crate) mod tests {
             assert_eq!(std::fs::read_to_string(&at).unwrap(), "new", "{}", at.display());
         }
         assert!(crate::fs::lost_entries(&into).1.is_empty());
+        // Files with holes, as `PaxSized` gives them and as it leaves them to the crate.
+        let mut b = tar::Builder::new(vec![]);
+        for (name, sized) in [("holes/one", false), ("holes/two", true)] {
+            with_a_hole(&mut b, name, sized);
+        }
+        std::fs::write(d.join("h.tar"), b.into_inner().unwrap()).unwrap();
+        let Some((_d, into)) = crate::fs::hands_down("out-of-archives-holes") else { return };
+        let whole = extract(&d.join("h.tar"), &into).unwrap();
+        for name in ["one", "two"] {
+            assert_eq!(std::fs::read(whole.join("holes").join(name)).unwrap(), [[0u8; 512], [b'x'; 512]].concat(), "{name}");
+        }
+        assert_eq!(crate::fs::lost_entries(&into), (4, vec![]));
         // An old tar, whose folder is a file with `/` at the end of its name.
         let mut b = tar::Builder::new(vec![]);
         for (name, text) in [("dir/", ""), ("dir/a", "a")] {
