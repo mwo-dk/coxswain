@@ -201,6 +201,8 @@ pub fn apply(dir: &Path, plan: &[Planned]) -> Result<(), String> {
         }
     }
     let taken = |e: std::io::Error| if e.kind() == std::io::ErrorKind::AlreadyExists { crate::t!("rename.conflict_taken") } else { e.to_string() };
+    // A folder a program works in (Coxswain's own git too) is renamed on Windows once it is done.
+    let mv = |from: &Path, to: &Path| crate::fs::while_held(crate::fs::SHORT, || crate::fs::rename_new(from, to));
     let tmp = |i: usize| dir.join(format!(".coxswain-rename-{}-{i}", std::process::id()));
     // Back under their old names. One taken by another program meanwhile is not replaced: the file
     // gets a free name beside it, and what it is called now is said.
@@ -208,18 +210,18 @@ pub fn apply(dir: &Path, plan: &[Planned]) -> Result<(), String> {
         let mut said = String::new();
         for &j in aside {
             let old = &moves[j].from;
-            let Err(e) = crate::fs::rename_new(&tmp(j), &dir.join(old)) else { continue };
+            let Err(e) = mv(&tmp(j), &dir.join(old)) else { continue };
             if std::fs::symlink_metadata(tmp(j)).is_err() {
                 continue;
             }
             let free = crate::fs::free_name(dir, old);
-            let now = if crate::fs::rename_new(&tmp(j), &free).is_ok() { free } else { tmp(j) };
+            let now = if mv(&tmp(j), &free).is_ok() { free } else { tmp(j) };
             said += &format!("; {old} -> {}: {}", now.file_name().unwrap_or_default().to_string_lossy(), taken(e));
         }
         said
     };
     for (i, p) in moves.iter().enumerate() {
-        if let Err(e) = crate::fs::rename_new(&dir.join(&p.from), &tmp(i)) {
+        if let Err(e) = mv(&dir.join(&p.from), &tmp(i)) {
             return Err(format!("{}: {e}{}", p.from, back(&(0..i).collect::<Vec<_>>())));
         }
     }
@@ -228,12 +230,12 @@ pub fn apply(dir: &Path, plan: &[Planned]) -> Result<(), String> {
         // Every file of the batch is under a passing name now, so what stands at `to` is a real
         // clash: a name this batch just gave, in another case on a disk that does not mind it,
         // or a file another program made since the check above. It is never replaced.
-        if let Err(e) = crate::fs::rename_new(&tmp(i), &to) {
+        if let Err(e) = mv(&tmp(i), &to) {
             // The ones already under their new names go back through their temporary ones; one that
             // cannot keeps its new name, and that is said.
             let (mut aside, mut kept) = (vec![], String::new());
             for (j, q) in moves.iter().enumerate() {
-                match if j < i { crate::fs::rename_new(&dir.join(&q.to), &tmp(j)) } else { Ok(()) } {
+                match if j < i { mv(&dir.join(&q.to), &tmp(j)) } else { Ok(()) } {
                     Ok(()) => aside.push(j),
                     Err(e) => kept += &format!("; {} -> {}: {e}", q.from, q.to),
                 }

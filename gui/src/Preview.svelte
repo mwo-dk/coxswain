@@ -2,7 +2,7 @@
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech, oddName } from "./app.svelte.js";
   import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
-  import { invoke, convertFileSrc, basename, isOdd, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, matchSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
+  import { invoke, convertFileSrc, basename, isOdd, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
   import SealedFrame from "./SealedFrame.svelte";
   import PluginPage from "./PluginPage.svelte";
@@ -148,7 +148,6 @@
     const cur = e;
     if (!cur || cur.is_dir || cur.online || !/\.(h5|dot|mat|sgf)$/i.test(cur.name) || sniffed.path === cur.path || (inside && cur === raw)) return;
     invoke("viewer_detect", { path: cur.path }).then((k) => {
-      if (k === "backgammon") matchSeen.add(cur.path);
       if (e?.path === cur.path && k !== previewKind(cur)) sniffed = { path: cur.path, kind: k };
     }, () => {});
   });
@@ -385,7 +384,6 @@
         // A Polyglot opening book: its moves on a board (the games preview), unless the source is asked for.
         if (k === "text" && !src && !moduleOff("chess") && /\.bin$/i.test(cur.name) && (await invoke("chess_is_book", { path: cur.path }))) {
           if (e?.path !== cur.path) return;
-          ui.book = cur.path;
           sniffed = { path: cur.path, kind: "chess" };
           return;
         }
@@ -406,7 +404,6 @@
         }
         // A DhtmlXQ xiangqi game (`chess::sniff`): on its board, unless the source is asked for.
         if (!bin && k === "text" && !src && !moduleOff("chess") && looksLikeDhtml(cur.name, s)) {
-          ui.book = cur.path;
           sniffed = { path: cur.path, kind: "chess" };
           return;
         }
@@ -620,7 +617,6 @@
     if (kind !== "disk_image" || !e || opened.path !== e.path || opened.kind !== kindAny) return;
     // Not read as a disk image (its session is the text one): shown as text, as before.
     if (opened.arm === "here" || opened.text) sniffed = { path: e.path, kind: "text" };
-    else if (opened.arm) diskSeen.add(e.path);
   });
   // A `.drawio.png` or `.drawio.svg` with no diagram in it (its session is the text one): the picture it is.
   $effect(() => {

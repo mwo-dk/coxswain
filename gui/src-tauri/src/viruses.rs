@@ -99,17 +99,19 @@ pub async fn viruses_act(choices: Vec<Choice>) -> Res<Done> {
     let found = std::mem::take(&mut *FOUND.lock().unwrap());
     crate::blocking(move || {
         let mut d = Done { bin: 0, quarantine: 0, left: 0, failed: vec![] };
-        for (f, c) in found.iter().zip(&choices) {
-            match viruses::act(f, *c) {
-                Ok(_) if *c == Choice::Bin => d.bin += 1,
-                Ok(_) if *c == Choice::Quarantine => d.quarantine += 1,
-                Ok(_) => d.left += 1,
-                Err(e) => {
-                    d.left += 1;
-                    d.failed.push(e);
+        coxswain_core::fs::waits_once(|| {
+            for (f, c) in found.iter().zip(&choices) {
+                match viruses::act(f, *c) {
+                    Ok(_) if *c == Choice::Bin => d.bin += 1,
+                    Ok(_) if *c == Choice::Quarantine => d.quarantine += 1,
+                    Ok(_) => d.left += 1,
+                    Err(e) => {
+                        d.left += 1;
+                        d.failed.push(e);
+                    }
                 }
             }
-        }
+        });
         Ok(d)
     })
     .await
