@@ -7460,6 +7460,45 @@ mod tests {
         }
     }
 
+    /// Where the folder above only lets others look in (ZFS), which its passing folder's mode shows
+    /// too, a copy that fails leaves nothing.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_failed_copy_goes_where_others_may_only_look_in() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-look-in-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let (from, into) = (d.join("from"), d.join("into"));
+        for p in [&from, &into] {
+            std::fs::create_dir(p).unwrap();
+        }
+        std::fs::write(from.join("a"), "a").unwrap();
+        std::fs::write(from.join("b"), "b").unwrap();
+        for entry in ["user:daemon:read_data/execute:fd:allow", "group@:read_data/execute:fd:allow"] {
+            let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+            if !(given(Command::new("chmod").arg(format!("A+{entry}"))) || given(Command::new("setfacl").args(["-a", "0", entry]))) {
+                eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+                return;
+            }
+        }
+        super::MEANWHILE.set(Some(|to| {
+            let passing = to.parent().unwrap();
+            assert!(super::acl(passing));
+            assert_ne!(std::fs::metadata(passing).unwrap().permissions().mode() & 0o077, 0);
+            std::fs::write(passing.with_file_name("looked"), "").unwrap();
+        }));
+        // The second of its two files finds the disk full.
+        super::FULL.set(1 << 2);
+        super::COPIES.set(0);
+        let r = super::copy(&from, &into);
+        super::MEANWHILE.set(None);
+        super::FULL.set(0);
+        assert!(r.is_err());
+        let left: Vec<_> = std::fs::read_dir(&into).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["looked"]);
+    }
+
     /// Whom an NFSv4 ACL lets put something in a folder, as both systems write it.
     #[test]
     fn an_nfs4_acl_tells_whether_others_are_let_in() {
