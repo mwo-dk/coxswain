@@ -201,6 +201,32 @@ fn split(a: &mut Arena<'_>, line: Range<u32>, found: &[Range<usize>]) {
     }
 }
 
+/// Line `i` of the arena with what matches `query` in spans of its own ([`Role::Hit`]), which an
+/// app cuts each for itself: so what lies past the cut of a long line is shown too.
+pub(super) fn split_line(out: &mut Arena<'_>, i: usize, query: &str) {
+    let line = out.lines[i].clone();
+    let mut found = matches(&plain(out, &line), &lower(query));
+    // shortcut: the first hits of one line; past them it is cut as any line.
+    found.truncate(1000);
+    let start = out.spans.len() as u32;
+    split(out, line, &found);
+    out.lines[i] = start..out.spans.len() as u32;
+}
+
+/// `text`, too long to be shown whole, as its start, the stretch round the first match of `query`
+/// past the cut, and `…` where text is left out: for a span that must stay one, its place picked.
+pub(super) fn round_hit(text: &str, query: &str) -> Option<String> {
+    const ROUND: usize = 2048;
+    if text.len() <= super::LONGEST {
+        return None;
+    }
+    let hit = matches(text, &lower(query)).into_iter().next().filter(|m| m.end > super::LONGEST)?;
+    let head = &text[..text.floor_char_boundary(super::LONGEST - 4 * ROUND)];
+    let from = text.floor_char_boundary(hit.start.saturating_sub(ROUND));
+    let to = text.floor_char_boundary(hit.end.min(hit.start + ROUND) + ROUND);
+    Some(format!("{head}…{}{}", &text[from..to], if to < text.len() { "…" } else { "" }))
+}
+
 fn lower(s: &str) -> String {
     s.chars().flat_map(char::to_lowercase).collect()
 }
@@ -229,6 +255,17 @@ fn matches(line: &str, query: &str) -> Vec<Range<usize>> {
 mod tests {
     use super::*;
     use crate::preview::{Event, Kind, Next, Offer};
+
+    #[test]
+    fn a_text_kept_whole_shows_the_stretch_round_a_hit_past_the_cut() {
+        let long = format!("{}BOOM{}", "æ".repeat(100_000), "x".repeat(100_000));
+        let s = round_hit(&long, "boom").unwrap();
+        assert!(s.len() <= super::super::LONGEST && s.contains("æ…æ") && s.contains("æBOOMx") && s.ends_with("x…"), "{}", s.len());
+        assert_eq!(round_hit(&long, "æ"), None, "seen in the start");
+        assert_eq!(round_hit("boom", "boom"), None, "short");
+        let end = round_hit(&format!("{}BOOM", "x".repeat(100_000)), "boom").unwrap();
+        assert!(end.ends_with("xBOOM"));
+    }
 
     #[test]
     fn a_match_is_found_where_lower_casing_changes_the_length() {

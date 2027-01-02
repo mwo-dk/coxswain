@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, isOdd, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, matchSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
+import { invoke, size, basename, isOdd, startTab, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, matchSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -1432,10 +1432,13 @@ export async function init() {
     tabs: p.tabs.map((x) => Object.assign(newTab(inStorage(x.dir) ? ui.cfg.home : x.dir, x.view), { sort: x.sort ?? "name", reverse: !!x.reverse })),
   }));
   ui.activePane = s.activePane ?? 0;
-  const t0 = tab(0);
-  if (keep && fromArgs[0] !== t0.dir && !ui.panes[0].tabs.some((t) => t.dir === fromArgs[0])) {
-    ui.panes[0].tabs.push(newTab(fromArgs[0]));
-    ui.panes[0].active = ui.panes[0].tabs.length - 1;
+  if (keep) {
+    const p = ui.panes[0];
+    const i = startTab(p, fromArgs[0], ui.cfg.start_named);
+    if (i === p.tabs.length) p.tabs.push(newTab(fromArgs[0]));
+    p.active = i;
+    // With one pane only the active one is drawn.
+    if (ui.cfg.start_named) ui.activePane = 0;
   }
   // The tabs in view are read now, the others when they are shown (`readWhenShown`). Not
   // waited for: the window draws at once, and a slow folder (a Subversion revision asks its
