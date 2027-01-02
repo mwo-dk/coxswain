@@ -641,9 +641,15 @@ fn choose<M>(
     }
 }
 
+/// The model as each device runs it: candle's own on a GPU, ours on the CPU (`crate::bert`).
+enum Model {
+    Cpu(crate::bert::Bert),
+    Gpu(BertModel),
+}
+
 /// The model on one device.
 struct Bert {
-    model: BertModel,
+    model: Model,
     device: Device,
     pooling: crate::hub_models::Pooling,
 }
@@ -662,7 +668,7 @@ impl Bert {
             }
             .map_err(|e| e.to_string())?;
             Ok(Bert {
-                model: BertModel::load(weights, config).map_err(|e| e.to_string())?,
+                model: if device.is_cpu() { crate::bert::Bert::load(weights, config).map(Model::Cpu) } else { BertModel::load(weights, config).map(Model::Gpu) }.map_err(|e| e.to_string())?,
                 device,
                 pooling,
             })
@@ -670,9 +676,9 @@ impl Bert {
         .unwrap_or_else(|| Err("the model's files could not be read".into()))
     }
 
-    /// The vectors of `texts` in one pass: each the mean of the model's last layer over its
-    /// words, of length one; empty for a text the model gives nothing for. The shorter texts
-    /// are padded and their padding masked, so each vector is what it would be alone.
+    /// The vectors of `texts`: each the mean of the model's last layer over its words, of length
+    /// one; empty for a text the model gives nothing for. On a GPU they go in one pass, the
+    /// shorter ones padded and their padding masked, so each vector is what it would be alone.
     fn vectors(
         &self,
         tokenizer: &tokenizers::Tokenizer,
@@ -693,6 +699,33 @@ impl Bert {
         let enc = tokenizer
             .encode_batch(texts.to_vec(), true)
             .map_err(|e| candle_core::Error::Msg(e.to_string()))?;
+        let of_length_one = |v: Vec<f32>| {
+            let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+            if n > 0.0 { v.iter().map(|x| x / n).collect() } else { vec![] }
+        };
+        let model = match &self.model {
+            Model::Cpu(model) => {
+                return enc
+                    .iter()
+                    .map(|e| {
+                        // A tokenizer may pad on its own account.
+                        let ids: Vec<u32> = e.get_ids().iter().zip(e.get_attention_mask()).filter(|(_, m)| **m == 1).map(|(id, _)| *id).collect();
+                        if ids.is_empty() {
+                            return Ok(vec![]);
+                        }
+                        let out = model.forward(&ids)?;
+                        let mut words = out.chunks_exact(out.len() / ids.len());
+                        let mut v = words.next().unwrap_or_default().to_vec();
+                        if self.pooling == crate::hub_models::Pooling::Mean {
+                            words.for_each(|word| v.iter_mut().zip(word).for_each(|(v, w)| *v += w));
+                            v.iter_mut().for_each(|v| *v /= ids.len() as f32);
+                        }
+                        Ok(of_length_one(v))
+                    })
+                    .collect();
+            }
+            Model::Gpu(model) => model,
+        };
         let len = enc.iter().map(|e| e.len()).max().unwrap_or(0);
         let (mut ids, mut mask) = (
             Vec::with_capacity(len * enc.len()),
@@ -716,7 +749,7 @@ impl Bert {
         }
         let ids = Tensor::from_vec(ids, (enc.len(), len), &self.device)?;
         let mask = Tensor::from_vec(mask, (enc.len(), len), &self.device)?;
-        let out = self.model.forward(&ids, &ids.zeros_like()?, Some(&mask))?;
+        let out = model.forward(&ids, &ids.zeros_like()?, Some(&mask))?;
         let m = mask.to_dtype(DType::F32)?.unsqueeze(2)?;
         let rows: Vec<Vec<f32>> = match self.pooling {
             crate::hub_models::Pooling::Mean => out
@@ -726,17 +759,7 @@ impl Bert {
                 .to_vec2()?,
             crate::hub_models::Pooling::Cls => out.narrow(1, 0, 1)?.squeeze(1)?.to_vec2()?,
         };
-        Ok(rows
-            .into_iter()
-            .map(|v| {
-                let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-                if n > 0.0 {
-                    v.iter().map(|x| x / n).collect()
-                } else {
-                    vec![]
-                }
-            })
-            .collect())
+        Ok(rows.into_iter().map(of_length_one).collect())
     }
 }
 
@@ -3594,6 +3617,42 @@ mod tests {
             let alone = bert.vectors(&e.tokenizer, e.pad, &[t]).unwrap().remove(0);
             assert!(cosine(v, &alone) > 0.9999, "{t}: {}", cosine(v, &alone));
         }
+    }
+
+    /// The passages of files are made on the embedder's own low threads alone: candle has a pool
+    /// too, a thread for each core at the priority of whoever starts it (#2074). In a process of
+    /// its own, where no other test starts threads.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_backlog_stays_on_its_own_threads() {
+        if std::env::var_os("COXSWAIN_TEST_ALONE").is_none() {
+            let alone = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "meaning::tests::the_backlog_stays_on_its_own_threads", "--nocapture"])
+                .env("COXSWAIN_TEST_ALONE", "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&alone.stdout);
+            assert!(alone.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&alone.stderr));
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("coxswain-own-threads-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        // Wide enough that a batch is 131,072 numbers: candle's pool takes steps from 65,536.
+        let (config, tok, weights) = crate::hub_models::tests::tiny_bert(40, 512);
+        for (name, bytes) in [("config.json", config), ("tokenizer.json", tok), ("model.safetensors", weights)] {
+            std::fs::write(d.join(name), bytes).unwrap();
+        }
+        let spec = Spec { id: "tiny".into(), dir: d.clone(), dims: 512, pooling: crate::hub_models::Pooling::Mean, query: String::new(), passage: String::new(), tokens: 32, memory: 0 };
+        let e = Embedder::from_spec(spec, true).unwrap();
+        let threads = || -> std::collections::BTreeMap<_, _> {
+            let tasks = std::fs::read_dir("/proc/self/task").unwrap().flatten();
+            tasks.map(|t| (t.file_name(), std::fs::read_to_string(t.path().join("comm")).unwrap_or_default())).collect()
+        };
+        let before = threads();
+        let made = e.passages(&vec!["w1 w2 w3 w4 ".repeat(8); 2 * CPU_BATCH]);
+        assert!(made.len() == 2 * CPU_BATCH && made.iter().all(|v| v.iter().any(|x| *x != 0.0)), "it made vectors");
+        assert_eq!(threads(), before, "threads came while passages were read");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// The device is chosen with stand-ins for the CPU and the GPU: each way to the CPU says why.

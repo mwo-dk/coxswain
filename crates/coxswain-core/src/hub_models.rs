@@ -659,7 +659,7 @@ pub fn whisper_name(input: &str) -> Result<(String, String), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::chat_hub::tests::hub;
 

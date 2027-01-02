@@ -44,7 +44,7 @@ runs:
           target-v1-${{ inputs.name }}-${{ hashFiles('vendor/**') }}-${{ hashFiles('Cargo.lock') }}-
           target-v1-${{ inputs.name }}-${{ hashFiles('vendor/**') }}-
     # The vendored crates (vendor/, path dependencies) are fingerprinted by their files' times, and
-    # a checkout makes them new: an old fixed time keeps their compiled copy, and candle's crates
+    # a checkout makes them new: an old fixed time keeps their compiled copy, and the crates
     # built on it, from being built again. Their content is in the key, so a change starts clean.
     - if: inputs.save != 'true'
       shell: bash

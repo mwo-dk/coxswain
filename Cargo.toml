@@ -59,10 +59,6 @@ opt-level = 3
 opt-level = 3
 
 [patch.crates-io]
-# candle-core 0.11.0 needs zip 8, which has three advisories (RUSTSEC-2026-0367, -0368, -0369) and
-# no fixed 8.x. vendor/candle-core is 0.11.0 on zip 9: its zip requirement and three lines that read
-# names (names are a Result in zip 9; src/npy.rs, src/pickle.rs). Drop this when candle moves to zip 9.
-candle-core = { path = "vendor/candle-core" }
 # drag 2.1.1 (the desktop app's drag out, macOS and Windows only) asks for gtk 0.18 on Linux and the
 # BSDs, which tauri 2.13's gtk 0.19 shuts out: both link gtk-3, and cargo resolves that for every
 # system. vendor/drag is 2.1.1 with gtk, gdk and gdkx11 0.19 and nothing else changed. Drop this
