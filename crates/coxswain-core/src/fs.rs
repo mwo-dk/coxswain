@@ -1143,10 +1143,15 @@ pub(crate) fn tree_stamp(src: &Path) -> Vec<(PathBuf, u64, Option<std::time::Sys
 /// (`tree_stamp`, taken before it was packed): a file added to a folder meanwhile was never
 /// packed, and would be lost.
 pub(crate) fn delete_moved_in(src: &Path, before: &[(PathBuf, u64, Option<std::time::SystemTime>)]) -> io::Result<()> {
+    // Waited for before the look, and then deleted in one try: what a program that works in the
+    // folder writes there while it is waited for was never packed either.
+    writable(src)?;
+    #[cfg(windows)]
+    crate::os_bin::wait_free(src);
     if tree_stamp(src) != before {
         return Err(io::Error::other(crate::t!("err.changed_while_moved", "path" => src.display())));
     }
-    delete(src)
+    delete_once(src)
 }
 
 /// `src`, which is on the disk, refused for a move into an archive when anything in it cannot
@@ -2716,6 +2721,9 @@ fn meanwhile(to: &Path) {
     }
 }
 
+/// Between two tries of `while_held`.
+const PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
+
 /// How often `while_held` tries again, every 20 ms: for just under a second in a file operation,
 /// whose Stop is answered within one.
 pub(crate) const SHORT: u32 = 45;
@@ -2754,10 +2762,52 @@ pub(crate) fn look(m: &fs::Metadata) -> Look {
 /// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. Stop
 /// is not looked at in between.
 pub(crate) fn while_held<T>(tries: u32, rename: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    again_while(is_held, tries, HELD_PAUSE, rename)
+    again_while(is_held, tries, PAUSE, rename)
 }
 
-const HELD_PAUSE: std::time::Duration = std::time::Duration::from_millis(20);
+/// ERROR_SHARING_VIOLATION: a program works in the folder, or holds the file without sharing it.
+pub(crate) const IN_USE: &[i32] = &[32];
+/// That, or ERROR_ACCESS_DENIED: what a rename also gives for a folder with an open file in it.
+const IN_USE_TO_RENAME: &[i32] = &[5, 32];
+
+/// `f` on an item the user deletes, moves or renames, tried again on Windows for just under a
+/// second (`SHORT`) while its error is one of `codes`. Once an item of an operation
+/// (`waits_once`) was held all that time, each later one is tried once: hundreds that may not
+/// be deleted never wait one after the other.
+pub(crate) fn while_used<T>(codes: &[i32], f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    again_in_job(|e| cfg!(windows) && e.raw_os_error().is_some_and(|c| codes.contains(&c)), PAUSE, f)
+}
+
+fn again_in_job<T>(held: impl Fn(&io::Error) -> bool, pause: std::time::Duration, f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let tries = if HELD_OUT.get() == Some(true) { 0 } else { SHORT };
+    let r = again_while(&held, tries, pause, f);
+    if HELD_OUT.get().is_some() && r.as_ref().is_err_and(held) {
+        HELD_OUT.set(Some(true));
+    }
+    r
+}
+
+thread_local! {
+    /// Whether an item of the operation under way was held for the whole wait (`while_used`);
+    /// `None` outside one.
+    static HELD_OUT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `f`, an operation on however many items, which waits out at most one that is held for good.
+pub fn waits_once<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            HELD_OUT.set(None);
+        }
+    }
+    if HELD_OUT.get().is_some() {
+        return f();
+    }
+    HELD_OUT.set(Some(false));
+    let _reset = Reset;
+    f()
+}
 
 /// Whether another program may hold what was to be moved or replaced: ERROR_ACCESS_DENIED and
 /// ERROR_SHARING_VIOLATION on Windows.
@@ -2769,7 +2819,7 @@ fn is_held(e: &io::Error) -> bool {
 /// read-only file, which nobody lets go of, and not once Stop is pressed.
 pub(crate) fn replace_held(tmp: &Path, to: &Path) -> io::Result<()> {
     let may_pass = |e: &io::Error| is_held(e) && !crate::stop::asked() && !fs::metadata(to).is_ok_and(|m| m.permissions().readonly());
-    again_while(may_pass, SHORT, HELD_PAUSE, || fs::rename(tmp, to)).or_else(|e| if is_held(&e) { crate::stop::check().and(Err(e)) } else { Err(e) })
+    again_while(may_pass, SHORT, PAUSE, || fs::rename(tmp, to)).or_else(|e| if is_held(&e) { crate::stop::check().and(Err(e)) } else { Err(e) })
 }
 
 /// `f`, tried again up to `tries` times, `pause` between them, while its error is one `held` takes.
@@ -3012,7 +3062,7 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     let carried = made.keep_and_set(src, from.as_ref(), opened)?;
     #[cfg(not(unix))]
     let _ = (made, fs::set_permissions(to, meta.permissions()));
-    let gone = fs::remove_dir(src);
+    let gone = while_used(IN_USE, || fs::remove_dir(src));
     // An ACL that keeps the original would keep its copy too, which undo removes.
     #[cfg(unix)]
     if let (Err(_), Some((f, had))) = (&gone, &carried) {
@@ -4226,7 +4276,8 @@ fn rename_logged(src: &Path, dst: &Path, log: &mut Moved) -> io::Result<PathBuf>
     // its name, or onto another name of it (a hard link: nothing happens). Windows takes a new
     // case from `rename_new` too, and there `same_file` follows links: a link moved onto the file
     // it leads to would replace that.
-    let go = || if cfg!(unix) && same_file(src, &to) { fs::rename(src, &to) } else { rename_new(src, &to) };
+    // A folder a program works in does not move on Windows, Coxswain's own git as little as another.
+    let go = || while_used(IN_USE_TO_RENAME, || if cfg!(unix) && same_file(src, &to) { fs::rename(src, &to) } else { rename_new(src, &to) });
     #[cfg(test)]
     let moved = if ACROSS.get() { Err(io::ErrorKind::CrossesDevices.into()) } else { go() };
     #[cfg(not(test))]
@@ -4309,11 +4360,13 @@ pub fn delete_locked(path: &Path, password: Option<&str>) -> io::Result<()> {
     {
         return crate::archive::remove(&archive, &[inner], password);
     }
-    if fs::symlink_metadata(path)?.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        remove_entry(path)
-    }
+    // A folder a program works in cannot go on Windows: one the panel showed has Coxswain's own
+    // git in it until its status is read.
+    while_used(IN_USE, || delete_once(path))
+}
+
+fn delete_once(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path)?.is_dir() { fs::remove_dir_all(path) } else { remove_entry(path) }
 }
 
 /// Move to the desktop's trash (Recycle Bin on Windows). Inside an archive there is no trash: it
@@ -4415,6 +4468,8 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     answering(path)?;
     #[cfg(any(target_os = "illumos", target_os = "solaris"))]
     home_answers()?;
+    #[cfg(windows)]
+    crate::os_bin::wait_free(path);
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
     return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
@@ -9660,6 +9715,39 @@ mod tests {
         assert_eq!(tried(4, io::ErrorKind::AlreadyExists), (1, Err(io::ErrorKind::AlreadyExists)));
     }
 
+    /// The first item of an operation (`undo::run_each`) that stays held is waited for, each later
+    /// one is tried once; one let go of in time, or refused for another reason, changes nothing,
+    /// and the next operation waits again.
+    #[test]
+    fn an_operation_waits_for_one_held_item_only() {
+        let (busy, denied) = (io::ErrorKind::ResourceBusy, io::ErrorKind::PermissionDenied);
+        let tries = |free_at: u32, kind: io::ErrorKind| {
+            let mut n = 0;
+            let r = super::again_in_job(|e| e.kind() == busy, std::time::Duration::ZERO, || {
+                n += 1;
+                if n < free_at { Err(io::Error::from(kind)) } else { Ok(()) }
+            });
+            (n, r)
+        };
+        let all = super::SHORT + 1;
+        let items: Vec<_> = (0..300).map(|i| std::path::PathBuf::from(i.to_string())).collect();
+        for _ in 0..2 {
+            let mut each = vec![];
+            let ran = crate::undo::run_each(crate::undo::Op::Forever, &items, &Default::default(), &Default::default(), |_| {}, |_, p| {
+                let (n, r) = match p.to_str() {
+                    Some("0") => tries(99, denied),
+                    Some("1") => tries(5, busy),
+                    _ => tries(99, busy),
+                };
+                each.push(n);
+                r
+            });
+            assert_eq!(ran.failed.len(), 299);
+            assert_eq!((&each[..3], each[3..].iter().sum::<u32>()), (&[1, 5, all][..], 297));
+        }
+        assert_eq!([tries(99, busy).0, tries(99, busy).0], [all, all], "outside one each waits");
+    }
+
     /// Replacing a file waits for a program that reads it, but for nothing that no wait mends: a
     /// read-only file, or Stop.
     #[cfg(windows)]
@@ -9729,6 +9817,68 @@ mod tests {
         assert_eq!(super::put(&new, &taken).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read_to_string(taken.join("b.txt")).unwrap(), "theirs");
         assert!(new.join("sub/a.txt").exists());
+    }
+
+    /// A folder Coxswain's own git works in, as it does while it reads a panel's status, is
+    /// deleted, renamed, moved and put in the bin once git is done: Windows refuses each until
+    /// then. It is in the bin once, whole. git is asked for an answer first: a program just
+    /// started is in its folder only once it runs, and until then nothing holds it.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_git_works_in_goes_once_it_is_done() {
+        use std::io::{BufRead, Write};
+        use std::process::Stdio;
+        let d = Scratch::named("work-held");
+        let name = format!("cx-held-{}", std::process::id());
+        let at = d.join(&name);
+        // `way` is refused while git works in the folder, and goes through once it is done.
+        let once_done = |what: &str, way: &dyn Fn()| {
+            fs::create_dir_all(at.join("sub")).unwrap();
+            fs::write(at.join("sub/a.txt"), "a").unwrap();
+            assert!(std::process::Command::new("git").args(["init", "-q", "--template="]).arg(&at).status().unwrap().success());
+            let mut git = crate::git::command(&at).args(["cat-file", "--batch-check"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+            git.stdin.as_mut().unwrap().write_all(b"HEAD\n").unwrap();
+            let mut said = String::new();
+            std::io::BufReader::new(git.stdout.as_mut().unwrap()).read_line(&mut said).unwrap();
+            assert_eq!(said.trim(), "HEAD missing", "{what}");
+            // Each refused without the wait, and nothing done: removed, renamed, binned.
+            let (gone, renamed, binned) = (fs::remove_dir(&at), super::rename_new(&at, &d.join("refused")), crate::os_bin::put(&at));
+            let all = format!("{what}: {gone:?}, {renamed:?}, {binned:?}");
+            assert_eq!(gone.unwrap_err().raw_os_error(), Some(32), "{all}");
+            assert!(matches!(renamed.unwrap_err().raw_os_error(), Some(5 | 32)), "{all}");
+            assert!(binned.is_err() && at.join("sub/a.txt").exists(), "{all}");
+            super::ON_HELD.set(Some(Box::new(move || {
+                drop(git.stdin.take());
+                git.wait().unwrap();
+            })));
+            way();
+            assert!(super::ON_HELD.take().is_none(), "{what}: it waited");
+            assert!(!at.exists(), "{what}");
+        };
+        let whole = |p: &Path| fs::read_to_string(p.join("sub/a.txt")).unwrap() == "a";
+        once_done("delete", &|| super::delete(&at).unwrap());
+        once_done("rename", &|| assert!(whole(&super::rename(&at, &d.join("renamed")).unwrap())));
+        once_done("across disks", &|| {
+            super::ACROSS.set(true);
+            let to = super::rename(&at, &d.join("across"));
+            super::ACROSS.set(false);
+            assert!(whole(&to.unwrap()));
+        });
+        once_done("rename many", &|| {
+            let plan = [crate::rename::Planned { from: name.clone(), to: "many".into(), conflict: None }];
+            crate::rename::apply(&d, &plan).unwrap();
+            assert!(whole(&d.join("many")));
+        });
+        once_done("into a zip", &|| {
+            fs::write(d.join("x.txt"), "x").unwrap();
+            crate::archive::create(&d.join("all.zip"), &[d.join("x.txt")]).unwrap();
+            super::rename(&at, &d.join("all.zip")).unwrap();
+        });
+        once_done("bin", &|| super::trash(&at).unwrap());
+        let binned: Vec<_> = crate::os_bin::list().unwrap().into_iter().filter(|e| e.name.to_string_lossy().starts_with(&name)).collect();
+        assert_eq!(binned.len(), 1, "{binned:?}");
+        crate::os_bin::restore(&binned[0], at.file_name().unwrap()).unwrap();
+        assert!(whole(&at));
     }
 
     /// Another program holds the file a save replaces (#2024): the save waits a moment for it.

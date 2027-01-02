@@ -729,7 +729,11 @@ impl Record {
 
     /// Undo it, the last item first; `at` hears which item is next. What is no longer as the
     /// operation left it is refused, each with a line saying why.
-    pub fn undo(&self, mut at: impl FnMut(usize)) -> Undone {
+    pub fn undo(&self, at: impl FnMut(usize)) -> Undone {
+        cfs::waits_once(|| self.undo_items(at))
+    }
+
+    fn undo_items(&self, mut at: impl FnMut(usize)) -> Undone {
         #[cfg(any(windows, all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris")))))]
         let _listing = Listing::start();
         let mut refused = vec![];
@@ -1224,7 +1228,7 @@ pub(crate) fn run_each(
 }
 
 fn under<T>(stop: &Arc<AtomicBool>, bytes: &Arc<Bytes>, f: impl FnOnce() -> T) -> T {
-    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(f))))
+    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(|| cfs::waits_once(f)))))
 }
 
 pub use crate::stop::Bytes;
