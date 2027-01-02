@@ -33,7 +33,7 @@ jobs:
     # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
     if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04 # the VM's memory: GitHub's runner, never ours (above)
-    timeout-minutes: 200 # a green run of 28 Dec took 118 min, and one of 26 Dec was stopped at 150
+    timeout-minutes: 300 # from nothing (no cached dependencies), more than 145 min on 2 Jan and stopped at 200 on 29 Dec; 118 on 28 Dec. A job stopped here costs the whole release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
