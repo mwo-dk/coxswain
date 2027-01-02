@@ -982,12 +982,12 @@ fn cells(mut line: &[u8], sep: u8) -> Vec<Vec<u8>> {
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn notes(lines: &[&[u8]], sep: u8, width: usize, sure: bool) -> usize {
     use crate::preview::tables::{comment, names};
-    // The first plain line below, looked for once for all the `#` lines above it.
+    // The first plain line below (blank ones and titles of one field aside), looked for once for all the `#` lines above it.
     let mut below = (0, false);
     let mut row = |at: usize| {
         let n = fields(lines[at], sep);
         if lines[at].starts_with(b"#") && below.0 <= at {
-            let plain = (at + 1..lines.len()).find(|&i| !lines[i].is_empty() && !lines[i].starts_with(b"#"));
+            let plain = (at + 1..lines.len()).find(|&i| !lines[i].starts_with(b"#") && fields(lines[i], sep) > 1);
             below = plain.map_or((lines.len(), false), |i| (i, names(&cells(lines[i], sep), width)));
         }
         let under = lines.get(at + 1).filter(|l| !l.starts_with(b"#")).map_or(0, |l| fields(l, sep));

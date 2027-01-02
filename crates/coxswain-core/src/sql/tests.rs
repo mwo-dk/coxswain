@@ -492,6 +492,7 @@ mod with_duckdb {
             ("#version: 2, build 7\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
             ("#Exported by me, today\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
             ("#generated,2026\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#a, b\nReport\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, vec!["1", "a", "2"]),
             ("#a,b,c,d,e\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
             ("#by me, today\r\n#again, a, b, c\r\n\r\nid,name,qty\r\n1,a,2\r\n2,b,3\r\n", vec!["id", "name", "qty"], 2, vec!["1", "a", "2"]),
             ("## a, b, c\n# d, e\na,b,c\n1,2,3\n4,5,6\n", vec!["a", "b", "c"], 2, vec!["1", "2", "3"]),

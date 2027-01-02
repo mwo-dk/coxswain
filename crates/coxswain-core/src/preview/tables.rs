@@ -459,12 +459,12 @@ fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
     }
     let width = records.iter().rev().find(|r| !r.1)?.3.len();
     let wide = |at: usize| records.get(at).map_or(0, |r| if r.2 { 0 } else { r.3.len() });
-    // The first plain line below, looked for once for all the `#` lines above it.
+    // The first plain line below (blank ones and titles of one field aside), looked for once for all the `#` lines above it.
     let mut below = (0, false);
     let n = (0..records.len()).find(|&at| {
         let (_, blank, hash, r) = &records[at];
         if *hash && below.0 <= at {
-            let plain = (at + 1..records.len()).find(|&i| !records[i].1 && !records[i].2);
+            let plain = (at + 1..records.len()).find(|&i| !records[i].1 && !records[i].2 && records[i].3.len() > 1);
             below = plain.map_or((records.len(), false), |i| (i, names(&records[i].3, width)));
         }
         !(*blank || r.len() == 1 || *hash && comment(&r[0], r.len(), width, wide(at + 1), below.1))
@@ -2106,6 +2106,7 @@ mod tests {
             ("#id,a,b\n1,x\n2,y\n", vec!["#id", "a", "b"], 2, 0),
             ("#name,x\nRome,a,1\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 3, 0),
             ("#version: 2, build 7\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, 1),
+            ("#a, b\nReport\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, 2),
             ("Sales, 2026\na,b,c\nx,2,3\ny,2,3\n", vec!["Sales", " 2026"], 3, 0),
             ("title\ncity,amount\n", vec!["title"], 1, 0),
             ("sep=;\n", vec!["sep=", ""], 0, 0),
