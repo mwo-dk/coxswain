@@ -81,7 +81,9 @@ const SH: &str = "/bin/sh";
 /// 128 and the signal's number, as a shell gives it, since `exit 145` and SIGSTOP (17) alike
 /// would read as 145. `t` records a TERM that came before the program's PID was known, which
 /// is then stopped at once; `p` is cleared once the program is reaped, so a late TERM names no
-/// PID. A watcher (`w`) looks each second whether Coxswain (`o`, its parent when it started;
+/// PID, but for one that comes in the microseconds between `wait` and `p=`, and the watcher's
+/// KILL of its own copy of `$p` or the helper's of `$w` right after that process ended: each could
+/// reach another process only if the system had given it the PID within that moment. A watcher (`w`) looks each second whether Coxswain (`o`, its parent when it started;
 /// one already gone by then starts nothing) is still there, and stops the program once it is
 /// gone, however it ended (a terminal app ended by a HUP): the program has a group of its own
 /// and the helper its pipes on /dev/null, so nothing else would. Should another process take
@@ -279,7 +281,9 @@ impl Child {
 
 /// The physical footprint of `pid` and its children: the program's, under its helper.
 /// The helper's watcher, a copy of the helper (the same program), is left out; its `sleep` of a
-/// second, a few hundred kilobytes, is not.
+/// second, a few hundred kilobytes, is not. Left out by its path, so a program that is itself
+/// the helper's shell would not be counted: safe only while no shell starts in the sandbox (the
+/// profile lets a program run nothing but its own entry).
 pub(crate) fn footprint(pid: u32) -> Option<u64> {
     let own = crate::process_limits::resident(pid)?;
     let theirs = path_of(pid as libc::pid_t);
@@ -388,7 +392,7 @@ mod tests {
             .env_clear()
             .args([
                 "-c",
-                r#"sh -c "$1" sh $$ /bin/sh -c 'echo $$ >&4; exec 4>&-; exec /bin/sleep 600' 4>&1 </dev/null >/dev/null 2>&1 & read -r _"#,
+                r#"/bin/sh -c "$1" sh $$ /bin/sh -c 'echo $$ >&4; exec 4>&-; exec /bin/sleep 600' 4>&1 </dev/null >/dev/null 2>&1 & read -r _"#,
                 "sh",
                 super::HELPER,
             ])
@@ -396,8 +400,14 @@ mod tests {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut line = String::new();
-        std::io::BufReader::new(parent.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        // Read by a thread, so a helper that starts nothing fails the test instead of holding it.
+        let out = parent.stdout.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = tx.send(std::io::BufReader::new(out).read_line(&mut line).map(|_| line));
+        });
+        let line = rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).expect("the helper started no program").unwrap();
         let program: libc::pid_t = line.trim().parse().unwrap_or_else(|_| panic!("no PID: {line:?}"));
         // SAFETY: only asks whether the process is there.
         assert_eq!(unsafe { libc::kill(program, 0) }, 0, "the program {program} is not running");

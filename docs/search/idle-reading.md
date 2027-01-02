@@ -7,7 +7,7 @@ checksums, the vectors of search by meaning, [transcripts of speech](transcripts
 only while other programs leave the machine alone, at a low priority, and you can pause it by hand.
 Searching is as quick as always, and a file you just saved is read within a minute or so.
 
-![Settings at Finding files in Nord: Words, Files read: 0 · waiting: 329 · 212 KB on disk, under it Waiting until the machine is idle., with the buttons Read now and Pause… beside it](../screenshots/search-idle-waiting.png)
+![Settings at Finding files in Nord: Words, Files read: 0 · waiting: 326 · 204 KB on disk, under it Waiting until the machine is idle., with the buttons Read now and Pause… beside it](../screenshots/search-idle-waiting.png)
 
 ## Contents
 
@@ -48,6 +48,8 @@ The menu offers *For an hour*, *Until 06:00 tomorrow* and *Until I say go on*, a
 **Go on** first. A pause for a time ends by itself. It outlives the helper and the apps: a helper that
 starts finds it. **Read now** ends it too, and so does **Read every file again** on the *Meaning* line
 ([when a model changed under its name](servers.md#the-model-changed-under-its-name-what-now)). Between midnight and four, *tomorrow* is the same morning.
+A Coxswain of before 3.3.0 that is still open keeps its own helper, which knows no pause: the apps and
+`coxswain --reading` then add *An older Coxswain that is still open reads on: close it to stop that too.*
 
 ## What you see
 
@@ -80,7 +82,9 @@ only the end of a part (some minutes) gives the clear look: pause it by hand the
 
 The low priority is for the work that takes long, which never holds the search store meanwhile. Your
 searches are answered at the normal priority and never wait for it, nor do your questions to
-[Ask](ask.md) and *Translate this page*, also while reading is paused by hand.
+[Ask](ask.md) and *Translate this page*, also while reading is paused by hand. While the
+[built-in chat model](ask-builtin.md) answers, what waits to be read waits on, except after **Read now**
+and with `background = "full"`.
 
 ## What each system can say
 
