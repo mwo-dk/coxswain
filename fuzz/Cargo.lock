@@ -678,7 +678,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "coxswain-core"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -2798,7 +2798,6 @@ dependencies = [
  "num-bigint 0.5.1",
  "num-integer",
  "num-traits",
- "ruzstd",
  "seq-macro",
  "snap",
  "twox-hash",
