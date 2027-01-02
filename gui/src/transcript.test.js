@@ -87,6 +87,34 @@ test("an answer lost right after the files were handed over does not end it", as
   f.stop();
 });
 
+test("a queued recording shown again survives a lost first answer, one never queued is asked for once", async () => {
+  const path = signal("/queued.mp3");
+  const answers = { "/queued.mp3": [waiting, null, null, done], "/other.mp3": [null] };
+  const asked = [];
+  const invoke = async (_, { path: p }) => {
+    asked.push(p);
+    return answers[p].length > 1 ? answers[p].shift() : answers[p][0];
+  };
+  let tr;
+  const stop = effect_root(() => {
+    tr = follow(() => get(path), invoke, 0, 60_000);
+  });
+  await until(() => tr.now);
+  stop();
+  const again = effect_root(() => {
+    tr = follow(() => get(path), invoke, 0, 0);
+  });
+  set(path, "/other.mp3");
+  flush();
+  await until(() => asked.includes("/other.mp3"));
+  await turns();
+  assert.equal(asked.filter((p) => p === "/other.mp3").length, 1);
+  set(path, "/queued.mp3");
+  flush();
+  await until(() => tr.now?.finished);
+  again();
+});
+
 test("no answer for good, as after Let the rest go, ends it", async () => {
   const f = following(waiting, null);
   await until(() => f.tr.now);

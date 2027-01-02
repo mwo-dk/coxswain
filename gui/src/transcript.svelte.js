@@ -7,9 +7,14 @@ let handed = $state(0);
  *  starting again. Bounded, as *Let the rest go* gives none either, and then for good. */
 export const LOST = 5;
 
+/** Files handed over or last seen queued: shown again, no first answer is asked for again too. Any
+ *  other recording is asked about once. */
+const queued = new Set();
+
 /** Hand `files` to the helper to transcribe: how many it took. */
 export async function handOver(files, invoke) {
   const n = await invoke("transcribe", { files });
+  for (const f of files) queued.add(f);
   handed++;
   return n;
 }
@@ -23,7 +28,7 @@ export function follow(path, invoke, first = 150, every = 3000) {
     const cur = path();
     if (cur !== of) {
       now = null;
-      left = 0;
+      left = queued.has(cur) ? LOST : 0;
     }
     of = cur;
     if (handed !== seen) left = LOST;
@@ -33,11 +38,13 @@ export function follow(path, invoke, first = 150, every = 3000) {
     const ask = async () => {
       const tr = await invoke("transcript", { path: cur }).catch(() => null);
       if (over) return;
-      const queued = tr && !tr.finished && !tr.failed;
+      const waits = tr && !tr.finished && !tr.failed;
       const lost = !tr && left > 0;
-      left = queued ? LOST : lost ? left - 1 : 0;
+      left = waits ? LOST : lost ? left - 1 : 0;
+      if (waits) queued.add(cur);
+      else if (!lost) queued.delete(cur);
       if (!lost) now = tr;
-      if (queued || lost) timer = setTimeout(ask, every);
+      if (waits || lost) timer = setTimeout(ask, every);
     };
     timer = setTimeout(ask, first);
     return () => {
