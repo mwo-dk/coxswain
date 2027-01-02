@@ -793,15 +793,18 @@ fn fold(s: &str) -> String {
 /// folded line are taken back to the characters they came from; a hit starting or ending
 /// inside one character's folding is none.
 fn folded_hits(line: &str, ql: &str) -> Vec<(usize, usize)> {
-    let mut folded = String::with_capacity(line.len());
-    // Where each character starts in the folded line, and in `line`.
-    let mut at = Vec::with_capacity(line.len() + 1);
-    for (i, c) in line.char_indices() {
-        at.push((folded.len(), i));
-        folded.extend(c.to_lowercase());
-    }
-    at.push((folded.len(), line.len()));
-    let back = |o: usize| at.binary_search_by_key(&o, |&(f, _)| f).ok().map(|k| at[k].1);
+    let folded = fold(line);
+    // The hits come in order, so one walk along the line finds their places: how far it is, in the
+    // folded line and in `line`.
+    let (mut chars, mut f, mut i) = (line.chars(), 0, 0);
+    let mut back = |o: usize| {
+        while f < o {
+            let c = chars.next()?;
+            f += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+            i += c.len_utf8();
+        }
+        (f == o).then_some(i)
+    };
     folded.match_indices(ql).filter_map(|(s, _)| Some((back(s)?, back(s + ql.len())?))).collect()
 }
 

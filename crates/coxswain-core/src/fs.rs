@@ -1429,43 +1429,20 @@ impl Passing {
     }
 
     /// `tmp`, whole in this folder, under its name `to` (`put`). A folder keeps its date, which UFS
-    /// changes with the folder it is in. On macOS an entry such as `deny delete`, which it has from
-    /// the folder `to` is in, would keep it from leaving this one: it is taken off, and given back
-    /// once it has its name; meanwhile it is its owner's alone.
+    /// changes with the folder it is in.
     pub(crate) fn put_out(&self, tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(tmp).ok();
             let dated = f.as_ref().and_then(|f| f.metadata().ok()).filter(fs::Metadata::is_dir).and_then(|m| m.modified().ok());
-            self.put_with_acl(tries, tmp, to, f.as_ref())?;
+            put_within(tries, tmp, to)?;
             if let (Some(f), Some(when)) = (f, dated) {
                 let _ = f.set_modified(when);
             }
             Ok(())
         }
         #[cfg(not(unix))]
-        put_within(tries, tmp, to)
-    }
-
-    #[cfg(unix)]
-    fn put_with_acl(&self, tries: u32, tmp: &Path, to: &Path, f: Option<&fs::File>) -> io::Result<()> {
-        #[cfg(target_vendor = "apple")]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let had = f.and_then(|f| Some((MacAcl::of(f).ok()??, f.metadata().ok()?.permissions(), f)));
-            if let Some((acl, mode, f)) = had.filter(|(acl, ..)| acl.denies()) {
-                f.set_permissions(fs::Permissions::from_mode(mode.mode() & 0o700))?;
-                let r = MacAcl::clear(f).and_then(|()| put_within(tries, tmp, to));
-                // Also when it got no name: it may get another. Refused, it stays its owner's alone.
-                if acl.give(f).is_ok() {
-                    let _ = f.set_permissions(mode);
-                }
-                return r;
-            }
-        }
-        #[cfg(not(target_vendor = "apple"))]
-        let _ = f;
         put_within(tries, tmp, to)
     }
 
@@ -2538,14 +2515,14 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     put_within(SHORT, tmp, to)
 }
 
-/// `put`, tried again `tries` times at most. On ZFS an entry that denies deleting, which `tmp` has
-/// from the folder it is in, would keep its passing name from being taken away and a folder from
-/// being renamed: its ACL is set aside meanwhile, and it is its owner's alone.
+/// `put`, tried again `tries` times at most. On ZFS and macOS an entry that denies deleting, which
+/// `tmp` has from the folder it is in, would keep its passing name from being taken away and a folder
+/// from being renamed: its ACL is set aside meanwhile, and it is its owner's alone.
 pub(crate) fn put_within(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
     acl_aside(tmp, || named(tries, tmp, to))
 }
 
-/// `name`, which gives the passing `tmp` its name, done while its ACL is set aside (ZFS).
+/// `name`, which gives the passing `tmp` its name, done while its ACL is set aside (ZFS, macOS).
 pub(crate) fn acl_aside(tmp: &Path, name: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     {
@@ -2562,11 +2539,55 @@ pub(crate) fn acl_aside(tmp: &Path, name: impl FnOnce() -> io::Result<()>) -> io
         }
         r
     }
-    #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+    #[cfg(target_vendor = "apple")]
+    {
+        let aside = mac_acl_aside(tmp);
+        let r = name();
+        // Also when it got no name: it may get another.
+        if let Some(aside) = aside {
+            aside.back();
+        }
+        r
+    }
+    #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris", target_vendor = "apple")))]
     {
         let _ = tmp;
         name()
     }
+}
+
+/// The ACL and mode a file or folder had, and its handle.
+#[cfg(target_vendor = "apple")]
+struct MacAside(fs::File, MacAcl, fs::Permissions);
+
+#[cfg(target_vendor = "apple")]
+impl MacAside {
+    /// Given back; refused, it stays its owner's alone.
+    fn back(self) {
+        if self.1.give(&self.0).is_ok() {
+            let _ = self.0.set_permissions(self.2);
+        }
+    }
+}
+
+/// The ACL of `p`, a file or folder of this user's under a passing name, taken off when an entry
+/// denies something, such as its deleting; meanwhile it is its owner's alone.
+#[cfg(target_vendor = "apple")]
+fn mac_acl_aside(p: &Path) -> Option<MacAside> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(p).ok()?;
+    let acl = MacAcl::of(&f).ok()??;
+    if !acl.denies() {
+        return None;
+    }
+    let mode = f.metadata().ok()?.permissions();
+    f.set_permissions(fs::Permissions::from_mode(mode.mode() & 0o700)).ok()?;
+    let aside = MacAside(f, acl, mode);
+    if MacAcl::clear(&aside.0).is_err() {
+        aside.back();
+        return None;
+    }
+    Some(aside)
 }
 
 /// The NFSv4 ACL of `p` (ZFS), a file or folder of this user's under a passing name, taken off: it
@@ -2583,7 +2604,7 @@ fn set_acl_aside(p: &Path) -> Option<(fs::File, HeldAcl)> {
 }
 
 /// The unfinished file `tmp` under its passing name, taken away: also one that an entry it has from
-/// the folder it is in keeps from being deleted (ZFS).
+/// the folder it is in keeps from being deleted (ZFS, macOS).
 pub(crate) fn remove_passing(tmp: &Path) {
     let gone = fs::remove_file(tmp);
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
@@ -2593,6 +2614,13 @@ pub(crate) fn remove_passing(tmp: &Path) {
         let _ = fs::remove_file(tmp);
         // The file may have another name: a whole copy whose passing name an older version left.
         let _ = acl.set(&f);
+    }
+    #[cfg(target_vendor = "apple")]
+    if gone.is_err()
+        && let Some(aside) = mac_acl_aside(tmp)
+    {
+        let _ = fs::remove_file(tmp);
+        aside.back();
     }
     let _ = gone;
 }
@@ -6498,7 +6526,26 @@ mod tests {
             (mode, text.lines().skip(1).map(|l| l.trim().to_string()).collect::<Vec<_>>())
         };
         let lets_in = |p: &Path| super::MacAcl::of(&std::fs::File::open(p).unwrap()).unwrap().is_some_and(|a| a.lets_in());
-        let left = |p: &Path| std::fs::read_dir(p).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains(".coxswain-tmp-")).collect::<Vec<_>>();
+        // Every passing name below it, at any depth.
+        fn left(p: &Path) -> Vec<PathBuf> {
+            let mut all = vec![];
+            for e in std::fs::read_dir(p).unwrap() {
+                let p = e.unwrap().path();
+                if p.file_name().unwrap().to_string_lossy().contains(".coxswain-tmp-") {
+                    all.push(p.clone());
+                }
+                if p.is_dir() && !p.is_symlink() {
+                    all.extend(left(&p));
+                }
+            }
+            all
+        }
+        // What is there, with entries and the number of names, and why what was left cannot go.
+        let told = |p: &Path| {
+            let out = std::process::Command::new("/bin/ls").arg("-laeiR").arg(p).output().unwrap();
+            let why: Vec<_> = left(p).iter().map(|p| (p.clone(), if p.is_dir() { std::fs::remove_dir(p) } else { std::fs::remove_file(p) })).collect();
+            format!("{}\n{why:?}", String::from_utf8_lossy(&out.stdout))
+        };
         let from = d.join("whole");
         std::fs::create_dir_all(from.join("sub")).unwrap();
         std::fs::write(from.join("sub/in"), "i").unwrap();
@@ -6529,14 +6576,31 @@ mod tests {
                 dir.remove().unwrap();
             }
             for (src, to, like) in [(from.clone(), "copied", "made"), (zip.join("whole"), "unpacked", "made"), (zip.join("whole/sub/in"), "file", "alone")] {
-                super::copy(&src, &giving.join(to)).unwrap();
+                super::copy(&src, &giving.join(to)).unwrap_or_else(|e| panic!("{to} {deny}: {e}\n{}", told(&giving)));
+                assert!(left(&giving).is_empty(), "{to} {deny}: {}", told(&giving));
                 for i in ["", "sub", "sub/in"].iter().take(if like == "made" { 3 } else { 1 }) {
                     let at = |n: &str| if i.is_empty() { giving.join(n) } else { giving.join(n).join(i) };
                     assert_eq!(seen(&at(to)), seen(&at(like)), "{to} {i} {deny}");
                 }
             }
-            assert_eq!(left(&giving), Vec::<PathBuf>::new());
             if deny {
+                // A file by itself in a passing folder, where only the file's own entry holds it: under
+                // its name with its entries, and one that fails goes.
+                let dir = super::passing_dir(&giving.join("x"), true).unwrap();
+                let [one, two, probe] = ["one", "two", "probe"].map(|n| super::beside(&dir.path.join(n)));
+                for p in [&one, &two, &probe] {
+                    std::fs::write(p, "i").unwrap();
+                }
+                let held = std::fs::remove_file(&probe);
+                super::put(&one, &giving.join("one")).unwrap_or_else(|e| panic!("{e}, deleting said {held:?}\n{}", told(&giving)));
+                assert_eq!(seen(&giving.join("one")), seen(&giving.join("alone")));
+                super::remove_passing(&two);
+                super::remove_passing(&probe);
+                assert!(!one.exists() && !two.exists() && !probe.exists(), "deleting said {held:?}\n{}", told(&giving));
+                dir.remove().unwrap_or_else(|e| panic!("{e}\n{}", told(&giving)));
+                // A whole Extract.
+                let out = crate::archive::extract(&zip, &giving).unwrap_or_else(|e| panic!("{e}\n{}", told(&giving)));
+                assert!(left(&giving).is_empty() && out.join("whole/sub/in").is_file(), "{}", told(&giving));
                 // One whose name is taken keeps its entries and mode for the next name.
                 let dir = super::passing_dir(&giving.join("x"), true).unwrap();
                 let tmp = dir.path.join("x");
