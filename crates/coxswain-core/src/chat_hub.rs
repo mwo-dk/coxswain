@@ -387,19 +387,22 @@ pub(crate) fn beside(c: &gguf_file::Content, context: usize) -> u64 {
     estimate(c, context).saturating_add(widened)
 }
 
-/// Values more that candle keeps for `c` on a processor: the layers' matrices once more, laid
-/// out for its quick kernels.
+/// Values more that candle keeps for `c` on a processor where there is room for them: its
+/// matrices laid out for its quick kernels (`decoder`).
 pub(crate) fn repacked(c: &gguf_file::Content) -> u64 {
     use candle_core::quantized::GgmlDType as T;
     let (q4k, q6k, q8) = repacked_bits();
+    let own_output = c.tensor_infos.contains_key("output.weight");
     c.tensor_infos
         .iter()
-        .filter(|(n, i)| n.starts_with("blk.") && i.shape.dims().len() == 2)
+        .filter(|(n, i)| i.shape.dims().len() == 2 && !(own_output && *n == "token_embd.weight"))
         .map(|(_, i)| {
             let bits = match i.ggml_dtype {
                 T::Q4K => q4k,
                 T::Q6K => q6k,
                 T::Q8_0 => q8,
+                // ARM's alone has these, at about their own size.
+                T::Q4_0 | T::Q5K if cfg!(target_arch = "aarch64") => q4k,
                 _ => 0,
             };
             (elements(i).unwrap_or(0) as u64).saturating_mul(bits) / 32
@@ -407,7 +410,14 @@ pub(crate) fn repacked(c: &gguf_file::Content) -> u64 {
         .fold(0u64, u64::saturating_add)
 }
 
-/// The bits a weight takes in that second copy for Q4_K, Q6_K and Q8_0, by the kernels this
+/// The same for a model known only by its size: one of `weights` weights in a mix of kinds as
+/// Q4_K_M files have it, a quarter of it Q6_K.
+pub(crate) fn repacked_about(weights: f64) -> u64 {
+    let (q4k, q6k, _) = repacked_bits();
+    (weights * (3 * q4k + q6k) as f64 / 4.0 / 32.0) as u64
+}
+
+/// The bits a weight takes in that layout for Q4_K, Q6_K and Q8_0, by the kernels this
 /// processor has, as candle chooses them (`repack_x86.rs`'s `select` and `amx_available`,
 /// `repack.rs`'s `PackedKind`): 0 where it makes none.
 fn repacked_bits() -> (u64, u64, u64) {
@@ -988,8 +998,9 @@ fn header(hub: &str, repo: &str, revision: &str, file: &str, size: u64) -> Resul
             .map_err(|e| crate::meaning::fetch_failed(hub, e).to_string())?;
         match read_header(&mut io::Cursor::new(&head), head.len() as u64, size) {
             Ok(c) => {
-                let more = if crate::chat::metal(false) { 0 } else { repacked(&c) };
-                return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(false)).saturating_add(more), c));
+                // On the processor alone (a Mac's setting) it is given less, as it is loaded.
+                let cpu_only = !crate::chat::metal(false) || crate::config::Config::load().is_ok_and(|c| c.search.meaning_device == "cpu");
+                return Ok((Facts::of(&c, file)?, beside(&c, crate::chat::context_on(cpu_only)), c));
             }
             // The header goes on past what was read: four times as much, up to `HEAD_MOST`.
             Err(Unsafe::Short) if (head.len() as u64) == want && want < HEAD_MOST.min(size) => want = (want * 4).min(HEAD_MOST).min(size),
@@ -1633,7 +1644,7 @@ pub(crate) mod tests {
         let (ffn, hidden) = (TINY.ffn, TINY.hidden);
         assert_eq!(up.shape.dims(), [ffn, hidden]);
         assert_eq!(beside(&half, cpu), estimate(&half, cpu) + (ffn * hidden / 2) as u64);
-        // On a processor with a kernel for them its 4-bit matrices are held once more.
+        // On a processor with a kernel for them its 4-bit matrices are laid out for it too.
         half.tensor_infos.get_mut("blk.0.ffn_up.weight").unwrap().ggml_dtype = candle_core::quantized::GgmlDType::Q4K;
         assert_eq!(repacked(&half), (ffn * hidden) as u64 * repacked_bits().0 / 32);
         // The memory a model wants: its weights twice, then what candle keeps beside, once.

@@ -106,6 +106,9 @@ lofty = { version = "0.26.0", optional = true }
 candle-core = "0.11.1"
 candle-nn = "0.11.1"
 candle-transformers = "0.11.1"
+# The built-in chat model's file mapped (`decoder.rs`), and the 16-bit float candle's storage names.
+memmap2 = "0.9"
+half = "2"
 # The `onig` regex backend (Oniguruma, C; it builds under musl-tools) splits a chat model's text as
 # its makers' tools do. candle-core turns on the pure-Rust `fancy-regex` too, which is not used while
 # `onig` is there: it gives up on some long texts without a word. 0.23 is what candle-core wants.

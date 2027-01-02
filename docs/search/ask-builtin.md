@@ -43,9 +43,11 @@ These are suggestions, never forced: any other GGUF model can be named instead
 
 Only the models the machine has the memory for are offered (Qwen3 1.7B always): a machine with
 8 GB sees one, with 16 GB two, with 32 GB or more all three. The *Memory* column is what
-the model takes on a Mac's GPU. On a processor candle keeps its matrices a second time, laid out for
-its quick kernels, so Qwen3 4B takes about 6 GB there and Qwen3 14B about 21 GB; both still fit in
-the machines they are offered on.
+the model takes on a Mac's GPU. On a processor it is less: about 2 GB for Qwen3 1.7B, @4B@ GB for
+Qwen3 4B and @14B@ GB for Qwen3 14B. There the matrices are read from the model's file and laid
+out once for the processor's quick kernels, and the file's own copy is the system's to drop.
+Where a machine has no room for that layout beside the file, it is left out: the model still runs,
+in less memory, and reads a prompt about half as quickly.
 
 All three are Qwen3 models by Alibaba's Qwen team, under the Apache 2.0 licence, in 4-bit GGUF form
 (`Q4_K_M`). They know over a hundred languages, so a Danish question about English notes is
@@ -84,9 +86,8 @@ What happens, in order, and only after you press *List*, *Download* or **Enter**
    memory with what it needs beside its weights: *… needs about 40 GB of memory, more than this
    machine has (16 GB). Pick a smaller file, such as one quantised to fewer bits.* The memory a
    model is said to need in the list of models is advice (twice its weights, what candle keeps
-   beside them, and 4 GB for the rest); this refusal is the hard floor (its weights, on a
-   processor with the second copy of its matrices, and that working memory together more than the
-   machine has).
+   beside them, and 4 GB for the rest); this refusal is the hard floor (its weights and that
+   working memory together more than the machine has).
 3. **The tokenizer.** The repository's own `tokenizer.json`, else that of the model its header
    says it was made from (a GGUF repository by a third party seldom has one), else the one the
    GGUF file carries itself: its `tokenizer.ggml.*` entries are built into a tokenizer, so a
@@ -526,7 +527,9 @@ Ask a shorter question, or paste less.
 #### Ask said the search helper stopped during the answer. What happened?
 
 The helper, the program that runs the built-in model, ended while it answered: most likely the
-model file made it fail, or the machine ran out of memory. Your window stays open; the answer so
+model file made it fail, the machine ran out of memory, or another program cut the model's file
+short or wrote over it while it was in use (Coxswain itself never does: it downloads to a file of
+its own, and lets a model go before it deletes it). Your window stays open; the answer so
 far stays on screen. Ask again (**Ctrl+Enter** in the desktop app, **Alt+Enter** in the terminal app)
 and a new helper starts and answers.
 When it happens with one model file every time, try another file of that model, or another

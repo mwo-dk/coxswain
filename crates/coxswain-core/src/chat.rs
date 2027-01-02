@@ -215,8 +215,10 @@ pub struct Estimate {
 }
 
 impl Estimate {
-    fn of(m: &Model, s: Speed) -> Estimate {
-        let cost = |(packed, plain): (f64, f64)| s.packed * packed + s.plain * plain;
+    /// `room`: whether the machine has the memory for the quick kernels' layout of `m`.
+    fn of(m: &Model, s: Speed, room: bool) -> Estimate {
+        let packed = if room { s.packed } else { s.unpacked };
+        let cost = |(four, plain): (f64, f64)| packed * four + s.plain * plain;
         let read = 1e3 / (m.layers * cost(READ_COST));
         let write = 1e3 / ((m.layers + m.head) * cost(WRITE_COST));
         Estimate {
@@ -238,7 +240,7 @@ impl Estimate {
     }
 }
 
-/// What a weight of a model's token costs, in the probe's two times: the 4-bit matrices, and
+/// What a weight of a model's token costs, in the probe's times: the 4-bit matrices, and
 /// the rest (attention's 32-bit work and, where a token is written, waiting for the memory the
 /// weights come from), which is most of it where the matrices are quick. Measured with models
 /// of Qwen3 1.7B's and 4B's sizes, their weights invented, on two processors and with each of
@@ -247,14 +249,17 @@ const READ_COST: (f64, f64) = (1.9, 0.3);
 const WRITE_COST: (f64, f64) = (2.0, 2.0);
 
 /// How quickly `m` answers on this processor; None on a Mac's GPU, where it is quick. The
-/// probe (0.2 s) runs the first time it is asked for; `wait` false does not wait for it, but
+/// probe (0.3 s) runs the first time it is asked for; `wait` false does not wait for it, but
 /// starts it and is None until it is done.
 pub fn estimate(m: &Model, cpu_only: bool, wait: bool) -> Option<Estimate> {
     // A named model not yet downloaded: its size is not known yet.
     if metal(cpu_only) || m.layers <= 0.0 {
         return None;
     }
-    cpu_speed(wait).map(|s| Estimate::of(m, s))
+    // As `load` decides, by the size alone: the file's header may not be here yet.
+    let beside = 300_000_000 + crate::chat_hub::repacked_about((m.layers + m.head) * 1e6);
+    let room = crate::chat_hub::fits_memory(m.size(), beside, crate::setup::ram_gb());
+    cpu_speed(wait).map(|s| Estimate::of(m, s, room))
 }
 
 /// Nanoseconds a weight takes on this processor, from `probe`.
@@ -263,13 +268,16 @@ pub struct Speed {
     /// In a 4-bit matrix: how much quicker than a plain one depends on the processor (candle
     /// has kernels of its own for many).
     pub packed: f64,
+    /// In the same matrix as the file has it, where there is no memory for the layout those
+    /// kernels want.
+    pub unpacked: f64,
     /// In a plain 32-bit matrix: what other programs' models (Whisper's) go by, since
     /// candle's kernels say nothing of theirs.
     pub plain: f64,
 }
 
 /// This processor's speed, from `probe`: the one measure of it that every model's estimate
-/// goes by (the built-in chat models', Whisper's). The probe (0.2 s)
+/// goes by (the built-in chat models', Whisper's). The probe (0.3 s)
 /// runs the first time it is asked for; `wait` false does not wait for it, but starts it and
 /// is None until it is done.
 pub fn cpu_speed(wait: bool) -> Option<Speed> {
@@ -307,17 +315,18 @@ fn speed() -> Option<Speed> {
         .and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|t| {
             let (_, rest) = t.split_once('\n').filter(|(k, _)| *k == key)?;
-            let (packed, plain) = rest.trim().split_once(' ')?;
-            Speed { packed: packed.parse().ok()?, plain: plain.parse().ok()? }.sane()
+            let ns: Vec<f64> = rest.split_whitespace().map(|n| n.parse().ok()).collect::<Option<_>>()?;
+            let [packed, unpacked, plain] = ns[..] else { return None };
+            Speed { packed, unpacked, plain }.sane()
         });
     let (now, kept) = match (probe(), kept) {
-        (Some(n), Some(k)) => (Speed { packed: n.packed.min(k.packed), plain: n.plain.min(k.plain) }, Some(k)),
+        (Some(n), Some(k)) => (Speed { packed: n.packed.min(k.packed), unpacked: n.unpacked.min(k.unpacked), plain: n.plain.min(k.plain) }, Some(k)),
         (Some(n), None) => (n, None),
         (None, k) => return k,
     };
     if let Some(f) = file.filter(|_| kept != Some(now)) {
         let _ = std::fs::create_dir_all(f.parent().unwrap_or(&f))
-            .and_then(|_| std::fs::write(&f, format!("{key}\n{} {}\n", now.packed, now.plain)));
+            .and_then(|_| std::fs::write(&f, format!("{key}\n{} {} {}\n", now.packed, now.unpacked, now.plain)));
     }
     Some(now)
 }
@@ -350,30 +359,32 @@ fn cpu_name() -> String {
 
 impl Speed {
     fn sane(self) -> Option<Speed> {
-        [self.packed, self.plain].iter().all(|ns| *ns > 0.0 && ns.is_finite()).then_some(self)
+        [self.packed, self.unpacked, self.plain].iter().all(|ns| *ns > 0.0 && ns.is_finite()).then_some(self)
     }
 }
 
-/// The two kinds of work a model is made of on a processor: a Q4_K matrix (Qwen3 1.7B's
-/// feed-forward shape) times a few rows of a prompt, as the model does it, and a plain 32-bit
-/// one, with no download. Runs for 0.1 s each; the quickest counts.
+/// The kinds of work a model is made of on a processor: a Q4_K matrix (Qwen3 1.7B's
+/// feed-forward shape) times a few rows of a prompt, as the model does it with and without room
+/// for the quick kernels' layout, and a plain 32-bit one, with no download. Runs for 0.1 s each; the quickest counts.
 fn probe() -> Option<Speed> {
     use candle_core::Module;
     use candle_core::quantized::{GgmlDType, QMatMul, QStorage, QTensor};
     let (k, n) = (2048, 6144);
     let cpu = &Device::Cpu;
     // Zeros cost as much as real weights; made, not quantized, they take no time.
-    let w = QTensor::new(QStorage::Cpu(GgmlDType::Q4K.cpu_zeros(n * k)), (n, k))
-        .and_then(QMatMul::from_qtensor)
-        .ok()?;
     let x = Tensor::randn(0f32, 1.0, (8, k), cpu).ok()?;
-    let packed = quickest(8 * n * k, || w.forward(&x).ok().map(drop))?;
+    let four = |n: usize| {
+        let w = QTensor::new(QStorage::Cpu(GgmlDType::Q4K.cpu_zeros(n * k)), (n, k)).and_then(QMatMul::from_qtensor).ok()?;
+        quickest(8 * n * k, || w.forward(&x).ok().map(drop))
+    };
+    // candle has no layout for a number of rows that no kernel's width divides.
+    let (packed, unpacked) = (four(n)?, four(n - 1)?);
     // Many rows: with few, it is the memory's speed that is measured.
     let n = 1024;
     let w = Tensor::ones((k, n), DType::F32, cpu).ok()?;
     let x = Tensor::ones((64, k), DType::F32, cpu).ok()?;
     let plain = quickest(64 * n * k, || x.matmul(&w).ok().map(drop))?;
-    Speed { packed, plain }.sane()
+    Speed { packed, unpacked, plain }.sane()
 }
 
 /// Nanoseconds each of `run`'s `weights` takes, the quickest of its runs in 0.1 s.
@@ -733,8 +744,10 @@ fn prompt(
     }
 }
 
-/// A model's weights, in candle's code for its architecture.
-enum Weights {
+/// A model's weights: on a processor in code of our own, on a Mac's GPU in candle's for its
+/// architecture.
+pub(crate) enum Weights {
+    Cpu(crate::decoder::Decoder),
     Qwen3(cm::quantized_qwen3::ModelWeights),
     Qwen2(cm::quantized_qwen2::ModelWeights),
     Llama(cm::quantized_llama::ModelWeights),
@@ -744,7 +757,16 @@ enum Weights {
 }
 
 impl Weights {
-    fn read(arch: &str, c: gguf_file::Content, file: &mut std::fs::File, device: &Device) -> candle_core::Result<Weights> {
+    /// `pack`: on a processor, whether there is room for the layout its quick kernels want.
+    fn read(arch: &str, c: gguf_file::Content, file: &mut std::fs::File, device: &Device, pack: bool) -> candle_core::Result<Weights> {
+        match device {
+            Device::Cpu => Ok(Weights::Cpu(crate::decoder::Decoder::load(arch, &c, file, CPU_CONTEXT, pack)?)),
+            _ => Weights::candles(arch, c, file, device),
+        }
+    }
+
+    /// candle's own model: also what the tests hold `decoder` to.
+    pub(crate) fn candles(arch: &str, c: gguf_file::Content, file: &mut std::fs::File, device: &Device) -> candle_core::Result<Weights> {
         Ok(match arch {
             "qwen3" => Weights::Qwen3(cm::quantized_qwen3::ModelWeights::from_gguf(c, file, device)?),
             "qwen2" => Weights::Qwen2(cm::quantized_qwen2::ModelWeights::from_gguf(c, file, device)?),
@@ -758,7 +780,7 @@ impl Weights {
 
     /// The next token's logits after `input`, which starts at `pos`; at 0 each forgets what
     /// it was told before.
-    fn forward(&mut self, input: &Tensor, pos: usize) -> candle_core::Result<Tensor> {
+    pub(crate) fn forward(&mut self, input: &Tensor, pos: usize) -> candle_core::Result<Tensor> {
         if pos == 0 {
             match self {
                 Weights::Qwen3(w) => w.clear_kv_cache(),
@@ -768,6 +790,7 @@ impl Weights {
             }
         }
         let out = match self {
+            Weights::Cpu(w) => w.forward(input, pos),
             Weights::Qwen3(w) => w.forward(input, pos),
             Weights::Qwen2(w) => w.forward(input, pos),
             Weights::Llama(w) => w.forward(input, pos),
@@ -778,8 +801,8 @@ impl Weights {
         out.flatten_all()
     }
 
-    /// Tokens of the prompt read at a time. Gemma 3's mask covers only the tokens of one call,
-    /// so it reads the prompt in one.
+    /// Tokens of the prompt read at a time. Gemma 3's mask in candle covers only the tokens of
+    /// one call, so there it reads the prompt in one.
     fn chunk(&self) -> usize {
         match self {
             Weights::Gemma3(_) => usize::MAX,
@@ -840,11 +863,12 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
         return Err(Fail::Said(crate::t!("ask.hub_unsupported", "file" => gguf.as_str(), "arch" => arch, "archs" => crate::chat_hub::ARCHITECTURES.join(", "))));
     }
     // A file this machine cannot hold is said, not read until memory runs out.
-    let more = if device.is_cpu() { crate::chat_hub::repacked(&content) } else { 0 };
-    let values = crate::chat_hub::beside(&content, m.context(device.is_cpu())).saturating_add(more);
-    if !crate::chat_hub::fits_memory(len, values, crate::setup::ram_gb()) {
+    let (values, ram) = (crate::chat_hub::beside(&content, m.context(device.is_cpu())), crate::setup::ram_gb());
+    if !crate::chat_hub::fits_memory(len, values, ram) {
         return Err(Fail::Said(crate::chat_hub::too_big(&gguf, len, values)));
     }
+    // The quick kernels want a layout of their own: only where there is room for it too.
+    let pack = crate::chat_hub::fits_memory(len, values.saturating_add(crate::chat_hub::repacked(&content)), ram);
     let own = m.is_named().then(|| text("tokenizer.chat_template")).flatten();
     let (eos_id, bos_id) = (number("tokenizer.ggml.eos_token_id"), number("tokenizer.ggml.bos_token_id"));
     // The tokenizer and the template first: what is wrong with them is said before the weights
@@ -875,7 +899,7 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
     }
     // The header's sizes were checked in `read_header`; should candle still panic on a file,
     // it is refused rather than the app ended.
-    let weights = crate::chat_hub::caught(|| Weights::read(&arch, content, &mut file, &device))
+    let weights = crate::chat_hub::caught(|| Weights::read(&arch, content, &mut file, &device, pack))
         .ok_or_else(|| Fail::Said(could_not_build(m)))?
         .map_err(|e| Fail::Run(e.to_string()))?;
     let mut ends: Vec<u32> = ["<|im_end|>", "<|endoftext|>", "<|eot_id|>", "<|eom_id|>", "<end_of_turn>", "<|end|>", "<|user|>"]
@@ -1269,20 +1293,21 @@ mod tests {
 
     #[test]
     fn the_estimate_scales_with_the_model() {
-        let at = |ns: f64| Speed { packed: ns, plain: ns / 4.0 };
+        let at = |ns: f64| Speed { packed: ns, unpacked: 2.0 * ns, plain: ns / 4.0 };
         let (small, large) = (
-            Estimate::of(&MODELS[0], at(0.05)),
-            Estimate::of(&MODELS[1], at(0.05)),
+            Estimate::of(&MODELS[0], at(0.05), true),
+            Estimate::of(&MODELS[1], at(0.05), true),
         );
         assert!(large.read < small.read && large.write < small.write && large.first > small.first);
         assert!(small.first > (CPU_CONTEXT - ANSWER) as f64 / small.read);
-        let twice = Estimate::of(&MODELS[0], at(0.1));
+        let twice = Estimate::of(&MODELS[0], at(0.1), true);
         assert!(
             (twice.first - 2.0 * small.first).abs() < 1e-9,
             "twice as slow a processor, twice as long"
         );
+        assert!(Estimate::of(&MODELS[0], at(0.05), false).first > small.first, "no room for the quick kernels' layout: slower");
         // Matrices that take no time leave the rest: a processor is never said to be free.
-        let none = Estimate::of(&MODELS[0], Speed { packed: 0.0, plain: 0.0055 });
+        let none = Estimate::of(&MODELS[0], Speed { packed: 0.0, unpacked: 0.0, plain: 0.0055 }, true);
         assert!(none.first > 2.0 && none.write < 60.0, "{none:?}");
     }
 
@@ -1310,7 +1335,7 @@ mod tests {
         let t = Instant::now();
         let s = probe().unwrap();
         let probed = t.elapsed();
-        let e = Estimate::of(m, s);
+        let e = Estimate::of(m, s, true);
         let start = Instant::now();
         ask(m, true, false, &[], "Hi", &[], |_| true).unwrap();
         eprintln!("loaded and a short question in {:.1?}", start.elapsed());
