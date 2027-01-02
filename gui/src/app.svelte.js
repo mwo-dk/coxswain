@@ -4,6 +4,7 @@ import { Paged, SPAN } from "./paged.svelte.js";
 import { invoke, size, basename, isOdd, startTab, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, matchSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
+import { handOver } from "./transcript.svelte.js";
 /** The texts, for functions whose tab is called `t`. */
 const tr = t;
 
@@ -716,7 +717,7 @@ export async function transcribe(paths) {
     kind: "confirm", title, text: plan.text, ok: t("whisper.go"), safe: true, feature: "transcripts",
     run: async () => {
       try {
-        const n = await invoke("transcribe", { files: plan.files });
+        const n = await handOver(plan.files, invoke);
         ui.status = t("whisper.taken", { n, key: ui.cfg.actions.settings?.[1] ?? "" });
       } catch (e) {
         ui.modal = failure(title, e);

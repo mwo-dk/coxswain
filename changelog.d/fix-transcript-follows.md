@@ -1,0 +1,1 @@
+| **The preview follows a transcript you ask for.** In the desktop app, *Transcribe speech* on a recording whose preview is open now shows there that it waits, how far it is, and the transcript once it is done; before, the button stayed until you moved to another file and back. | [What you see](search/transcripts.md#what-you-see) |

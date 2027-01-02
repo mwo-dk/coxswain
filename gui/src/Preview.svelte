@@ -1,6 +1,7 @@
 <script>
   import { untrack, onDestroy } from "svelte";
   import { ui, tab, otherTab, item, keyOf, lineHistory, openHistory, openGitView, switchBranch, newBranch, remoteRun, gitTool, openGitConfig, makeSearchable, makeExport, openSpace, convertMedia, resortSoon, convertEbook, transcribe, isSpeech, oddName } from "./app.svelte.js";
+  import { follow } from "./transcript.svelte.js";
   import { drawioPages, highlight, highlightOff, loadFont } from "./renderers.js";
   import { invoke, convertFileSrc, basename, isOdd, size, date, age, ageStyle, previewKind, kindByName, moduleOff, viewerReads, MAX_WHOLE, looksLikeBom, looksLikeProvenance, looksLikeDhtml, sameEntry, LOCKED, NEEDS_COPY, diskSeen, matchSeen, isMedia, isEditable, isGeoText, isScad, isKicad } from "./lib.js";
   import { NetronView } from "./views.js";
@@ -577,23 +578,9 @@
   $effect(() => {
     if (kind === "picture" && pic?.error && geoTiff && e) sniffed = { path: e.path, kind: "geo" };
   });
-  // A recording's transcript (Transcribe speech, `transcribe`): asked of the search helper, and
-  // again every few seconds while it is waiting or under way.
-  let heard = $state(null);
-  $effect(() => {
-    const cur = e;
-    heard = null;
-    if (!cur || cur.is_dir || online || !isSpeech(cur.name) || inside) return;
-    let timer;
-    const ask = async () => {
-      const tr = await invoke("transcript", { path: cur.path }).catch(() => null);
-      if (e?.path !== cur.path) return;
-      heard = tr;
-      if (tr && !tr.finished && !tr.failed) timer = setTimeout(ask, 3000);
-    };
-    timer = setTimeout(ask, 150);
-    return () => clearTimeout(timer);
-  });
+  // A recording's transcript (Transcribe speech, `transcribe`).
+  const transcript = follow(() => (e && !e.is_dir && !online && !inside && isSpeech(e.name) ? e.path : null), invoke);
+  const heard = $derived(transcript.now);
   const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
 
 
