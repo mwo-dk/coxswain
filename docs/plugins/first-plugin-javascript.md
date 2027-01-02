@@ -9,8 +9,8 @@
 
 This page takes you from nothing to a plugin that shows CSV files as a table whose rows Coxswain
 fetches as you scroll, with a button that turns the rows round, tested with
-`coxswain --plugin test` and installed. It uses the JavaScript SDK, the npm package
-`coxswain-plugin` in the repository's `plugins/sdk-js/`, and `jco componentize`, which puts your
+`coxswain --plugin test` and installed. It uses the JavaScript SDK,
+[`coxswain-plugin`](https://www.npmjs.com/package/coxswain-plugin) on npm (the repository's `plugins/sdk-js/`), and `jco componentize`, which puts your
 code and a JavaScript engine (StarlingMonkey) into one WebAssembly component. The finished
 plugin is the repository's sample, `plugins/samples/js/`.
 
@@ -31,12 +31,10 @@ plugin is the repository's sample, `plugins/samples/js/`.
 | Tool | Why | How |
 |---|---|---|
 | Node.js 22 or later, with npm | Runs `jco` | Your system's package, or <https://nodejs.org> |
-| A clone of Coxswain | Holds the SDK, `plugins/sdk-js/` (it is not on the npm registry yet) | `git clone https://github.com/mwo-dk/coxswain` |
-| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in that clone; `coxswain` below is its `target/release/coxswain` (an installed release answers that it is built without plugins) |
+| The SDK, `coxswain-plugin` | The plugin class, the builders and the contract | `npm install coxswain-plugin`, in step 1 |
+| A terminal app built with plugins | Tests and installs it | `cargo build --release -p coxswain --features plugins` in a clone of Coxswain; `coxswain` below is its `target/release/coxswain` (an installed release answers that it is built without plugins) |
 
 ## 1. Make the package
-
-Beside the clone:
 
 ```
 mkdir csv-preview
@@ -49,22 +47,16 @@ cd csv-preview
 {
   "name": "csv-preview",
   "private": true,
-  "type": "module",
-  "dependencies": {
-    "coxswain-plugin": "file:../coxswain/plugins/sdk-js"
-  },
-  "devDependencies": {
-    "@bytecodealliance/componentize-js": "0.23.0",
-    "@bytecodealliance/jco": "1.43.0"
-  }
+  "type": "module"
 }
 ```
 
 ```
-npm install
+npm install --save-prefix="~" coxswain-plugin
+npm install --save-dev --save-exact @bytecodealliance/componentize-js@0.23.0 @bytecodealliance/jco@1.43.0
 ```
 
-The versions are the ones the sample is built and tested with. `npm install` brings about
+`~` keeps the SDK on one minor of Coxswain. The tools' versions are the ones the sample is built and tested with. They bring about
 360 MB into `node_modules/`, most of it the engine and the tools that build with it.
 
 ## 2. Write the plugin
@@ -277,6 +269,24 @@ other BSDs and Linux), its *Web view* button switches to a page of the file, and
 desktop app on macOS and Windows, the switch is refused and the table stays. Its `src/switch-tests.js` is
 for Coxswain's own tests only: leave it out of yours. Build against the world `switcher` instead of `previewer` (`--world-name switcher`; `switcher-threads` with `Parallel` too); a plugin built for `previewer` as before keeps its kind. See [Switching the kind of
 view](contract.md#switching-the-kind-of-view).
+
+#### Which version of the package do I take?
+
+The one with your Coxswain's version: each release publishes the package with its own number.
+Until the contract is 1.0 it can change between minors, so stay on one minor and build your plugin
+again when you move ([The contract](contract.md)).
+
+#### The package cannot be found. What now?
+
+The first release after the registry was set up brings it. Until then, or for a version between
+releases, install it from a clone of Coxswain: `npm install ../coxswain/plugins/sdk-js`. The rest of this page
+is the same.
+
+#### Who publishes the package?
+
+Coxswain's Release run on GitHub, after the release itself, from the release's commit. No
+registry password or token is kept: npm trusts that one workflow for a few minutes, and shows with each
+file which commit and workflow it came from.
 
 #### Can I use TypeScript?
 

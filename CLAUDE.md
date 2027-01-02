@@ -7,7 +7,7 @@ These rules hold for every contributor and every Claude session in this reposito
 - **Never a partial release: complete on every system and every channel, or not at all.** Every
   installer and archive, each with its `.sha256` (the bills of materials and
   `THIRD-PARTY-NOTICES.md` have none: `SHA256SUMS` covers them), one `SHA256SUMS` over all of
-  them, and every channel (crates.io, Homebrew, the FreeBSD port; WinGet within its week; the
+  them, and every channel (crates.io, Homebrew, the FreeBSD port, the plugin kits on PyPI and npm once those are set up; WinGet within its week; the
   FreeBSD ports tree gets a Bugzilla update for minor releases and security fixes only), or the
   release does not go out. No `continue-on-error` on anything that makes a release file.
 - **Releases are automatic, in one run.** The version lives only in `Cargo.toml`
@@ -181,7 +181,8 @@ These rules hold for every contributor and every Claude session in this reposito
   passed on it, not on auto-merge alone.
 - **A green job is not proof that a channel published.** After a release, check each channel
   itself: the GitHub release and its files with their `.sha256`, the version on crates.io, the
-  Homebrew formula and cask, the FreeBSD port's artifact, and after the next weekly `winget.yml`
+  Homebrew formula and cask, the FreeBSD port's artifact, the plugin kits on PyPI and npm
+  (`packaging/kits-state.sh pypi X.Y.Z`, `npm X.Y.Z`: `published`), and after the next weekly `winget.yml`
   run the WinGet pull request. Say a release is out only after that (WinGet may follow later).
 - **Commits:** plain messages. No `Co-Authored-By` or other Claude attribution.
 - **Work in a git worktree** (`git worktree add -b <branch> .worktrees/<topic> origin/master`, inside the repository and

@@ -5,7 +5,7 @@ run-name: ${{ (github.event_name == 'schedule' || inputs.rehearsal) && 'Rehearsa
 
 # One run for each push to master. When the version in Cargo.toml has no release yet, it tests
 # every system, builds every platform, checks that every file is there, publishes the GitHub
-# Release (which creates the tag) and updates crates.io, Homebrew and the FreeBSD port. WinGet is
+# Release (which creates the tag) and updates crates.io, Homebrew, PyPI, npm and the FreeBSD port. WinGet is
 # not updated here: winget.yml files the newest release there once a week.
 # A push without a new version runs only what its pull request ran: CI, and each system whose
 # pull-request `paths` the push touches (.github/changed-systems.py). So does a later push while
@@ -30,7 +30,7 @@ run-name: ${{ (github.event_name == 'schedule' || inputs.rehearsal) && 'Rehearsa
 #            ├─ stage (a rehearsal: the release pull request's changes, checked)
 #            ├─ preflight (the channels' tokens work) ──────────────────────────────────────┐
 #            └─ draft ─┬─ boms ── desktop-*, terminal-*, freebsd (── freebsd-start), unix-* (── macos-sign) ── verify ── publish
-#                      └─ crates-pack (the crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur,
+#                      └─ crates-pack (the crates packed and built) ───────────────────────┘  │  ├─ crates, taps, aur, pypi, npm,
 #                                                (rehearsal) rehearse, freebsd-port ─┤     │  freebsd-port ── freebsd-bugzilla
 #                                            (anything failed, or a rehearsal: discard) ──┘
 #
@@ -297,6 +297,12 @@ jobs:
             404) echo "::warning title=coxswain-plugin::not on crates.io yet: this release creates it, which needs CARGO_REGISTRY_TOKEN with publish-new for it (packaging/README.md)" ;;
             *) echo "crates.io did not say whether coxswain-plugin is there (HTTP $code); the release publishes it either way" ;;
           esac
+      # The plugin kits need no token, so there is none to try: only whether each registry has been
+      # set up, as far as anyone can see. It never holds the release.
+      - name: PyPI and npm, for the plugin kits
+        run: |
+          ver=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          for r in pypi npm; do packaging/kits-state.sh "$r" "$ver" preflight || echo "::warning title=$r::could not be read; the release goes on"; done
       # A dry-run push asks GitHub for the tap's receive-pack, which it gives only to a token
       # that may write, then sends nothing: the tap's own HEAD, up to date.
       - name: TAP_TOKEN can write to mwo-dk/homebrew-coxswain
@@ -1557,6 +1563,7 @@ jobs:
       freebsd, freebsd-start, unix-netbsd, unix-openbsd, unix-illumos,
       macos-sign, verify, crates-pack, rehearse, publish,
       freebsd-port, # a rehearsal's: it builds from the branch deleted here
+      kits, # a rehearsal's: it checks out the branch deleted here
     ]
     if: always() && (needs.version.outputs.rehearsal == 'true' || (needs.draft.outputs.id != '' && needs.publish.result != 'success'))
     runs-on: ubuntu-24.04
@@ -1785,6 +1792,120 @@ jobs:
         env:
           TAG: ${{ needs.draft.outputs.tag }}
         run: echo "::error title=Channel failed::crates.io, $TAG"
+
+  # The plugin kits for Python and JavaScript, packed as PyPI and npm get them (packaging/kits.sh).
+  # In a rehearsal too. `publish` does not wait for this job, so it holds no release.
+  kits:
+    needs: draft
+    if: needs.draft.outputs.id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      sums: ${{ steps.pack.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: pack
+        run: |
+          packaging/kits.sh kits
+          { echo "sums<<KITS_EOF"; (cd kits && sha256sum pypi/* npm/*); echo KITS_EOF; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-kits
+          path: kits
+          if-no-files-found: error
+          retention-days: 30 # as long as GitHub lets a job be started again
+
+  # The kits on PyPI and npm, through each registry's trusted publishing: it trusts this workflow file
+  # and the environment named here, for a token that lives minutes, so no secret is stored. The
+  # build jobs, which run build code, are not in those environments and cannot publish there. Until
+  # the owner has set a registry up, its job warns and passes (kits-state.sh); after
+  # that, `gh run rerun --job <its id>` publishes this version. A version already there is left
+  # alone. Both registries refuse a reusable workflow: these jobs stay in this file.
+  pypi:
+    needs: [draft, publish, kits]
+    runs-on: ubuntu-24.04 # GitHub's own: the registries take no other runner
+    timeout-minutes: 20
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # the trusted publishing
+    env:
+      TAG: ${{ needs.draft.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-kits
+          path: kits
+      - name: The bytes the kits job packed
+        env:
+          SUMS: ${{ needs.kits.outputs.sums }}
+        run: |
+          [ -n "$SUMS" ] || { echo "::error::kits gave no hashes"; exit 1; }
+          (cd kits && sha256sum -c - <<<"$SUMS")
+      - id: before
+        run: echo "state=$(packaging/kits-state.sh pypi "${TAG#v}")" | tee -a "$GITHUB_OUTPUT"
+      # skip-existing: a file that got there in a try that then failed is no fault.
+      - id: upload
+        if: steps.before.outputs.state != 'published'
+        continue-on-error: true # judged below
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: kits/pypi
+          skip-existing: true
+      - if: steps.upload.outcome == 'failure'
+        run: packaging/kits-state.sh pypi "${TAG#v}" check
+      - if: failure()
+        run: echo "::error title=Channel failed::PyPI, $TAG"
+
+  npm:
+    needs: [draft, publish, kits]
+    runs-on: ubuntu-24.04 # as `pypi`
+    timeout-minutes: 20
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # the trusted publishing
+    env:
+      TAG: ${{ needs.draft.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.draft.outputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-kits
+          path: kits
+      - name: The bytes the kits job packed
+        env:
+          SUMS: ${{ needs.kits.outputs.sums }}
+        run: |
+          [ -n "$SUMS" ] || { echo "::error::kits gave no hashes"; exit 1; }
+          (cd kits && sha256sum -c - <<<"$SUMS")
+      # npm signs its provenance by itself. A package npm does not know cannot be made this way.
+      - name: Publish
+        run: |
+          state=$(packaging/kits-state.sh npm "${TAG#v}")
+          echo "$state"
+          case "$state" in published | absent) packaging/kits-state.sh npm "${TAG#v}" check; exit ;; esac
+          [ "$(printf '%s\n' 11.5.1 "$(npm --version)" | sort -V | head -1)" = 11.5.1 ] || { echo "::error::npm $(npm --version) has no trusted publishing (11.5.1 or later)"; exit 1; }
+          packaging/retry.sh npm publish --ignore-scripts --access public --registry https://registry.npmjs.org/ "./kits/npm/coxswain-plugin-${TAG#v}.tgz" ||
+            packaging/kits-state.sh npm "${TAG#v}" check
+      - if: failure()
+        run: echo "::error title=Channel failed::npm, $TAG"
 
   taps:
     needs: [draft, publish]

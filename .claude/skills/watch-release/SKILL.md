@@ -88,7 +88,12 @@ but check by hand as well.
      `gh variable set FREEBSD_FILE_PATCH --body vX.Y.Z` and a rerun of that job;
    - `FREEBSD_BUGZILLA_KEY` is not set, or `sysutils/coxswain` is not in the ports tree yet:
      the owner files it by hand (`packaging/freebsd/README.md`). Say so.
-5. **WinGet.** Not in the Release run. `winget.yml` runs on Mondays (06:00 UTC, often late) and
+5. **PyPI and npm** (the Python and JavaScript plugin kits). `packaging/kits-state.sh pypi X.Y.Z`
+   and `packaging/kits-state.sh npm X.Y.Z` both print `published`. `absent` or `unproven`: that
+   registry is not set up yet, which holds nothing; say so, and that it is the owner's to do
+   (`packaging/README.md`, *PyPI and npm*). The `pypi` and `npm` jobs are green then too. Once it
+   is set up, `gh run rerun --job <job-id>` of that job publishes the version.
+6. **WinGet.** Not in the Release run. `winget.yml` runs on Mondays (06:00 UTC, often late) and
    files one pull request per package (`mwo-dk.Coxswain`, `mwo-dk.Coxswain.Terminal`) in
    `microsoft/winget-pkgs`. After it: `gh run list --workflow winget.yml --limit 1` is green and
    `packaging/winget-listed.sh mwo-dk.Coxswain X.Y.Z mwo-dk` and
