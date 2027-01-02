@@ -125,7 +125,8 @@ struct Dense {
 
 impl Dense {
     fn load(vb: VarBuilder, from: usize, to: usize) -> Result<Dense> {
-        Ok(Dense { weight: vb.get((to, from), "weight")?.t()?, bias: vb.get(to, "bias")?.to_vec1()? })
+        // Turned and laid out once: as the file has it, each product would lay it out anew.
+        Ok(Dense { weight: vb.get((to, from), "weight")?.t()?.contiguous()?, bias: vb.get(to, "bias")?.to_vec1()? })
     }
 
     fn on(&self, x: &Tensor) -> Result<Vec<f32>> {
