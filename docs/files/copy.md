@@ -226,7 +226,8 @@ out cannot read the copy either, and who it lets in can, also when the original 
 takes the file's own permissions along instead. A folder that hands down an entry against deleting
 (`everyone@:delete:fd:deny`) can be copied into as any other, and a copy that is stopped or fails leaves
 nothing there; the finished copy cannot be deleted either, by **Ctrl+Z** neither, until that entry is
-taken off it.
+taken off it. The entries are set aside for the moment a copy gets its name: after a crash right then it
+is whole but yours alone (`700`), without them.
 
 #### Can I copy files into a zip?
 
