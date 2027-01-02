@@ -6655,7 +6655,7 @@ mod tests {
     #[test]
     fn replacing_a_file_waits_only_for_what_passes() {
         use std::os::windows::fs::OpenOptionsExt;
-        let d = Scratch::named("replace-held");
+        let d = Scratch::named("replace-waits");
         let (tmp, to) = (d.join("tmp"), d.join("to"));
         let write = || (fs::write(&tmp, "new").unwrap(), fs::write(&to, "old").unwrap());
         let open = || fs::OpenOptions::new().read(true).share_mode(1).open(&to).unwrap();
