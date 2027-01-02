@@ -3252,7 +3252,7 @@ fn draw_grid(buf: &mut Buffer, pen: &Pen, g: &GridView<'_>, cursor: (u32, u32), 
                 pen.base.bg.unwrap_or(Color::Reset)
             };
             // A tint is drawn under the thing, mixed with the square so the piece stays readable.
-            let mut st = pen.base.bg(pen.tint(tint).map_or(square, |t| mix(t, square)));
+            let mut st = pen.base.bg(pen.square(tint).map_or(square, |t| mix(t, square)));
             if marks.contains(Marks::LAST) {
                 st = st.patch(pen.marked);
             }
@@ -3408,6 +3408,18 @@ impl Pen {
         }
     }
 
+    /// The same for a square, as a picture board's: the theme's red and yellow are white in some
+    /// themes and alike in others, which only text needs.
+    fn square(&self, t: Tint) -> Option<Color> {
+        match t {
+            Tint::None | Tint::Blue => self.tint(t),
+            _ => {
+                let (r, g, b) = tint_rgb(t);
+                Some(Color::Rgb(r, g, b))
+            }
+        }
+    }
+
     fn role(&self, r: Role) -> Style {
         self.roles[r as usize]
     }
@@ -3473,6 +3485,16 @@ fn plain(l: &Styled) -> String {
 
 fn printable(s: &str) -> std::borrow::Cow<'_, str> {
     crate::ui::printable(s)
+}
+
+/// A comment's colours, as the games view drew them: green, red, yellow, and blue for any other.
+fn tint_rgb(t: Tint) -> (u8, u8, u8) {
+    match t {
+        Tint::Green => (21, 160, 27),
+        Tint::Red => (220, 30, 30),
+        Tint::Yellow => (240, 180, 0),
+        _ => (40, 90, 220),
+    }
 }
 
 /// Half of `a` over half of `b`: a tint on a square, both still seen. A colour that is not RGB

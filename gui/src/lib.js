@@ -220,6 +220,17 @@ export function ageStyle(secs, theme) {
   return `background:${bg};color:${contrast(bg, "#000000") >= contrast(bg, "#ffffff") ? "#000000" : "#ffffff"}`;
 }
 
+/** A red that reads on `bg` (4.5 : 1 or more): the boards' red, as far towards white or black,
+ *  whichever reads better there, as it takes. */
+export function alertFg(bg) {
+  const far = contrast(bg, "#ffffff") >= contrast(bg, "#000000") ? "#ffffff" : "#000000";
+  for (let f = 0; f < 1; f += 0.05) {
+    const c = mix("#dc1e1e", far, f);
+    if (contrast(c, bg) >= 4.5) return c;
+  }
+  return far;
+}
+
 /** Shell-quote a word the way coxswain-core's `quote` does: in double quotes for Windows'
  *  `cmd /C` (`win`), in single quotes for a Unix shell. */
 export const quote = (s, win = false) =>
@@ -241,6 +252,10 @@ export function applyTheme(theme, gui, look = "modern", crt = false) {
   const bg = theme.panel?.bg ?? "#000000";
   const lum = parseInt(bg.slice(1, 3), 16) * 0.3 + parseInt(bg.slice(3, 5), 16) * 0.59 + parseInt(bg.slice(5, 7), 16) * 0.11;
   root.setProperty("color-scheme", lum > 128 ? "light" : "dark");
+  // No slot is red in every theme, nor readable on its own panel.
+  const panel = isHex(theme.panel?.bg) ? theme.panel.bg : "#000000";
+  root.setProperty("--alert-fg", alertFg(isHex(theme.preview?.bg) ? theme.preview.bg : panel));
+  root.setProperty("--dialog-alert-fg", alertFg(isHex(theme.dialog?.bg) ? theme.dialog.bg : panel));
   root.setProperty("--font", gui.font);
   root.setProperty("--icon-font", [gui.icon_font, '"Coxswain Nerd Symbols"'].filter(Boolean).join(", "));
   root.setProperty("--mono-font", gui.mono_font);

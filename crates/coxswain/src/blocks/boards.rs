@@ -15,7 +15,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
-use super::{GridView, Pen, mix};
+use super::{GridView, Pen, mix, tint_rgb};
 use crate::pieces::{self as art, DOWN, LEFT, RIGHT, UP};
 use crate::pictures::{self, Picture, Placed};
 
@@ -588,16 +588,6 @@ fn shade(c: Color, g: &GridView<'_>, at: (u32, u32), marks: Marks, tint: Tint, c
         });
     }
     c
-}
-
-/// A comment's colours, as the games view drew them: green, red, yellow, and blue for any other.
-fn tint_rgb(t: Tint) -> (u8, u8, u8) {
-    match t {
-        Tint::Green => (21, 160, 27),
-        Tint::Red => (220, 30, 30),
-        Tint::Yellow => (240, 180, 0),
-        _ => (40, 90, 220),
-    }
 }
 
 fn toward(c: Color, (r, g, b): (u8, u8, u8)) -> Color {

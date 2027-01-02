@@ -1059,6 +1059,8 @@
   .grid.chess, .grid.draughts, .grid.shogi, .grid.xiangqi, .grid.go { --cell: clamp(1.8em, calc((100cqi - 2.5em) / var(--cols)), 5em); }
   .gcell { all: unset; position: relative; width: var(--cell); height: var(--cell); display: flex; align-items: center; justify-content: center; cursor: pointer; }
   .gcell.dark { background: color-mix(in srgb, currentColor 15%, transparent); }
+  /* The alert's own colour does not read on its shade. */
+  .gcell.dark.alert { background: none; }
   .grid.points .gcell { background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat; }
   /* The games' boards, as the games view drew them: squares in the `[chess] board` colours; a
      shogi board of wood with lines of ink; a xiangqi board of wood, its lines drawn under the
@@ -1110,27 +1112,27 @@
   /* A target: a dot on an empty square, a ring round a piece it takes. */
   .gcell.target::after { content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgb(0 0 0 / 0.3); pointer-events: none; }
   .gcell.target.occupied::after { width: 90%; height: 90%; box-sizing: border-box; background: none; border: calc(var(--cell) * 0.07) solid rgb(0 0 0 / 0.35); }
-  .gcell.alert { color: var(--git-deleted-fg); }
+  .gcell.alert { color: var(--alert-fg); }
   .glabel { display: flex; align-items: center; justify-content: center; color: var(--hidden-fg); font-size: 0.8em; padding: 0 0.3em; }
   .arrows { pointer-events: none; width: 100%; height: 100%; stroke: var(--accent-bg); stroke-width: 0.08; opacity: 0.8; }
-  /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the theme's
-     colours: over the cell, or the arrow's own. */
-  .gcell.tint-green { --hl: color-mix(in srgb, var(--git-added-fg) 45%, transparent); }
-  .gcell.tint-red { --hl: color-mix(in srgb, var(--git-deleted-fg) 45%, transparent); }
-  .gcell.tint-yellow { --hl: color-mix(in srgb, var(--git-modified-fg) 45%, transparent); }
-  .gcell.tint-blue { --hl: color-mix(in srgb, var(--directory-fg) 45%, transparent); }
+  /* A colour the file's author drew (a PGN's [%csl] squares and [%cal] arrows), in the
+     terminal boards' colours (boards.rs, tint_rgb): over the cell, or the arrow's own. */
+  .gcell.tint-green { --hl: color-mix(in srgb, #15a01b 45%, transparent); }
+  .gcell.tint-red { --hl: color-mix(in srgb, #dc1e1e 45%, transparent); }
+  .gcell.tint-yellow { --hl: color-mix(in srgb, #f0b400 45%, transparent); }
+  .gcell.tint-blue { --hl: color-mix(in srgb, #285adc 45%, transparent); }
   .gcell.hit { --hl: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }
   .gcell.last { --hl: rgb(246 224 90 / 0.45); }
   .gcell.selected { --hl: rgb(90 160 246 / 0.5); }
-  .arrows .tint-green { stroke: var(--git-added-fg); }
-  .arrows .tint-red { stroke: var(--git-deleted-fg); }
-  .arrows .tint-yellow { stroke: var(--git-modified-fg); }
-  .arrows .tint-blue { stroke: var(--directory-fg); }
+  .arrows .tint-green { stroke: #15a01b; }
+  .arrows .tint-red { stroke: #dc1e1e; }
+  .arrows .tint-yellow { stroke: #f0b400; }
+  .arrows .tint-blue { stroke: #285adc; }
   .piece, .stone { font-size: 1.6em; line-height: 1; }
   .code { font-size: 0.85em; }
   .hit { background: color-mix(in srgb, var(--search-hit-fg) 30%, transparent); }
   .selected { font-weight: bold; }
-  .alert { color: var(--git-deleted-fg); }
+  .alert { color: var(--alert-fg); }
   .pickable { cursor: pointer; }
   /* What the side to move can pick (a piece to move, one in hand to drop): a ring in the theme's
      accent, edged dark inside so it shows on any square. coxswain-core sends it only where it

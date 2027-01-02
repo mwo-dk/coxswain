@@ -534,7 +534,7 @@
   h4 { margin: 0; }
   .status { margin: 0; color: var(--hidden-fg); font-size: 0.9em; display: flex; gap: 1em; }
   .busy { font-style: italic; }
-  .stopped { color: var(--git-deleted-fg); }
+  .stopped { color: var(--alert-fg); }
   .ask, .link-ask { position: absolute; z-index: 5; background: var(--dialog-bg); color: var(--dialog-fg); border: 1px solid var(--border-fg); border-radius: var(--r); box-shadow: var(--shadow); padding: 0.4em; display: flex; flex-wrap: wrap; gap: 0.3em; max-width: 90%; }
   .ask p, .link-ask p { flex-basis: 100%; margin: 0 0 0.2em; overflow-wrap: anywhere; }
   .link-ask { left: 1em; top: 2em; }

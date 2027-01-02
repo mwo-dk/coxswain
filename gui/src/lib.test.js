@@ -234,7 +234,7 @@ test("the columns view's other folders are watched with the tab's, and only thos
 });
 
 test("applyTheme: the icon fonts in order, the user's own first and the one the app carries last", async () => {
-  const { applyTheme } = await pick("applyTheme");
+  const { applyTheme } = await pick("rgb", "lin", "lum", "contrast", "mix", "isHex", "alertFg", "applyTheme");
   const set = new Map();
   const root = { dataset: {}, toggleAttribute() {}, style: { setProperty: (k, v) => set.set(k, v), removeProperty() {} } };
   globalThis.document = { documentElement: root };
@@ -295,6 +295,15 @@ test("ageStyle: the accent fading with age, letters readable on every chip, a th
       const css = ageStyle(now - days * 86400, { panel: { bg: "#202020" }, accent: { bg: hex } });
       assert.ok(contrast(bgOf(css), fgOf(css)) >= 4.5, css);
     }
+});
+
+test("alertFg: a red that reads on any background a theme may have, and its plain one where it can", async () => {
+  const { alertFg, contrast } = await pick("rgb", "lin", "lum", "contrast", "mix", "isHex", "alertFg");
+  assert.equal(alertFg("#ffffff"), "#dc1e1e");
+  for (let r = 0; r < 256; r += 17) for (let g = 0; g < 256; g += 17) for (let b = 0; b < 256; b += 17) {
+    const bg = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+    assert.ok(contrast(alertFg(bg), bg) >= 4.5, bg);
+  }
 });
 
 test("a name that is no text stays marked in every path cut from one that goes through it", async () => {

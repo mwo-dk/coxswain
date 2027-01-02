@@ -826,6 +826,15 @@ fn a_tinted_square_and_arrow_are_drawn_in_their_colours() {
     assert!(b.content.iter().any(|c| c.bg == red), "no red square");
 }
 
+/// #2098: XTree's and Paper's "deleted" is white, which drew a red square white.
+#[test]
+fn a_plain_grids_red_and_yellow_squares_are_red_and_yellow_in_every_theme() {
+    for (name, theme) in Theme::builtin() {
+        let pen = Pen::new(&theme);
+        assert_eq!((pen.square(Tint::Red), pen.square(Tint::Yellow)), (Some(Color::Rgb(220, 30, 30)), Some(Color::Rgb(240, 180, 0))), "{name}");
+    }
+}
+
 #[test]
 fn a_failing_fetch_far_down_a_text_does_not_walk_the_lines_above() {
     let mut v = viewer("hang", Files::default());
