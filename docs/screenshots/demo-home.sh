@@ -6,10 +6,24 @@
 #   docs/screenshots/demo-home.sh DIR
 set -euo pipefail
 d="${1:?usage: demo-home.sh DIR}"
+d="${d%/}" # a symlink given as link/ is still seen as one
 here="$(cd "$(dirname "$0")" && pwd)"
-rm -rf "$d"
+# DIR is made again from nothing, so it is removed first, but only when this script made it
+# (its marker file is there) or it is empty: a real folder given by mistake is left alone.
+marker=.config/coxswain-demo-home # in a folder the demo home has anyway: no new entry in a picture
+if [ -e "$d" ] || [ -L "$d" ]; then
+  if [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$d/$marker" ]; then
+    rm -rf "$d"
+  elif [ -d "$d" ] && [ ! -L "$d" ] && [ -z "$(ls -A "$d")" ]; then
+    rmdir "$d"
+  else
+    echo "demo-home.sh: $d exists and is not a demo home made by this script (no $marker in it): nothing removed. A demo home made before the marker: remove it yourself, then run this again" >&2
+    exit 1
+  fi
+fi
 mkdir -p "$d"/{Desktop,Documents,Downloads,Music,Pictures,Videos,projects/rocket/src,projects/website}
 cd "$d"
+mkdir -p .config && : > "$marker"
 
 # Each git call an hour after the last, the last one an hour ago: a history with real dates.
 n=0

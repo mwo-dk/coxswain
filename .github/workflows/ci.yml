@@ -704,6 +704,8 @@ jobs:
       # The workflows' own shell scripts, and those inside `bash -c '…'` or `"…"` in them: bash -n and
       # shellcheck, so a quoting slip fails here in seconds, not after a VM has started.
       - run: python3 tools/workflow-shell-check.py
+      # The scripts of release.yml that decide what is published, against a stand-in `gh` (needs jq).
+      - run: python3 -m unittest tools/test_release_scripts.py
       # The BSDs build with the Rust their packages give (OpenBSD has no rustup): a dependency
       # update that needs newer Rust fails here, not a day later in the nightly run.
       - run: python3 tools/msrv-check.py
