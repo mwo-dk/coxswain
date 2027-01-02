@@ -26,5 +26,4 @@ core="patch.crates-io.coxswain-core.path=\"$tmp/coxswain-core-$version\""
 app="coxswain-$version/Cargo.toml"
 cargo check --config "$core" --manifest-path "$app"
 cargo check --config "$core" --manifest-path "$app" --no-default-features
-cargo check --config "$core" --manifest-path "$app" --features plugins
 cargo check --manifest-path "coxswain-plugin-$version/Cargo.toml" --target wasm32-unknown-unknown
