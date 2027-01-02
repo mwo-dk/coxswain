@@ -1,0 +1,1 @@
+| **Some unusual SVG files no longer close the terminal app** when they are previewed (**F3**). The reader of OpenEXR pictures is updated too. | [Pictures in the terminal app](previews/media.md#in-the-terminal-app) |
