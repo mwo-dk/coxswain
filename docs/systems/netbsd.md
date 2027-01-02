@@ -245,6 +245,16 @@ Tauri, which it is built on, does not support NetBSD officially. It is tested in
 starting and drawing its window ([above](#the-desktop-app-what-experimental-means)); the rest is
 the same code as on FreeBSD and Linux, with little use on NetBSD desktops yet.
 
+#### pkgin says webkit-gtk41 is not available in the repository
+
+The package set of the last quarter of 2026 for NetBSD 10 on x64 came out without it (seen on
+1 January 2027); the set before it and NetBSD 11's have it. The terminal app needs no packages and
+installs as always. For the desktop app, as root: in `/usr/pkg/etc/pkgin/repositories.conf` put
+`10.0_2026Q3` where the address says `10.0` or `10.1`, then run `pkgin update` and
+`pkgin install webkit-gtk41`, and the install line again. Put the address back once the newest set
+has the package. If your packages are from the newest set already, wait for it instead: two sets
+do not mix well.
+
 #### The desktop app's window stays empty or it does not start
 
 `webkit-gtk41` must be installed (`pkgin install webkit-gtk41`). On a machine without working
