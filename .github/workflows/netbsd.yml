@@ -33,7 +33,7 @@ jobs:
     # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
     if: ${{ !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04 # the VM's memory: GitHub's runner, never ours (above)
-    timeout-minutes: 200 # a green run of 28 Dec took 118 min, and one of 26 Dec was stopped at 150
+    timeout-minutes: 300 # from nothing (no cached dependencies), more than 145 min on 2 Jan and stopped at 200 on 29 Dec; 118 on 28 Dec. A job stopped here costs the whole release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,7 +89,8 @@ jobs:
           mem: 12288
           custom-shell-name: vmsh
           prepare: |
-            sh packaging/netbsd/get-pkgin.sh || exit 1
+            # 2026Q4 for 10.x came without webkit-gtk41 (1 Jan 2027): the quarter before it, until it is there.
+            sh packaging/netbsd/get-pkgin.sh 10.0_2026Q3 || exit 1
             # The image has no X: the base system's X sets (libraries, headers and .pc files, Xvfb and its fonts),
             # checked against the release's SHA512, before pkgsrc's GTK and WebKitGTK, which link to them.
             sh packaging/pkg-retry.sh sh -c 'u=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-$(uname -r)/amd64/binary/sets && cd /var/tmp && ftp -V -o SHA512 "$u/SHA512" && for s in xbase xcomp xfont xserver; do ftp -V -o $s.tar.xz "$u/$s.tar.xz" &&
@@ -104,7 +105,9 @@ jobs:
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
-            cargo test -p coxswain-core --features sql --locked --lib sql::
+            # The desktop app has no library, so only the core's tests are built; naming it gives the
+            # crates DuckDB's build script uses the programs' features, else DuckDB is compiled a second time.
+            cargo test -p coxswain-core -p coxswain-gui -F coxswain-gui/sql --locked --lib sql::
             # The login class's data limit, raised as the release jobs do: ld linking the SQL programs was killed (#1563).
             ulimit -H -d unlimited 2>/dev/null || true
             ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
