@@ -320,7 +320,7 @@ fn beside(target: &Path, bytes: &[u8], old: Option<&std::fs::Metadata>, flags: u
         if old.is_some() || target.is_symlink() { crate::fs::over(&tmp, target, old.map(crate::fs::look)) } else { crate::fs::put_within(crate::fs::BRIEF, &tmp, target) }.map_err(|e| (e, false))
     })();
     if done.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        crate::fs::remove_passing(&tmp);
     }
     done
 }

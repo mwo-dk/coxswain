@@ -241,7 +241,7 @@ pub fn join(first: &Path, replace: bool, stop: &AtomicBool, mut at: impl FnMut(&
     })();
     if let Err(e) = r {
         if ours {
-            let _ = fs::remove_file(&tmp);
+            crate::fs::remove_passing(&tmp);
         }
         return Err(e);
     }

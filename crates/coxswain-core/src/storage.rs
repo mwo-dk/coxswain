@@ -395,7 +395,11 @@ fn copy_out_in(cfg: &StorageConfig, root: &Path, src: &Path, dest: &Path) -> io:
     let tmp = crate::fs::beside(&to);
     let r = fetch(&client, &at.bucket, &plan, &tmp).and_then(|()| crate::fs::put(&tmp, &to));
     if r.is_err() {
-        let _ = if tmp.is_dir() { std::fs::remove_dir_all(&tmp) } else { std::fs::remove_file(&tmp) };
+        if tmp.is_dir() {
+            let _ = std::fs::remove_dir_all(&tmp);
+        } else {
+            crate::fs::remove_passing(&tmp);
+        }
     }
     r.map(|()| to)
 }

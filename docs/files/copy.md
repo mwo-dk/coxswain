@@ -220,7 +220,9 @@ name; those it inherited from its folder are not copied, as the copy inherits fr
 into. A copy whose entries cannot be set is yours alone (`600`), but on a disk that keeps no ACLs
 (FAT, some shares) it has its permissions and no ACL. A folder's own ACL is not copied. A folder copied into one that gives what is made in it an
 entry against deleting (`everyone deny delete`, handed down) gets that entry once it has its name. On FreeBSD, the other
-BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it.
+BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it. On ZFS, a folder that
+hands down such an entry (`everyone@:delete:fd:deny`) can be copied into as any other, and a copy that
+is stopped or fails leaves nothing there.
 
 #### Can I copy files into a zip?
 
@@ -250,7 +252,7 @@ finished and left it in …*. That is so:
 - on a network share, and on a FAT, exFAT or NTFS disk outside Windows, where the owners shown are not the real ones;
 - on a Mac disk that ignores ownership (*Ignore ownership on this volume* in Finder's Get Info, usual for external disks);
 - on Windows, when anyone but you, SYSTEM and Administrators may write to it, as in a folder made right under `D:\`, and on every disk that is not NTFS or ReFS (a FAT or exFAT stick, a network drive);
-- on ZFS or UFS on FreeBSD, NetBSD and illumos, when the folder copied into hands an ACL down;
+- on ZFS on FreeBSD, NetBSD and illumos, when the folder copied into hands down an ACL that lets others add files, and on UFS there when it hands any ACL down;
 - after a crash of version 3.3.0 or older, which did not note which folder it made.
 
 When another folder is now at the place of the one copied into, nothing in it is touched: whatever has such
@@ -259,9 +261,9 @@ a new number each time, half-copied files and empty passing folders are removed 
 
 A copy that fails while the app runs takes its passing folder away at once, also on Windows and on the
 disks above that cannot tell whose a folder is. The exception is a folder that others may have put
-something in, on a disk that can tell: it stays, and the error names it. On ZFS and UFS (FreeBSD,
-NetBSD, illumos) that is every failed copy into a folder that hands its ACL down; a copy that
-succeeds leaves nothing.
+something in, on a disk that can tell: it stays, and the error names it. On ZFS (FreeBSD, NetBSD,
+illumos) that is a failed copy into a folder that hands down an ACL that lets others add files; on
+UFS there, into one that hands any ACL down. A copy that succeeds leaves nothing.
 
 Its name starts with a dot, so show hidden files (**Alt+.**) to see it. Look into it, then delete
 it like any folder. The terminal app shows the notice in its status line, the desktop app under

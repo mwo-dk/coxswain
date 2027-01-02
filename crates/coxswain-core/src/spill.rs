@@ -480,7 +480,7 @@ fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool 
         let path = entry.path();
         match std::fs::symlink_metadata(&path) {
             Ok(_) if !touch => note_left(lists, &path),
-            Ok(m) if m.is_file() => drop(std::fs::remove_file(&path)),
+            Ok(m) if m.is_file() => crate::fs::remove_passing(&path),
             // Only ever an empty one, whoever made it.
             Ok(m) if m.is_dir() && std::fs::remove_dir(&path).is_err() && !remove_made(&path, lines) => note_left(lists, &path),
             _ => {}

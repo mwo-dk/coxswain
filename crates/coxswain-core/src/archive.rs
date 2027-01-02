@@ -4844,10 +4844,10 @@ fn copy_entries(
         let tmp = crate::fs::beside(path);
         let mut f = File::create_new(&tmp)?;
         // A file stopped or failed half way goes.
-        let n = fill(&mut f).inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
+        let n = fill(&mut f).inspect_err(|_| crate::fs::remove_passing(&tmp))?;
         if n > left.get() {
             drop(f);
-            let _ = std::fs::remove_file(&tmp);
+            crate::fs::remove_passing(&tmp);
             return Err(too_large(
                 &path.file_name().unwrap_or_default().to_string_lossy(),
             ));
@@ -4858,7 +4858,7 @@ fn copy_entries(
         }
         // A move takes it out of the archive next: on the disk first, as a move across disks.
         if how.whole {
-            crate::fs::sync_file(&f).inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
+            crate::fs::sync_file(&f).inspect_err(|_| crate::fs::remove_passing(&tmp))?;
         }
         drop(f);
         if again.is_some() {
@@ -4866,7 +4866,7 @@ fn copy_entries(
         } else {
             crate::fs::put(&tmp, path)
         }
-        .inspect_err(|_| drop(std::fs::remove_file(&tmp)))?;
+        .inspect_err(|_| crate::fs::remove_passing(&tmp))?;
         if again.is_none() {
             written.borrow_mut().note(asked, path);
             out.set(out.get() + 1);
@@ -5887,11 +5887,11 @@ fn rewrite(
                 .and_then(|_| still_there(archive, &real, was))
                 // A new one never over what came at its name while it was written.
                 .and_then(|_| if exists { crate::fs::while_held(crate::fs::LONG, || std::fs::rename(&tmp, &real)) } else { crate::fs::put(&tmp, &real) })
-                .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
+                .inspect_err(|_| crate::fs::remove_passing(&tmp))
                 .inspect(|_| crate::fs::sync_dir(real.parent().unwrap_or(Path::new(""))))
         }
         Err(e) => {
-            let _ = std::fs::remove_file(&tmp);
+            crate::fs::remove_passing(&tmp);
             Err(e)
         }
     };
