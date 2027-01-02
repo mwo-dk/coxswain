@@ -1970,6 +1970,9 @@ thread_local! {
     /// A test's other user, called once with the first passing name a folder's copy picked,
     /// before it is made.
     pub(crate) static PASSING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    /// A test's disk that refuses an ACL set aside when it is given back (`put_within`).
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    static NOT_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// What another program does right after a copy made its passing folder there. Once.
     static PASSING_MADE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the passing name of a small file's copy, before
@@ -2343,6 +2346,10 @@ pub(crate) fn put_within(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
         if let Some((f, acl)) = aside {
             // Also when it got no name: a folder's says whether others were let in
             // (`Passing::remove`). Refused, it stays its owner's alone.
+            #[cfg(test)]
+            if NOT_BACK.get() {
+                return r;
+            }
             let _ = acl.set(&f);
         }
         r
@@ -7402,6 +7409,37 @@ mod tests {
         // A move takes the file as it is along.
         super::move_across(&d.join("644"), &into.join("moved"), &mut super::Moved::default()).unwrap();
         assert!(!super::acl(&into.join("moved")));
+    }
+
+    /// A copied folder whose ACL the disk does not take back once it has its name stays its owner's
+    /// alone: not open to those the lost entries kept out (ZFS).
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_copied_folder_that_lost_its_acl_stays_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-not-back-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let (from, into) = (d.join("from"), d.join("into"));
+        for p in [&from, &into] {
+            std::fs::create_dir(p).unwrap();
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        let entry = "user:nobody:read_data:fd:deny";
+        if !(given(Command::new("chmod").arg(format!("A+{entry}"))) || given(Command::new("setfacl").args(["-a", "0", entry]))) {
+            eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+            return;
+        }
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let whole = super::copy(&from, &into).unwrap();
+        assert!(super::acl(&whole) && mode(&whole) == 0o755);
+        std::fs::remove_dir(&whole).unwrap();
+        super::NOT_BACK.set(true);
+        let to = super::copy(&from, &into);
+        super::NOT_BACK.set(false);
+        let to = to.unwrap();
+        assert_eq!((super::acl(&to), mode(&to)), (false, 0o700));
     }
 
     /// What came from the folder above goes first, then the bits, as `cp` has them on OmniOS.
