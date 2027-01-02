@@ -1159,8 +1159,11 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
     });
     if matches!(named, Some(Ok(()))) {
         passing.opened();
-        dirs[0].path = to.to_path_buf();
-        settle(&dirs[..1], true);
+        // Through the handle held since it was made: FAT numbers it anew with its name.
+        #[cfg(unix)]
+        if let Some(Ok(f)) = passing.file() {
+            let _ = f.metadata().and_then(|m| dirs[0].give(&f, &m, Some(COPIED), Cut::Nothing));
+        }
         *made = Some(to.to_path_buf());
     } else {
         // This user's alone again, so all of it can go; not the passing folder itself, which still is,
@@ -1234,6 +1237,10 @@ pub(crate) struct Passing {
     pub(crate) path: PathBuf,
     #[cfg(unix)]
     held: Made,
+    /// Made as this user's alone. One that an ACL let others into never counts as that later, also
+    /// when it lost the ACL since (a change of mode on ZFS, one that could not be given back).
+    #[cfg(unix)]
+    alone: bool,
     /// The entries it got from the folder it is in, set aside while it is filled.
     #[cfg(target_vendor = "apple")]
     acl: Option<MacAcl>,
@@ -1292,6 +1299,7 @@ impl Passing {
                 made if !above.tells => Ok(Passing {
                     path: path.clone(),
                     held: Made::Untold(made.ok().map(Dir::of)),
+                    alone: false,
                     #[cfg(target_vendor = "apple")]
                     acl: None,
                 }),
@@ -1309,12 +1317,14 @@ impl Passing {
                     let acl = hand_down_only(&dir, &path, within)?;
                     #[cfg(target_vendor = "apple")]
                     let s = dir.stat()?;
-                    if lets_none_in(&s, &f) {
+                    let alone = lets_none_in(&s, &f);
+                    if alone {
                         crate::spill::made(&path, &s.id);
                     }
                     Ok(Passing {
                         path: path.clone(),
                         held: Made::Told(dir),
+                        alone,
                         #[cfg(target_vendor = "apple")]
                         acl,
                     })
@@ -1331,6 +1341,15 @@ impl Passing {
                 crate::spill::made(&path, &id);
             }
             Ok(Passing { path })
+        }
+    }
+
+    /// The folder made, by the handle held on it.
+    #[cfg(unix)]
+    fn file(&self) -> Option<io::Result<fs::File>> {
+        match &self.held {
+            Made::Told(dir) => Some(dir.file()),
+            Made::Untold(dir) => dir.as_ref().map(Dir::file),
         }
     }
 
@@ -1417,16 +1436,14 @@ impl Passing {
             match &self.held {
                 Made::Told(dir) => {
                     let dev = still(dir)?;
-                    if only_mine(dir) {
+                    if self.alone && only_mine(dir) {
                         take_out(dir, dev)?;
+                    } else if !dir.names()?.is_empty() {
+                        return Err(io::Error::other(crate::t!("err.not_only_ours")));
                     } else {
-                        // An entry that denies deleting it goes, and with it the right of others to
-                        // put anything in; what they have put in by now stays.
+                        // An entry that denies deleting it goes.
                         #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
                         let _ = dir.file().and_then(|f| HeldAcl::clear(&f));
-                        if !dir.names()?.is_empty() {
-                            return Err(io::Error::other(crate::t!("err.not_only_ours")));
-                        }
                     }
                     fs::remove_dir(&self.path)
                 }
@@ -1507,6 +1524,12 @@ fn only_mine(dir: &Dir) -> bool {
 /// `only_mine`, for the folder `f` of facts `s` that is this user's, on a disk that says so.
 #[cfg(unix)]
 fn lets_none_in(s: &crate::pinned::Stat, f: &fs::File) -> bool {
+    // On ZFS the ACL says it all: its mode may show that others can look in, as the folder above
+    // handed down, which puts nothing in.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if has_acl(f) && HeldAcl::read(f).is_ok_and(|a| a.lets_none_in()) {
+        return true;
+    }
     if s.mode & 0o077 != 0 {
         return false;
     }
@@ -1518,12 +1541,8 @@ fn lets_none_in(s: &crate::pinned::Stat, f: &fs::File) -> bool {
     }
     #[cfg(target_vendor = "apple")]
     return MacAcl::of(f).is_ok_and(|a| a.is_none_or(|a| !a.lets_in()));
-    #[cfg(target_os = "openbsd")]
-    return !has_acl(f);
-    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "openbsd", target_vendor = "apple")))]
-    {
-        !has_acl(f) || HeldAcl::read(f).is_ok_and(|a| a.lets_none_in())
-    }
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    !has_acl(f)
 }
 
 /// All in the folder `dir`, which is this user's alone (`only_mine`), removed, through handles all
@@ -1770,18 +1789,22 @@ impl MadeDir {
     }
 }
 
+/// What a copied folder gets of its original's mode: permission bits and the sticky one (a shared
+/// folder whose files only their owners may remove stays so), not set-user or set-group ones.
+#[cfg(unix)]
+const COPIED: u32 = 0o1777;
+
 /// The folders a copy made given their originals' dates and permission bits (the sticky one too), the innermost
 /// first, once all is in (#1789): a read-only one would have kept its files out, and each file
 /// made in one changed its date; with `own` false, this user's alone again, the outermost first
 /// (a failed copy's, so it can be removed). On Windows nothing is set: a folder's ACLs are left as the system
 /// made them.
 fn settle(dirs: &[MadeDir], own: bool) {
-    // Permission bits and the sticky one (a shared folder whose files only their owners may
-    // remove stays so), not set-user or set-group ones. Given back, the outermost first: a
-    // folder its original kept from its owner can then be opened again.
+    // Given back, the outermost first: a folder its original kept from its owner can then be
+    // opened again.
     #[cfg(unix)]
     if own {
-        dirs.iter().rev().for_each(|d| drop(d.set(Some(0o1777))));
+        dirs.iter().rev().for_each(|d| drop(d.set(Some(COPIED))));
     } else {
         dirs.iter().for_each(|d| drop(d.set(None)));
     }
@@ -7249,6 +7272,52 @@ mod tests {
             assert!(super::acl(&into.join("whole")));
             bare(&into);
             std::fs::remove_dir_all(&into).unwrap();
+        }
+    }
+
+    /// What another user puts into a passing folder that the folder above lets them into (ZFS) stays
+    /// when the copy fails, also once the passing folder has lost the ACL that let them.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn what_others_put_into_a_passing_folder_stays_when_the_copy_fails() {
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-theirs-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let (from, into) = (d.join("from"), d.join("into"));
+        for p in [&from, &into] {
+            std::fs::create_dir(p).unwrap();
+        }
+        std::fs::write(from.join("a"), "a").unwrap();
+        std::fs::write(from.join("b"), "b").unwrap();
+        let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        let entry = "user:daemon:read_data/write_data/append_data/execute:fd:allow";
+        if !(given(Command::new("chmod").arg(format!("A+{entry}"))) || given(Command::new("setfacl").args(["-a", "0", entry]))) {
+            eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+            return;
+        }
+        fn theirs(to: &std::path::Path) {
+            let passing = to.parent().unwrap();
+            assert!(super::acl(passing));
+            std::fs::create_dir(passing.join("theirs")).unwrap();
+            std::fs::write(passing.join("theirs/x"), "x").unwrap();
+        }
+        fn and_no_acl(to: &std::path::Path) {
+            theirs(to);
+            std::fs::set_permissions(to.parent().unwrap(), std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        }
+        for meanwhile in [theirs as fn(&std::path::Path), and_no_acl] {
+            super::MEANWHILE.set(Some(meanwhile));
+            // The second of its two files finds the disk full.
+            super::FULL.set(1 << 2);
+            super::COPIES.set(0);
+            let e = super::copy(&from, &into).unwrap_err().to_string();
+            super::MEANWHILE.set(None);
+            super::FULL.set(0);
+            let left: Vec<_> = std::fs::read_dir(&into).unwrap().map(|e| e.unwrap().path()).collect();
+            assert_eq!(left.len(), 1, "{left:?}");
+            assert_eq!(std::fs::read_to_string(left[0].join("theirs/x")).unwrap(), "x");
+            assert!(e.contains(&*left[0].to_string_lossy()), "{e}");
+            std::fs::remove_dir_all(&left[0]).unwrap();
         }
     }
 

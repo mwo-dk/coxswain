@@ -222,7 +222,8 @@ into. A copy whose entries cannot be set is yours alone (`600`), but on a disk t
 entry against deleting (`everyone deny delete`, handed down) gets that entry once it has its name. On FreeBSD, the other
 BSDs, illumos and Linux a copy has no ACL but what the folder it goes into gives it. On ZFS, a folder that
 hands down such an entry (`everyone@:delete:fd:deny`) can be copied into as any other, and a copy that
-is stopped or fails leaves nothing there.
+is stopped or fails leaves nothing there. The entries are set aside for the moment a copy gets its name:
+after a crash right then it is whole but yours alone (`700`), without them.
 
 #### Can I copy files into a zip?
 
