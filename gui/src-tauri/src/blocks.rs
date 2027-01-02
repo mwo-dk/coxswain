@@ -185,16 +185,12 @@ impl Out<'_, '_> {
     }
 
     fn text(&self, t: &Text<'_>) -> String {
-        self.text_at_most(t, p::LONGEST)
-    }
-    /// A text cut to `most` bytes, within the budget.
-    fn text_at_most(&self, t: &Text<'_>, most: usize) -> String {
         // `Arena::str` slices `made`; a range out of it is a wrong view, drawn empty.
         let s = match t {
             Text::Borrowed(s) => s,
             Text::Made(r) => self.a.made.get(r.start as usize..r.end as usize).unwrap_or_default(),
         };
-        shown(self.budget.text(s, most))
+        shown(&self.budget.text(s, p::LONGEST))
     }
     fn texted(&self, i: u32) -> String {
         self.a.texts.get(i as usize).map(|t| self.text(t)).unwrap_or_default()
@@ -211,10 +207,10 @@ impl Out<'_, '_> {
                 let mut o = json!({ "t": self.text(&s.text), "r": role(s.role) });
                 // A link longer than a link may be is left out, not cut.
                 if let Some(l) = s.link.as_ref().filter(|l| self.a.str(l).len() <= p::LONGEST_LINK) {
-                    let l = self.text_at_most(l, p::LONGEST_LINK);
-                    // Past the budget a link comes empty: none, not a link to nowhere.
-                    if !l.is_empty() {
-                        o["l"] = l.into();
+                    // Past the budget none, not a link to nowhere.
+                    let l = self.a.str(l);
+                    if !l.is_empty() && self.budget.take(l.len()) {
+                        o["l"] = shown(l).into();
                     }
                 }
                 o
@@ -392,9 +388,16 @@ impl Out<'_, '_> {
         if o.is_object() {
             o["id"] = id.into();
             o["revision"] = pl.revision.into();
-            // The keys this block leaves to a button although it is focused
-            // (`preview_keys::taken_by`): the page sends them on to the buttons.
-            o["free"] = preview_keys::SCOPED.iter().filter(|k| k.parse::<Key>().is_ok_and(|k| !preview_keys::taken_by(&pl.block, &k))).copied().collect::<Vec<_>>().into();
+            // What each key does while it has the focus (`preview_keys::act`), and those of them it
+            // leaves to a button that has the key (`preview_keys::taken_by`). Buttons and a choice
+            // are the page's own controls, with keys of their own.
+            if !matches!(pl.block, Block::Buttons { .. } | Block::Choice { .. }) {
+                let acts = preview_keys::acts(&pl.block);
+                if !acts.is_empty() {
+                    o["free"] = acts.iter().map(|a| a.0).filter(|k| k.parse::<Key>().is_ok_and(|k| !preview_keys::taken_by(&pl.block, &k))).collect::<Vec<_>>().into();
+                    o["keys"] = acts.into_iter().map(|(k, a)| (k.to_string(), json!(a))).collect::<serde_json::Map<_, _>>().into();
+                }
+            }
         }
         o
     }
@@ -829,7 +832,7 @@ pub async fn preview_open(path: PathBuf, kind: String, width: Option<u32>, heigh
             Ok((token, url)) => json!({ "token": token, "url": url }),
             Err(e) => json!({ "error": shown(&e) }),
         });
-        Ok(json!({ "arm": arm, "text": text, "id": id, "view": view, "help": help, "scoped": preview_keys::SCOPED, "web": web, "plugin": plugin }))
+        Ok(json!({ "arm": arm, "text": text, "id": id, "view": view, "help": help, "web": web, "plugin": plugin }))
     })
     .await
 }
@@ -1312,8 +1315,7 @@ mod tests {
         let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
         assert_eq!(v["blocks"][0]["options"].as_array().unwrap().len(), MAX_WHOLE);
         assert_eq!(v["blocks"][0]["choice"], "x", "the choice's own id, apart from the block's");
-        // The keys a block leaves to the buttons: a grid all of them, a searching table none
-        // but g, l, w and p.
+        // What a block's keys do, and which it leaves to a button that has them.
         let mut a: Arena<'static> = Arena::default();
         let cols = a.texts(["Name"]);
         let q = a.text("Ben");
@@ -1322,9 +1324,10 @@ mod tests {
         a.block(1, 0, Block::Table { columns: cols, rows: Count::Exact(3), sorted: None, query: Some(q) });
         a.block(2, 0, Block::Grid { on: GridOn::Cells, keys: GridKeys::Cursor, columns: 2, rows: 2, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 });
         let v = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.view();
-        assert_eq!(v["blocks"][1]["free"], json!(["g", "l", "w", "p"]));
+        assert_eq!((&v["blocks"][1]["free"], &v["blocks"][1]["keys"]["n"], &v["blocks"][1]["keys"]["g"]), (&json!([]), &json!({ "hit": 1 }), &Value::Null));
+        assert_eq!(v["blocks"][0]["keys"], Value::Null, "a split has none");
         assert_eq!((&v["blocks"][1]["query"], &v["blocks"][1]["typed"]), (&json!(true), &json!("Ben")), "the query now, for the box");
-        assert_eq!(v["blocks"][2]["free"], json!(preview_keys::SCOPED));
+        assert_eq!((&v["blocks"][2]["free"], &v["blocks"][2]["keys"]["Left"]), (&json!(["PageUp", "PageDown"]), &json!({ "move": [-1, 0] })));
     }
 
     /// A chunk of 1 MB lines sends each cut at the terminal app's cap, and no more than the
@@ -1342,7 +1345,7 @@ mod tests {
         let sent = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.chunk().to_string().len();
         assert!(sent <= 200 * (p::LONGEST + 64), "{sent} bytes sent for 200 MB of lines");
         assert!(sent >= 200 * p::LONGEST, "each line its first 64 KiB");
-        // More lines than the budget holds: the rest come empty.
+        // More lines than the budget holds: of the rest only the mark of the cut comes.
         let mut a: Arena<'_> = Arena::default();
         for _ in 0..1000 {
             a.line([p::Span { text: long.as_str().into(), ..Default::default() }]);
@@ -1350,6 +1353,7 @@ mod tests {
         a.got = p::Got::Lines;
         let sent = Out { a: &a, built_in: false, page: false, ranges: &mut ranges, files: &files, budget: p::Budget::new() }.chunk().to_string().len();
         assert!(sent <= p::BUDGET + 1000 * 64, "{sent} bytes sent, the budget {}", p::BUDGET);
+        assert_eq!(p::Budget::new().text(&long, p::LONGEST).strip_suffix('…').map(str::len), Some(p::LONGEST), "a cut is said");
     }
 
     #[test]

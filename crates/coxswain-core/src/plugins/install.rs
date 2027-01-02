@@ -183,7 +183,8 @@ pub(crate) fn is_link(m: &fs::Metadata) -> bool {
 /// Why a plugin does not run here, or none (#863 decision 16).
 pub fn not_here(m: &Manifest) -> Option<String> {
     if m.runs_here() {
-        return None;
+        // No separate program runs on a system without a sandbox for them, trusted or not.
+        return (m.kind == Kind::Program && !super::sandbox::HAS).then(|| t!("plugins.untrusted", "name" => m.name));
     }
     let systems = m
         .systems
@@ -365,7 +366,7 @@ fn asked(new: &Manifest, installed: Option<Result<(Manifest, PathBuf), String>>,
         .collect();
     let mut warnings = Vec::new();
     if new.kind == Kind::Program {
-        warnings.push(if super::registry::sandbox_ready() { t!("plugin.program_sandboxed") } else { t!("plugin.program_trust") });
+        warnings.push(if !super::sandbox::HAS { t!("plugins.untrusted", "name" => new.name) } else if super::registry::sandbox_ready() { t!("plugin.program_sandboxed") } else { t!("plugin.program_trust") });
     }
     if [&new.id, &new.name, &new.publisher].into_iter().chain(new.reads.iter().map(|r| &r.name)).any(|s| names_coxswain(s)) {
         warnings.push(t!("plugin.not_coxswain"));
@@ -659,7 +660,8 @@ pub fn shown(m: &Manifest) -> Vec<Field> {
             t!("plugin.field_kind"),
             match m.kind {
                 Kind::Program if super::registry::sandbox_ready() => t!("plugin.kind_program_sandboxed"),
-                Kind::Program => t!("plugin.kind_program"),
+                Kind::Program if super::sandbox::HAS => t!("plugin.kind_program"),
+                Kind::Program => t!("plugins.program_short"),
                 _ => t!("plugin.kind_wasm"),
             },
         ),
