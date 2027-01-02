@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde::{Serialize, Serializer};
 
-use super::{Arena, Arrow, Budget, Count, Got, GridKeys, GridOn, LONGEST, LONGEST_LINK, MAX_HITS, MAX_LINES, MAX_NODES, MAX_ROWS, Marks, Open, PictureSource, Role, Target, Text, Tint};
+use super::{Arena, Arrow, BUDGET, Budget, Count, Got, GridKeys, GridOn, LONGEST, LONGEST_LINK, MAX_HITS, MAX_LINES, MAX_NODES, MAX_ROWS, Marks, Open, PictureSource, Role, Target, Text, Tint};
 use crate::config::Key;
 use crate::preview_keys::{self, Act};
 
@@ -291,7 +291,7 @@ impl View {
     /// nor the ids that ask the app to act (`AppAction`). `most`: the items of one list the app
     /// takes at once.
     pub fn of(a: &Arena<'_>, built_in: bool, most: usize) -> View {
-        Copy { a, built_in, most, page: false, budget: Budget::new() }.view()
+        Copy::new(a, built_in, most, false).view()
     }
 
     /// The block at `index`, when it is shown.
@@ -315,7 +315,7 @@ impl View {
 impl Chunk {
     /// The chunk in `a`, as [`View::of`].
     pub fn of(a: &Arena<'_>, built_in: bool, most: usize) -> Chunk {
-        let c = Copy { a, built_in, most, page: true, budget: Budget::new() };
+        let c = Copy::new(a, built_in, most, true);
         let mut chunk = Chunk { marks: a.marks.iter().take(MOST_MARKS).copied().collect(), ..Chunk::default() };
         match a.got {
             Got::None => {}
@@ -355,10 +355,18 @@ struct Copy<'a, 'b> {
     most: usize,
     /// A pager's page: a pager inside it is dropped, so pages never nest.
     page: bool,
+    /// For the texts: one past it still comes, as `…`.
     budget: Budget,
+    /// For the lists' items, apart, as a list past it ends with no mark. Every line, span and text
+    /// of the arena fits once (a wide table's rows); what it bounds is lists named many times over.
+    listed: Budget,
 }
 
-impl Copy<'_, '_> {
+impl<'a, 'b> Copy<'a, 'b> {
+    fn new(a: &'a Arena<'b>, built_in: bool, most: usize, page: bool) -> Self {
+        let once = size_of_val(&a.lines[..]) + size_of_val(&a.spans[..]) + size_of_val(&a.texts[..]);
+        Copy { a, built_in, most, page, budget: Budget::new(), listed: Budget::of(BUDGET + once) }
+    }
     /// A text as the session wrote it (an id, a line to edit), cut to [`LONGEST`] bytes.
     fn raw(&self, t: &Text<'_>) -> String {
         self.budget.text(self.whole(t), LONGEST)
@@ -370,9 +378,9 @@ impl Copy<'_, '_> {
             Text::Made(r) => self.a.made.get(r.start as usize..r.end as usize).unwrap_or_default(),
         }
     }
-    /// The items of `v` that `r` names, each taken from the budget: many blocks may name the same.
+    /// The items of `v` that `r` names, each taken from the lists' budget: many blocks may name the same.
     fn items<'v, T>(&'v self, v: &'v [T], r: &Range<u32>) -> impl Iterator<Item = &'v T> {
-        part(v, r).iter().take(self.most).take_while(|_| self.budget.take(size_of::<T>()))
+        part(v, r).iter().take(self.most).take_while(|_| self.listed.take(size_of::<T>()))
     }
     fn text(&self, t: &Text<'_>) -> String {
         clean(&self.raw(t))
@@ -404,6 +412,9 @@ impl Copy<'_, '_> {
     /// kept, each once: no cycle can be drawn.
     fn view(&self) -> View {
         let (a, h) = (self.a, &self.a.head);
+        // The head first: blocks that spend the budget leave it its texts, a question its options.
+        let (title, status) = (self.text(&h.title), self.text(&h.status));
+        let ask = h.ask.as_ref().map(|q| Ask { question: self.text(&q.question), options: self.texts(&q.options) });
         let n = a.blocks.len();
         let mut depth: Vec<Option<usize>> = vec![None; n];
         if n > 0 {
@@ -431,12 +442,12 @@ impl Copy<'_, '_> {
             blocks.push(self.block(&p.block, kids, &left).map(|block| Placed { id: p.id, revision: p.revision, block }));
         }
         View {
-            title: self.text(&h.title),
-            status: self.text(&h.status),
+            title,
+            status,
             busy: h.busy,
             // One not drawn is no focus.
             focus: h.focus.filter(|&(b, _)| blocks.get(b as usize).is_some_and(Option::is_some)).map(|(block, target)| Focus { block, target }),
-            ask: h.ask.as_ref().map(|q| Ask { question: self.text(&q.question), options: self.texts(&q.options) }),
+            ask,
             blocks,
             reveal: h.reveal,
             opens: a.opens.iter().take(self.most).copied().collect(),
@@ -585,6 +596,60 @@ mod tests {
         assert_eq!((labels.as_slice(), children.as_slice(), *shown), (&["A".to_string(), "C".into()][..], &[1, 2][..], 1));
     }
 
+    /// A table as wide as the apps take, 200 rows at once: every cell comes, also with two runs
+    /// in each (a hit marked in it).
+    #[test]
+    fn a_wide_table_keeps_every_row() {
+        for runs in [1, 2] {
+            let mut a = Arena::default();
+            let mut rows = vec![];
+            for _ in 0..200 {
+                let start = a.lines.len() as u32;
+                for _ in 0..2_000 {
+                    a.line((0..runs).map(|_| super::super::Span { text: "0123456789".into(), ..Default::default() }));
+                }
+                rows.push(start..a.lines.len() as u32);
+            }
+            a.rows = rows;
+            a.got = Got::Rows;
+            let rows = Chunk::of(&a, false, 2_000).rows;
+            assert_eq!(rows.len(), 200);
+            assert!(rows.iter().all(|r| r.len() == 2_000 && r.iter().all(|c| c.len() == runs)), "{runs}: {:?}", rows.iter().map(Vec::len).collect::<Vec<_>>());
+        }
+    }
+
+    /// Blocks that spend the whole budget leave the question its options.
+    #[test]
+    fn a_question_keeps_its_options_past_the_budget() {
+        use super::super::{Ask as Question, Block as B};
+        let long = "x".repeat(LONGEST);
+        let mut a = Arena::default();
+        let options = a.texts(["yes", "no"]);
+        a.head.ask = Some(Question { question: "Sure?".into(), options });
+        let many = a.texts((0..10_000).map(|_| long.as_str()));
+        a.children.extend(1..1_000);
+        a.block(0, 0, B::Split { across: false, children: 0..999, shares: 0..0 });
+        for i in 1..1_000 {
+            a.block(i, 0, B::Tree { columns: many.clone(), roots: super::super::Count::Exact(0), sorted: None });
+        }
+        let ask = View::of(&a, true, 100_000).ask.unwrap();
+        assert_eq!((ask.question.as_str(), ask.options), ("Sure?", vec!["yes".to_string(), "no".into()]));
+    }
+
+    #[test]
+    fn a_link_past_the_budget_is_left_out() {
+        let (long, link) = ("x".repeat(LONGEST), "https://example.org/".to_string() + &"y".repeat(1_000));
+        let mut a = Arena::default();
+        let to = |text| super::super::Span { text, link: Some(link.as_str().into()), ..Default::default() };
+        a.line([to("first".into())]);
+        a.line((0..BUDGET / LONGEST).map(|_| super::super::Span { text: long.as_str().into(), ..Default::default() }));
+        a.line([to("last".into())]);
+        a.got = Got::Lines;
+        let lines = Chunk::of(&a, true, 100_000).lines;
+        assert_eq!((lines[0][0].link.as_deref(), lines[2].len()), (Some(link.as_str()), 1));
+        assert_eq!(lines[2][0].link, None, "never cut");
+    }
+
     /// Many blocks that name the same long list are cut at the budget. Counted, not timed.
     #[test]
     fn lists_named_by_many_blocks_stay_in_the_budget() {
@@ -597,6 +662,6 @@ mod tests {
             a.block(i, 0, B::Buttons { buttons: 0..10_000 });
         }
         let n = View::of(&a, true, 100_000).buttons().count();
-        assert!(n > 10_000 && n * size_of::<Raw>() <= super::super::BUDGET, "{n} of 19,990,000");
+        assert!(n > 10_000 && n * size_of::<Raw>() <= BUDGET, "{n} of 19,990,000");
     }
 }

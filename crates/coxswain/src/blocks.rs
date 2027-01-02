@@ -163,25 +163,19 @@ pub trait Driver {
 
 impl<P: Preview> Driver for Host<P> {
     fn view(&mut self) -> Option<View> {
-        {
         let built_in = self.built_in();
         Host::view(self, |a| View::of(a, built_in, MOST_ITEMS))
-    }
     }
     fn event(&mut self, e: Event<'_>, now: Instant) -> Result<Next, Error> {
         Host::event(self, e, now)
     }
     fn fetch(&mut self, block: u32, revision: u32, want: Want, now: Instant) -> Result<Chunk, Error> {
-        {
         let built_in = self.built_in();
         Host::fetch(self, block, revision, want, now, |a| Chunk::of(a, built_in, MOST_ITEMS))
     }
-    }
     fn refetch(&mut self, block: u32, revision: u32, want: Want) -> Result<Chunk, Error> {
-        {
         let built_in = self.built_in();
         Host::refetch(self, block, revision, want, |a| Chunk::of(a, built_in, MOST_ITEMS))
-    }
     }
     fn picked(&mut self, source: Option<Source>, now: Instant) -> Result<Next, Error> {
         Host::picked(self, source, now)

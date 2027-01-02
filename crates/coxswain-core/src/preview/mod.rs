@@ -93,7 +93,10 @@ impl Default for Budget {
 
 impl Budget {
     pub fn new() -> Budget {
-        Budget(std::cell::Cell::new(BUDGET))
+        Budget::of(BUDGET)
+    }
+    fn of(bytes: usize) -> Budget {
+        Budget(std::cell::Cell::new(bytes))
     }
     /// `n` bytes taken: false once the budget had less left.
     pub fn take(&self, n: usize) -> bool {
