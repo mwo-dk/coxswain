@@ -61,6 +61,8 @@
   let picking = $state(null);
   /** A proposed change is shown in Compare: no ticks meanwhile. */
   let proposing = false;
+  /** Where the keys were before it. */
+  let proposedFrom = null;
   let root = $state();
   let lastPick = null;
   /** The part a pick came from: it gets the focus back once the question is answered. */
@@ -232,16 +234,19 @@
     ui.status = t("status.showing", { name: path.split(/[\\/]/).pop() });
   }
 
-  /** The file picked for the session, or none when cancelled. A path that is no file is said,
-   *  and the line stays to be put right. */
+  /** The file picked for the session, or none when cancelled: the keys go back to the preview. A
+   *  path that is no file is said, and the line stays to be put right. */
   async function pickDone(path) {
     const was = picking;
+    const here = root?.contains(document.activeElement);
     picking = null;
     const typed = path?.trim() || null;
     const r = await send({ picked: typed });
     if (typed && !r && !gone && !picking) {
       picking = was;
       tick().then(() => root?.querySelector(".pick-file input")?.focus());
+    } else if (here && !gone && !picking && ["view", "same"].includes(r?.next)) {
+      tick().then(() => root?.querySelector("[data-index][tabindex='0']")?.focus());
     }
   }
 
@@ -249,6 +254,9 @@
    *  user saves or discards it there (`preview_decide`). */
   function propose(r) {
     proposing = true;
+    // The keys go to Compare, which reads them at the window: not to the block left behind it.
+    proposedFrom = document.activeElement;
+    if (root?.contains(proposedFrom)) proposedFrom.blur();
     const who = opened.plugin ?? title;
     ui.modal = {
       kind: "compare",
@@ -279,7 +287,7 @@
       said = ui.status;
       reloadAll();
     }
-    root?.focus?.();
+    if (root?.contains(proposedFrom)) proposedFrom.focus();
   }
 
   /** `settings:<section>` opens Settings there; `copy:<text>` puts the text on the clipboard;

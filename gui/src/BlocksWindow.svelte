@@ -69,7 +69,7 @@
   </header>
   <div class="body" bind:clientWidth={width} bind:clientHeight={height}>
     {#if opened}
-      {#key opened.id}<Blocks {opened} onlocked={unlock} grab />{/key}
+      {#key opened.id}<Blocks {opened} onlocked={unlock} title={basename(path)} grab />{/key}
     {:else if error}
       <p class="note">{error}</p>
     {/if}
