@@ -554,7 +554,7 @@ mod tests {
         img.sync_all().unwrap();
         fs::write(d.join("small"), [1u8; 10]).unwrap();
         let tree = crate::space::Tree::scan(&d, &crate::space::Progress::default()).unwrap();
-        // A `/tmp` in memory counts the holes as held on illumos (and likely NetBSD): then so do we.
+        // A `/tmp` in memory counts the holes as held on illumos and NetBSD: then so do we.
         let blocks = std::os::unix::fs::MetadataExt::blocks(&img.metadata().unwrap());
         let most = if (1..1 << 11).contains(&blocks) { 1 << 20 } else { (1 << 30) + 11 };
         assert!(tree.node(0).size < most, "{} with {blocks} blocks", tree.node(0).size);
