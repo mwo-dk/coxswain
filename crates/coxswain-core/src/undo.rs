@@ -1224,7 +1224,7 @@ pub(crate) fn run_each(
 }
 
 fn under<T>(stop: &Arc<AtomicBool>, bytes: &Arc<Bytes>, f: impl FnOnce() -> T) -> T {
-    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(f))))
+    crate::stop::during(stop, || crate::stop::counting(bytes, || crate::machine::mounts_once(|| cfs::refusals_once(|| cfs::waits_once(f)))))
 }
 
 pub use crate::stop::Bytes;

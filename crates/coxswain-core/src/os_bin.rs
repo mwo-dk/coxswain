@@ -188,6 +188,19 @@ mod windows {
         }
     }
 
+    /// Wait a moment while a program works in `path` or holds it: the shell would refuse it
+    /// (Coxswain's own git works in a folder a panel shows until its status is read). Asked before
+    /// the put, which is done once: one tried again could put a folder in the bin twice, in parts.
+    /// A program in a folder within `path` is not seen.
+    pub(crate) fn wait_free(path: &Path) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let Ok(path) = place(path) else { return };
+        // Opened to be deleted (DELETE), which nothing does; a link itself, a folder too.
+        let free = || std::fs::OpenOptions::new().access_mode(0x1_0000).custom_flags(0x0200_0000 | 0x0020_0000).open(&path).map(drop);
+        // Whatever else is wrong, the put says.
+        let _ = crate::fs::while_used(crate::fs::IN_USE, free);
+    }
+
     /// Move `path` to the Recycle Bin. `RecycleItem` with no flags never deletes for good: what
     /// the bin cannot take (no bin on the drive, too large) fails and stays where it is.
     pub fn put(path: &Path) -> io::Result<()> {
