@@ -17,7 +17,7 @@ use syntect::parsing::SyntaxReference;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::ui::faint;
-use crate::ui::{fit, sty};
+use crate::ui::{fit, fit_typed, sty};
 use crate::viewer::{Pieces, Point, Slots, paint, syntax_for};
 
 /// Highlighting keeps where it stands every this many lines, to start from there again.
@@ -513,7 +513,7 @@ impl Editor {
             (Some(Typing::Line(s)), _) => format!("{}: {s}▏", t!("viewer.go_to_line")),
             (None, None) => self.said.clone().unwrap_or_else(|| t!("editor.at", "line" => cur.line + 1, "col" => cx + 1)),
         };
-        f.render_widget(Paragraph::new(fit(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
+        f.render_widget(Paragraph::new(fit_typed(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
         f.render_widget(Paragraph::new(self.key_line.as_str()).wrap(ratatui::widgets::Wrap { trim: true }).style(dim), foot);
         if self.typing.is_none() && self.asking.is_none() {
             let x = body.x + gutter as u16 + (cx - self.left) as u16;

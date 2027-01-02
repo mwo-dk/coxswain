@@ -35,7 +35,7 @@ use crate::ui::Cols;
 use unicode_width::UnicodeWidthChar;
 
 use crate::ui::faint;
-use crate::ui::{fit, sty};
+use crate::ui::{fit, fit_typed, sty};
 
 pub(crate) use coxswain_core::logs::LONGEST_READ;
 
@@ -1197,7 +1197,7 @@ impl Viewer {
                 if state.is_empty() { at } else { format!("{at} · {state}") }
             }),
         };
-        f.render_widget(Paragraph::new(fit(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
+        f.render_widget(Paragraph::new(fit_typed(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
         f.render_widget(Paragraph::new(self.key_line.as_str()).wrap(ratatui::widgets::Wrap { trim: true }).style(dim), foot);
     }
 }

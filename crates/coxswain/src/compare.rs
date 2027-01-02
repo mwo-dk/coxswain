@@ -20,7 +20,7 @@ use std::sync::mpsc::Receiver;
 use unicode_width::UnicodeWidthChar;
 
 use crate::ui::faint;
-use crate::ui::{fit, sty};
+use crate::ui::{fit, fit_typed, sty};
 use crate::viewer::{Point, Slots, paint, syntax_for};
 
 /// Columns from which two texts are shown side by side.
@@ -384,7 +384,7 @@ impl Viewer {
             None if self.seeking.is_some() => t!("compare.seeking"),
             None => self.said.clone().or_else(|| self.ask.clone()).unwrap_or_default(),
         };
-        f.render_widget(Paragraph::new(fit(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
+        f.render_widget(Paragraph::new(fit_typed(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
         f.render_widget(Paragraph::new(keys).wrap(ratatui::widgets::Wrap { trim: true }).style(dim), foot);
     }
 

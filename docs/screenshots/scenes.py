@@ -383,9 +383,9 @@ scene("panels-quick-search.png", args=["/home/demo/projects/rocket", "/home/demo
       keys=START + ["Tab", "M-e", "l", "e"])
 scene("tui-tables.png", args=["/home/demo/Documents/launches.db", "/home/demo/Documents"],
       keys=START + ["wait:1", "F3", "wait:2", "Tab", "Right", "Tab", "s", "s", "s", "s", "Down*3"])  # the focus starts on SQL…
-# SQL over a SQLite database full screen (#1900): Q, a query typed over the first one, its answer in the SQL tab.
+# SQL over a SQLite database full screen (#1900): Q, a query typed in place of the ready-made one, its answer in the SQL tab.
 scene("tui-sql.png", args=["/home/demo/Documents/launches.db", "/home/demo/Documents"],
-      keys=START + ["wait:1", "F3", "wait:2", "q", "BSpace*31",
+      keys=START + ["wait:1", "F3", "wait:2", "q",
                     "type:SELECT outcome, count(*) AS launches, min(date) AS first FROM launch GROUP BY outcome", "Enter", "wait:3"])
 # A JSON Lines log full screen: its columns, each row in its level's colour.
 scene("logs-tui.png", args=["/home/demo/Documents", "/home/demo"], keys=START + ["Down*43", "F3", "wait:3"])

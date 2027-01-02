@@ -50,7 +50,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
-use crate::ui::{Cols, faint, fit, sty};
+use crate::ui::{Cols, faint, fit, fit_typed, sty};
 
 #[cfg(feature = "games")]
 mod boards;
@@ -1028,7 +1028,7 @@ impl Viewer {
         }
         let picking = matches!(self.typing, Some(Typing::File { .. }));
         if let Some(typing) = &mut self.typing {
-            // A selected line: typing or Backspace replaces it, any other key keeps it.
+            // A selected line: typing replaces it, Backspace and Delete empty it, any other key keeps it.
             let selected = if let Typing::Prompt { ready, .. } = typing { std::mem::take(ready) } else { false };
             let value = match typing {
                 Typing::Prompt { value, .. } | Typing::Query { value, .. } | Typing::File { value, .. } | Typing::Line { value, .. } => value,
@@ -1040,7 +1040,7 @@ impl Viewer {
                     let _ = self.pick(None);
                 }
                 KeyCode::Esc => self.typing = None,
-                KeyCode::Backspace if selected => value.clear(),
+                KeyCode::Backspace | KeyCode::Delete if selected => value.clear(),
                 KeyCode::Backspace => _ = value.pop(),
                 KeyCode::Enter => match self.typing.take() {
                     Some(Typing::Prompt { button, value, .. }) => self.send(Event::Press(&button, Some(&value))),
@@ -1690,9 +1690,13 @@ impl Viewer {
             (None, None) if self.driver.waiting() => t!("status.busy", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, None) => self.view.status.clone(),
         };
-        f.render_widget(Paragraph::new(fit(&info_text, info.width as usize)).style(base), info);
-        if let Some(Typing::Prompt { prompt, value, ready: true, .. }) = &self.typing {
-            let at = Rect { x: info.x.saturating_add(prompt.width() as u16 + 1), width: value.width() as u16, ..info };
+        let shown = fit_typed(&info_text, info.width as usize);
+        f.render_widget(Paragraph::new(shown.as_str()).style(base), info);
+        if let (Some(Typing::Prompt { value, ready: true, .. }), Some(end)) = (&self.typing, shown.rfind('▏')) {
+            // The selected columns: those before the cursor, as many as the value takes.
+            let end = shown[..end].width();
+            let start = end.saturating_sub(printable(value).width());
+            let at = Rect { x: info.x + start as u16, width: (end - start) as u16, ..info };
             f.buffer_mut().set_style(at.intersection(info), Style::default().add_modifier(Modifier::REVERSED));
         }
         // On a line with parts to pick, Enter chooses one of them.

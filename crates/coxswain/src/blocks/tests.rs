@@ -489,7 +489,37 @@ fn a_ready_made_line_is_replaced_by_typing_and_kept_by_an_arrow() {
     assert_eq!(line(true, &[ch('d'), ch('4')]), "d4");
     assert_eq!(line(true, &[key(KeyCode::Right), ch('!')]), "e2!");
     assert_eq!(line(true, &[key(KeyCode::Backspace)]), "");
+    assert_eq!(line(true, &[key(KeyCode::Delete)]), "");
     assert_eq!(line(false, &[ch('!')]), "e2!");
+}
+
+/// On a narrow screen the prompt is cut first, then the line's start: the cursor and what is
+/// before it stay, and the whole value seen is selected, wide letters and control characters too.
+#[test]
+fn a_line_too_long_shows_its_cursor() {
+    let mut v = viewer("mixed", Files::default());
+    let mut row = |prompt: &str, value: &str| {
+        v.typing = Some(Typing::Prompt { button: "goto".into(), prompt: prompt.into(), value: value.into(), ready: true });
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 30)).unwrap();
+        term.draw(|f| v.draw(f, &Theme::default())).unwrap();
+        let b = term.backend().buffer();
+        let y = (0..30).find(|&y| (0..40).any(|x| b[(x, y)].symbol() == "▏")).expect("the cursor is in sight");
+        let cells: Vec<_> = (1..39).map(|x| &b[(x, y)]).collect();
+        let end = cells.iter().position(|c| c.symbol() == "▏").unwrap();
+        let first = cells.iter().position(|c| c.modifier.contains(Modifier::REVERSED)).unwrap();
+        // The second cell of a wide letter is not sent to the terminal.
+        let on = |i: usize| cells[i].modifier.contains(Modifier::REVERSED) || i > first && cells[i - 1].symbol().width() == 2;
+        assert!((first..end).all(on) && !cells[end].modifier.contains(Modifier::REVERSED));
+        (cells.iter().map(|c| c.symbol()).collect::<String>(), end - first)
+    };
+    let (shown, selected) = row("A prompt far too long for this screen:", "SELECT 'Århus', n");
+    assert!(shown.contains("this screen: SELECT 'Århus', n▏"), "{shown}");
+    assert_eq!(selected, 17);
+    // Two columns a letter, and a control character drawn as `?`.
+    assert_eq!(row("P:", "東京\t!").1, 6);
+    let (shown, selected) = row("P:", &"東京".repeat(20));
+    assert!(shown.starts_with('…') && !shown.contains("P:"), "{shown}");
+    assert!(selected >= 36, "{selected}");
 }
 
 #[test]

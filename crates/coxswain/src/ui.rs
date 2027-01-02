@@ -128,6 +128,16 @@ pub(crate) fn fit_left(s: &str, w: usize) -> String {
     format!("…{}", chars[start..].iter().collect::<String>())
 }
 
+/// `fit`, for a line that may be being typed (`▏` is its cursor): one too long is cut at its
+/// start, the prompt first, then what is typed, so that the cursor stays in sight. What follows
+/// the cursor goes first.
+pub(crate) fn fit_typed(s: &str, w: usize) -> String {
+    match s.rfind('▏') {
+        Some(at) if printable(&s[..at]).width() >= w => fit(&fit_left(&s[..at + '▏'.len_utf8()], w), w),
+        _ => fit(s, w),
+    }
+}
+
 pub(crate) fn size(n: u64) -> String {
     coxswain_core::i18n::digits(size_latin(n))
 }
