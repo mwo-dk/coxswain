@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use candle_core::{DType, Device, Tensor};
 use candle_nn::VarBuilder;
 use candle_transformers::models::bert::{BertModel, Config};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -705,24 +706,27 @@ impl Bert {
         };
         let model = match &self.model {
             Model::Cpu(model) => {
-                return enc
-                    .iter()
-                    .map(|e| {
-                        // A tokenizer may pad on its own account.
-                        let ids: Vec<u32> = e.get_ids().iter().zip(e.get_attention_mask()).filter(|(_, m)| **m == 1).map(|(id, _)| *id).collect();
-                        if ids.is_empty() {
-                            return Ok(vec![]);
-                        }
-                        let out = model.forward(&ids)?;
-                        let mut words = out.chunks_exact(out.len() / ids.len());
-                        let mut v = words.next().unwrap_or_default().to_vec();
-                        if self.pooling == crate::hub_models::Pooling::Mean {
-                            words.for_each(|word| v.iter_mut().zip(word).for_each(|(v, w)| *v += w));
-                            v.iter_mut().for_each(|v| *v /= ids.len() as f32);
-                        }
-                        Ok(of_length_one(v))
-                    })
-                    .collect();
+                let one = |e: &tokenizers::Encoding| {
+                    // A tokenizer may pad on its own account.
+                    let ids: Vec<u32> = e.get_ids().iter().zip(e.get_attention_mask()).filter(|(_, m)| **m == 1).map(|(id, _)| *id).collect();
+                    if ids.is_empty() {
+                        return Ok(vec![]);
+                    }
+                    let out = model.forward(&ids)?;
+                    let mut words = out.chunks_exact(out.len() / ids.len());
+                    let mut v = words.next().unwrap_or_default().to_vec();
+                    if self.pooling == crate::hub_models::Pooling::Mean {
+                        words.for_each(|word| v.iter_mut().zip(word).for_each(|(v, w)| *v += w));
+                        v.iter_mut().for_each(|v| *v /= ids.len() as f32);
+                    }
+                    Ok(of_length_one(v))
+                };
+                // Caught here too: the other thread's panic would be shown as the app's end.
+                let one = |e: &tokenizers::Encoding| crate::chat_hub::caught(|| one(e)).unwrap_or_else(|| Err(candle_core::Error::Msg("the model failed".into())));
+                // Two at once, each as it would be alone: small products leave the second of the
+                // two low threads (`low_pool`) idle. No more, for the memory.
+                let two = |two: &[tokenizers::Encoding]| two.par_iter().map(one).collect::<candle_core::Result<Vec<_>>>();
+                return Ok(enc.chunks(2).map(two).collect::<candle_core::Result<Vec<_>>>()?.concat());
             }
             Model::Gpu(model) => model,
         };
@@ -3653,10 +3657,32 @@ mod tests {
         let e = Embedder::from_spec(spec, true).unwrap();
         let threads = || std::fs::read_dir("/proc/self/task").unwrap().flatten().map(|t| t.file_name()).collect::<std::collections::BTreeSet<_>>();
         let before = threads();
-        let made = e.passages(&["w1 w2 w3 w4 ".repeat(64)]);
-        assert!(made.len() == 1 && made[0].iter().any(|x| *x != 0.0), "it made a vector");
+        let made = e.passages(&["w1 w2 w3 w4 ".repeat(64), "w5 w6 w7 w8 ".repeat(64)]);
+        assert!(made.len() == 2 && made.iter().all(|v| v.iter().any(|x| *x != 0.0)), "it made vectors");
         let came: Vec<_> = threads().difference(&before).map(|t| std::fs::read_to_string(format!("/proc/self/task/{}/comm", t.to_string_lossy()))).collect();
         assert!(came.is_empty(), "threads came while a passage was read: {came:?}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Passages read two at once have the vectors each has alone, to the last bit.
+    #[test]
+    fn passages_read_together_are_as_each_alone() {
+        let d = std::env::temp_dir().join(format!("coxswain-together-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (config, tok, weights) = crate::hub_models::tests::tiny_bert(40, 64, 256);
+        for (name, bytes) in [("config.json", config), ("tokenizer.json", tok), ("model.safetensors", weights)] {
+            std::fs::write(d.join(name), bytes).unwrap();
+        }
+        let spec = Spec { id: "tiny".into(), dir: d.clone(), dims: 64, pooling: crate::hub_models::Pooling::Mean, query: String::new(), passage: String::new(), tokens: 256, memory: 0 };
+        let e = Embedder::from_spec(spec, true).unwrap();
+        let text = |i: usize| (0..i * 83 % 250).map(|j| format!("w{} ", 1 + (i * 7 + j * (i + 3)) % 39)).collect::<String>();
+        let texts: Vec<String> = (0..21).map(text).collect();
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        let together = e.passages(&texts);
+        assert_eq!(together.len(), texts.len());
+        for (i, (t, v)) in texts.iter().zip(&together).enumerate() {
+            assert_eq!(bits(v), bits(&e.passages(std::slice::from_ref(t))[0]), "text {i}");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

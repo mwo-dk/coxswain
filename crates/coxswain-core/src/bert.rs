@@ -125,7 +125,8 @@ struct Dense {
 
 impl Dense {
     fn load(vb: VarBuilder, from: usize, to: usize) -> Result<Dense> {
-        // Turned and laid out once: as the file has it, each product would lay it out anew.
+        // Turned and laid out once: gemm packs it for each product all the same, but from a turned
+        // view by its slower way for numbers that lie apart.
         Ok(Dense { weight: vb.get((to, from), "weight")?.t()?.contiguous()?, bias: vb.get(to, "bias")?.to_vec1()? })
     }
 

@@ -10,7 +10,7 @@
 //! one, so its memory is freed.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -282,11 +282,10 @@ fn room(m: &Model, wait: bool) -> bool {
 
 /// The header's answer for the model in `file`, kept until the file is another (by its size and
 /// time). `wait` false does not touch the disk, which may not answer: it says what was found
-/// last, and has a thread look again.
+/// last, and has a thread look again when it is time (`look_due`).
 fn room_in(file: PathBuf, context: usize, ram: u64, wait: bool) -> Option<bool> {
     type Known = (u64, Option<std::time::SystemTime>, bool);
     static KNOWN: Mutex<BTreeMap<PathBuf, Known>> = Mutex::new(BTreeMap::new());
-    static LOOKING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
     fn known() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, Known>> {
         KNOWN.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -312,19 +311,39 @@ fn room_in(file: PathBuf, context: usize, ram: u64, wait: bool) -> Option<bool> 
         return look(&file);
     }
     let last = known().get(&file).map(|k| k.2);
-    let looking = || LOOKING.lock().unwrap_or_else(|e| e.into_inner());
-    // One thread for a file: a disk that does not answer holds no more.
-    if looking().insert(file.clone()) {
-        let f = file.clone();
-        let started = std::thread::Builder::new().name("coxswain-chat-header".into()).spawn(move || {
-            look(&f);
-            looking().remove(&f);
-        });
-        if started.is_err() {
-            looking().remove(&file);
-        }
+    if look_due(&file, Instant::now()) {
+        // Ends with the thread, or here where none could be started.
+        let looking = Looking(file);
+        let _ = std::thread::Builder::new().name("coxswain-chat-header".into()).spawn(move || look(&looking.0));
     }
     last
+}
+
+/// The files `room_in` has looked at without being waited for, and when that ended: None while it
+/// is under way.
+static LOOKED: Mutex<BTreeMap<PathBuf, Option<Instant>>> = Mutex::new(BTreeMap::new());
+
+/// Whether to look at `file` now, which is then under way. One look at a time, so a disk that does
+/// not answer holds no more, and not at each redraw: the last one is to be some seconds old.
+fn look_due(file: &std::path::Path, now: Instant) -> bool {
+    let mut looked = LOOKED.lock().unwrap_or_else(|e| e.into_inner());
+    let due = match looked.get(file) {
+        None => true,
+        Some(ended) => ended.is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(5)),
+    };
+    if due {
+        looked.insert(file.into(), None);
+    }
+    due
+}
+
+/// A look under way, which ends when this goes, in a panic too.
+struct Looking(PathBuf);
+
+impl Drop for Looking {
+    fn drop(&mut self) {
+        LOOKED.lock().unwrap_or_else(|e| e.into_inner()).insert(std::mem::take(&mut self.0), Some(Instant::now()));
+    }
 }
 
 /// Nanoseconds a weight takes on this processor, from `probe`.
@@ -1479,6 +1498,26 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// However often Settings is drawn, a file is looked at again only after a while, and a look
+    /// that panicked has ended like any other.
+    #[test]
+    fn a_model_is_looked_at_again_only_after_a_while() {
+        let file = std::path::Path::new("/looked/at/m.gguf");
+        let now = Instant::now();
+        let looks = |at| (0..100).filter(|_| look_due(file, at)).count();
+        assert_eq!(looks(now), 1, "one under way");
+        let later = now + Duration::from_secs(3600);
+        assert_eq!(looks(later), 0, "still under way");
+        drop(Looking(file.into()));
+        assert_eq!(looks(now), 0, "only just done");
+        assert_eq!(looks(later), 1);
+        assert!(crate::chat_hub::caught(|| -> () {
+            let _look = Looking(file.into());
+            panic!("a crafted header")
+        }).is_none());
+        assert_eq!(looks(later), 1, "the panic ended it");
+    }
+
     /// Without waiting, a file whose disk does not answer (a pipe nobody writes to) holds only the
     /// thread that reads it, one for all who ask.
     #[cfg(unix)]
@@ -1494,6 +1533,7 @@ pub(crate) mod tests {
         for _ in 0..3 {
             assert_eq!(room_in(file.clone(), 2048, 64, false), None);
         }
+        assert!(!look_due(&file, Instant::now() + Duration::from_secs(3600)), "under way");
         // Let that thread go: the pipe's other end opened and closed.
         drop(std::fs::OpenOptions::new().write(true).open(&file).unwrap());
         std::fs::remove_dir_all(&d).unwrap();
