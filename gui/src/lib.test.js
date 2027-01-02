@@ -19,6 +19,17 @@ async function pick(...names) {
   return import("data:text/javascript," + encodeURIComponent(`${parts.join("\n")}\nexport { ${names.join(", ")} };`));
 }
 
+test("a folder named at the start is shown, also when a saved tab has it", async () => {
+  const { startTab } = await pick("startTab");
+  const p = { active: 1, tabs: [{ dir: "/a" }, { dir: "/b" }] };
+  assert.equal(startTab(p, "/a", true), 0, "named: its tab");
+  assert.equal(startTab(p, "/a", false), 1, "only started there: the tab shown last");
+  assert.equal(startTab(p, "/c", true), 2, "no tab has it: a new one");
+  assert.equal(startTab(p, "/c", false), 2);
+  const twice = { active: 2, tabs: [{ dir: "/a" }, { dir: "/b" }, { dir: "/a" }] };
+  assert.equal(startTab(twice, "/a", true), 2, "two tabs have it: the one shown last stays");
+});
+
 test("quote: single quotes for a Unix shell, double for Windows' cmd", async () => {
   const { quote } = await pick("quote");
   assert.equal(quote("a.txt"), "a.txt");
@@ -392,4 +403,14 @@ test("only the newest ask's answer is taken, whatever order they come in", async
   bDone.bad("late");
   await Promise.all(all);
   assert.deepEqual(got, ["untrusted"]);
+});
+
+test("a list taller than WebKit lays out is scrolled to its very end", async () => {
+  const { scrollBox } = await pick("MOST_PIXELS", "scrollBox");
+  assert.deepEqual(scrollBox(2000, 400), { box: 2000, scale: 1 });
+  assert.deepEqual(scrollBox(100, 400), { box: 100, scale: 1 });
+  const full = 125e6 * 20;
+  const { box, scale } = scrollBox(full, 400);
+  assert.ok(box < 2 ** 25);
+  assert.ok(Math.abs((box - 400) * scale - (full - 400)) < 1, "the last pixel scrolled to is the list's last");
 });

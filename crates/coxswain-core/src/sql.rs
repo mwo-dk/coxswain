@@ -649,11 +649,23 @@ fn duck_answer(_: &Path, _: Format, _: &str) -> Result<Answer, Refusal> {
     Err(Refusal::Duck(crate::t!("sql.not_built")))
 }
 
-/// The query over a file DuckDB reads, in the child: DuckDB opened by [`open`], the SQL found to
-/// be one `SELECT` by DuckDB's parser, then run as [`statement`] makes it.
+/// The query over a file DuckDB reads, in the child. A CSV's types are DuckDB's guess from its
+/// first rows, and a later value may not fit: the query is stopped at it (or by a value that is
+/// no such type at all) and run again with types that fit the whole file ([`csv_view`]). SQL's
+/// `TRY` does not catch the stop.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
 fn duck_answer(path: &Path, format: Format, sql: &str) -> Result<Answer, Refusal> {
-    let (db, above) = open(path, format)?;
+    match duck_read(path, format, sql, false) {
+        Err(Refusal::Duck(e)) if format == Format::Csv && (e.contains(LATE) || e.starts_with("Conversion Error")) => duck_read(path, format, sql, true),
+        got => got,
+    }
+}
+
+/// DuckDB opened by [`open`], the SQL found to be one `SELECT` by DuckDB's parser, then run as
+/// [`statement`] makes it.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn duck_read(path: &Path, format: Format, sql: &str, whole: bool) -> Result<Answer, Refusal> {
+    let (db, above) = open(path, format, whole)?;
     if !db.prepare_one(sql)?.is_select() {
         return Err(Refusal::NotSelect);
     }
@@ -687,9 +699,9 @@ fn unwrapped(r: Refusal) -> Refusal {
 /// the only way Coxswain opens DuckDB for a query. Every setting is set before the view is made
 /// and locked after, so the user's SQL reads this file and nothing else (a workbook: nothing at
 /// all, its cells are in memory), reaches no network, loads no extension, writes nothing to disk
-/// and cannot change any of that.
+/// and cannot change any of that. `whole`: a CSV's types are to fit every row ([`csv_view`]).
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
-fn open(path: &Path, format: Format) -> Result<(duck::Db, usize), String> {
+fn open(path: &Path, format: Format, whole: bool) -> Result<(duck::Db, usize), String> {
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(1, 4));
     let db = duck::Db::open(&[
         ("autoinstall_known_extensions", "false"),
@@ -709,19 +721,114 @@ fn open(path: &Path, format: Format) -> Result<(duck::Db, usize), String> {
         db.exec(&s)?;
     }
     let mut above = 0;
-    let view = |read: String| db.exec(&format!("CREATE VIEW {VIEW} AS SELECT * FROM {read}"));
+    let view = |select: String| db.exec(&format!("CREATE VIEW {VIEW} AS {select}"));
     match format {
-        Format::Parquet => view(format!("read_parquet({file})"))?,
+        Format::Parquet => view(format!("SELECT * FROM read_parquet({file})"))?,
         Format::Csv => {
             let (options, left_out) = csv_options(&db, path, &file);
             above = left_out;
-            view(format!("read_csv({file}, {options})"))?
+            view(csv_view(&db, &file, &options, whole)?)?
         }
         Format::Workbook { header } => book::load(&db, path, header)?,
         Format::Sqlite => return Err("DuckDB reads no database".into()),
     }
     db.exec("SET lock_configuration = true")?;
     Ok((db, above))
+}
+
+/// The error that stops a query at a value its column's type would change.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+const LATE: &str = "coxswain: a value that its column's type would change";
+
+/// The CSV read so that no value changes without a word. DuckDB takes the types from about the
+/// first 20,000 rows and casts the rest to them: a later `2.5` in a column of whole numbers would
+/// be 3, a date lose its time of day, a time its zone. Such columns are read as text and cast
+/// here, which a value that would lose something stops ([`LATE`]). With `whole`, every row is
+/// looked at first and each such column read with a type that holds them all: `DOUBLE` for whole
+/// numbers (text when one is too long for it, starts with 0 or is hex), `TIMESTAMP` for dates, else text.
+#[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
+fn csv_view(db: &duck::Db, file: &str, options: &str, whole: bool) -> Result<String, String> {
+    let plain = format!("SELECT * FROM read_csv({file}, {options})");
+    // A cell of an answer is cut at `CELL` and shows no line end: a name comes in hex, in pieces.
+    let facts = format!(
+        "WITH s AS (SELECT HasHeader AS h, coalesce(DateFormat, '') AS f, coalesce(TimestampFormat, '') AS g, Columns AS cs FROM sniff_csv({file}, {options})),
+        c AS (SELECT h, f, g, i, hex(cs[i].name) AS n, cs[i].type AS t FROM s, unnest(range(1, len(cs) + 1)) AS u(i))
+        SELECT CAST(h AS VARCHAR), CAST(f AS VARCHAR), CAST(t AS VARCHAR), CAST(i AS VARCHAR), substr(n, k * {CELL} + 1, {CELL}), CAST(g AS VARCHAR)
+        FROM c, unnest(range(0, length(n) // {CELL} + 1)) AS v(k) ORDER BY i, k"
+    );
+    let mut found: Vec<Vec<String>> = vec![];
+    let looked = db.prepare_one(&facts).and_then(|q| {
+        q.run(&mut vec![], |row| {
+            match found.last_mut().filter(|last| last[3] == row[3]) {
+                Some(last) => last[4].push_str(&row[4]),
+                None => found.push(row),
+            }
+            true
+        })
+    });
+    let name = |hex: &str| String::from_utf8((0..hex.len()).step_by(2).map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok()).collect::<Option<_>>()?).ok();
+    let Some(header) = found.first().filter(|_| looked.is_ok()).map(|r| r[0].clone()) else {
+        return Ok(plain); // The view says what is wrong with the file.
+    };
+    // As found with the types: with text alone every first line looks like a header.
+    let header = if options.contains("header = ") { String::new() } else { format!(", header = {header}") };
+    // For each column at risk: its name, type, and what is true of a value the type would change.
+    let whole_day = |c: &str, time: &str| format!("regexp_full_match(trim({c}), '([0-9]{{4,}}-[0-9]{{1,2}}-[0-9]{{1,2}}{time}|-?infinity|epoch)', 'i')");
+    let zone = |c: &str| format!("((regexp_matches({c}, '[A-SU-Za-su-z+]') OR contains(substr({c}, 11), '-')) AND NOT {})", whole_day(c, ""));
+    // `00501` is a code, which the sample would have made text; `0x1E` a whole number.
+    let code = |c: &str| format!("(starts_with({c}, '0') AND regexp_full_match({c}, '[0-9]{{2,}}'))");
+    let risky: Vec<(String, &str, String)> = found
+        .iter()
+        .filter_map(|r| {
+            let name = name(&r[4])?;
+            let c = ident(&name);
+            let changes = match r[2].as_str() {
+                "BIGINT" => format!("((contains({c}, '.') OR contains({c}, 'e') OR contains({c}, 'E') OR {}) AND NOT contains(lower({c}), 'x'))", code(&c)),
+                // A date or time written another way is read by its format, and refuses any other.
+                "DATE" if r[1] == "%Y-%m-%d" => format!("NOT {}", whole_day(&c, "")),
+                "TIMESTAMP" if r[5].is_empty() => zone(&c),
+                "TIME" => format!("regexp_matches(trim({c}), '[A-Za-z+/ -]')"),
+                _ => return None,
+            };
+            Some((name, r[2].as_str(), changes))
+        })
+        .collect();
+    if risky.is_empty() {
+        return Ok(plain);
+    }
+    let read = |types: &[(&str, &str)]| {
+        let list: Vec<String> = types.iter().map(|(n, t)| format!("{}: '{t}'", literal(n))).collect();
+        format!("read_csv({file}, {options}{header}, types = {{{}}})", list.join(", "))
+    };
+    if !whole {
+        let casts: Vec<String> = risky.iter().map(|(n, t, changes)| format!("CASE WHEN {changes} THEN error({}) ELSE CAST({c} AS {t}) END AS {c}", literal(LATE), c = ident(n))).collect();
+        let text: Vec<(&str, &str)> = risky.iter().map(|(n, ..)| (n.as_str(), "VARCHAR")).collect();
+        return Ok(format!("SELECT * REPLACE ({}) FROM {}", casts.join(", "), read(&text)));
+    }
+    let held: Vec<String> = risky
+        .iter()
+        .map(|(n, t, changes)| {
+            let c = ident(n);
+            let (wide, beyond) = match *t {
+                "BIGINT" => ("DOUBLE", format!("length(ltrim(split_part({c}, '.', 1), ' +-')) > 15 OR regexp_matches({c}, '[xXbB]') OR {}", code(&c))),
+                "DATE" => ("TIMESTAMP", format!("NOT {}", whole_day(&c, "([ T][0-9]{1,2}:[0-9]{2}(:[0-9]{2}(\\.[0-9]+)?)?)?"))),
+                // UTC at every time, as some databases write them, is no loss.
+                "TIMESTAMP" => ("TIMESTAMP", format!("NOT ends_with(trim({c}), ' UTC')")),
+                _ => ("VARCHAR", "false".into()),
+            };
+            format!("CASE WHEN NOT coalesce(bool_or({changes}), false) THEN '' WHEN bool_or({beyond}) THEN 'VARCHAR' ELSE '{wide}' END")
+        })
+        .collect();
+    // Every column as text: a value of another column that does not fit its type is no fault here.
+    let look = format!("SELECT {} FROM read_csv({file}, {options}{header}, all_varchar = true)", held.join(", "));
+    let mut wide = vec![];
+    db.prepare_one(&look).and_then(|q| q.run(&mut vec![], |row| {
+        wide = row;
+        false
+    }))
+    .map_err(|r| if let Refusal::Duck(e) = r { e } else { "the file could not be looked through".into() })?;
+    let types: Vec<(&str, &str)> = risky.iter().zip(&wide).filter(|(_, w)| !w.is_empty()).map(|((n, ..), w)| (n.as_str(), w.as_str())).collect();
+    Ok(if types.is_empty() { plain } else { format!("SELECT * FROM {}", read(&types)) })
 }
 
 /// The `read_csv` options that leave no row out without a word, and how many lines above the table
