@@ -198,16 +198,20 @@ pub(crate) fn keep(path: &Path) -> std::io::Result<()> {
     }
     let line = serde_json::to_string(&Line { path: path.to_path_buf(), id: None, made: false, kept: true })?;
     let mut noted = Ok(());
-    in_journal(|j| noted = note_kept(&mut j.file, &line, staging_dir().map(|d| d.join(run()))));
+    in_journal(|j| noted = note_kept(j, &line, staging_dir().map(|d| d.join(run()))));
     noted
 }
 
 /// `line` in this run's list, on the disk. A list that does not take it (a full disk) goes: it would
-/// have the folder removed after a crash, and without it only what other copies left stays too.
-fn note_kept(file: &mut std::fs::File, line: &str, list: Option<PathBuf>) -> std::io::Result<()> {
-    file.write_all(format!("{line}\n").as_bytes()).and_then(|()| crate::fs::sync_file(file)).inspect_err(|_| {
-        if let Some(list) = list {
-            let _ = std::fs::remove_file(list);
+/// have the folder removed after a crash, and without it only what other copies left stays too. What
+/// this run makes from then on is noted in a new one, where one can be made.
+fn note_kept(j: &mut Journal, line: &str, list: Option<PathBuf>) -> std::io::Result<()> {
+    j.file.write_all(format!("{line}\n").as_bytes()).and_then(|()| crate::fs::sync_file(&j.file)).inspect_err(|_| {
+        if let Some(list) = list
+            && std::fs::remove_file(&list).is_ok()
+            && let Some(new) = open_list(&list)
+        {
+            *j = new;
         }
     })
 }
@@ -353,12 +357,16 @@ pub(crate) mod path_json {
 fn open_journal() -> Option<Journal> {
     let dir = staging_dir()?;
     crate::fs::private_dir(&dir).ok()?;
+    open_list(&dir.join(run()))
+}
+
+fn open_list(list: &Path) -> Option<Journal> {
     // Readable too: Windows locks only a handle that may read or write the whole file.
     let file = std::fs::OpenOptions::new()
         .create(true)
         .read(true)
         .append(true)
-        .open(dir.join(run()))
+        .open(list)
         .ok()?;
     file.try_lock().ok()?;
     Some(Journal {
@@ -1208,11 +1216,16 @@ mod tests {
             assert!(!outer.exists() && lefts(&lists).is_empty());
         }
 
-        // A list that takes no more lines goes: after a crash it would have the folder removed.
+        // A list that takes no more lines goes: after a crash it would have the folder removed. What
+        // is made later is in a new one, held as the first was.
         let list = d.join("4257");
-        std::fs::write(&list, "").unwrap();
-        assert!(note_kept(&mut std::fs::File::open(&list).unwrap(), "{}", Some(list.clone())).is_err());
-        assert!(!list.exists());
+        std::fs::write(&list, "what it said\n").unwrap();
+        let mut j = Journal { file: std::fs::File::open(&list).unwrap(), seen: [d.clone()].into() };
+        assert!(note_kept(&mut j, "{}", Some(list.clone())).is_err());
+        j.file.write_all(b"later\n").unwrap();
+        assert!(j.seen.is_empty() && held(&list) == Some(true));
+        drop(j);
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), "later\n");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
