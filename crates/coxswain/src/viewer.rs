@@ -1107,7 +1107,8 @@ impl Viewer {
         let margin = if blamed { crate::blame::WIDTH } else { 0 };
         let w = (body.width as usize).saturating_sub(gutter + margin).max(1);
         let rows = self.highlighted(self.top, h);
-        let slots: HashMap<&str, Style> = theme.slots().into_iter().map(|(n, s)| (n, sty(s))).collect();
+        let mut slots: HashMap<&str, Style> = theme.slots().into_iter().map(|(n, s)| (n, sty(s))).collect();
+        slots.insert("error", Style::default().fg(crate::blocks::reads(crate::blocks::ALERT, base.bg)));
         let token = |slot: Option<&str>| match slot.and_then(|s| slots.get(s)).and_then(|s| s.fg) {
             Some(fg) if slot == Some("hidden") => base.fg(fg).add_modifier(Modifier::ITALIC),
             Some(fg) => base.fg(fg),
@@ -1628,6 +1629,18 @@ mod tests {
         }
     }
 
+    /// Follows on until `there`: lines written since are found on a thread of their own, so one
+    /// turn may see them a turn late on a busy machine.
+    fn followed(v: &mut Viewer, there: impl Fn(&Viewer) -> bool) {
+        let limit = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+        while !there(v) {
+            assert!(Instant::now() < limit, "the new lines never showed");
+            v.grown = Instant::now() - FOLLOW_EVERY;
+            v.poll();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn typed(v: &mut Viewer, s: &str) {
         for c in s.chars() {
             v.key(key(KeyCode::Char(c)), None);
@@ -1655,7 +1668,7 @@ java.lang.IllegalStateException: valve 3
         // Folded at open: the trace's two lines under the error, said on its row.
         let rows = v.highlighted(0, 9);
         assert_eq!(rows.iter().map(|r| (r.0, r.2)).collect::<Vec<_>>(), [(0, 0), (1, 2), (4, 0), (5, 0)]);
-        assert_eq!(rows[1].1[0], (Some("git_deleted"), "2026-10-26 10:00:01 ERROR valve stuck".to_string()));
+        assert_eq!(rows[1].1[0], (Some("error"), "2026-10-26 10:00:01 ERROR valve stuck".to_string()));
         assert!(rows[1].1[1].1.contains(&format!("▸ +{}", tn!("viewer.lines", 2))), "{:?}", rows[1].1);
         let s = screen(&mut v, 80, 10);
         assert!(s.contains("2 2026-10-26 10:00:01 ERROR") && s.contains("5 2026-10-26 10:00:02 WARN"), "line numbers are the file's: {s}");
@@ -1664,7 +1677,7 @@ java.lang.IllegalStateException: valve 3
         settled(&mut v);
         let rows = v.highlighted(0, 9);
         assert_eq!(rows.len(), 6);
-        assert_eq!(rows[3].1[0].0, Some("git_deleted"));
+        assert_eq!(rows[3].1[0].0, Some("error"));
         // e: warnings and errors, then errors, then all again.
         v.key(key(KeyCode::Char('e')), None);
         settled(&mut v);
@@ -1693,13 +1706,10 @@ java.lang.IllegalStateException: valve 3
         v.key(key(KeyCode::Char('E')), None);
         assert!(v.follow && v.pause_on_error && v.busy());
         std::fs::write(&p, format!("{log}2026-10-26 10:00:04 INFO burn\n")).unwrap();
-        v.grown = Instant::now() - FOLLOW_EVERY;
-        v.poll();
-        assert_eq!((v.count().0, v.follow), (7, true));
+        followed(&mut v, |v| v.count().0 == 7);
+        assert!(v.follow);
         std::fs::write(&p, format!("{log}2026-10-26 10:00:04 INFO burn\n2026-10-26 10:00:05 ERROR abort\n2026-10-26 10:00:06 INFO after\n")).unwrap();
-        v.grown = Instant::now() - FOLLOW_EVERY;
-        v.poll();
-        assert!(!v.follow, "stopped at the error");
+        followed(&mut v, |v| !v.follow); // stopped at the error
         assert_eq!((v.found, v.said.clone()), (Some(7), Some(t!("viewer.stopped_at_error", "line" => 8))));
         drop(v);
         // JSON Lines: its fields as columns, with a header; c shows the lines as they are.

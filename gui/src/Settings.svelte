@@ -1538,8 +1538,8 @@
                     {/each}
                   </span>
                   <span>{t("plugins.folder_label")}</span><span class="mono">{p.dir}</span>
-                  {#if p.program}
-                    <!-- Trusting asks first; taking the trust back does not. -->
+                  {#if p.program && (p.trusted || !p.not_here)}
+                    <!-- Trusting asks first; taking the trust back does not. One that cannot run here has none to give. -->
                     <span></span>
                     <span><label class="part" title="[plugins] trusted"><input type="checkbox" checked={p.trusted} onchange={(e) => { if (e.currentTarget.checked) { e.currentTarget.checked = false; pluginTrusting = p.id; } else pluginSet("plugin_trust", { id: p.id, on: false }); }} /> {t("plugins.trust")}</label>
                       <small class:err={!p.trusted && !p.sandboxed}>{p.trusted ? t("plugins.trusted_short") : p.sandboxed ? t("plugins.sandboxed_short") : t("plugins.untrusted_short")}</small></span>

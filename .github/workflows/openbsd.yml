@@ -35,24 +35,16 @@ jobs:
     name: OpenBSD 7.9
     if: ${{ (github.event_name != 'workflow_dispatch' || github.workflow != 'OpenBSD') && !startsWith(github.head_ref, 'release/') }}
     runs-on: ubuntu-24.04 # the VM's memory: GitHub's runner, never ours (above)
-    timeout-minutes: 180 # green runs of 25-28 Dec took up to 112 min, and the 3.2.0 Release run passed 118
+    timeout-minutes: 180 # 140 min in the 3.3.0 Release run (29 Dec): a slow runner, no cached dependencies and DuckDB compiled twice, as it no longer is; 58-113 min in the other green runs with SQL
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       # The desktop app embeds gui/dist; the frontend builds here, not in the VM.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/frontend # what the desktop app embeds
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: gui/package-lock.json
-      - name: Frontend
-        working-directory: gui
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
-          rm -rf node_modules
+          npm-cache: "true"
 
       # The sample plugin for the plugin tests in the VM, built here, where Rust has the
       # wasm32 target; only the component and its package go into the checkout the VM sees.
@@ -108,10 +100,10 @@ jobs:
             sh packaging/target-cache.sh retry cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked --no-run
             cargo test -p coxswain-core -p coxswain -p coxswain-gui --locked
             # SQL (DuckDB, off by default, on in the release): its tests and the programs as released.
-            cargo test -p coxswain-core --features sql --locked --lib sql::
-            # The login class's data limit, raised as the release jobs do: ld linking the SQL programs was killed (#1563).
-            ulimit -H -d unlimited 2>/dev/null || true
-            ulimit -d "$(ulimit -H -d)" 2>/dev/null || true
+            # The desktop app has no library, so only the core's tests are built; naming it gives the
+            # crates DuckDB's build script uses the programs' features, else DuckDB is compiled a second time.
+            cargo test -p coxswain-core -p coxswain-gui -F coxswain-gui/sql --locked --lib sql::
+            . packaging/bsd-data-limit.sh # the login class's data limit, raised as the release jobs do (#1563)
             cargo build -p coxswain -p coxswain-gui -F coxswain/sql -F coxswain-gui/sql --locked
             # Plugins run in wasmi here, as wasmtime does not (#1198): their tests on the sample
             # and the sample separate program (examples/plugin_program.rs), then both apps built
@@ -161,7 +153,11 @@ jobs:
           if-no-files-found: ignore
 
       - name: Pack the archive as a release does
-        run: sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-openbsd out dist packaging/openbsd/coxswain_index
+        # The desktop archive is packed too (its layout checked), then dropped: nothing here installs
+        # it, and the debug build in it would go to the machine and back with dist/.
+        run: |
+          sh packaging/pack-unix.sh v0.0.0 x86_64-unknown-openbsd out dist packaging/openbsd/coxswain_index
+          rm -f dist/coxswain-desktop-*
 
       - name: Install it as a user does, and the search helper from boot
         shell: vmsh {0}
@@ -243,13 +239,17 @@ jobs:
           cd /usr/ports/openbsd-wip/sysutils/coxswain
           make package
           make port-lib-depends-check 2>&1 | tee "$OLDPWD/out/lib-depends"
-          ! grep -E 'Missing|Extra|Bogus' "$OLDPWD/out/lib-depends"
+          if grep -E 'Missing|Extra|Bogus' "$OLDPWD/out/lib-depends"; then exit 1; fi
           cp pkg/PLIST /tmp/PLIST
           make update-plist
           cp pkg/PLIST "$OLDPWD/out/PLIST"
           diff -u /tmp/PLIST pkg/PLIST
           /usr/ports/infrastructure/bin/portcheck | tee "$OLDPWD/out/portcheck" || true
-          make test 2>&1 | tail -40 > "$OLDPWD/out/test.log" || echo "make test failed: out/test.log"
+          # Logged only (docs: the crate leaves out test files some tests read), but its status
+          # is make's, not tail's.
+          rc=0; make test > /tmp/test.log 2>&1 || rc=$?
+          tail -40 /tmp/test.log > "$OLDPWD/out/test.log"
+          [ "$rc" = 0 ] || echo "::notice title=OpenBSD port: make test failed::exit $rc, the last 40 lines in the openbsd-port artifact (out/test.log)"
 
       - name: Installed with pkg_add, and tried
         shell: vmsh {0}

@@ -81,7 +81,9 @@ const SH: &str = "/bin/sh";
 /// 128 and the signal's number, as a shell gives it, since `exit 145` and SIGSTOP (17) alike
 /// would read as 145. `t` records a TERM that came before the program's PID was known, which
 /// is then stopped at once; `p` is cleared once the program is reaped, so a late TERM names no
-/// PID. A watcher (`w`) looks each second whether Coxswain (`o`, its parent when it started;
+/// PID, but for one that comes in the microseconds between `wait` and `p=`, and the watcher's
+/// KILL of its own copy of `$p` or the helper's of `$w` right after that process ended: each could
+/// reach another process only if the system had given it the PID within that moment. A watcher (`w`) looks each second whether Coxswain (`o`, its parent when it started;
 /// one already gone by then starts nothing) is still there, and stops the program once it is
 /// gone, however it ended (a terminal app ended by a HUP): the program has a group of its own
 /// and the helper its pipes on /dev/null, so nothing else would. Should another process take
@@ -279,11 +281,40 @@ impl Child {
 
 /// The physical footprint of `pid` and its children: the program's, under its helper.
 /// The helper's watcher, a copy of the helper (the same program), is left out; its `sleep` of a
-/// second, a few hundred kilobytes, is not.
+/// second, a few hundred kilobytes, is not. Left out by its path, so a program that is itself
+/// the helper's shell would not be counted: safe only while no shell starts in the sandbox (the
+/// profile lets a program run nothing but its own entry).
 pub(crate) fn footprint(pid: u32) -> Option<u64> {
     let own = crate::process_limits::resident(pid)?;
     let theirs = path_of(pid as libc::pid_t);
     Some(children(pid as libc::pid_t).into_iter().filter(|k| theirs.is_none() || path_of(*k) != theirs).filter_map(|k| crate::process_limits::resident(k as u32)).fold(own, u64::saturating_add))
+}
+
+/// The processor time taken and the threads held by the program under the helper `pid`, and by
+/// what else it started, its watcher left out as in `footprint`.
+// `libc` would have its clock's names taken from another crate.
+#[allow(deprecated)]
+pub(crate) fn used(pid: u32) -> Option<(std::time::Duration, u64)> {
+    let theirs = path_of(pid as libc::pid_t);
+    let mut all = None;
+    for k in children(pid as libc::pid_t).into_iter().filter(|k| theirs.is_none() || path_of(*k) != theirs) {
+        // SAFETY: a struct of plain numbers of our own, and its size.
+        let mut t: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of_val(&t) as libc::c_int;
+        if unsafe { libc::proc_pidinfo(k, libc::PROC_PIDTASKINFO, 0, (&raw mut t).cast(), size) } == size {
+            let (cpu, threads) = all.unwrap_or_default();
+            all = Some((cpu + t.pti_total_user + t.pti_total_system, threads + t.pti_threadnum.max(0) as u64));
+        }
+    }
+    let (cpu, threads): (u64, u64) = all?;
+    // Its times are in the clock's ticks, 125/3 nanoseconds each on Apple silicon.
+    let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+    // SAFETY: a struct of our own.
+    if unsafe { libc::mach_timebase_info(&mut base) } != 0 || base.numer == 0 {
+        return None;
+    }
+    let ns = u128::from(cpu) * u128::from(base.numer) / u128::from(base.denom.max(1));
+    Some((std::time::Duration::from_nanos(u64::try_from(ns).unwrap_or(u64::MAX)), threads))
 }
 
 /// `pid`'s children.
@@ -361,7 +392,7 @@ mod tests {
             .env_clear()
             .args([
                 "-c",
-                r#"sh -c "$1" sh $$ /bin/sh -c 'echo $$ >&4; exec 4>&-; exec /bin/sleep 600' 4>&1 </dev/null >/dev/null 2>&1 & read -r _"#,
+                r#"/bin/sh -c "$1" sh $$ /bin/sh -c 'echo $$ >&4; exec 4>&-; exec /bin/sleep 600' 4>&1 </dev/null >/dev/null 2>&1 & read -r _"#,
                 "sh",
                 super::HELPER,
             ])
@@ -369,8 +400,14 @@ mod tests {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut line = String::new();
-        std::io::BufReader::new(parent.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        // Read by a thread, so a helper that starts nothing fails the test instead of holding it.
+        let out = parent.stdout.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = tx.send(std::io::BufReader::new(out).read_line(&mut line).map(|_| line));
+        });
+        let line = rx.recv_timeout(crate::test_limit(std::time::Duration::from_secs(10))).expect("the helper started no program").unwrap();
         let program: libc::pid_t = line.trim().parse().unwrap_or_else(|_| panic!("no PID: {line:?}"));
         // SAFETY: only asks whether the process is there.
         assert_eq!(unsafe { libc::kill(program, 0) }, 0, "the program {program} is not running");

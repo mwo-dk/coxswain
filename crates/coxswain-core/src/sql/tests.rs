@@ -31,11 +31,11 @@ pub(super) fn child_command() -> Command {
 
 #[test]
 fn an_answer_goes_through_the_pipe_whole() {
-    let a = Answer { columns: vec!["a".into(), "b c".into()], rows: vec![vec!["".into(), "1".into()], vec!["x…".into(), "".into()]], cut: true, above: 2 };
+    let a = Answer { columns: vec!["a".into(), "b c".into()], rows: vec![vec!["".into(), "1".into()], vec!["x…".into(), "".into()]], cut: true, above: 2, mixed_ends: true };
     let mut out = b"running 1 test\n".to_vec();
     write(&mut out, &a).unwrap();
     assert_eq!(parse(&out), Some(a));
-    let one = Answer { columns: vec!["x".into()], rows: vec![vec!["".into()]], cut: false, above: 0 };
+    let one = Answer { columns: vec!["x".into()], rows: vec![vec!["".into()]], cut: false, above: 0, mixed_ends: false };
     let mut out = Vec::new();
     write(&mut out, &one).unwrap();
     assert_eq!(parse(&out), Some(one));
@@ -292,7 +292,7 @@ mod with_duckdb {
         let d = dir("raw");
         let p = parquet(&d, "t.parquet", 10);
         let other = parquet(&d, "other.parquet", 10);
-        let (db, _) = open(&p, Format::Parquet).unwrap();
+        let (db, _) = open(&p, Format::Parquet, false, None).unwrap();
         let at = |name: &str| literal(&d.join(name).to_string_lossy());
         const OFF: &str = "disabled by configuration";
         const LOCKED: &str = "has been locked";
@@ -444,7 +444,7 @@ mod with_duckdb {
         let p = d.join("t.csv");
         for (text, above, rows) in [
             ("# made by x\n# on Monday\na,b\n1,2\n3,4\n", 2, vec![["1", "2"], ["3", "4"]]),
-            ("# made, by, x\r\na,b\r\n1,2\r\n", 1, vec![["1", "2"]]),
+            ("# made, by, x\r\na,b\r\n1,2\r\n3,4\r\n", 1, vec![["1", "2"], ["3", "4"]]),
             ("Report 2026\n\na,b\n1,2\n", 1, vec![["1", "2"]]),
             ("\u{feff}Report\ra,b\r1,2\r", 1, vec![["1", "2"]]),
             ("# File: x, y\n# Date: 1, 2\n\na,b\n1,2\n# a note\n", 2, vec![["1", "2"], ["# a note", ""]]),
@@ -463,11 +463,114 @@ mod with_duckdb {
             assert_eq!(got.rows, rows, "{text:?}");
         }
         // Wider than what stands above it, `#` lines and Excel's own first line among them.
-        for (text, above) in [("# File: x, y\n# Date: 1, 2\n\na,b,c\n1,2,3\n", 2), ("sep=;\na;b;c\n1;2;3\n", 1), ("\"Title\nmore\"\na,b,c\n1,2,3\n", 2), ("# say \"hi\", a, b, c, d\na,b,c\n1,2,3\n", 1), ("Key: x\nDate: y\n\na\tb\tc\n1\t2\t3\n", 2)] {
+        for (text, above) in [("# File: x, y\n# Date: 1, 2\n\na,b,c\n1,2,3\n", 2), ("sep=;\na;b;c\n1;2;3\n", 1), ("\"Title\nmore\"\na,b,c\n1,2,3\n", 2), ("# say \"hi\", a, b, c, d\na,b,c\n1,2,3\n1,2,3\n", 1), ("Key: x\nDate: y\n\na\tb\tc\n1\t2\t3\n", 2)] {
             std::fs::write(&p, text).unwrap();
             let got = ask(&p, Format::Csv, "SELECT a, b, c FROM data").unwrap();
-            assert_eq!((got.rows, got.above), (vec![vec!["1".to_string(), "2".into(), "3".into()]], above), "{text:?}");
+            assert_eq!((&got.rows[0], got.above), (&vec!["1".to_string(), "2".into(), "3".into()], above), "{text:?}");
         }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// #2099: the preview and a query take the same line for the header, whatever its `#`.
+    #[test]
+    fn a_hash_header_names_the_columns_in_the_preview_and_in_a_query() {
+        let d = dir("hash");
+        let p = d.join("t.csv");
+        for (text, names, above, first) in [
+            ("#id,a,b\n1,x\n2,y\n", vec!["#id", "a", "b"], 0, vec!["1", "x", ""]),
+            ("# id, a, b\n1,x\n2,y\n", vec!["# id", "a", "b"], 0, vec!["1", "x", ""]),
+            ("#id,a,b\n1,x,5\n2,y,6\n", vec!["#id", "a", "b"], 0, vec!["1", "x", "5"]),
+            ("# id, a, b\n1,x,5\n2,y,6\n", vec!["# id", "a", "b"], 0, vec!["1", "x", "5"]),
+            ("#name,x\nRome,a,1\nOslo,c,4\nBern,d,5\n", vec!["#name", "x"], 0, vec!["Rome", "a", "1"]),
+            ("#city;n;note\r\nRome;1\r\nOslo;2\r\n", vec!["#city", "n", "note"], 0, vec!["Rome", "1", ""]),
+            ("\n#id,a,b\n1,2\n2,3\n", vec!["#id", "a", "b"], 0, vec!["1", "2", ""]),
+            ("\r\n\r\nname;n\r\n2;x\r\n3;y\r\n", vec!["name", "n"], 0, vec!["2", "x"]),
+            // Comments: under them a line names the columns.
+            ("# made, by, me\na,b\n1,2\n3,4\n", vec!["a", "b"], 1, vec!["1", "2"]),
+            ("# File: x, y\n# Date: 1, 2\n\na,b\n1,2\n3,4\n", vec!["a", "b"], 2, vec!["1", "2"]),
+            ("\n# id,name,qty\n1,Rome\n2,Oslo\n", vec!["# id", "name", "qty"], 0, vec!["1", "Rome", ""]),
+            ("#version: 2, build 7\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#Exported by me, today\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#generated,2026\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#a, b\nReport\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, vec!["1", "a", "2"]),
+            ("#a,b,c,d,e\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 1, vec!["1", "a", "2"]),
+            ("#by me, today\r\n#again, a, b, c\r\n\r\nid,name,qty\r\n1,a,2\r\n2,b,3\r\n", vec!["id", "name", "qty"], 2, vec!["1", "a", "2"]),
+            ("## a, b, c\n# d, e\na,b,c\n1,2,3\n4,5,6\n", vec!["a", "b", "c"], 2, vec!["1", "2", "3"]),
+        ] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            assert_eq!(got.columns[..names.len()], names, "{text:?}");
+            assert_eq!((got.above, &got.rows[0][..first.len()]), (above, &first.iter().map(|c| c.to_string()).collect::<Vec<_>>()[..]), "{text:?}");
+            let said = if above > 0 { crate::t!("sql.above", "lines" => above) } else { String::new() };
+            // DuckDB leaves out the blanks around a name.
+            let (shown, rows, above) = crate::preview::tables::header(&p);
+            assert_eq!((shown.iter().map(|n| n.trim()).collect::<Vec<_>>(), above), (names, said), "{text:?}");
+            assert_eq!(got.rows.len(), rows, "{text:?}");
+        }
+        // Too little for the preview to be sure of: it keeps the line, a query leaves it out.
+        for text in ["#version: 2, build 7\nid,name,qty\n1,a,2\n", "#a,b,c,d,e\nid,name,city\nx,Bo,Rome\ny,Al,Oslo\n", "# a, b, c, d\nid,name,city\nx,Bo,Rome\ny,Al,Oslo\n"] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT id, name FROM data").unwrap();
+            assert_eq!((got.above, got.rows.len()), (1, text.lines().count() - 2), "{text:?}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A value after the rows DuckDB takes the types from is never changed to fit them: the column
+    /// takes a type that holds it, whatever the query does with it.
+    #[test]
+    fn a_late_value_keeps_its_worth() {
+        let d = dir("late");
+        let p = d.join("t.csv");
+        let long = "n".repeat(300);
+        let mut file = |head: &str, row: &str, late: &str| std::fs::write(&p, format!("{head}\n{}{late}\n", format!("{row}\n").repeat(30_000))).unwrap();
+        let one = |sql: &str| ask(&p, Format::Csv, sql).unwrap().rows.remove(0);
+        for (row, late, kind) in [
+            ("2", "2.5", "DOUBLE"),
+            ("2", "15e-1", "DOUBLE"),
+            ("2", "3.141592653589793", "DOUBLE"),
+            ("9007199254740993", "2.5", "VARCHAR"),
+            ("-123456789012345", "2.5", "DOUBLE"),
+            ("0x1E", "2.5", "VARCHAR"),
+            ("20001", "00501", "VARCHAR"),
+            ("2026-01-02", "2026-01-03 10:30:00", "TIMESTAMP"),
+            ("2026-01-02", "2026-01-03 10:30:00+02", "VARCHAR"),
+            ("2026-01-02 10:00:00", "2026-01-03 10:30:00-05", "VARCHAR"),
+            ("2026-01-02", "2026-01-03 abc", "VARCHAR"),
+            ("2026-01-02", "infinity", "DATE"),
+            ("2026-01-02 10:00:00", "infinity", "TIMESTAMP"),
+            ("2026-01-02 10:00:00", "2026-01-03 10:30:00 UTC", "VARCHAR"),
+            ("2026-01-02 10:00:00", "2026-01-03 10:30:00 Europe/Paris", "VARCHAR"),
+            ("10:00:00", "10:30:00+02", "VARCHAR"),
+            ("10:00:00", "2026/01/03 10:30:00", "VARCHAR"),
+        ] {
+            file("k,b", &format!("x,{row}"), &format!("y,{late}"));
+            let want = if late == "15e-1" { "1.5" } else { late };
+            assert_eq!(one("SELECT b, typeof(b) FROM data WHERE k = 'y'"), [want, kind], "{row} {late}");
+            assert_eq!(one("SELECT count(*), count(b) FROM data"), ["30001", "30001"], "{row} {late}");
+        }
+        // Read as DuckDB reads them: hex, and dates and times in a format of their own.
+        std::fs::write(&p, "a,b,c\n0x1E,12-11-10 10:00:00,31/12/2026\n").unwrap();
+        assert_eq!(one("SELECT * FROM data"), ["30", "2012-11-10 10:00:00", "2026-12-31"]);
+        std::fs::write(&p, "a\n2026-01-02 10:00:00 UTC\n2026-01-03 10:00:00 UTC\n").unwrap();
+        assert_eq!(one("SELECT max(a), typeof(max(a)) FROM data"), ["2026-01-03 10:00:00", "TIMESTAMP"]);
+        // Kept from the first type: a column all of one kind, and one no late value touches.
+        file("a,b", "1,2", "1,2.5");
+        assert_eq!(one("SELECT sum(a), typeof(any_value(a)), sum(b) FROM data"), ["30001", "BIGINT", "60002.5"]);
+        assert_eq!(one("SELECT sum(TRY(b)) FROM data"), ["60002.5"], "TRY hides no late value");
+        assert!(ask(&p, Format::Csv, "SELECT CAST('x' AS BIGINT) FROM data").unwrap_err().contains("Could not convert string 'x'"), "a query's own mistake is said");
+        // No header, a title, a wider row, and names a cell would not show whole.
+        file("1,2", "1,2", "1,2.5");
+        assert_eq!(one("SELECT count(*), sum(column1) FROM data"), ["30002", "60004.5"]);
+        file("# made by x\na,b", "1,2", "1,2.5");
+        assert_eq!(one("SELECT count(*), sum(b) FROM data"), ["30001", "60002.5"]);
+        file("a,b\n1,2,3", "1,2", "1,2.5");
+        assert_eq!(one("SELECT count(*), sum(b) FROM data"), ["30002", "60004.5"]);
+        file(&format!("a,\"{long}\n\"\"\""), "1,2", "1,2.5");
+        assert_eq!(one("SELECT sum(COLUMNS(* EXCLUDE a)) FROM data"), ["60002.5"]);
+        // A text among numbers is refused, in DuckDB's words with the line.
+        file("a,b", "1,2", "1,x");
+        assert!(ask(&p, Format::Csv, "SELECT sum(b) FROM data").unwrap_err().contains("CSV Error on Line: 30002"));
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -652,6 +755,205 @@ mod with_duckdb {
         let e = ask(&p, Format::Workbook { header: false }, "SELECT 1").unwrap_err();
         assert_eq!(e, crate::t!("sql.book_too_large", "cells" => book::PLACES));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A CSV with both line ends, which DuckDB refuses: Coxswain reads it, and says so,
+    /// with every row as the preview shows it. A late CRLF, past the rows DuckDB looks at first,
+    /// is the same. One that breaks CSV's rules too stays refused, in DuckDB's words.
+    #[test]
+    fn a_csv_with_mixed_line_ends_is_read_and_a_broken_one_is_not() {
+        let d = dir("ends");
+        let p = d.join("t.csv");
+        let file = |b: &[u8]| std::fs::write(&p, b).unwrap();
+        file(b"name,n\nAda,40\r\n\"Bo, \"\"B\"\"\r\nJr\",2\n");
+        let a = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+        assert_eq!((a.columns, a.rows, a.mixed_ends), (vec!["name".into(), "n".into()], vec![vec!["Ada".into(), "40".into()], vec!["Bo, \"B\"  Jr".to_string(), "2".into()]], true));
+        assert_eq!(ask(&p, Format::Csv, "SELECT sum(n) FROM data").unwrap().rows, [["42"]], "a number is one");
+        let e = ask(&p, Format::Csv, "SELECT nope FROM data").unwrap_err();
+        assert!(e.contains("nope"), "the query's own mistake is said: {e}");
+        let mut late = b"a,b\n".to_vec();
+        (0..60_000).for_each(|i| late.extend(format!("{i},1\n").bytes()));
+        late.extend(b"7,1\r\n8,1\n");
+        file(&late);
+        let a = ask(&p, Format::Csv, "SELECT count(*), sum(b) FROM data").unwrap();
+        assert_eq!((a.rows, a.mixed_ends), (vec![vec!["60002".to_string(), "60002".into()]], true));
+        // Line ends in values and of both kinds at every place of the reader's buffer.
+        let mut quoted = b"a,b\r\n".to_vec();
+        (0..20_000).for_each(|i| quoted.extend(format!("\"q\r\n{i}\",{i}\n\r\npp,1\r\n").bytes()));
+        file(&quoted);
+        let a = ask(&p, Format::Csv, "SELECT count(*), sum(b), sum(length(a)), count(DISTINCT a) FROM data").unwrap();
+        let digits: usize = (0..20_000).map(|i: usize| i.to_string().len()).sum();
+        assert_eq!((a.rows, a.mixed_ends), (vec![vec!["40000".to_string(), (19_999 * 10_000 + 20_000).to_string(), (digits + 20_000 * 5).to_string(), "20001".into()]], true));
+        file(b"a,b\r\n1,2\r\n");
+        assert!(!ask(&p, Format::Csv, "SELECT * FROM data").unwrap().mixed_ends, "one kind of line end needs no second reading");
+        for broken in [
+            &b"a,b\n\"x\"y,2\r\n3,4\n5,6\n"[..], // text after a closed quote: read loosely, `y` is lost
+            b"a,b\n\"x,2\r\n3,4\n5,6\n",
+            b"a,b\n5\" disk,2\r\n3,4\n",
+            b"a,b\n1, \"x\"\r\n3,4\n",
+            b"a,b\n1\r\n3,4\n5,6\n",
+            b"a,b\n1,2,3\r\n3,4\n5,6\n",
+            b"a,b\n1,2\r3,4\n5,6\r\n",
+            b"a,b\nx\xe9,2\r\n3,4\n",
+            b"a|b\n1|2\r\n3|4\n",
+        ] {
+            file(broken);
+            let got = ask(&p, Format::Csv, "SELECT * FROM data");
+            assert!(got.as_ref().is_err_and(|e| e.starts_with("Invalid Input Error")), "refused: {:?}: {got:?}", String::from_utf8_lossy(broken));
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A title or comments above a table whose lines end both ways: left out and said, as where
+    /// they end alike, wherever the odd line end is; a quote in the title keeps the file refused.
+    #[test]
+    fn a_title_over_mixed_line_ends_is_left_out_and_said() {
+        let d = dir("ends-title");
+        let p = d.join("t.csv");
+        for (text, above) in [
+            ("Sales 2026\nname,n\nAda,40\nBo,2\n", 1),
+            ("Sales 2026\n\nname;n\nAda;40\nBo;2\n", 1),
+            ("\u{feff}Sales 2026\nname;n\nAda;40\nBo;2\n", 1),
+            ("# by a program\n# on Friday\nname,n\nAda,40\nBo,2\n", 2),
+            ("sep=;\nname;n\nAda;40\nBo;2\n", 1),
+        ] {
+            std::fs::write(&p, text).unwrap();
+            let one = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            assert_eq!((&one.rows[..], one.above, one.mixed_ends), (&[["Ada", "40"].map(String::from).to_vec(), ["Bo", "2"].map(String::from).to_vec()][..], above, false), "{text:?}");
+            let (_, rows, said) = crate::preview::tables::header(&p);
+            assert!(rows == 2 && !said.is_empty(), "the preview does the same: {text:?}");
+            for odd in 0..text.matches('\n').count() {
+                let mut n = 0;
+                let both: String = text.split_inclusive('\n').map(|l| { n += 1; if n == odd + 1 { l.replace('\n', "\r\n") } else { l.into() } }).collect();
+                std::fs::write(&p, &both).unwrap();
+                let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap_or_else(|e| panic!("{both:?}: {e}"));
+                assert_eq!((got.columns, got.rows, got.above), (one.columns.clone(), one.rows.clone(), above), "{both:?}");
+            }
+        }
+        std::fs::write(&p, "\"Sales\n2026\"\nname,n\r\nAda,40\nBo,2\n").unwrap();
+        assert!(ask(&p, Format::Csv, "SELECT * FROM data").is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Whether the first row is a header, and what the columns are called, as DuckDB has it for the
+    /// same file with one kind of line end; the values too, an id beside a decimal as text.
+    #[test]
+    fn mixed_line_ends_keep_the_columns_duckdb_gives() {
+        let d = dir("ends-names");
+        let p = d.join("t.csv");
+        let read = |text: &str| {
+            std::fs::write(&p, text).unwrap();
+            ask(&p, Format::Csv, "SELECT * FROM data").unwrap()
+        };
+        for text in [
+            "1,2\n3,4\n5,6\n",
+            "x,2\ny,3\nz,4\n",
+            "1,\n2,3\n4,5\n",
+            "2026-01-01,x\n2026-01-02,y\n2026-01-03,z\n",
+            "002,5\n001,6\n003,7\n",
+            ",A\n0,1\n1,2\n",
+            ",A\n0,x\n1,y\n",
+            ",\n1,2\n3,4\n",
+            " a ,a,A\n1,2,3\n4,5,6\n",
+            "a,a_1,a\n1,2,3\n4,5,6\n",
+            "column1,\n1,2\n3,4\n",
+            "a,a\nb,c\nd,e\n",
+            "\"say \"\"hi\"\"\";b\n1;\"2, 3\"\n4;\"5\"\n",
+            "2.5\n1\n30\n",
+            "true,,7\n,1.5,7\n,2,12\n",
+            "abc\n1\n2\n",
+            "\n\nx\ny\n\nz\n",
+            "\na,b\n1,2\n",
+            ",b,c,d,e,f,g,h,i,j,k\n1,2,3,4,5,6,7,8,9,10,11\n1,2,3,4,5,6,7,8,9,10,11\n",
+        ] {
+            let (one, both) = (read(text), read(&text.replacen('\n', "\r\n", 1)));
+            assert!(both.mixed_ends && !one.mixed_ends, "{text:?}");
+            assert_eq!((both.columns, both.rows), (one.columns, one.rows), "{text:?}");
+        }
+        // Values DuckDB gives a type to (an id there loses its last digit) and Coxswain leaves as text.
+        for text in [
+            "31/12/2026,rent\n01/01/2027,food\n02/01/2027,gas\n",
+            "09:00,open\n10:00,closed\n11:00,lunch\n",
+            "0x1F,a\n0x1E,b\n0x2A,c\n",
+            "9007199254740993,a\n1.5,b\n2.5,c\n",
+            "2026-01-01T00:00:00Z,a\n2026-01-02T00:00:00Z,b\n2026-01-03T00:00:00Z,c\n",
+        ] {
+            let (one, both) = (read(text), read(&text.replacen('\n', "\r\n", 1)));
+            assert!(both.mixed_ends && !one.mixed_ends, "{text:?}");
+            assert_eq!((both.columns, both.rows.len()), (one.columns, one.rows.len()), "{text:?}");
+        }
+        std::fs::write(&p, "id\r\n9007199254740993\n1.5\n").unwrap();
+        assert_eq!(ask(&p, Format::Csv, "SELECT id FROM data").unwrap().rows, [["9007199254740993"], ["1.5"]]);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A file another program writes to after its columns were looked at: an error, not a row
+    /// without its last field or a number rounded to its column's type.
+    #[test]
+    fn a_mixed_file_that_changes_while_it_is_read_is_refused() {
+        let d = dir("ends-changed");
+        let p = d.join("t.csv");
+        // More rows than DuckDB looks at, so it finds the two columns still.
+        let text = format!("a,b\r\n{}", "1,2\n".repeat(30_000));
+        for (late, ok) in [("3,4\n", true), ("3,4,5\n", false), ("3\n", false), ("3,2.5\n", false), ("3,x\n", false), ("3,2026-01-02\n", false)] {
+            std::fs::write(&p, &text).unwrap();
+            let clean = ends::mixed(&p).unwrap();
+            std::fs::write(&p, format!("{text}{late}")).unwrap();
+            let got = duck_read(&p, Format::Csv, "SELECT count(*), sum(b) FROM data", true, Some(&clean));
+            match got {
+                Ok(a) => assert!(ok && a.rows == [["30001", "60004"]], "{late:?}: {:?}", a.rows),
+                Err(Refusal::Duck(e)) => assert!(!ok && e.contains("changed meanwhile"), "{late:?}: {e}"),
+                Err(_) => panic!("{late:?}"),
+            }
+        }
+        // Every row wider: the columns are no longer those found.
+        std::fs::write(&p, &text).unwrap();
+        let clean = ends::mixed(&p).unwrap();
+        std::fs::write(&p, text.replace("1,2", "1,2,3").replace("a,b", "a,b,c")).unwrap();
+        assert!(duck_read(&p, Format::Csv, "SELECT * FROM data", true, Some(&clean)).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// That reading against the preview's own reader, over small files made at random: the
+    /// same names and rows, whatever is quoted, empty or alone in its column.
+    #[test]
+    fn mixed_line_ends_give_the_previews_rows() {
+        let d = dir("ends-random");
+        let p = d.join("t.csv");
+        let mut seed = 7u64;
+        let mut pick = |n: usize| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        const FIELDS: [&str; 14] = ["a", "b c", "\"a\"", "\"a,b\"", "\"a\nb\"", "\"a\r\nb\"", "\"\"", "", "\"x\"\"y\"", "#a", " a ", "'a", "a\\", ";;"];
+        let mut read = 0;
+        for _ in 0..80 {
+            let width = 1 + pick(3);
+            let mut text: String = (0..width).map(|i| format!("h{i}")).collect::<Vec<_>>().join(",") + ["\n", "\r\n"][pick(2)];
+            for _ in 0..1 + pick(6) {
+                text += &((0..width).map(|_| FIELDS[pick(FIELDS.len())]).collect::<Vec<_>>().join(",") + ["\n", "\r\n"][pick(2)]);
+                text += ["", "", "", "", "", "", "\n", "\r\n"][pick(8)];
+            }
+            std::fs::write(&p, &text).unwrap();
+            let Some(clean) = ends::mixed(&p) else { continue };
+            let mut r = text.as_bytes();
+            let (mut want, mut cells) = (vec![], vec![]);
+            while crate::preview::tables::record(&mut r, b',', Some(&mut cells), None).unwrap() > 0 {
+                want.push(cells.iter().map(|c| cell(&String::from_utf8_lossy(c))).collect::<Vec<_>>());
+            }
+            // An empty line is a row only where there is one column.
+            want.retain(|w| w.len() == width);
+            let got = match duck_read(&p, Format::Csv, "SELECT * FROM data", true, Some(&clean)) {
+                // DuckDB would part the columns at a `;;`, and the file stays refused.
+                Err(Refusal::Duck(e)) if e == ends::UNSURE => continue,
+                got => got.unwrap(),
+            };
+            read += 1;
+            assert_eq!(got.columns, want.remove(0), "{text:?}");
+            assert_eq!(got.rows, want, "{text:?}");
+        }
+        assert!(read > 40, "{read} of the files have both ends");
+        std::fs::remove_dir_all(d).unwrap();
     }
 }
 

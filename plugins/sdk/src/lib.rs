@@ -39,7 +39,7 @@
 //! [dependencies]
 //! # Released with Coxswain, in step with its version. Before the contract is 1.0 it can change
 //! # between Coxswain's minors: `~` keeps the plugin on the minor it was tested with.
-//! coxswain-plugin = "~3.3"
+//! coxswain-plugin = "~3.4"
 //! ```
 //!
 //! `src/lib.rs`, a CSV file as a table whose rows Coxswain fetches as the user scrolls:

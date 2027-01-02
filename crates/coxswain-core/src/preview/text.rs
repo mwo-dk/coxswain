@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use super::{
     Arena, Block, Button, Count, Error, Event, Files, Got, Kind, Marks, Next, Offer, Preview, Role,
-    Source, Span, Target, Want,
+    Source, Span, Target, Want, find,
 };
 use crate::logs::{self, Level};
 use crate::t;
@@ -853,14 +853,30 @@ impl Preview for TextFile {
                 let q = self.query.to_lowercase();
                 for (i, row) in rows.iter().enumerate() {
                     let at = from + i as u64;
-                    out.line(row.spans.iter().map(|(t, role, _)| Span { text: t.as_str().into(), role: *role, link: None }));
+                    let hit = !q.is_empty() && row.text().to_lowercase().contains(&q);
+                    // A hit past where the apps cut a line (`LONGEST`) is shown: in a span of its
+                    // own, or, a row's parts being picked by their place, within its part.
+                    let long = hit && row.spans.iter().any(|s| s.0.len() > super::LONGEST);
+                    let parts = row.spans.iter().any(|s| s.2 != Act::None);
+                    let shown: Vec<Span> = row
+                        .spans
+                        .iter()
+                        .map(|(t, role, _)| {
+                            let round = if long && parts { find::round_hit(t, &q) } else { None };
+                            Span { text: round.map_or(t.as_str().into(), |r| out.make(format_args!("{r}"))), role: *role, link: None }
+                        })
+                        .collect();
+                    out.line(shown);
+                    if long && !parts {
+                        find::split_line(out, i, &q);
+                    }
                     if *numbered {
                         out.numbers.push(row.line as u64 + 1);
                     }
                     for (k, _) in row.spans.iter().enumerate().filter(|(_, s)| s.2 != Act::None) {
                         out.marks.push((Target::Span(at, k as u32), Marks::PICKABLE));
                     }
-                    if !q.is_empty() && row.text().to_lowercase().contains(&q) {
+                    if hit {
                         out.marks.push((Target::Row(at), Marks::HIT));
                     }
                 }
@@ -1057,6 +1073,38 @@ mod tests {
         }
         assert_eq!(lines(&mut h, 0..3).into_iter().map(|l| l.0).collect::<Vec<_>>(), ["one", "two", "three"]);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A hit past where the apps cut a line reaches them in a span of its own, or within the part
+    /// of a log's row it is in, so none is counted and not shown.
+    #[test]
+    fn a_hit_far_down_a_long_line_is_shown() {
+        let d = dir("far-hit");
+        let far = "x".repeat(2 * crate::preview::LONGEST);
+        let shown = |name: &str, body: String| {
+            let file = d.join(name);
+            std::fs::write(&file, body).unwrap();
+            let mut h = Host::<Session>::open(Files::path(&file), "text", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+            settled(&mut h);
+            h.event(Event::Query(Some(TEXT), "boom"), Instant::now()).unwrap();
+            let rev = h.view(|a| a.blocks.iter().find(|b| b.id == TEXT).unwrap().revision).unwrap();
+            assert_eq!(h.fetch(TEXT, rev, Want::Hits(0..10), Instant::now(), |a| a.hits.clone()).unwrap(), [1], "{name}");
+            // As an app copies it: each span cut.
+            h.fetch(TEXT, rev, Want::Lines(1..2), Instant::now(), |a| {
+                let budget = crate::preview::Budget::new();
+                a.spans[a.lines[0].start as usize..a.lines[0].end as usize].iter().map(|s| (budget.text(a.str(&s.text), crate::preview::LONGEST), s.role)).collect::<Vec<_>>()
+            })
+            .unwrap()
+        };
+        let plain = shown("far.txt", format!("one\n{far}BOOM{far}\n"));
+        assert_eq!(plain.iter().map(|s| s.1).collect::<Vec<_>>(), [Role::Plain, Role::Hit, Role::Plain]);
+        assert!(plain[0].0.ends_with("x…") && plain[1].0 == "BOOM" && plain[2].0.ends_with("x…"));
+        // Past the twelve fields that get a column, so a part of its own after them.
+        let more: String = (0..9).map(|i| format!("\"f{i}\":\"v\",")).collect();
+        let log = |n: &str| format!("{{\"level\":\"info\",\"time\":\"2026-12-29T10:00:00Z\",\"msg\":\"m\",{more}\"other\":\"{n}\"}}\n");
+        let parts = shown("far.jsonl", format!("{}{}", log("one"), log(&format!("{far}BOOM{far}"))));
+        assert!(parts.iter().any(|s| s.0.starts_with("other=x") && s.0.contains("xBOOMx") && s.0.ends_with("x…")), "{:?}", parts.iter().map(|s| s.0.len()).collect::<Vec<_>>());
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     /// Hits are looked for once a query: a second fetch reads no row again, and while following,

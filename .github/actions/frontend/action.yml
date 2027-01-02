@@ -1,0 +1,25 @@
+# The desktop app's frontend (gui/dist), built on the runner for a build in a virtual machine
+# (freebsd.yml, netbsd.yml, openbsd.yml and release.yml's freebsd and unix-* jobs), which then
+# embeds it: Node 24, `npm ci`, `npm run build`, and node_modules removed, so the machine is
+# not sent it.
+name: frontend
+description: Build gui/dist on the runner for a build in a virtual machine, without node_modules.
+inputs:
+  npm-cache:
+    description: "true: keep npm's downloads in the Actions cache (the system workflows); release builds keep none"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        cache: ${{ inputs.npm-cache == 'true' && 'npm' || '' }}
+        cache-dependency-path: gui/package-lock.json
+    - name: Frontend
+      shell: bash
+      working-directory: gui
+      run: |
+        npm ci --no-audit --no-fund
+        npm run build
+        rm -rf node_modules

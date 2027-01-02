@@ -13,6 +13,8 @@ on:
       - "deny.toml"
       - "gui/package.json"
       - "gui/package-lock.json"
+      - "plugins/**/package.json"
+      - "plugins/package-lock.json"
       - "tools/bom/**"
       - ".github/workflows/audit.yml"
   schedule:
@@ -41,6 +43,13 @@ jobs:
           manifest-path: plugins/Cargo.toml
           arguments: --all-features
           command: check advisories
+      # So are the fuzz targets, never shipped: their lock file had aged unseen, and with it what
+      # the readers were fuzzed with.
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: fuzz/Cargo.toml
+          arguments: --all-features
+          command: check advisories
 
   # The release's SBOMs, CBOM and notices (tools/bom/README.md), made on every change so that a
   # new crypto dependency, moved code or a licence outside the list fails here, not at release.
@@ -54,9 +63,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
+      # shared-key, not key: the same cache name as release.yml's `boms` job, which reads it
+      # (`key` adds each job's id, and the two never met, #1831).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: boms
+          shared-key: boms
           save-if: ${{ github.ref == 'refs/heads/master' }} # as in ci.yml
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -69,8 +80,13 @@ jobs:
       - run: tools/bom/generate.sh
 
   npm:
-    name: npm audit
+    name: npm audit (${{ matrix.dir }})
     runs-on: ubuntu-24.04
+    # The plugins' JavaScript SDK and sample have a lock file of their own.
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: [gui, plugins]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,4 +111,4 @@ jobs:
                   bad.push(v.name + ": " + via.title + " " + via.url);
             if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
           '
-        working-directory: gui
+        working-directory: ${{ matrix.dir }}

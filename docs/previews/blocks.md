@@ -148,7 +148,7 @@ A table of a million rows, a text of a gigabyte, a tree of an archive: the app a
 for what is on screen and a screen before and after, and keeps it while you look. The desktop
 app keeps the lines and rows of three screens either side; those further away are let go, and
 asked for again when you scroll back to them. A line longer than 64 KB is cut there in both
-apps, and the desktop app colours code off the window's own thread. A sort or a
+apps, which **…** shows; a search shows what it finds past the cut too, with **…** where text is left out. The desktop app colours code off the window's own thread. A sort or a
 filter gives the part a new revision, and the app asks again. Bytes and pictures of the file
 are read by the app itself, only the range shown.
 

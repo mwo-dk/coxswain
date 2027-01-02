@@ -368,27 +368,15 @@ impl Panel {
         let owned: Vec<Entry> = if self.marked.is_empty() { cur.iter().cloned().collect() } else { self.marked_entries() };
         let list: Vec<&Entry> = owned.iter().collect();
         let cur = cur.as_ref();
-        let at = history::split(&self.dir);
-        let inside = coxswain_core::archive::split(&self.dir);
-        let place = if inside.as_ref().is_some_and(|(a, i)| coxswain_core::archive::read_only(a) || coxswain_core::archive::nested(a, i, true)) {
-            Place::DiskImage
-        } else if inside.is_some() {
-            Place::Archive
-        } else if at.as_ref().is_some_and(|at| at.view == history::View::Branches && at.commit.is_none()) {
-            Place::Branches
-        } else if at.is_some() || history::is_history(&self.dir) {
-            Place::History
-        } else if coxswain_core::zfs::is_read_only(&self.dir) {
-            Place::Snapshot
-        } else if coxswain_core::bsd::split(&self.dir).is_some() {
-            Place::Package
-        } else if coxswain_core::bin::is_bin(&self.dir) {
-            Place::Bin
-        } else if coxswain_core::storage::inside(&self.dir) {
-            Place::Storage
-        } else {
-            Place::Disk
-        };
+        let one = cur.filter(|c| c.is_dir && list.len() == 1).map(|c| (c.path.clone(), self.sizes.get(&c.path).copied()));
+        let dir = self.dir.clone();
+        // On a disk that does not answer: the place as the title's badge has it.
+        let (place, big) = coxswain_core::clouds::answered(coxswain_core::clouds::LookFor::Menu, vec![dir.clone()], move |_| {
+            let place = menu_place(&dir);
+            let (at, size) = one.unwrap_or((dir, None));
+            (place, place == Place::Disk && coxswain_core::space::worth_it(&at, size))
+        })
+        .unwrap_or_else(|| (self.known_place(), false));
         Subject {
             one: list.len() == 1 && cur.is_some_and(|c| c.path == list[0].path),
             marked: self.marked.len(),
@@ -397,13 +385,28 @@ impl Panel {
             fetches: self.git.as_ref().is_some_and(|g| coxswain_core::remote::fetches(g.summary.system)),
             zfs: self.zfs.is_some(),
             packages: coxswain_core::bsd::packages_here(&self.dir),
-            big: place == Place::Disk && match cur.filter(|c| c.is_dir && list.len() == 1) {
-                Some(c) => coxswain_core::space::worth_it(&c.path, self.sizes.get(&c.path).copied()),
-                None => coxswain_core::space::worth_it(&self.dir, None),
-            },
+            big,
             whisper: false,
             // Only one file's bytes are read: the action menu offers Open games on a single file.
             ..Subject::of(&list)
+        }
+    }
+
+    /// The menu's place without asking the disk: what the title's badge knows of the folder
+    /// (`ui::Place`), read when it was first shown.
+    fn known_place(&self) -> coxswain_core::menu::Place {
+        use coxswain_core::menu::Place;
+        match self.place.as_ref().filter(|(d, _)| *d == self.dir).map(|(_, p)| p) {
+            Some(ui::Place::Archive(nested, facts)) if *nested || facts.as_ref().is_some_and(|f| f.0) => Place::DiskImage,
+            Some(ui::Place::Archive(..)) => Place::Archive,
+            Some(ui::Place::History(at, _)) if at.view == history::View::Branches && at.commit.is_none() => Place::Branches,
+            Some(ui::Place::History(..)) => Place::History,
+            Some(ui::Place::Snapshots) => Place::Snapshot,
+            Some(ui::Place::Bin(_)) => Place::Bin,
+            Some(ui::Place::Storage) => Place::Storage,
+            _ if coxswain_core::zfs::in_snapshot(&self.dir).is_some() => Place::Snapshot,
+            _ if self.package.is_some() => Place::Package,
+            _ => Place::Disk,
         }
     }
 
@@ -1054,6 +1057,9 @@ pub struct App {
     /// (`ui::Place::read`), read on a thread: the folder and what it is.
     place_tx: mpsc::Sender<(PathBuf, ui::Place)>,
     place_rx: mpsc::Receiver<(PathBuf, ui::Place)>,
+    /// What Enter does on an entry, as its look ended (`follow_enter`).
+    enter_tx: mpsc::Sender<(PathBuf, Option<String>)>,
+    enter_rx: mpsc::Receiver<(PathBuf, Option<String>)>,
     /// Tests hold the threads that read a title's facts with it (a write lock).
     #[cfg(test)]
     place_hold: Option<Arc<std::sync::RwLock<()>>>,
@@ -1286,6 +1292,32 @@ fn common_dir(files: &[PathBuf]) -> Option<PathBuf> {
     Some(dir)
 }
 
+/// What kind of place `dir` is, for the action menu and the hints; asks the disk.
+fn menu_place(dir: &Path) -> coxswain_core::menu::Place {
+    use coxswain_core::menu::Place;
+    let at = history::split(dir);
+    let inside = coxswain_core::archive::split(dir);
+    if inside.as_ref().is_some_and(|(a, i)| coxswain_core::archive::read_only(a) || coxswain_core::archive::nested(a, i, true)) {
+        Place::DiskImage
+    } else if inside.is_some() {
+        Place::Archive
+    } else if at.as_ref().is_some_and(|at| at.view == history::View::Branches && at.commit.is_none()) {
+        Place::Branches
+    } else if at.is_some() || history::is_history(dir) {
+        Place::History
+    } else if coxswain_core::zfs::is_read_only(dir) {
+        Place::Snapshot
+    } else if coxswain_core::bsd::split(dir).is_some() {
+        Place::Package
+    } else if coxswain_core::bin::is_bin(dir) {
+        Place::Bin
+    } else if coxswain_core::storage::inside(dir) {
+        Place::Storage
+    } else {
+        Place::Disk
+    }
+}
+
 fn virtual_list(dir: &Path) -> bool {
     history::is_history(dir) || coxswain_core::zfs::split(dir).is_some() || coxswain_core::bsd::split(dir).is_some() || coxswain_core::storage::inside(dir)
 }
@@ -1305,6 +1337,7 @@ impl App {
         let (sizes_tx, sizes_rx) = mpsc::channel();
         let (list_tx, list_rx) = mpsc::channel();
         let (place_tx, place_rx) = mpsc::channel();
+        let (enter_tx, enter_rx) = mpsc::channel();
         let (search_tx, search_rx) = searcher(index.clone());
         if cfg.check_updates {
             // When it starts, then every hour (a request only once a day): each new version once.
@@ -1414,6 +1447,8 @@ impl App {
             watch_for: Default::default(),
             place_tx,
             place_rx,
+            enter_tx,
+            enter_rx,
             #[cfg(test)]
             place_hold: None,
             later: None,
@@ -6350,13 +6385,23 @@ impl App {
 
     /// What Enter does on the entry under the cursor, worked out again when it is another one.
     fn follow_enter(&mut self) {
+        while let Ok((path, line)) = self.enter_rx.try_recv() {
+            // The look at another entry kept this one's back: it is looked at now.
+            self.enter_on = self.enter_on.take().and_then(|(on, was)| if on == path { Some((on, line)) } else { was.is_some().then_some((on, was)) });
+        }
         let Some(e) = self.panel().current().filter(|e| !e.is_parent()) else { return self.enter_on = None };
         if self.enter_on.as_ref().is_some_and(|(p, _)| *p == e.path) {
             return;
         }
         use coxswain_core::enter;
-        let place = if coxswain_core::archive::split(&self.panel().dir).is_some() { enter::Place::Archive } else { enter::Place::Disk };
-        let label = enter::key_line(&e.path, e.is_dir, place);
+        // A tar or a `.bin` is read for it: no line until its disk answers, however late (`tick`).
+        let tx = self.enter_tx.clone();
+        let (dir, path, on, is_dir) = (self.panel().dir.clone(), e.path.clone(), e.path.clone(), e.is_dir);
+        let label = coxswain_core::clouds::answered_then(coxswain_core::clouds::LookFor::KeyLine, vec![dir.clone()], move |_| {
+            let place = if coxswain_core::archive::split(&dir).is_some() { enter::Place::Archive } else { enter::Place::Disk };
+            enter::key_line(&path, is_dir, place)
+        }, move |line| _ = tx.send((on, line.clone())))
+        .flatten();
         self.enter_on = Some((e.path.clone(), label));
     }
 
@@ -7804,6 +7849,17 @@ pub(crate) fn test_index(cfg: &Config) -> Arc<Client> {
     Client::with(None, &search, |_| {})
 }
 
+/// Wait until the git reads `app` started are over: until then git works in the panels' folders,
+/// which Windows does not let anyone delete.
+#[cfg(test)]
+fn git_read(app: &App) {
+    let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
+    while !app.git_busy.lock().unwrap().is_empty() {
+        assert!(Instant::now() < end, "the app's own git reads never ended");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -8207,6 +8263,7 @@ mod tests {
         assert!(!app.working());
         app.tip();
         assert_eq!(app.status, None, "one a day");
+        git_read(&app);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -8222,6 +8279,7 @@ mod tests {
         assert_eq!(app.status, None);
         app.say_tip(tip, Ok(()));
         assert!(app.status.is_some());
+        git_read(&app);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -8772,6 +8830,7 @@ mod tests {
         app.quick = Some("한국".into());
         app.quick_jump();
         assert_eq!(app.panel().current().map(|e| e.name).as_deref(), Some(name.as_str()));
+        git_read(&app);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -8892,6 +8951,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    /// Shift+F10 on a file whose disk does not answer: the menu opens, without what the file's
+    /// contents would add; the hint and the key line do not wait either.
+    #[test]
+    fn the_action_menu_opens_on_a_disk_that_does_not_answer() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-menu-silent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("other")).unwrap();
+        let mut book = vec![0u8; 80];
+        book[60..68].copy_from_slice(b"TEXtREAd");
+        std::fs::write(d.join("story.pdb"), book).unwrap();
+        let mut app = app(d.clone(), d.join("other"));
+        app.panels[0].select(&d.join("story.pdb"));
+        let menu = |app: &mut App| {
+            app.on_key(KeyEvent::new(CK::F(10), KeyModifiers::SHIFT));
+            let Some(Dialog::Menu { items, feature: "action_menu", .. }) = app.dialog.take() else { panic!("no menu") };
+            items.iter().filter_map(|i| if let MenuRun::Action(a) = i.run { Some(a) } else { None }).collect::<Vec<_>>()
+        };
+        let whole = menu(&mut app);
+        assert!(whole.contains(&Action::ConvertEbook));
+        let silent = coxswain_core::clouds::silence(&app.panels[0].dir);
+        app.status = None;
+        app.hint_stale = true;
+        app.follow_hint();
+        app.follow_enter();
+        let mut named = whole.clone();
+        named.retain(|a| *a != Action::ConvertEbook);
+        assert_eq!(menu(&mut app), named);
+        silent.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(menu(&mut app), whole, "it answers again");
+        git_read(&app);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// What Enter does is shown when a slow disk answers at last, and an entry passed over
+    /// while another was looked at gets its line after it.
+    #[test]
+    fn the_key_line_takes_a_late_answer() {
+        let d = std::env::temp_dir().join(format!("coxswain-test-late-line-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("other")).unwrap();
+        for n in ["a.zip", "b.zip"] {
+            std::fs::write(d.join(n), "").unwrap();
+        }
+        let mut app = app(d.clone(), d.join("other"));
+        let (a, b) = (app.panels[0].dir.join("a.zip"), app.panels[0].dir.join("b.zip"));
+        let silent = coxswain_core::clouds::silence(&app.panels[0].dir);
+        app.panels[0].select(&a);
+        app.follow_enter();
+        assert_eq!(app.enter_on, Some((a.clone(), None)));
+        app.enter_tx.send((a.clone(), Some("late".into()))).unwrap();
+        app.follow_enter();
+        assert_eq!(app.enter_on, Some((a.clone(), Some("late".into()))));
+        app.panels[0].select(&b);
+        app.follow_enter();
+        assert_eq!(app.enter_on, Some((b.clone(), None)));
+        silent.store(false, std::sync::atomic::Ordering::SeqCst);
+        app.enter_tx.send((a, Some("late".into()))).unwrap();
+        app.follow_enter();
+        assert!(matches!(&app.enter_on, Some((on, Some(line))) if *on == b && line != "late"));
+        git_read(&app);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     /// Shift+F10 on a guide page: its menu offers Translate (t); choosing it or Esc is back on the page.
     #[test]
     fn a_guide_page_has_translate_in_its_action_menu() {
@@ -8997,11 +9119,7 @@ mod tests {
         assert_eq!(git_sides(&app.panels, &[d.join(".git/index")]), [0, 1]);
         // A read under way is not started twice: it is marked to run once more. The reads
         // the app started itself must be over first, or one ends between the two lines.
-        let end = Instant::now() + coxswain_core::test_limit(Duration::from_secs(10));
-        while !app.git_busy.lock().unwrap().is_empty() {
-            assert!(Instant::now() < end, "the app's own git reads never ended");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        git_read(&app);
         app.git_busy.lock().unwrap().insert(d.join("a"), false);
         app.refresh_git(&[0]);
         assert_eq!(app.git_busy.lock().unwrap().get(&d.join("a")), Some(&true));
@@ -9864,6 +9982,7 @@ mod wide_letters {
         let s = draw(&mut app);
         assert!(s.iter().any(|r| r.concat().contains("\"new?line.txt\"")));
         assert!(s.iter().flatten().all(|c| !c.chars().any(char::is_control)));
+        git_read(&app);
         std::fs::remove_dir_all(d).unwrap();
     }
 

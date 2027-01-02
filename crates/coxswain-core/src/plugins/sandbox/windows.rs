@@ -70,6 +70,19 @@ impl Child {
         if unsafe { WaitForSingleObject(self.process.as_raw_handle(), 0) } == WAIT_OBJECT_0 { self.status().map(Some) } else { Ok(None) }
     }
 
+    /// The processor time it has taken.
+    pub(crate) fn cpu(&self) -> Option<std::time::Duration> {
+        let mut t = [windows_sys::Win32::Foundation::FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+        let [made, ended, kernel, user] = &mut t;
+        // SAFETY: our own process handle, and places for the four times.
+        if unsafe { windows_sys::Win32::System::Threading::GetProcessTimes(self.process.as_raw_handle(), made, ended, kernel, user) } == 0 {
+            return None;
+        }
+        // In 100-nanosecond units.
+        let time = |t: &windows_sys::Win32::Foundation::FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+        Some(std::time::Duration::from_nanos((time(&t[2]) + time(&t[3])).saturating_mul(100)))
+    }
+
     fn status(&self) -> io::Result<ExitStatus> {
         let mut code = 0u32;
         // SAFETY: our own process handle, and a place for the code.

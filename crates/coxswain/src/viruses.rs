@@ -170,14 +170,16 @@ impl App {
 
     fn viruses_apply(&mut self, v: &Found) {
         let (mut bin, mut quarantine, mut failed) = (0, 0, vec![]);
-        for (f, c) in v.report.found.iter().zip(&v.choices) {
-            match viruses::act(f, *c) {
-                Ok(_) if *c == Choice::Bin => bin += 1,
-                Ok(_) if *c == Choice::Quarantine => quarantine += 1,
-                Ok(_) => {}
-                Err(e) => failed.push(e),
+        coxswain_core::fs::waits_once(|| {
+            for (f, c) in v.report.found.iter().zip(&v.choices) {
+                match viruses::act(f, *c) {
+                    Ok(_) if *c == Choice::Bin => bin += 1,
+                    Ok(_) if *c == Choice::Quarantine => quarantine += 1,
+                    Ok(_) => {}
+                    Err(e) => failed.push(e),
+                }
             }
-        }
+        });
         let left = v.report.found.len() - bin - quarantine;
         self.reload();
         let done = t!("viruses.done", "bin" => bin, "quarantine" => quarantine, "left" => left);

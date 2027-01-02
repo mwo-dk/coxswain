@@ -1,1 +1,0 @@
-| **Photo, song and program facts in the terminal app.** Properties (**Alt+Enter**) lists a photo's EXIF, a song's tags and what a program is built for, as the desktop app does, and **F3** on a photo or a song shows its facts. | [Media and files](previews/media.md#in-the-terminal-app) | <!-- feature -->
