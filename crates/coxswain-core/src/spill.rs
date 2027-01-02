@@ -220,6 +220,8 @@ fn note_kept(j: &mut Journal, line: &str, list: Option<PathBuf>) -> std::io::Res
 thread_local! {
     /// `keep` cannot note anything, for a test.
     pub(crate) static KEEPS_NOT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Another app that looks at the list while it is made and not yet held, for a test.
+    static UNHELD: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
 }
 
 /// The list brought to the disk within a second, for when the power goes, on a thread of its
@@ -360,19 +362,22 @@ fn open_journal() -> Option<Journal> {
     open_list(&dir.join(run()))
 }
 
+/// A new list at `list`, which is there only once it is held: one that is free says its run ended
+/// (`alive`), and another app would clear what that run works on. So it is made and locked under
+/// a name no run has.
 fn open_list(list: &Path) -> Option<Journal> {
+    let new = list.with_file_name(format!("new-{}", list.file_name()?.to_string_lossy()));
     // Readable too: Windows locks only a handle that may read or write the whole file.
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(list)
-        .ok()?;
-    file.try_lock().ok()?;
-    Some(Journal {
-        file,
-        seen: Default::default(),
-    })
+    let file = std::fs::OpenOptions::new().create(true).read(true).append(true).open(&new).ok()?;
+    #[cfg(test)]
+    if let Some(f) = UNHELD.get() {
+        f(list);
+    }
+    if file.try_lock().is_err() || std::fs::rename(&new, list).is_err() {
+        let _ = std::fs::remove_file(&new);
+        return None;
+    }
+    Some(Journal { file, seen: Default::default() })
 }
 
 /// A passing name: a copy's `.name.coxswain-tmp-<run>-…` (a file or a folder), a disk image's
@@ -1226,6 +1231,33 @@ mod tests {
         assert!(j.seen.is_empty() && held(&list) == Some(true));
         drop(j);
         assert_eq!(std::fs::read_to_string(&list).unwrap(), "later\n");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Another app that looks for a run's list while it is made finds none, or one that is held:
+    /// a free one would say that the run ended, and have its work folders cleared.
+    #[test]
+    fn a_list_is_never_seen_free_while_it_is_made() {
+        thread_local!(static THEIRS: std::cell::RefCell<Vec<std::fs::File>> = const { std::cell::RefCell::new(vec![]) });
+        let d = folder("list-made");
+        let list = d.join("4258");
+        UNHELD.set(Some(|list| {
+            assert_eq!(held(list), None, "no list yet");
+            // One that could be opened now would be locked by them, and ours would not be.
+            if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(list)
+                && f.try_lock().is_ok()
+            {
+                THEIRS.with_borrow_mut(|t| t.push(f));
+            }
+        }));
+        let j = open_list(&list);
+        UNHELD.set(None);
+        let mut j = j.expect("a list");
+        assert_eq!(held(&list), Some(true));
+        j.file.write_all(b"x\n").unwrap();
+        drop(j);
+        assert_eq!(std::fs::read_to_string(&list).unwrap(), "x\n");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no other name left");
         std::fs::remove_dir_all(&d).unwrap();
     }
 
