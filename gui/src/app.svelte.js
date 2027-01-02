@@ -1,7 +1,7 @@
 // Shared app state and navigation. Components read `ui` and call these functions.
 
 import { Paged, SPAN } from "./paged.svelte.js";
-import { invoke, size, basename, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, matchSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
+import { invoke, size, basename, isOdd, parent, applyTheme, isArchive, chessFormat, isDrawio, setArchiveEndings, setDiskEndings, setPictureEndings, setMediaEndings, isMedia, isEditable, setGeoEndings, setViewerRules, setModulesOff, isGeo, isScad, previewKind, isKicad, isSums, isFirstPart, diskSure, diskSeen, matchSeen, HISTORY, ALL, UPSTREAM, BRANCHES, WORKTREES, SNAPSHOTS, PACKAGE, LOCKED, setPtoolEndings, isPreviewed, keyShown } from "./lib.js";
 import { setLanguage, t, tn } from "./i18n.svelte.js";
 import { failure } from "./errors.js";
 /** The texts, for functions whose tab is called `t`. */
@@ -253,6 +253,8 @@ export async function mark(t, op) {
 }
 
 /** Entries of the tab's listing (`tabs::tab_pick`): "marked", "dirs" or "all", never `..`. */
+/** Why nothing is done with the file shown as `name` (`isOdd`). */
+export const oddName = (name) => `${name.replaceAll("\0", "")}: ${tr("err.odd_path")}`;
 export const pick = (t, which) => invoke("tab_pick", { tab: t.id, which });
 
 /** A new tab in pane `p` at its tab's folder and view, made the active one. */
@@ -766,6 +768,26 @@ export async function previewWith(e = item(tab())) {
   ui.modal = { kind: "menu", feature: "preview_tools", title: `${actionLabel("preview_with")} ${r.title}`, direct: true, filter: "", cursor: 0, items };
 }
 
+/** *Pause background reading…*: for how long, or going on when it is paused. Opened from
+ *  Settings, it goes back there. */
+export async function pauseReading() {
+  const back = ui.modal?.kind === "settings" ? ui.modal : null;
+  const status = () => invoke("index_status").catch(() => null);
+  const paused = (await status())?.by_hand_text;
+  const act = async (what) => {
+    if (back) ui.modal = back;
+    try {
+      await invoke("index_action", { what });
+      ui.status = (await status())?.by_hand_text ?? t("reading.goes_on");
+    } catch (err) {
+      ui.status = String(err);
+    }
+  };
+  const choices = [...(paused ? [["reading.resume", "resume_reading"]] : []), ["reading.pause_hour", "pause_hour"], ["reading.pause_tomorrow", "pause_tomorrow"], ["reading.pause_resumed", "pause_resumed"]];
+  const items = choices.map(([label, what], i) => ({ key: String(i + 1), label: t(label), run: () => act(what) }));
+  ui.modal = { kind: "menu", feature: "idle_reading", title: actionLabel("pause_reading"), note: paused, direct: true, filter: "", cursor: 0, items, back };
+}
+
 /** *Long files: sample or everything…* (`coxswain_core::long_files`) on the folder under the
  *  cursor: Everything here, Sample here or like the folders above, each with what it would
  *  cost (the long files, the room on the disk, the time); the one taken is saved. */
@@ -1215,6 +1237,7 @@ export function gitMenu(tb = tab()) {
 
 /** Tab `tb` shows `path`: a folder opened, a file in its folder with the cursor on it. */
 export async function showInTab(tb, path, isDir = false) {
+  if (isOdd(path)) return void (ui.status = oddName(path));
   await cd(tb, isDir ? path : parent(path));
   if (isDir) return;
   const i = await invoke("tab_find", { tab: tb.id, name: path }).catch(() => null);
@@ -1224,6 +1247,7 @@ export async function showInTab(tb, path, isDir = false) {
 /** Tab `t` to `dir`, the cursor on `focus` (a name) when given. */
 export async function cd(t, dir, history = true, focus) {
   if (!dir || dir === t.dir) return;
+  if (isOdd(dir)) return void (ui.status = oddName(dir));
   const from = t.dir;
   const prevCursor = t.cursor;
   t.cursor = 0;
@@ -1284,7 +1308,7 @@ export async function measureFolders(t, paths) {
       if (t.dir !== dir) return;
       if (r) [t.sizes[up], t.counts[up]] = r;
     }
-    const todo = paths ?? (await pick(t, "dirs")).map((e) => e.path).filter((p) => t.sizes[p] === undefined);
+    const todo = paths ?? (await pick(t, "dirs")).map((e) => e.path).filter((p) => !isOdd(p) && t.sizes[p] === undefined);
     for (const p of todo) {
       if (t.dir !== dir) return;
       // The automatic run is this tab's own: a new one stops it, and recent sizes are reused.

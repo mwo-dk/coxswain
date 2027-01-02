@@ -133,6 +133,10 @@ pub enum Off {
     MeaningOff,
     /// Search by meaning failed: why.
     MeaningError(String),
+    /// The model has other weights than the files were read with: its engine id, how many files.
+    MeaningChanged(String, usize),
+    /// Nothing was close among the files with vectors: how many have them, of how many (Ask).
+    MeaningMaking(usize, usize),
     /// Ask needs search by meaning first.
     AskNeedsMeaning,
     /// Ask has no chat model.
@@ -142,6 +146,15 @@ pub enum Off {
 }
 
 impl Off {
+    /// As an app of `version` can read it: one older than this helper may drop the whole answer
+    /// over a reason it does not know.
+    pub fn for_app(self, version: &str) -> Off {
+        match self {
+            Off::MeaningChanged(..) if crate::helper::older(version, crate::update::VERSION) => Off::MeaningError(self.text()),
+            off => off,
+        }
+    }
+
     /// What is missing and why it matters, for the user.
     pub fn text(&self) -> String {
         match self {
@@ -151,6 +164,8 @@ impl Off {
             Off::NotRead(dir) => t!("find.off_not_read", "folder" => dir.display().to_string()),
             Off::MeaningOff => t!("find.off_meaning"),
             Off::MeaningError(why) => t!("settings.meaning_error", "why" => why),
+            Off::MeaningChanged(engine, n) => crate::meaning::changed_text(engine, *n),
+            Off::MeaningMaking(done, total) => t!("find.meaning_making", "done" => done, "total" => total),
             Off::AskNeedsMeaning => t!("find.off_ask_meaning"),
             Off::AskNoModel => t!("find.off_ask_model"),
             Off::AskModel(why) => why.clone(),
@@ -165,6 +180,7 @@ impl Off {
             Off::NotRead(_) => "find.step_read_too",
             Off::TextOff => "find.step_turn_on",
             Off::MeaningError(_) => "find.step_fix",
+            Off::MeaningChanged(..) => "find.step_settings",
             _ => "find.step_set_up",
         })
     }
@@ -485,20 +501,11 @@ pub fn run(
     if gone() {
         return found;
     }
-    let meaning = if store.meaning.load(std::sync::atomic::Ordering::Relaxed) {
-        store.similar_with(q, scope, deep, away)
-    } else {
-        found.off.push(Off::MeaningOff);
-        vec![]
-    };
-    if let Some(why) = store
-        .meaning_error
-        .lock()
-        .unwrap()
-        .clone()
-        .filter(|_| meaning.is_empty() && !found.off.contains(&Off::MeaningOff))
-    {
-        found.off.push(Off::MeaningError(why));
+    let (meaning, why) = store.similar_with(q, scope, deep, away).map_or_else(|e| (vec![], Some(e)), |m| (m, None));
+    if meaning.is_empty() {
+        // Without a model it is off, unless its built-in one cannot be loaded.
+        let off = || (!store.meaning.load(std::sync::atomic::Ordering::Relaxed)).then_some(Off::MeaningOff);
+        found.off.extend(meaning_failed(store, why).or_else(off));
     }
     let commits_found = words
         .hits
@@ -556,6 +563,27 @@ pub fn run(
     found.about = group(about, 0);
     found.history = group(history, commits_found);
     found
+}
+
+/// Why search by meaning just found nothing, when it could not look: the model does not answer, or
+/// its weights are others now; `why` as the question itself was told.
+fn meaning_failed(store: &Store, why: Option<String>) -> Option<Off> {
+    let read = || store.meaning_counts().1;
+    match store.vectors_held() {
+        Some(crate::store::Held::Changed(_)) => Some(Off::MeaningChanged(store.engine_id().unwrap_or_default(), read())),
+        // Known from the store before a new helper has asked the server.
+        Some(crate::store::Held::Unsaid) => Some(Off::MeaningError(why.unwrap_or_else(|| crate::meaning::unsaid_text(read())))),
+        None => why.map(Off::MeaningError),
+    }
+}
+
+/// Why Ask found nothing: search by meaning failed (`why`), or not every file below `scope` has
+/// its vectors yet.
+pub(crate) fn nothing_close(store: &Store, scope: Option<&Path>, why: Option<String>) -> Option<Off> {
+    meaning_failed(store, why).or_else(|| {
+        let (done, total) = store.meaning_made(scope)?;
+        (done < total).then_some(Off::MeaningMaking(done, total))
+    })
 }
 
 /// Whether Ask can be asked, from the settings: it needs search by meaning and a chat model.
@@ -702,7 +730,7 @@ pub fn rows(
                 Off::NoHelper | Off::TextOff | Off::NotRead(_) => g == GroupId::InFiles,
                 // Words and meaning both wait: said once, where the Find looks.
                 Off::Busy => g == if kind == Kind::About { GroupId::About } else { GroupId::InFiles },
-                Off::MeaningOff | Off::MeaningError(_) => g == GroupId::About,
+                Off::MeaningOff | Off::MeaningError(_) | Off::MeaningChanged(..) => g == GroupId::About,
                 _ => false,
             };
             for off in found.off.iter().filter(|o| mine(o) && shown(o)) {
@@ -804,8 +832,12 @@ pub fn footer(status: &crate::helper::Status) -> String {
     if status.pending > 0 {
         s += &t!("search.reading", "n" => status.pending);
     }
-    if status.paused {
+    if status.by_hand.is_some() {
+        s += &format!(" · {}", t!("find.by_hand"));
+    } else if status.paused {
         s += &format!(" · {}", t!("find.paused"));
+    } else if status.idle_wait && status.pending + status.meaning_pending > 0 {
+        s += &format!(" · {}", t!("find.idle_wait"));
     }
     if status.meaning
         && status.meaning_renewing > 0

@@ -847,7 +847,7 @@ fn a_split_of_many_children_draws_no_more_than_fit_and_tab_does_not_stick() {
 fn a_view_of_aliased_ranges_is_copied_out_within_its_budget() {
     let v = viewer("alias", Files::default());
     let bytes: usize = v.view.lines.iter().flatten().map(|r| r.text.len() + std::mem::size_of::<Run>()).sum();
-    assert!(bytes <= BUDGET, "{bytes}");
+    assert!(bytes <= pv::BUDGET, "{bytes}");
 }
 
 #[test]

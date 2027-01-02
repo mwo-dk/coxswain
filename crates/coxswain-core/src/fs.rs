@@ -37,6 +37,12 @@ pub struct Entry {
     pub origin: PathBuf,
 }
 
+/// The file name `n` as text that is never another file's name: one that is no text (`a\xffb`)
+/// reads as `a\u{FFFD}b`, which another file may have, so it gets a NUL at its end, as no file has.
+pub fn marked_name(n: &std::ffi::OsStr) -> String {
+    n.to_str().map_or_else(|| format!("{}\0", n.to_string_lossy()), str::to_string)
+}
+
 /// `path` opened for reading only when it is a regular file: a FIFO or a device would block
 /// a sniff of its first bytes (opened without waiting, then checked on the open file, so it
 /// cannot be swapped for one in between).
@@ -62,12 +68,35 @@ pub(crate) fn read_small(path: &Path, cap: u64) -> io::Result<String> {
 
 /// `read_small`'s bytes, whatever their encoding.
 pub(crate) fn read_small_bytes(path: &Path, cap: u64) -> io::Result<Vec<u8>> {
+    read_capped(open_regular(path)?, cap)
+}
+
+/// All of `from` when it holds at most `cap` bytes; else an error (`InvalidData`) after `cap`
+/// and one more are read, never read to its end. Every capped read of a whole file goes
+/// through here, opened as its caller needs (`read_small_bytes`: through `open_regular`).
+pub(crate) fn read_capped(from: impl io::Read, cap: u64) -> io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    io::Read::read_to_end(&mut io::Read::take(open_regular(path)?, cap.saturating_add(1)), &mut buf)?;
+    io::Read::read_to_end(&mut io::Read::take(from, cap.saturating_add(1)), &mut buf)?;
     if buf.len() as u64 > cap {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large"));
     }
     Ok(buf)
+}
+
+/// `read_small_bytes` as text, whatever its encoding: what is not UTF-8 shows as U+FFFD, and
+/// the rest of the file stays. For names that are shown (a branch, an ignore pattern), never
+/// for a path that is opened again (`os_of_bytes`).
+pub(crate) fn read_small_lossy(path: &Path, cap: u64) -> io::Result<String> {
+    Ok(String::from_utf8_lossy(&read_small_bytes(path, cap)?).into_owned())
+}
+
+/// A name or path read from a file, as a name for the disk: its bytes as they are on Unix,
+/// where a name is any bytes; decoded elsewhere (U+FFFD for what is not UTF-8).
+pub(crate) fn os_of_bytes(bytes: &[u8]) -> std::ffi::OsString {
+    #[cfg(unix)]
+    return <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes).to_os_string();
+    #[cfg(not(unix))]
+    String::from_utf8_lossy(bytes).into_owned().into()
 }
 
 /// A test's FIFO at `p`: opened for reading, it waits for a writer for ever.
@@ -178,8 +207,8 @@ pub(crate) fn passing(path: &Path) -> PathBuf {
 pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let tmp = passing(path);
-    #[cfg(unix)]
     let old = fs::metadata(path).ok();
+    let was = old.as_ref().map(look);
     let done = (|| {
         if own {
             private(dir, None)?;
@@ -213,7 +242,7 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         if own {
             private(dir, Some(&tmp))?;
         }
-        fs::rename(&tmp, path)
+        over(&tmp, path, was)
     })();
     if done.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -470,11 +499,30 @@ pub enum SortKey {
 
 /// Quick search: the first entry whose name starts with `query`, in any case. NFC on both
 /// sides: macOS keeps names decomposed (Hangul syllables, が as か + ゙), typing composes.
+/// An ASCII name is compared byte by byte; only the others are normalised, so a typo in a folder
+/// of millions makes no string a name.
 pub fn quick_match(entries: &[Entry], query: &str) -> Option<usize> {
     use unicode_normalization::UnicodeNormalization;
-    let nfc = |s: &str| s.nfc().collect::<String>().to_lowercase();
+    let nfc = |s: &str| {
+        #[cfg(test)]
+        NORMALISED.with(|n| n.set(n.get() + 1));
+        s.nfc().collect::<String>().to_lowercase()
+    };
     let q = nfc(query);
-    entries.iter().position(|e| nfc(&e.name).starts_with(&q))
+    entries.iter().position(|e| {
+        if e.name.is_ascii() {
+            // NFC and lower case keep an ASCII name ASCII, so a query that is not cannot match.
+            q.is_ascii() && e.name.len() >= q.len() && e.name.as_bytes()[..q.len()].eq_ignore_ascii_case(q.as_bytes())
+        } else {
+            nfc(&e.name).starts_with(&q)
+        }
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Names normalised by `quick_match` on this thread, for the tests.
+    static NORMALISED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// `..` first, then directories, then files; each group ordered by `key`.
@@ -530,11 +578,13 @@ fn sort_sized(
     reverse: bool,
     size: impl Fn(&Entry) -> Option<u64>,
 ) {
-    sort_keyed(entries, key == SortKey::Ext, |a, ka, b, kb| {
+    // Each entry's size found once, not twice a comparison (a folder's is a path and a lookup).
+    let sizes: Vec<Option<u64>> = if key == SortKey::Size { entries.iter().map(size).collect() } else { vec![] };
+    sort_keyed(entries, key == SortKey::Ext, &sizes, |a, ka, b, kb| {
         let group = |e: &Entry| (!e.is_parent(), !e.is_dir);
         group(a).cmp(&group(b)).then_with(|| {
             let name = || ka.name.cmp(kb.name).then_with(|| a.name.cmp(&b.name));
-            let sizes = (key == SortKey::Size).then(|| (size(a), size(b)));
+            let sizes = (key == SortKey::Size).then_some((ka.size, kb.size));
             if let Some((x, y)) = sizes
                 && (x.is_none() || y.is_none())
             {
@@ -600,22 +650,27 @@ impl Keys {
 }
 
 /// An entry's collation keys while it is sorted: its name's, and its extension's when asked
-/// (empty when not). Alike keys are told apart by the names themselves.
+/// (empty when not). Alike keys are told apart by the names themselves. `size`: what a sort by
+/// size goes by, when sizes were given.
 pub(crate) struct Key<'a> {
     pub name: &'a [u8],
     pub ext: &'a [u8],
+    pub size: Option<u64>,
 }
 
 /// `entries` sorted by `cmp`, which gets each entry with its `Key`, made once per entry (on
-/// every core): a sort of 200,000 names compares them some four million times.
+/// every core): a sort of 200,000 names compares them some four million times. `sizes`, one
+/// an entry or none, go into the keys.
 pub(crate) fn sort_keyed(
     entries: &mut [Entry],
     ext: bool,
+    sizes: &[Option<u64>],
     cmp: impl Fn(&Entry, Key, &Entry, Key) -> std::cmp::Ordering,
 ) {
+    debug_assert!(sizes.is_empty() || sizes.len() == entries.len(), "a size an entry, or none");
     let names = Keys::of(entries, |e| e.name.as_str());
     let exts = Keys::of(if ext { entries } else { &[] }, Entry::ext);
-    let key = |i: usize| Key { name: names.get(i), ext: if ext { exts.get(i) } else { &[] } };
+    let key = |i: usize| Key { name: names.get(i), ext: if ext { exts.get(i) } else { &[] }, size: sizes.get(i).copied().flatten() };
     let mut order: Vec<usize> = (0..entries.len()).collect();
     order.sort_by(|&i, &j| cmp(&entries[i], key(i), &entries[j], key(j)));
     drop((names, exts));
@@ -1736,6 +1791,11 @@ fn short(to: &Path) -> String {
 /// file where no hard link is made, by a rename that replaces nothing (`rename_new`, #1332), tried
 /// again on Windows for just under a second (`while_held`).
 pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
+    put_within(SHORT, tmp, to)
+}
+
+/// `put`, tried again `tries` times at most.
+pub(crate) fn put_within(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     meanwhile(to);
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
@@ -1767,7 +1827,7 @@ pub(crate) fn put(tmp: &Path, to: &Path) -> io::Result<()> {
     if CAME.get() {
         fs::write(to, "theirs")?;
     }
-    while_held(SHORT, || rename_new(tmp, to))
+    while_held(tries, || rename_new(tmp, to))
 }
 
 /// `from` renamed to `to`, a name that is free: never over what another program made there since
@@ -1822,24 +1882,50 @@ fn meanwhile(to: &Path) {
 }
 
 /// How often `while_held` tries again, every 20 ms: for just under a second in a file operation,
-/// whose Stop is answered within one, and in what the terminal app's editor waits for (`put`).
+/// whose Stop is answered within one.
 pub(crate) const SHORT: u32 = 45;
 /// For two seconds: work of its own thread, with nothing on the screen waiting.
 pub(crate) const LONG: u32 = 100;
 
-/// `rename`, tried again on Windows, up to `tries` times (`SHORT`, `LONG`), while another program holds what it
+/// For a tenth of a second (a refusal of its own, such as a read-only file, too): what is saved on the terminal app's screen thread too (the state, the
+/// config, the editor's file). A scanner is mostly done with a small file by then, and it is too
+/// short to be felt; a save that still fails says so and the old file stays.
+pub(crate) const BRIEF: u32 = 5;
+
+/// `tmp`, the new content of `to`, renamed over it, tried again on Windows for a moment (`BRIEF`).
+/// `was`: `to` as it was (`look`) before `tmp` was written, none when it was not there. What the
+/// program that held it, or another save, put there since is newer: it stays, and this save is
+/// refused as `SaveError::Changed`.
+pub(crate) fn over(tmp: &Path, to: &Path, was: Option<Look>) -> io::Result<()> {
+    let mut waited = false;
+    while_held(BRIEF, || {
+        if std::mem::replace(&mut waited, true) && fs::metadata(to).ok().as_ref().map(look) != was {
+            return Err(io::Error::other(crate::edit::SaveError::Changed));
+        }
+        fs::rename(tmp, to)
+    })
+}
+
+/// A file's length and time of change, by which `over` knows it changed.
+pub(crate) type Look = (u64, Option<std::time::SystemTime>);
+
+pub(crate) fn look(m: &fs::Metadata) -> Look {
+    (m.len(), m.modified().ok())
+}
+
+/// `rename`, tried again on Windows, up to `tries` times (`BRIEF`, `SHORT`, `LONG`), while another program holds what it
 /// moves or replaces: a folder with any open file in it cannot be renamed there, nor a file
 /// replaced that is open without letting it be deleted, and a virus scanner reads what was just
 /// written (#1007, #2022). A refusal of its own (a read-only folder) says so after that while. Stop
 /// is not looked at in between.
-pub(crate) fn while_held(tries: u32, rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn while_held<T>(tries: u32, rename: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     // ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION.
     let held = |e: &io::Error| cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32));
     again_while(held, tries, std::time::Duration::from_millis(20), rename)
 }
 
 /// `f`, tried again up to `tries` times, `pause` between them, while its error is one `held` takes.
-pub(crate) fn again_while(held: impl Fn(&io::Error) -> bool, tries: u32, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn again_while<T>(held: impl Fn(&io::Error) -> bool, tries: u32, pause: std::time::Duration, mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     for _ in 0..tries {
         match f() {
             Err(e) if held(&e) => {
@@ -2599,7 +2685,9 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
         // A disk's bin is checked, and its `files` and `info` made, by `disk_bin`.
         let bin = put_bin(path).unwrap_or(home.clone());
         // Made before the lock, which is taken only in a bin that is there.
-        let _ = crate::xdg_trash::make(&home);
+        if home_in_sight(&home).is_ok() {
+            let _ = crate::xdg_trash::make(&home);
+        }
         // No other Coxswain empties the bins while this put may be moving file by file. Only
         // these two: a bin `disk_bin` did not pass may be another user's, who could hold its lock.
         let mut bins = vec![home.clone(), bin.clone()];
@@ -2612,7 +2700,12 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
         // share that does not answer (#2026).
         answering(path)?;
         home_answers()?;
-        let put = |bin: &Path| crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))));
+        let put = |bin: &Path| {
+            if bin == home {
+                home_in_sight(&home)?;
+            }
+            crate::xdg_trash::put_in_bin_when(bin, path, ready).map(|n| Some(bin.join("info").join(format!("{n}.trashinfo"))))
+        };
         return match put(&bin) {
             // A disk's bin that does not let this user write: the home bin, as the spec says.
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied && bin != home => put(&home),
@@ -2631,7 +2724,10 @@ pub(crate) fn trash_when(path: &Path, ready: &dyn Fn() -> io::Result<()>) -> io:
     #[cfg(any(windows, target_os = "macos", target_os = "ios"))]
     return ready().and_then(|_| crate::os_bin::put(path)).map(|_| None);
     #[cfg(any(target_os = "android", target_os = "illumos", target_os = "solaris"))]
-    crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
+    {
+        crate::xdg_trash::dir().map_or(Ok(()), |home| home_in_sight(&home))?;
+        crate::xdg_trash::put(path, ready).map(|n| Some(n.into()))
+    }
 }
 
 /// Whether `trash` can take every one of `paths`. Coxswain's own trash (Termux, illumos) takes
@@ -2735,6 +2831,32 @@ fn home_answers() -> io::Result<()> {
     crate::xdg_trash::dir().map_or(Ok(()), |home| in_home_bin(&home).iter().try_for_each(|p| answering(p)))
 }
 
+/// The top of the far disk found silent (`silent_disk`) that the home bin is on.
+pub(crate) fn silent_home() -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return in_home_bin(&crate::xdg_trash::dir()?).iter().find_map(|p| silent_disk(p));
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    None
+}
+
+/// The one of these disks' `tops` that the home bin is on, told without asking it.
+pub(crate) fn home_on(tops: &[&PathBuf]) -> Option<PathBuf> {
+    #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
+    return in_home_bin(&crate::xdg_trash::dir()?).iter().find_map(|p| on_one_of(p, tops));
+    #[cfg(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android")))))]
+    {
+        let _ = tops;
+        None
+    }
+}
+
+/// Refused, naming the link, when the home bin leads where no list and no undo looks
+/// (`fd::leads_away`), before anything is made or moved there.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "ios"))))]
+fn home_in_sight(home: &Path) -> io::Result<()> {
+    crate::bin::fd::leads_away(home).map_or(Ok(()), |why| Err(io::Error::new(io::ErrorKind::InvalidInput, why)))
+}
+
 /// `put_bin`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "illumos", target_os = "solaris"))))]
 fn put_bin_by(path: &Path, far: &crate::bin::fd::Far) -> Option<PathBuf> {
@@ -2785,17 +2907,23 @@ pub fn silent_disk(path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it. The links on the
-/// way are followed one at a time from `/`, each only once the part before it is known to be on no
-/// silent disk: resolving `path` whole would ask the disk a link leads to.
+/// `silent_disk` among the mounts `table`, a far disk silent as `far` finds it.
 #[cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))]
 fn silent_on(path: &Path, table: &[(PathBuf, String, String)], far: &crate::bin::fd::Far) -> Option<PathBuf> {
-    use std::path::Component;
     // Each top's mount in sight (the last there), as the listing looks at it (`split_far`).
     let silent: Vec<&PathBuf> = (table.iter().enumerate())
         .filter(|(i, t)| far.silent(&(t.0.clone(), t.2.clone())) && !table[i + 1..].iter().any(|l| l.0 == t.0))
         .map(|(_, t)| &t.0)
         .collect();
+    on_one_of(path, &silent)
+}
+
+/// The one of the disks' tops `silent` that `path` is on. The links on the way are followed one at a
+/// time from `/`, each only once the part before it is known to be on no silent disk: resolving
+/// `path` whole would ask the disk a link leads to.
+#[cfg(all(unix, any(test, not(any(target_os = "macos", target_os = "ios")))))]
+pub(crate) fn on_one_of(path: &Path, silent: &[&PathBuf]) -> Option<PathBuf> {
+    use std::path::Component;
     if silent.is_empty() {
         return None;
     }
@@ -3143,6 +3271,53 @@ pub(crate) fn only_ours(owner: u32, gid: u32, mode: u32, uid: u32, acl: impl FnO
     (owner == uid || owner == 0)
         && (mode & 0o1000 != 0 || (mode & 0o002 == 0 && (mode & 0o020 == 0 || personal_gid() == Some(gid))))
         && !(acl_counts(mode) && acl())
+}
+
+/// Where `path` leads, links followed, when no one but `uid` and root can change that: every
+/// folder on the way passes [`only_ours`] and every link is theirs. The links are followed one at
+/// a time, so one another user could lead elsewhere is met before what it leads to. On Android the
+/// folders above an app's own are the system's (`/data`, uid 1000), which counts as root there.
+/// What only root makes is root's in a sandbox too ([`shown_owner`]).
+#[cfg(unix)]
+pub(crate) fn own_way(path: &Path, uid: u32) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::Component;
+    let parts = |p: &Path| p.components().rev().map(|c| c.as_os_str().to_owned()).collect::<Vec<_>>();
+    let system = |owner: u32| owner == 0 || (cfg!(target_os = "android") && owner == 1000);
+    let (mut left, mut at, mut links) = (parts(&std::path::absolute(path).ok()?), PathBuf::from("/"), 0);
+    while let Some(part) = left.pop() {
+        match Path::new(&part).components().next() {
+            Some(Component::RootDir) => at = PathBuf::from("/"),
+            Some(Component::ParentDir) => {
+                at.pop();
+            }
+            Some(Component::Normal(_)) => at.push(&part),
+            _ => continue,
+        }
+        let m = fs::symlink_metadata(&at).ok()?;
+        let owner = shown_owner(&at, m.uid());
+        if m.is_symlink() {
+            links += 1;
+            if links > 40 || !(owner == uid || system(owner)) {
+                return None;
+            }
+            left.extend(parts(&fs::read_link(&at).ok()?));
+            at.pop();
+        } else if !m.is_dir() || !((cfg!(target_os = "android") && system(owner) && m.mode() & 0o002 == 0) || only_ours(owner, m.gid(), m.mode(), uid, || acl(&at))) {
+            return None;
+        }
+    }
+    Some(at)
+}
+
+/// The owner of `at`, shown as `uid`: in a sandbox with users of its own (Flatpak, a Nix build)
+/// Linux shows root's folders as nobody's, and another user's too. So only the folders that are
+/// root's on every system are taken for root's there.
+#[cfg(unix)]
+fn shown_owner(at: &Path, uid: u32) -> u32 {
+    const NOBODY: u32 = 65534;
+    const ROOTS: [&str; 4] = ["/", "/home", "/var", "/var/home"];
+    if cfg!(target_os = "linux") && uid == NOBODY && ROOTS.iter().any(|r| at == Path::new(r)) { 0 } else { uid }
 }
 
 /// Whether a restore from a disk's bin passes a folder on its way to the place (`fd::place`):
@@ -3876,11 +4051,13 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     }
 }
 
-/// Total bytes and file count under `path`, in parallel. Symlinks are counted, not followed;
-/// unreadable parts, and other apps' data on a Mac (`protected`) below it, are skipped.
+/// Total bytes and file count under `path`, in parallel: what a copy or an archive of it
+/// writes, every name of a file counted and disks mounted below it walked too. Symlinks are
+/// counted, not followed; unreadable parts, and other apps' data on a Mac (`protected`) below
+/// it, are skipped. The size a listing shows is `sizes::walk`.
 pub fn dir_size(path: &Path) -> (u64, u64) {
     // Never stopped, so always measured.
-    crate::sizes::walk(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default()
+    crate::sizes::walk_all(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default()
 }
 
 /// What Properties shows of a file or folder: the basics, and where the system has them, its
@@ -3927,7 +4104,8 @@ pub struct Props {
 pub fn properties(path: &Path) -> io::Result<Props> {
     let lmeta = fs::symlink_metadata(path)?;
     let meta = fs::metadata(path).unwrap_or_else(|_| lmeta.clone());
-    let (size, files) = dir_size(path);
+    // As the listing measures it: on its disk, a file with several names once.
+    let (size, files) = crate::sizes::walk(path, &std::sync::atomic::AtomicBool::new(false)).unwrap_or_default();
     let unreadable = meta
         .is_dir()
         .then(|| fs::read_dir(path).err())
@@ -4099,6 +4277,20 @@ fn windows_open(path: &Path) -> io::Result<()> {
         31 => Err(io::Error::other(crate::t!("err.no_application"))),
         _ => Err(io::Error::from_raw_os_error(code as i32)),
     }
+}
+
+/// `bytes` with each byte `safe` finds as it is and every other as `%XX` (capitals).
+pub fn percent_encode(bytes: &[u8], safe: impl Fn(u8) -> bool) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(bytes.len());
+    for &b in bytes {
+        if safe(b) {
+            out.push(b as char);
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
+    }
+    out
 }
 
 /// `%XX` undone, as in a `file://` link: a `%` without two digits of sixteen after it stays.
@@ -4837,6 +5029,17 @@ mod tests {
         assert_eq!([mode(&to) & !0o2000, mode(&to.join("ro")) & !0o2000], [0o700, 0o700]);
         drop(log);
         assert_eq!(mode(&src.join("ro")), 0o500);
+    }
+
+    /// In a sandbox root's folders are shown as nobody's: the system's own count as root's, and a
+    /// folder in them, which may be another user's, does not.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_sandbox_s_nobody_is_root_only_for_the_system_s_folders() {
+        use std::path::Path;
+        for (at, shown, owner) in [("/", 65534, 0), ("/home", 65534, 0), ("/var/home", 65534, 0), ("/home/other", 65534, 65534), ("/tmp", 65534, 65534), ("/home", 1001, 1001)] {
+            assert_eq!(super::shown_owner(Path::new(at), shown), owner, "{at}");
+        }
     }
 
     /// Run as root: a folder of another user's at a made folder's name when it is noted is
@@ -5798,9 +6001,15 @@ mod tests {
     }
 
     #[test]
+    fn percent_encode_keeps_the_safe_bytes() {
+        assert_eq!(super::percent_encode("a b/é".as_bytes(), |b| b.is_ascii_alphanumeric()), "a%20b%2F%C3%A9");
+    }
+
+    #[test]
     fn percent_decode_undoes_two_digits_and_leaves_the_rest() {
         assert_eq!(super::percent_decode(b"a%C3%A6%2f"), "aæ/".as_bytes());
         assert_eq!(super::percent_decode(b"%zz%+1%4"), b"%zz%+1%4");
+        assert_eq!(super::percent_decode(b"%+A"), b"%+A");
     }
 
     use super::*;
@@ -6204,6 +6413,49 @@ mod tests {
         fs::remove_dir_all(d).unwrap();
     }
 
+    /// #1842: a sort by size asks each entry's size once, not twice a comparison (a folder's is
+    /// a path made and looked up).
+    #[test]
+    fn a_sort_by_size_asks_each_size_once() {
+        let n = 5000;
+        let mut v: Vec<Entry> = (0..n).map(|i| Entry { name: format!("d{i}"), is_dir: true, size: 4096, ..Entry::default() }).collect();
+        let asked = std::cell::Cell::new(0usize);
+        sort_sized(&mut v, SortKey::Size, false, |e| {
+            asked.set(asked.get() + 1);
+            e.name[1..].parse::<u64>().ok().filter(|k| k % 7 != 0)
+        });
+        assert_eq!(asked.get(), n, "once an entry");
+        let first: Vec<&str> = v[..3].iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(first, ["d4999", "d4997", "d4996"], "largest first; d4998 is not measured");
+        assert_eq!(v[n - 1].name[1..].parse::<u64>().unwrap() % 7, 0, "unmeasured last");
+        // A sort by anything else asks none.
+        asked.set(0);
+        sort_sized(&mut v, SortKey::Name, false, |_| {
+            asked.set(asked.get() + 1);
+            None
+        });
+        assert_eq!(asked.get(), 0);
+    }
+
+    /// #1842: quick search compares an ASCII name byte by byte; only the others are normalised.
+    #[test]
+    fn quick_search_normalises_only_names_that_are_not_ascii() {
+        let normalised = || NORMALISED.with(|n| n.get());
+        let mut v: Vec<Entry> = (0..10_000).map(|i| Entry { name: format!("file{i}.txt"), ..Entry::default() }).collect();
+        v.push(Entry { name: "Ölkarte".into(), ..Entry::default() });
+        // NFD, as macOS keeps names: が as か and its mark.
+        v.push(Entry { name: "\u{304b}\u{3099}ぞう".into(), ..Entry::default() });
+        v.push(Entry { name: "\u{212a}elvin".into(), ..Entry::default() });
+        let before = normalised();
+        assert_eq!(quick_match(&v, "zzz"), None);
+        assert_eq!(normalised() - before, 1 + 3, "the query and the three names that are not ASCII");
+        assert_eq!(quick_match(&v, "FILE12."), Some(12));
+        assert_eq!(quick_match(&v, "öl"), Some(10_000));
+        assert_eq!(quick_match(&v, "\u{304c}"), Some(10_001), "typed composed, found decomposed");
+        assert_eq!(quick_match(&v, "kel"), Some(10_002), "the Kelvin sign lowers to an ASCII k");
+        assert_eq!(quick_match(&v, "fïle"), None);
+    }
+
     #[test]
     fn by_size_folders_go_by_their_measured_size() {
         let e = |name: &str, is_dir: bool, size: u64| Entry {
@@ -6441,6 +6693,38 @@ mod tests {
         assert_eq!(super::put(&new, &taken).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read_to_string(taken.join("b.txt")).unwrap(), "theirs");
         assert!(new.join("sub/a.txt").exists());
+    }
+
+    /// Another program holds the file a save replaces (#2024): the save waits a moment for it.
+    /// Held for good, the save fails, the old file stays and nothing is left beside it. What the
+    /// other program wrote meanwhile is never replaced.
+    #[cfg(windows)]
+    #[test]
+    fn a_save_waits_for_a_reader_and_never_replaces_what_it_wrote() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = Scratch::named("replace-held");
+        let f = d.join("state.json");
+        fs::write(&f, "old").unwrap();
+        // Shared for reading and writing (1 and 2), not for deleting: no rename over it.
+        let hold = || fs::OpenOptions::new().read(true).share_mode(3).open(&f).unwrap();
+        let held = hold();
+        super::ON_HELD.set(Some(Box::new(move || drop(held))));
+        super::replace(&f, b"new", false).unwrap();
+        assert!(super::ON_HELD.take().is_none(), "it waited");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new");
+        let held = hold();
+        let e = super::replace(&f, b"newer", false).unwrap_err();
+        assert!(matches!(e.raw_os_error(), Some(5 | 32)), "{e:?}");
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new");
+        let at = f.clone();
+        super::ON_HELD.set(Some(Box::new(move || {
+            fs::write(at, "written elsewhere").unwrap();
+            drop(held);
+        })));
+        let e = super::replace(&f, b"newer", false).unwrap_err();
+        assert_eq!(e.downcast::<crate::edit::SaveError>().unwrap(), crate::edit::SaveError::Changed);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "written elsewhere");
+        assert_eq!(fs::read_dir(&*d).unwrap().count(), 1, "nothing left beside it");
     }
 
     /// F6: what another program makes at the new name after the look at it is never replaced

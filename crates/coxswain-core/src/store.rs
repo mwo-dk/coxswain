@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -172,14 +172,17 @@ pub const MARK: (char, char) = ('\u{1}', '\u{2}');
 /// changing until it is this far past.
 pub const QUIET: u64 = 300;
 
+thread_local! {
+    /// This thread reads what the watcher saw (`Store::follow`): that waits for a pause by hand alone.
+    static FOLLOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub struct Store {
     db: Mutex<Connection>,
     /// Files still to be read in the scan under way.
     pub pending: AtomicUsize,
     /// Commits whose changes are being read now (`commit_changes`), 0 when none.
     pub changes_left: AtomicUsize,
-    /// "Index now": no rests until the backlog is done.
-    pub hurry: AtomicBool,
     /// Set by `clear`: the scan under way stops, and a new one begins.
     cleared: AtomicBool,
     /// The roots of the last walk, and when it began (seconds since the Unix epoch): sizes are
@@ -194,9 +197,36 @@ pub struct Store {
     hidden_ids: Mutex<Option<HiddenIds>>,
     /// Reading waits for the mains.
     pub paused: AtomicBool,
-    /// A wait for the mains under way that found work waiting when it began (`backlog`): till
-    /// the mains is back, or the next scan, only the battery is looked at again.
-    mains_wait: AtomicBool,
+    /// The turns, a second each, of a wait for the mains or an idle machine under way; 0 when
+    /// what waits is to be asked now (`backlog`).
+    wait_turns: AtomicU32,
+    /// Whether the backlog gives way to the machine's other programs (`gentle`); a store no
+    /// helper keeps never does.
+    pub gate: Arc<crate::gentle::Gate>,
+    /// Something waits because the machine is not idle, for Settings.
+    pub idle_wait: AtomicBool,
+    /// What the watcher saw is being read (`follow`), by one thread at a time.
+    following: AtomicBool,
+    /// When the server was last asked for the weights behind the model's name, and what it said
+    /// (`Err`: nothing); `None` until then, and with another engine.
+    weights: Mutex<Option<(Instant, Result<Option<String>, ()>)>>,
+    /// Whether the vectors are held changed (`watch_weights`): what the backlog is, is asked anew.
+    look_again: AtomicBool,
+    /// One at a time says whose the vectors are (`settle_as`, `read_again`).
+    settling: Mutex<()>,
+    /// The watcher's changes, while `keep_current` runs.
+    changes: Mutex<Option<Arc<Changes>>>,
+    /// Files wait to be read that `follow` left to the backlog.
+    left_unread: AtomicBool,
+    /// A scan is wanted at once (a folder read that went, a reader that came).
+    pub rescan: AtomicBool,
+    /// When the last scan began.
+    scan_began: Mutex<Option<Instant>>,
+    /// A scan ended before its walk was done, for the machine was no longer idle.
+    interrupted: AtomicBool,
+    /// Since when the backlog waits for an idle machine (`waits`); 0 when it does not, the most
+    /// before that was looked up.
+    pub(crate) waits_since: AtomicU64,
     /// The roots of the settings, as the last scan had them.
     configured: Mutex<Vec<PathBuf>>,
     /// Search by meaning is on (and the model is downloaded).
@@ -205,6 +235,8 @@ pub struct Store {
     engine: Mutex<Option<Arc<crate::meaning::Engine>>>,
     /// Why the last vectors could not be had (a server that did not answer), for Settings.
     pub meaning_error: Mutex<Option<String>>,
+    /// When a question last had the weights asked for again (`server_is_back`).
+    back: Mutex<Option<Instant>>,
     /// Why the last scan failed, for Settings and the terminal app: until one succeeds, no
     /// file further on is read and none gets its vectors.
     pub error: Mutex<Option<String>>,
@@ -582,18 +614,30 @@ impl Store {
             db: Mutex::new(db),
             pending: AtomicUsize::new(0),
             changes_left: AtomicUsize::new(0),
-            hurry: AtomicBool::new(false),
             cleared: AtomicBool::new(false),
             walked: Mutex::default(),
             offline: Mutex::default(),
             away_kept: Mutex::default(),
             hidden_ids: Mutex::default(),
             paused: AtomicBool::new(false),
-            mains_wait: AtomicBool::new(false),
+            wait_turns: AtomicU32::new(0),
+            gate: Arc::default(),
+            idle_wait: AtomicBool::new(false),
+            following: AtomicBool::new(false),
+            scan_began: Mutex::default(),
+            changes: Mutex::new(None),
+            left_unread: AtomicBool::new(false),
+            rescan: AtomicBool::new(false),
+            interrupted: AtomicBool::new(false),
+            weights: Mutex::default(),
+            look_again: AtomicBool::new(false),
+            settling: Mutex::default(),
+            waits_since: AtomicU64::new(u64::MAX),
             configured: Mutex::default(),
             meaning: AtomicBool::new(false),
             engine: Mutex::default(),
             meaning_error: Mutex::default(),
+            back: Mutex::default(),
             error: Mutex::default(),
             signs: Mutex::default(),
             later: Mutex::default(),
@@ -684,6 +728,7 @@ impl Store {
     pub fn clear(&self) -> rusqlite::Result<()> {
         *self.walked.lock().unwrap() = None;
         self.cleared.store(true, Ordering::SeqCst);
+        self.gate.bell.ring();
         let db = self.db.lock().unwrap();
         // The vacuum goes to the write-ahead log first: written back and emptied, the room is free.
         // The commits each repository had read go too, or a HEAD that has not moved would bring
@@ -740,16 +785,119 @@ impl Store {
     /// mains is back.
     fn rest(&self, start: Instant, stop: &AtomicBool) {
         self.rest_after(start.elapsed(), stop, None);
+        self.take_turn(&|| stop.load(Ordering::Relaxed));
+    }
+
+    /// Whether to wait: the machine is not idle, and neither is *Read now* on nor what the watcher
+    /// saw being read; or a pause by hand, which holds for those too.
+    pub(crate) fn held(&self) -> bool {
+        if FOLLOWS.get() { self.gate.by_hand() } else { self.gate.waits() }
+    }
+
+    /// Whether what waits now is to be left for a scan: one was asked for, or the last began a
+    /// day ago.
+    fn scan_due(&self) -> bool {
+        self.held()
+            && !self.gate.by_hand()
+            && (self.rescan.load(Ordering::Relaxed) || self.scan_began.lock().unwrap().is_some_and(|t| t.elapsed() >= SCAN_ANYWAY))
+    }
+
+    /// Keeps since when the backlog waits for an idle machine, or that it is done: over the
+    /// helper's restarts, for the one notice about it.
+    fn waits(&self, on: bool) -> rusqlite::Result<()> {
+        let known = self.waits_since.load(Ordering::Relaxed);
+        if known != u64::MAX && on == (known > 0) {
+            return Ok(());
+        }
+        let db = self.db.lock().unwrap();
+        let since = if on {
+            db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('waits_since', ?1)", [now().to_string()])?;
+            db.query_row("SELECT value FROM meta WHERE key = 'waits_since'", [], |r| r.get::<_, String>(0))?.parse().unwrap_or(0)
+        } else {
+            db.execute("DELETE FROM meta WHERE key = 'waits_since'", [])?;
+            0
+        };
+        self.waits_since.store(since, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Holds on for as long as it is paused by hand.
+    fn while_by_hand(&self, stop: &AtomicBool) {
+        loop {
+            let heard = self.gate.bell.heard();
+            if !self.gate.by_hand() || stop.load(Ordering::Relaxed) {
+                return;
+            }
+            self.gate.bell.wait(heard, NAP);
+        }
+    }
+
+    /// Between two pieces of the backlog: waits while the machine is not idle, and for as long as
+    /// it is looked at without the helper's own work. What the watcher saw is read meanwhile.
+    /// Never with the store's lock held.
+    fn take_turn(&self, stop: &dyn Fn() -> bool) {
+        let still = || self.gate.holds_still() && !FOLLOWS.get();
+        let mut heard = self.gate.bell.heard();
+        self.follow(stop);
+        while (self.held() || still()) && !stop() && !self.cleared.load(Ordering::Relaxed) {
+            self.idle_wait.store(self.held(), Ordering::Relaxed);
+            if self.held() && !self.gate.by_hand() {
+                report(self, self.waits(true));
+            }
+            self.gate.bell.wait(heard, NAP);
+            heard = self.gate.bell.heard();
+            self.follow(stop);
+        }
+        if !FOLLOWS.get() {
+            self.idle_wait.store(false, Ordering::Relaxed);
+        }
+    }
+
+    /// Reads what the watcher saw change, every few seconds, each half minute while the machine is
+    /// not idle: the files that changed, and nothing of the backlog. Returns whether it did.
+    fn follow(&self, stop: &dyn Fn() -> bool) {
+        if self.gate.by_hand() || stop() {
+            return;
+        }
+        let Some(c) = self.changes.lock().unwrap().clone() else { return };
+        if self.following.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        struct Done<'a>(&'a AtomicBool);
+        impl Drop for Done<'_> {
+            fn drop(&mut self) {
+                FOLLOWS.set(false);
+                self.0.store(false, Ordering::Relaxed);
+            }
+        }
+        let _done = Done(&self.following);
+        FOLLOWS.set(true);
+        let mut seen = c.seen.lock().unwrap();
+        let Seen { now, later, refreshed, measured } = &mut *seen;
+        // All that came meanwhile, at once.
+        now.extend(std::mem::take(&mut *c.waiting.lock().unwrap()));
+        let busy = self.gate.waits();
+        if !now.is_empty() && refreshed.elapsed() > Duration::from_secs(if busy && !cfg!(test) { 30 } else { 2 }) {
+            report(self, refresh(self, &c.cfg, now, later, &c.stop));
+            *refreshed = Instant::now();
+        }
+        // Measuring a folder reads all of it: not while the machine is busy.
+        if !busy && !later.is_empty() && measured.elapsed() > Duration::from_secs(60) {
+            report(self, measure(self, &c.cfg, later, &c.stop));
+            *measured = Instant::now();
+        }
     }
 
     /// The rest after `work`, never on battery unless *Index now*; on battery no longer than
     /// `until`, when given.
     fn rest_after(&self, work: Duration, stop: &AtomicBool, until: Option<Instant>) {
-        if self.hurry.load(Ordering::Relaxed) {
+        if self.gate.hurry.load(Ordering::Relaxed) {
             return;
         }
-        std::thread::sleep(work.min(Duration::from_secs(2)));
-        while !self.hurry.load(Ordering::Relaxed)
+        if !self.gate.full() {
+            std::thread::sleep(work.min(Duration::from_secs(2)));
+        }
+        while !self.gate.hurry.load(Ordering::Relaxed)
             && !stop.load(Ordering::Relaxed)
             && until.is_none_or(|u| Instant::now() < u)
             && crate::machine::on_battery()
@@ -1017,7 +1165,7 @@ impl Store {
     }
 
     #[cfg(feature = "games")]
-    fn pgn_positions_renumbered(&self, key: &str, tag: &str, stop: &dyn Fn() -> bool) -> rusqlite::Result<()> {
+    fn pgn_positions_renumbered(&self, key: &str, tag: &str, stop: &(dyn Fn() -> bool + Sync)) -> rusqlite::Result<()> {
         if self.tag_reached(key, tag) {
             return Ok(());
         }
@@ -2182,6 +2330,38 @@ impl Store {
         rows.collect()
     }
 
+    /// The files on disk among `paths` still to be read, as `unread_here` gives them.
+    fn unread_of(&self, paths: &HashSet<String>) -> rusqlite::Result<Vec<(i64, String, u64)>> {
+        let db = self.db.lock().unwrap();
+        let mut q = db.prepare_cached("SELECT id, path, size FROM files WHERE path = ?1 AND has_text IS NULL AND inside IS NULL")?;
+        let mut rows = vec![];
+        for p in paths {
+            for r in q.query_map([p], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64)))? {
+                rows.push(r?);
+            }
+        }
+        rows.sort();
+        Ok(rows)
+    }
+
+    /// Of `files` (id, path inside their archive), those still to be read.
+    fn keep_unread(&self, files: &mut Vec<(i64, String)>) -> rusqlite::Result<()> {
+        let db = self.db.lock().unwrap();
+        let mut q = db.prepare_cached("SELECT path FROM files WHERE id = ?1 AND has_text IS NULL AND inside IS NOT NULL")?;
+        let mut failed = Ok(());
+        files.retain(|(id, inner)| {
+            match q.query_row([id], |r| r.get::<_, String>(0)) {
+                Ok(path) => Path::new(&path).file_name().is_some_and(|n| n.to_str() == inner.rsplit('/').next()),
+                Err(rusqlite::Error::QueryReturnedNoRows) => false,
+                Err(e) => {
+                    failed = Err(e);
+                    true
+                }
+            }
+        });
+        failed
+    }
+
     /// The files inside archives still to be read: (id, path), all of them, so that each
     /// archive is read in one pass.
     fn unread_inside(&self) -> rusqlite::Result<Vec<(i64, String)>> {
@@ -2647,7 +2827,7 @@ impl Store {
     /// read game by game without the store's lock (`stop` asked between games), and the rows go
     /// in, in transactions of their own a few thousand games at a time.
     #[cfg(feature = "games")]
-    fn put_positions(&self, id: i64, path: &Path, stop: &dyn Fn() -> bool) -> rusqlite::Result<()> {
+    fn put_positions(&self, id: i64, path: &Path, stop: &(dyn Fn() -> bool + Sync)) -> rusqlite::Result<()> {
         // The old rows a part at a time, the lock let go between parts: a database of millions
         // of games holds up no search.
         while self.db.lock().unwrap().execute(
@@ -2655,38 +2835,38 @@ impl Store {
             [id],
         )? > 0
         {}
-        let mut batch: Vec<(u64, u32)> = vec![];
-        let flush = |batch: &mut Vec<(u64, u32)>| -> rusqlite::Result<()> {
+        let flush = |batch: Vec<(u64, u32)>| -> rusqlite::Result<()> {
+            self.take_turn(stop);
             let mut db = self.db.lock().unwrap();
             let tx = db.transaction()?;
             {
                 let mut put = tx.prepare_cached("INSERT OR IGNORE INTO positions(hash, file, game) VALUES (?1, ?2, ?3)")?;
-                for (k, game) in batch.drain(..) {
+                for (k, game) in batch {
                     put.execute(params![k as i64, id, game])?;
                 }
             }
             tx.commit()
         };
-        let mut failed = None;
-        let _ = crate::chess::games::positions(path, stop, |game, keys| {
-            batch.extend(keys.iter().map(|&k| (k, game)));
-            if batch.len() >= 100_000
-                && failed.is_none()
-                && let Err(e) = flush(&mut batch)
-            {
-                failed = Some(e);
-            }
-        });
-        if let Some(e) = failed {
-            return Err(e);
-        }
+        let last = crate::gentle::low_parts(
+            |give: &mut dyn FnMut(Vec<(u64, u32)>) -> bool| {
+                let (mut batch, mut failed) = (vec![], false);
+                let _ = crate::chess::games::positions(path, stop, |game, keys| {
+                    batch.extend(keys.iter().map(|&k| (k, game)));
+                    if batch.len() >= 100_000 && !failed {
+                        failed = !give(std::mem::take(&mut batch));
+                    }
+                });
+                batch
+            },
+            flush,
+        )?;
         // Stopped part way (the app quits, or *Forget* cleared the store): what came in is not
         // all, so the file is read again, its positions with it; after a clear none go in.
         if stop() {
             self.db.lock().unwrap().execute("UPDATE files SET has_text = NULL WHERE id = ?1", [id])?;
             return Ok(());
         }
-        flush(&mut batch)
+        flush(last)
     }
 
     /// The games that reach the position with the Polyglot key `hash`: (file, game index from
@@ -2862,7 +3042,7 @@ impl Store {
     /// The rest after a step of `unhashed` that found nothing: as long as it took, and even in a
     /// hurry a moment, so a search waiting for the store gets it.
     fn rest_from_look(&self, start: Instant) {
-        let hurry = self.hurry.load(Ordering::Relaxed);
+        let hurry = self.gate.hurry.load(Ordering::Relaxed);
         let rest = if hurry { Duration::ZERO } else { start.elapsed().min(Duration::from_secs(2)) };
         std::thread::sleep(rest.max(Duration::from_millis(1)));
     }
@@ -2970,6 +3150,24 @@ impl Store {
     pub fn set_engine(&self, engine: Option<crate::meaning::Engine>) {
         self.meaning.store(engine.is_some(), Ordering::Relaxed);
         *self.engine.lock().unwrap() = engine.map(Arc::new);
+        *self.weights.lock().unwrap() = None;
+        *self.back.lock().unwrap() = None;
+        self.gate.bell.ring();
+    }
+
+    /// The server answered a query. When it did not say its weights (it started after the helper),
+    /// `watch_weights` asks again now, not in ten minutes; once in that time, as a server may
+    /// answer questions and always refuse this.
+    fn server_is_back(&self) {
+        let mut back = self.back.lock().unwrap();
+        if back.is_some_and(|at| at.elapsed() < WEIGHTS_AGAIN) {
+            return;
+        }
+        let failed = self.weights.lock().unwrap().take_if(|(_, said)| said.is_err());
+        if failed.is_some() {
+            *back = Some(Instant::now());
+            self.gate.bell.ring();
+        }
     }
 
     /// Which model makes the vectors, when search by meaning is on.
@@ -2991,6 +3189,45 @@ impl Store {
             .filter(|_| self.meaning.load(Ordering::Relaxed))
     }
 
+    /// Whether the vectors in the store are those of the model `id`: its name, and as far as its
+    /// server has said, its weights (`meaning_other`: other ones, or empty while it does not say).
+    fn made_by(&self, id: &str) -> bool {
+        let db = self.db.lock().unwrap();
+        crate::meaning::same_model(&meta_value(&db, "meaning_model").unwrap_or_default(), id) && meta_value(&db, "meaning_other").is_none()
+    }
+
+    fn has_vectors(&self) -> bool {
+        self.db.lock().unwrap().query_row("SELECT 1 FROM chunks LIMIT 1", [], |_| Ok(())).is_ok()
+    }
+
+    /// Why the vectors are kept but neither searched nor added to, until the user has every file
+    /// read again (`read_again`) or the server says they are the model's after all.
+    pub fn vectors_held(&self) -> Option<Held> {
+        let id = self.engine_id()?;
+        if self.made_by(&id) || !self.has_vectors() {
+            return None;
+        }
+        let (model, other) = {
+            let db = self.db.lock().unwrap();
+            (meta_value(&db, "meaning_model").unwrap_or_default(), meta_value(&db, "meaning_other"))
+        };
+        match other? {
+            d if d.is_empty() => Some(Held::Unsaid),
+            d => crate::meaning::same_model(&model, &id).then_some(Held::Changed(d)),
+        }
+    }
+
+    /// The user has every file read again with the model in use, whatever its server says of its
+    /// weights. Nothing when the vectors are not `vectors_held`.
+    pub fn read_again(&self) -> rusqlite::Result<()> {
+        let _one = self.settling.lock().unwrap();
+        let Some(id) = self.engine_id().filter(|_| self.vectors_held().is_some()) else { return Ok(()) };
+        self.db.lock().unwrap().execute("DELETE FROM meta WHERE key IN ('meaning_model', 'meaning_digest', 'meaning_server')", [])?;
+        self.model_is(&id, None)?;
+        *self.meaning_error.lock().unwrap() = None;
+        Ok(())
+    }
+
     /// The vectors in the store were made by another model: they go, and every file gets new
     /// ones, since vectors of two models cannot be compared.
     /// The same model written another way (`bge-m3`, `bge-m3:latest`), or the same weights under
@@ -3007,6 +3244,7 @@ impl Store {
             self.commit_signs(|| Ok(()), SignsChange::Reset)?;
             done?;
         }
+        db.execute("DELETE FROM meta WHERE key = 'meaning_other'", [])?;
         db.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_model', ?1)",
             [id],
@@ -3050,13 +3288,29 @@ impl Store {
 
     /// Files with text, quiet, whose passages have no vectors yet, and files that have them.
     pub fn meaning_counts(&self) -> (usize, usize) {
+        self.meaning_counts_below(None)
+    }
+
+    /// `meaning_counts`, below `scope` when given.
+    fn meaning_counts_below(&self, scope: Option<&Path>) -> (usize, usize) {
         let db = self.db.lock().unwrap();
-        let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize;
-        (
-            db.query_row(TO_GO, [self.quiet_since()], |r| r.get::<_, i64>(0))
-                .unwrap_or(0) as usize,
-            count(WITH_VECTORS),
-        )
+        let quiet = self.quiet_since();
+        let count = |r: rusqlite::Result<i64>| r.unwrap_or(0) as usize;
+        match scope.and_then(key).map(|k| below(&k)) {
+            Some((from, to)) => (
+                count(db.query_row(&format!("{TO_GO} AND path > ?2 AND path < ?3"), params![quiet, from, to], |r| r.get(0))),
+                count(db.query_row(&format!("{WITH_VECTORS} AND path > ?1 AND path < ?2"), [from, to], |r| r.get(0))),
+            ),
+            None => (count(db.query_row(TO_GO, [quiet], |r| r.get(0))), count(db.query_row(WITH_VECTORS, [], |r| r.get(0)))),
+        }
+    }
+
+    /// How many files below `scope` have vectors of the model in use, of how many; `None` without
+    /// a model.
+    pub(crate) fn meaning_made(&self, scope: Option<&Path>) -> Option<(usize, usize)> {
+        let id = self.engine_id()?;
+        let (left, done) = self.meaning_counts_below(scope);
+        Some((if self.made_by(&id) { done } else { 0 }, left + done))
     }
 
     /// Files with text still to get their vectors that changed within `quiet`.
@@ -3073,7 +3327,7 @@ impl Store {
         self.db
             .lock()
             .unwrap()
-            .query_row("SELECT count(*) FROM chunks WHERE file > 0", [], |r| r.get::<_, i64>(0))
+            .query_row(PASSAGES, [], |r| r.get::<_, i64>(0))
             .unwrap_or(0) as usize
     }
 
@@ -3246,12 +3500,14 @@ impl Store {
     // ponytail: the sieve keeps the 1000 closest passages of every folder before the scope
     // is applied; a narrow scope can come up short. Sieve per scope if users notice.
     pub fn similar(&self, query: &str, scope: Option<&Path>, max: usize) -> Vec<Hit> {
-        self.similar_with(query, scope, max, true)
+        self.similar_with(query, scope, max, true).unwrap_or_default()
     }
 
-    /// `similar`; without the files of disks that are not plugged in unless `away`.
-    pub fn similar_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> Vec<Hit> {
-        self.closest(query, max, true, away, None, |p| scope.is_none_or(|s| p.starts_with(s)))
+    /// `similar`; without the files of disks that are not plugged in unless `away`. An error says
+    /// why it could not look.
+    pub fn similar_with(&self, query: &str, scope: Option<&Path>, max: usize, away: bool) -> Result<Vec<Hit>, String> {
+        let close = self.closest(query, max, true, away, None, |p| scope.is_none_or(|s| p.starts_with(s)))?;
+        let hits = close
             .into_iter()
             .map(|(path, s, n, all)| {
                 let words: Vec<&str> = all[n].text.split_whitespace().collect();
@@ -3268,7 +3524,8 @@ impl Store {
                     ..Hit::default()
                 }
             })
-            .collect()
+            .collect();
+        Ok(hits)
     }
 
     /// What Ask gives the chat model to answer from: excerpts of the files closest to what
@@ -3284,17 +3541,18 @@ impl Store {
         scope: Option<&Path>,
         bytes: usize,
     ) -> Vec<(PathBuf, String, usize)> {
-        self.passages_with(question, scope, bytes, true)
+        self.passages_with(question, scope, bytes, true).unwrap_or_default()
     }
 
-    /// `passages`; without the files of disks that are not plugged in unless `away`.
+    /// `passages`; without the files of disks that are not plugged in unless `away`. An error says
+    /// why it could not look.
     pub fn passages_with(
         &self,
         question: &str,
         scope: Option<&Path>,
         bytes: usize,
         away: bool,
-    ) -> Vec<(PathBuf, String, usize)> {
+    ) -> Result<Vec<(PathBuf, String, usize)>, String> {
         let mut per_file: HashMap<PathBuf, usize> = HashMap::new();
         // Passages near the same as one already taken, of other files (copies, versions of one
         // document), fold into it: the copies take no room, and the file says how many it has.
@@ -3310,7 +3568,7 @@ impl Store {
             let n = per_file.entry(path.to_path_buf()).or_default();
             *n += 1;
             *n <= 4
-        });
+        })?;
         // The files in the order of their best hit, each with its hits, best first.
         let mut files: Vec<(
             PathBuf,
@@ -3378,7 +3636,7 @@ impl Store {
                     .count()
             });
         }
-        out
+        Ok(out)
     }
 
     /// Up to `want` passages near what `query` means, closest first, with their file and
@@ -3393,25 +3651,23 @@ impl Store {
         away: bool,
         mut folded: Option<&mut HashMap<PathBuf, HashSet<PathBuf>>>,
         mut accept: impl FnMut(&Path) -> bool,
-    ) -> Vec<(
-        PathBuf,
-        f32,
-        usize,
-        std::rc::Rc<Vec<crate::meaning::Passage>>,
-    )> {
+    ) -> Result<Vec<(PathBuf, f32, usize, std::rc::Rc<Vec<crate::meaning::Passage>>)>, String> {
         use crate::meaning::{pack, score, signs};
-        let Some(engine) = self.engine() else {
-            return vec![];
+        // Another model's vectors, until `embed` has made them anew or knows the weights are the
+        // same: a question of this one says nothing about them. Why there are none, if known.
+        let Some(engine) = self.engine().filter(|e| self.made_by(&e.id())) else {
+            return self.meaning_error.lock().unwrap().clone().map_or(Ok(vec![]), Err);
         };
         // The server answering again takes back what a failed query said.
         let q = match engine.query(query) {
             Ok(q) => {
                 *self.meaning_error.lock().unwrap() = None;
+                self.server_is_back();
                 q
             }
             Err(e) => {
-                *self.meaning_error.lock().unwrap() = Some(e);
-                return vec![];
+                *self.meaning_error.lock().unwrap() = Some(e.clone());
+                return Err(e);
             }
         };
         // The signs sieve out all but the thousand closest; their vectors say how close.
@@ -3425,7 +3681,7 @@ impl Store {
         let db = self.db.lock().unwrap();
         let Ok(mut vec) = db.prepare_cached("SELECT c.vector, f.path FROM chunks c JOIN files f ON f.id = c.file WHERE c.file = ?1 AND c.n = ?2")
         else {
-            return vec![];
+            return Ok(vec![]);
         };
         // A file's path as shown, and as kept (its kind says how it is cut into passages).
         let mut paths: HashMap<i64, Option<(PathBuf, String)>> = HashMap::new();
@@ -3536,7 +3792,7 @@ impl Store {
         }
         let texts: HashMap<i64, std::rc::Rc<Vec<crate::meaning::Passage>>> =
             texts.into_iter().map(|(f, p)| (f, std::rc::Rc::new(p))).collect();
-        out.into_iter().map(|(path, s, n, file)| (path, s, n, texts[&file].clone())).collect()
+        Ok(out.into_iter().map(|(path, s, n, file)| (path, s, n, texts[&file].clone())).collect())
     }
 
     /// Files whose text has every word of `query`; the last word may be the start of one. When
@@ -3863,7 +4119,10 @@ pub(crate) fn roots(cfg: &SearchConfig) -> Vec<PathBuf> {
 /// Files that have their vectors: done (with or without passages), and those kept with the
 /// vectors they had or of a part read (`embedded` 2 or 3) that have some.
 const WITH_VECTORS: &str =
-    "SELECT count(*) FROM files f WHERE embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id))";
+    "SELECT count(*) FROM files f WHERE (embedded = 1 OR (embedded IN (2, 3) AND EXISTS (SELECT 1 FROM chunks c WHERE c.file = f.id)))";
+
+/// Passages that have their vectors, not those of a file still being written (`embed_streamed`).
+const PASSAGES: &str = "SELECT count(*) FROM chunks WHERE file > 0";
 
 /// What a scan that does not know what plugins read leaves unread (`Store::plugin_left`): files
 /// of an ending a plugin reader had; with a reader told by first bytes, the files Coxswain shows
@@ -4160,9 +4419,19 @@ fn walk(
     // Each folder with its parent's disk, so a folder's own is the one stat a mount takes.
     let mut stack: Vec<(PathBuf, Option<u64>)> =
         dirs.into_iter().map(|d| { let up = d.parent().and_then(device); (d, up) }).collect();
+    let idle = !store.held();
     while let Some((dir, up)) = stack.pop() {
         if stop.load(Ordering::Relaxed) {
             return None;
+        }
+        if compare {
+            // The scan is begun again later; the first after a start goes on on a busy machine.
+            if store.gate.by_hand() || idle && store.held() {
+                store.interrupted.store(true, Ordering::Relaxed);
+                return None;
+            }
+        } else {
+            store.while_by_hand(stop);
         }
         let here = device(&dir);
         // Kept as `below` and `held` take them: a root set as `/mnt/x/` is `/mnt/x`.
@@ -4408,12 +4677,17 @@ fn scan_for(
 ) -> rusqlite::Result<bool> {
     let began = now();
     // What waits for the mains is asked again after the scan, which may have changed it.
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     // Every plugin gets files again in this scan, whatever failed in the last (#1288).
     #[cfg(feature = "plugins")]
     let plugin_readers = crate::plugins::run::scan_started(cfg);
     // Changes no longer kept go at once, before the walk.
     drop_changes(store, cfg)?;
+    // Another model, or other weights under its name: known before the walk, also on battery, as
+    // nothing is found by meaning until the one is and wrong things until the other is.
+    if let Some(engine) = store.engine() {
+        settle_model(store, &engine)?;
+    }
     let (roots, offline) = place(store, cfg)?;
     // Known as away from a helper's start, the disks mounted inside the roots too (as the last
     // walk left them): their hits are marked from the first search, not after the walk.
@@ -4569,7 +4843,7 @@ fn scan_for(
     store.pgn_positions_renumbered("readers.pgn", "3", &halt)?;
     // PDFs of 1 MB or more are looked at once by the page-at-a-time reader (2.35), up to a
     // minute a scan: only those whose own text is now longer are read again, never by OCR.
-    store.pdf_layers("readers.pdf-pages", "1", PDF_LOOKED_AT, cfg.text_max_size, &|p| left_out_file(p, cfg), &halt, Instant::now() + PDF_SLICE)?;
+    store.pdf_layers("readers.pdf-pages", "1", PDF_LOOKED_AT, cfg.text_max_size, &|p| left_out_file(p, cfg), &|| halt() || store.held(), Instant::now() + PDF_SLICE)?;
     // E-books through calibre, once they are turned on and calibre can run: a version of their
     // own, so a change to what it gets reads only these books again. Nothing while it is off.
     if !ebooks.is_empty() {
@@ -4626,7 +4900,7 @@ fn scan_for(
     )?;
     store.settle(&found.settled)?;
     *store.walked.lock().unwrap() = Some((roots, began));
-    if read(store, cfg, stop)? {
+    if read(store, cfg, stop, None)? {
         return Ok(false);
     }
     // After the read, so a multi-GB game file does not hold up the indexing of new files.
@@ -4662,42 +4936,97 @@ fn scan_for(
     backlog(store, stop, slice)
 }
 
+/// After how many turns of a wait, a second each, what waits is asked again.
+const WAIT_ASKS: u32 = 60;
+
 /// Hashes, then vectors, for no longer than `slice` when given, so what the watcher saw is
 /// followed in between (a saved file found by its words within a minute, not after hours of
 /// vectors). `true` when there is more to do.
 fn backlog(store: &Store, stop: &AtomicBool, slice: Option<Duration>) -> rusqlite::Result<bool> {
     // On battery the work waits for the mains here, a second at a time, the watcher followed;
-    // with none left the backlog is done, not paused. Whether there is any is asked once, when
-    // the wait begins: after that only the battery is looked at, and searches never wait on
-    // the store's lock for it.
-    if slice.is_some() && !store.hurry.load(Ordering::Relaxed) && crate::machine::on_battery() {
-        if !store.mains_wait.load(Ordering::Relaxed) {
+    // with none left the backlog is done, not paused. Whether there is any is asked when the
+    // wait begins and once a minute, for it may go without the watcher (a disk taken out): in
+    // between only the battery is looked at, so searches hardly ever wait on the store's lock.
+    // It waits for the machine to be idle the same way.
+    let battery = !store.gate.hurry.load(Ordering::Relaxed) && crate::machine::on_battery();
+    if slice.is_some() && (battery || store.held()) {
+        let turn = store.wait_turns.fetch_add(1, Ordering::Relaxed);
+        if turn == 0 || turn % WAIT_ASKS == 0 && !store.gate.by_hand() {
             if !has_backlog(store, stop)? {
+                store.wait_turns.store(0, Ordering::Relaxed);
                 store.paused.store(false, Ordering::Relaxed);
+                store.idle_wait.store(false, Ordering::Relaxed);
+                store.waits(false)?;
                 return Ok(false);
             }
-            store.mains_wait.store(true, Ordering::Relaxed);
+            if !battery && !store.gate.by_hand() {
+                store.waits(true)?;
+            }
         }
-        store.paused.store(true, Ordering::Relaxed);
+        store.paused.store(battery, Ordering::Relaxed);
+        store.idle_wait.store(!battery, Ordering::Relaxed);
         std::thread::sleep(Duration::from_secs(1));
         return Ok(true);
     }
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     store.paused.store(false, Ordering::Relaxed);
+    store.idle_wait.store(false, Ordering::Relaxed);
+    store.waits(false)?;
     let until = slice.map(|s| Instant::now() + s);
-    if hash(store, stop, until)? {
+    if hash_by_turns(store, stop, until)? {
         return Ok(!stop.load(Ordering::Relaxed));
     }
     embed(store, stop, until)
 }
 
-/// Whether there are files to hash, or (with search by meaning on) to give their vectors.
+/// `hash` as the backlog's: a file it is in the middle of holds on where it is while the machine
+/// is not idle, for a large one may never get through in one go. What the watcher sees is read
+/// meanwhile.
+fn hash_by_turns(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::Result<bool> {
+    if !store.gate.watched() {
+        return hash(store, stop, until);
+    }
+    /// Ends the thread beside it, however the hashing ends.
+    struct Done<'a>(&'a AtomicBool, std::thread::Thread);
+    impl Drop for Done<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+            self.1.unpark();
+        }
+    }
+    // Told to stop, the store emptied, or a scan due: a file held on in the middle is left.
+    let (over, leave) = (AtomicBool::new(false), AtomicBool::new(stop.load(Ordering::Relaxed)));
+    let done = std::thread::scope(|s| {
+        let beside = s.spawn(|| {
+            while !over.load(Ordering::Relaxed) {
+                std::thread::park_timeout(Duration::from_millis(500));
+                if over.load(Ordering::Relaxed) {
+                    break;
+                }
+                let halted = || stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed);
+                leave.store(halted() || store.scan_due(), Ordering::Relaxed);
+                store.idle_wait.store(store.held(), Ordering::Relaxed);
+                if store.held() && !store.gate.by_hand() {
+                    report(store, store.waits(true));
+                }
+                store.follow(&halted);
+            }
+        });
+        let _done = Done(&over, beside.thread().clone());
+        crate::gentle::backlog(&store.gate, || hash(store, &leave, until))
+    });
+    store.idle_wait.store(false, Ordering::Relaxed);
+    done
+}
+
+/// Whether there are files to hash, or (with search by meaning on) to give their vectors, which
+/// wait for the user and not for the machine while those there are `Store::vectors_held`.
 /// A file that cannot be hashed now is no work waiting: dated within the last second or in the
 /// future, left in the cloud since the last scan (opening it could download it), or not to be
 /// opened. A scan has those tried again, also on battery.
 /// Also `true` when stopped before that is known.
 fn has_backlog(store: &Store, stop: &AtomicBool) -> rusqlite::Result<bool> {
-    if store.engine().is_some() && store.to_embed()? {
+    if store.engine().is_some() && store.to_embed()? && store.vectors_held().is_none() {
         return Ok(true);
     }
     while !stop.load(Ordering::Relaxed) {
@@ -4870,7 +5199,7 @@ fn embed_streamed(
     engine: &crate::meaning::Engine,
     id: i64,
     path: &str,
-    lines: &mut dyn FnMut(&mut dyn FnMut(&str)) -> Option<bool>,
+    lines: &mut (dyn FnMut(&mut dyn FnMut(&str)) -> Option<bool> + Send),
     stop: &AtomicBool,
 ) -> rusqlite::Result<Streamed> {
     // Rows left under `-id` by a stream cut off go when the file streams again, or with the
@@ -4895,38 +5224,43 @@ fn embed_streamed(
     };
     // Out of time, the part read is kept unless the file has the vectors of all of it.
     let keep_part = had == 0 || partial;
-    let mut late = false;
-    let mut lines = |f: &mut dyn FnMut(&str)| match lines(f) {
-        Some(true) => true,
-        Some(false) => {
-            late = true;
-            false
-        }
-        None => false,
-    };
-    let (mut batch, mut packed) = (Vec::with_capacity(STREAM_BATCH), vec![]);
-    let mut halt: Option<rusqlite::Result<Streamed>> = None;
-    let read = crate::meaning::every_passage_streamed(path, &mut lines, &mut |p, starts| {
-        batch.push((p, starts));
-        if batch.len() < STREAM_BATCH {
-            return true;
-        }
-        match put_batch(store, engine, staged, path, &mut batch, &mut packed, stop) {
-            Ok(None) => true,
-            h => {
-                halt = Some(h.map(|h| h.unwrap_or(Streamed::Stopped)));
-                false
+    let (mut late, mut packed) = (false, vec![]);
+    let made = crate::gentle::low_parts(
+        |give: &mut dyn FnMut(Vec<(crate::meaning::Passage, bool)>) -> bool| {
+            let (mut late, mut batch) = (false, Vec::with_capacity(STREAM_BATCH));
+            let mut lines = |f: &mut dyn FnMut(&str)| match lines(f) {
+                Some(true) => true,
+                Some(false) => {
+                    late = true;
+                    false
+                }
+                None => false,
+            };
+            let read = crate::meaning::every_passage_streamed(path, &mut lines, &mut |p, starts| {
+                batch.push((p, starts));
+                batch.len() < STREAM_BATCH || give(std::mem::take(&mut batch))
+            });
+            (read.is_some(), late, batch)
+        },
+        |mut batch| match put_batch(store, engine, staged, path, &mut batch, &mut packed, stop) {
+            Ok(None) => Ok(()),
+            h => Err(h.map(|h| h.unwrap_or(Streamed::Stopped))),
+        },
+    );
+    let mut end = match made {
+        Err(halt) => halt?,
+        Ok((read, l, mut batch)) => {
+            late = l;
+            if !read && !(late && keep_part) {
+                Streamed::Unread
+            } else {
+                match put_batch(store, engine, staged, path, &mut batch, &mut packed, stop)? {
+                    Some(h) => h,
+                    None if late => Streamed::Part(packed.len()),
+                    None => Streamed::Done(packed.len()),
+                }
             }
         }
-    });
-    let mut end = match halt {
-        Some(h) => h?,
-        None if read.is_none() && !(late && keep_part) => Streamed::Unread,
-        None => match put_batch(store, engine, staged, path, &mut batch, &mut packed, stop)? {
-            Some(h) => h,
-            None if late => Streamed::Part(packed.len()),
-            None => Streamed::Done(packed.len()),
-        },
     };
     if late && !keep_part && matches!(end, Streamed::Unread) {
         end = Streamed::Part(0);
@@ -5016,10 +5350,20 @@ fn put_batch(
         return Ok(None);
     }
     let texts: Vec<String> = batch.iter().map(|(p, _)| crate::meaning::shown_to_model(path, p)).collect();
-    let vectors = match engine.passages(&texts) {
-        Ok(v) => v,
-        Err(e) => return Ok(Some(Streamed::Failed(e))),
-    };
+    // What is done of a long file is kept while it waits for its turn: nothing of it is made twice.
+    let halted = || stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed) || store.scan_due();
+    let mut vectors = vec![];
+    loop {
+        store.take_turn(&halted);
+        if halted() {
+            return Ok(Some(Streamed::Stopped));
+        }
+        match passages_by_turns(store, engine, &texts, &mut vectors) {
+            Some(Ok(())) => break,
+            Some(Err(e)) => return Ok(Some(Streamed::Failed(e))),
+            None => {}
+        }
+    }
     let mut db = store.db.lock().unwrap();
     let tx = db.transaction()?;
     for ((p, starts), v) in batch.drain(..).zip(vectors) {
@@ -5032,6 +5376,25 @@ fn put_batch(
     }
     tx.commit()?;
     Ok(None)
+}
+
+/// `Engine::passages` of the `texts` not in `out` yet, about two seconds' worth at a time where
+/// the backlog may have to give way in between; `None` when it does, with those done in `out`.
+fn passages_by_turns(store: &Store, engine: &crate::meaning::Engine, texts: &[String], out: &mut Vec<Vec<f32>>) -> Option<Result<(), crate::meaning::NoVectors>> {
+    let n = if store.gate.watched() { (2000 / store.ms_per_passage.load(Ordering::Relaxed).max(1)).clamp(1, STREAM_BATCH) } else { texts.len().max(1) };
+    for part in texts[out.len().min(texts.len())..].chunks(n) {
+        while store.gate.holds_still() && !store.held() {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if store.held() {
+            return None;
+        }
+        match engine.passages(part) {
+            Ok(v) => out.extend(v),
+            Err(e) => return Some(Err(e)),
+        }
+    }
+    Some(Ok(()))
 }
 
 /// A file on disk as `Store::long_rows` gives it.
@@ -5086,6 +5449,108 @@ const LONG_MARGIN: usize = 64 << 10;
 /// takes away is little: the line breaks between paragraphs, the spaces after cells.
 const DOCUMENT_MARGIN: usize = crate::extract::MAX_TEXT / 4;
 
+/// The vectors in the store made this engine's, or gone (`Store::model_is`); false while they are
+/// `Store::vectors_held`: its server does not say whether they are its, or says the weights are others.
+fn settle_model(store: &Store, engine: &crate::meaning::Engine) -> rusqlite::Result<bool> {
+    let said = ask_weights(store, engine);
+    settle_as(store, engine, said)
+}
+
+/// The digest of the model's weights, asked of its server and noted (`Store::weights`).
+fn ask_weights(store: &Store, engine: &crate::meaning::Engine) -> Result<Option<String>, String> {
+    let said = engine.digest();
+    *store.weights.lock().unwrap() = Some((Instant::now(), said.clone().map_err(drop)));
+    said
+}
+
+/// How often the server is asked for the weights while no scan does.
+const WEIGHTS_AGAIN: Duration = Duration::from_secs(600);
+
+/// Until `over`, the weights behind the model's name are asked for every ten minutes in which
+/// nothing else did. It reads no file, so neither a pause by hand nor a busy machine holds it:
+/// other weights would be searched with the wrong vectors until the next scan, a day later at
+/// worst. The store is left alone while the server says what it said before, and with another
+/// name, whose vectors go: that is the scan's, which a pause holds. In between it sleeps in
+/// `wait`: the gate's bell, which `over` and another engine ring.
+fn watch_weights(store: &Store, over: &dyn Fn() -> bool, wait: &dyn Fn(u64, Duration)) {
+    // The scan that begins now asks for both.
+    std::thread::sleep(Duration::from_millis(200));
+    loop {
+        let heard = store.gate.bell.heard();
+        if over() {
+            return;
+        }
+        let before = store.weights.lock().unwrap().clone();
+        let left = before.as_ref().map_or(Duration::ZERO, |(at, _)| WEIGHTS_AGAIN.saturating_sub(at.elapsed()));
+        if !left.is_zero() {
+            wait(heard, left);
+            continue;
+        }
+        let Some(engine) = store.engine() else {
+            wait(heard, WEIGHTS_AGAIN);
+            continue;
+        };
+        let said = ask_weights(store, &engine);
+        if before.is_some_and(|(_, b)| b == said.clone().map_err(drop)) {
+            continue;
+        }
+        let made_with = meta_value(&store.db.lock().unwrap(), "meaning_model").unwrap_or_default();
+        if !crate::meaning::same_model(&made_with, &engine.id()) {
+            continue;
+        }
+        let held = store.vectors_held().is_some();
+        report(store, settle_as(store, &engine, said).map(drop));
+        if held != store.vectors_held().is_some() {
+            store.look_again.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
+        }
+    }
+}
+
+/// `settle_model` with what the server `said`.
+fn settle_as(store: &Store, engine: &crate::meaning::Engine, said: Result<Option<String>, String>) -> rusqlite::Result<bool> {
+    let _one = store.settling.lock().unwrap();
+    let (digest, unsaid) = match said {
+        Ok(d) => (d, None),
+        Err(e) => (None, Some(e)),
+    };
+    if store.has_vectors() {
+        let meta = |key: &str| meta_value(&store.db.lock().unwrap(), key);
+        let same = crate::meaning::same_model(&meta("meaning_model").unwrap_or_default(), &engine.id());
+        let (made, other) = (meta("meaning_digest"), meta("meaning_other"));
+        let moved = meta("meaning_server").is_some_and(|s| Some(s.as_str()) != engine.url());
+        let hold = match (&digest, &unsaid) {
+            // The same name with other weights (pulled again, or another server's): nothing is made
+            // again unasked, and the vectors of the two are never mixed. Without a file whose
+            // vectors are done, all are being made again already (`one_model`).
+            (Some(d), _) if same && made.as_ref().is_some_and(|m| m != d) && store.meaning_counts().1 > 0 => Some(d.as_str()),
+            // No word of the weights now: what was said before stands.
+            (None, _) if same && other.as_ref().is_some_and(|o| !o.is_empty()) => other.as_deref(),
+            // Another name or another server, perhaps the same weights: while it does not say, the
+            // vectors neither go nor count as this model's (`similar_with`); the next scan asks again.
+            (None, _) if (!same && unsaid.is_some()) || (same && made.is_some() && moved) => Some(""),
+            _ => None,
+        };
+        if let Some(other) = hold {
+            store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_other', ?1)", [other])?;
+            if let Some(e) = unsaid {
+                store.note_error(None, &e);
+                *store.meaning_error.lock().unwrap() = Some(e);
+            }
+            return Ok(false);
+        }
+    }
+    if !store.made_by(&engine.id()) {
+        // It may have waited above for this answer.
+        *store.meaning_error.lock().unwrap() = None;
+    }
+    if let (Some(_), Some(url)) = (&digest, engine.url()) {
+        store.db.lock().unwrap().execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('meaning_server', ?1)", [url])?;
+    }
+    store.model_is(&engine.id(), digest.as_deref())?;
+    Ok(true)
+}
+
 /// Give the passages of files with text their vectors, when search by meaning is on: a few
 /// files at a time, resting as long as the work took, never on battery unless *Index now*.
 /// `true` when stopped at `until` with files still to go.
@@ -5095,7 +5560,9 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
     let Some(engine) = store.engine() else {
         return Ok(false);
     };
-    store.model_is(&engine.id(), engine.digest().as_deref())?;
+    if !settle_model(store, &engine)? {
+        return Ok(false);
+    }
     // `one_model` kept the old vectors to be found meanwhile; those of another width (another
     // model's) would leave the signs without the model's own: they go once its width is known.
     if store.renew_model.load(Ordering::Relaxed)
@@ -5113,6 +5580,9 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
         }
     }
     loop {
+        if store.held() {
+            return Ok(true);
+        }
         let files = store.unembedded_ids(EMBED_ROUND)?;
         if files.is_empty() {
             if store.renewing.swap(0, Ordering::Relaxed) > 0 {
@@ -5134,7 +5604,7 @@ fn embed(store: &Store, stop: &AtomicBool, until: Option<Instant>) -> rusqlite::
             s.spawn(move || {
                 for (id, path, everything) in files {
                     let Ok(body) = store.body(id) else { return };
-                    if tx.send(prepare(id, path, body, everything)).is_err() {
+                    if tx.send(crate::gentle::low(|| prepare(id, path, body, everything))).is_err() {
                         return;
                     }
                 }
@@ -5267,7 +5737,10 @@ fn embed_round(
             // A server that does not answer: the files wait for the next scan, word search goes
             // on. One that refuses the group is asked for each file of it alone, so a file it
             // cannot take costs only itself.
-            let all = match engine.passages(&texts) {
+            // The machine is no longer idle: the group's files wait, with nothing of them written.
+            let mut made = vec![];
+            let Some(all) = passages_by_turns(store, engine, &texts, &mut made) else { return Ok(Some(true)) };
+            let all = match all.map(|()| made) {
                 Ok(v) if v.len() == texts.len() => Some(v),
                 Ok(_) | Err(NoVectors::Refused(_)) => None,
                 Err(NoVectors::Down(e)) => {
@@ -5480,8 +5953,9 @@ thread_local! {
 }
 
 /// Read the text of the files waiting for it: those on disk, then those inside archives, one
-/// archive at a time and in one pass through it. `true` when stopped.
-fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Result<bool> {
+/// archive at a time and in one pass through it. `true` when stopped. With `only`, those files
+/// alone; else it is the backlog, which waits its turn (`Store::take_turn`).
+fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, only: Option<&HashSet<String>>) -> rusqlite::Result<bool> {
     let away_at: Vec<(String, String)> = store.offline.lock().unwrap().iter().map(|o| below(&o.at)).collect();
     // What waits for its disk is not counted: it is not read now.
     store
@@ -5501,10 +5975,19 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
     // What plugins read not known this scan (`run::scan_started`): what they may take waits.
     #[cfg(feature = "plugins")]
     let plugin_left = if crate::plugins::run::scan_knows() { None } else { Some(store.plugin_left()?) };
+    let halt = || stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed) || only.is_none() && store.scan_due();
+    // Asked from other threads too, whose work this is not.
+    let waits = || if only.is_none() { store.gate.waits() } else { store.gate.by_hand() };
+    // The files changed are asked for once, and what a pause left of them again.
+    let mut ask = true;
     loop {
-        let batch = store.unread_here(after, 200, &away_at)?;
+        let batch = match only {
+            Some(only) if std::mem::take(&mut ask) => store.unread_of(only)?.into_iter().filter(|f| f.0 > after).collect(),
+            Some(_) => vec![],
+            None => store.unread_here(after, 200, &away_at)?,
+        };
         let Some(last) = batch.last() else { break };
-        after = last.0;
+        let before = std::mem::replace(&mut after, last.0);
         let n = batch.len();
         let batch: Vec<_> = batch
             .into_iter()
@@ -5514,9 +5997,14 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
         let (mut rows, mut held, mut whole) = (vec![], 0, vec![]);
         #[cfg(feature = "plugins")]
         let mut by_plugin: Vec<(i64, Option<String>)> = vec![];
-        let halt = || stop.load(Ordering::Relaxed) || store.cleared.load(Ordering::Relaxed);
         let mut stopped = false;
+        // The last file done with, when the rest of the batch has to wait its turn.
+        let (mut last_done, mut gave_way) = (before, false);
         for (id, path, size) in &batch {
+            if waits() || store.gate.holds_still() && only.is_none() {
+                gave_way = true;
+                break;
+            }
             // Stopped: the files not read yet keep waiting, unread, for the next scan.
             if halt() {
                 stopped = true;
@@ -5539,7 +6027,6 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             } else if store.too_long(*id) {
                 store.transcript_of(*id)
             } else {
-                crate::tools::took_too_long();
                 let read = || crate::extract::text_up_to(Path::new(path), *size, cfg.text_max_size, cap);
                 // Only a game file read through its games table (`chess::games::search_text`)
                 // waits long enough to need watching, and a plugin's calls (#1202).
@@ -5548,12 +6035,38 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 // of many files dear.
                 #[cfg(feature = "plugins")]
                 let games = games || crate::plugins::run::scan_reads_some() && crate::plugins::registry::claim(Path::new(path)).is_some();
-                let text = if games { read_stoppably(&halt, read) } else { read() };
+                // What the reader notes on its thread (a time limit passed, the plugin that read
+                // it) is taken there.
+                let left = AtomicBool::new(false);
+                let low = crate::gentle::low(|| {
+                    crate::tools::took_too_long();
+                    crate::gentle::was_cut_short();
+                    let halt = || {
+                        if waits() {
+                            left.store(true, Ordering::Relaxed);
+                        }
+                        halt() || left.load(Ordering::Relaxed)
+                    };
+                    let read = || if games { read_stoppably(&halt, read) } else { read() };
+                    let text = crate::gentle::yielding(&store.gate, only.is_some(), read);
+                    left.fetch_or(crate::gentle::was_cut_short(), Ordering::Relaxed);
+                    #[cfg(feature = "plugins")]
+                    let by = crate::extract::by_plugin();
+                    #[cfg(not(feature = "plugins"))]
+                    let by = ();
+                    (text, crate::tools::took_too_long(), by)
+                });
+                #[cfg_attr(not(feature = "plugins"), allow(unused_variables))]
+                let (text, too_long, by) = low;
+                // Ended part way, for the machine is no longer idle: it stays unread.
+                if left.into_inner() {
+                    gave_way = true;
+                    break;
+                }
                 // A plugin that gets no more files this scan: the file stays unread for a later
                 // one, and the store says so once, naming the plugin and why.
                 #[cfg(feature = "plugins")]
                 {
-                    let by = crate::extract::by_plugin();
                     if let Some((name, why)) = &by.first_left {
                         use crate::plugins::run::Why;
                         let what = match why {
@@ -5574,7 +6087,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                     stopped = true;
                     break;
                 }
-                if text.is_none() && crate::tools::took_too_long() {
+                if text.is_none() && too_long {
                     store.mark_too_long(*id)?;
                     store.note_error(Some(path), NOTED[0].0);
                 }
@@ -5583,6 +6096,7 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             held += text.as_ref().map_or(0, String::len);
             whole.push((*id, keep, text.is_some()));
             rows.push((*id, text));
+            last_done = *id;
             // Text kept whole may be large: written before more is held.
             if held > HELD_TEXT {
                 store.read(&std::mem::take(&mut rows))?;
@@ -5590,6 +6104,9 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
             }
         }
         store.read(&rows)?;
+        if only.is_none() && !rows.is_empty() {
+            store.waits(false)?;
+        }
         #[cfg(feature = "plugins")]
         store.plugin_read(&by_plugin)?;
         store.mark_whole(&whole)?;
@@ -5605,12 +6122,26 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
                 store.put_positions(*id, Path::new(path), &halt)?;
             }
         }
+        if gave_way {
+            (after, ask) = (last_done, true);
+            store.pending.store(store.unread_count_here(&away_at)?, Ordering::Relaxed);
+            store.take_turn(&halt);
+            if halt() {
+                return Ok(true);
+            }
+            continue;
+        }
         if done(n) {
             return Ok(true);
         }
         store.rest(start, stop);
     }
-    let inside = store.unread_inside()?;
+    // Of the archives that changed alone, when only what changed is read.
+    let changed: Option<Vec<&String>> = only.map(|o| o.iter().filter(|p| crate::archive::is_archive(Path::new(p))).collect());
+    let mut inside = if changed.as_ref().is_some_and(Vec::is_empty) { vec![] } else { store.unread_inside()? };
+    if let Some(changed) = &changed {
+        inside.retain(|(_, p)| changed.iter().any(|a| p.strip_prefix(a.as_str()).is_some_and(|r| r.starts_with(std::path::MAIN_SEPARATOR))));
+    }
     let mut archives: HashMap<PathBuf, Vec<(i64, String)>> = HashMap::new();
     let mut lost = vec![];
     // Which archive a folder inside one is in: found once per folder, not per member.
@@ -5646,14 +6177,24 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
         }
         let start = Instant::now();
         let n = files.len();
-        read_inside(store, &archive, files, cfg.text_max_size, &rule)?;
+        let mut files = files;
+        loop {
+            // The watcher's changes may have been read since: an archive that changed has other files.
+            store.keep_unread(&mut files)?;
+            files = read_inside(store, &archive, files, cfg.text_max_size, &rule, only.is_none())?;
+            if files.is_empty() || halt() {
+                break;
+            }
+            store.take_turn(&halt);
+        }
         if done(n) {
             return Ok(true);
         }
         store.rest(start, stop);
     }
     // What waits for its disk, or went since the scan, is not being read.
-    store.pending.store(0, Ordering::Relaxed);
+    let left = if only.is_some() { store.unread_count_here(&away_at)? } else { 0 };
+    store.pending.store(left, Ordering::Relaxed);
     Ok(false)
 }
 
@@ -5663,14 +6204,19 @@ fn read(store: &Store, cfg: &SearchConfig, stop: &AtomicBool) -> rusqlite::Resul
 /// of any size, as on disk. Every other file no larger than `max`, and no more than
 /// `archive::SEARCH_READ` bytes of them from the archive, is unpacked into a folder of the cache
 /// only the user can read, and is gone once read: its reader needs a file. No more than
-/// `HELD_TEXT` of text is held before it is written.
+/// `HELD_TEXT` of text is held before it is written. As the `backlog`'s it gives way when the
+/// machine is no longer idle: the files not read by then are given back.
 fn read_inside(
     store: &Store,
     archive: &Path,
     files: Vec<(i64, String)>,
     max: u64,
     rule: &crate::long_files::Rule,
-) -> rusqlite::Result<()> {
+    backlog: bool,
+) -> rusqlite::Result<Vec<(i64, String)>> {
+    if files.is_empty() {
+        return Ok(vec![]);
+    }
     let want: HashMap<String, i64> = files
         .iter()
         .map(|(id, inner)| (inner.clone(), *id))
@@ -5688,72 +6234,86 @@ fn read_inside(
         let _ = std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
     }
     let streams = |name: &str| crate::extract::streams(Path::new(name));
-    let left = std::cell::Cell::new(crate::archive::SEARCH_READ);
     let size = std::fs::metadata(archive).map_or(0, |m| m.len());
-    let wanted = |name: &str, size: u64| {
-        size > 0
-            && want.contains_key(name)
-            && (streams(name) || (made.is_some() && size <= max.min(left.get())))
-    };
-    // Read and not yet written; the ids of all read.
-    let (mut rows, mut whole, mut held) = (vec![], vec![], 0);
-    let mut read: HashSet<i64> = HashSet::new();
-    let mut failed = None;
-    let put = |rows: &mut Vec<(i64, Option<String>)>, whole: &mut Vec<(i64, bool, bool)>| -> rusqlite::Result<()> {
-        store.read(rows)?;
-        store.mark_whole(whole)?;
-        rows.clear();
-        whole.clear();
-        Ok(())
-    };
     // The archives inside it that hold files wanted: each folder a name of them passes through.
     let nested: HashSet<&str> = want
         .keys()
         .flat_map(|k| k.match_indices('/').map(move |(i, _)| &k[..i]))
         .collect();
-    let inside = |name: &str| nested.contains(name);
-    let _ = crate::archive::search_read(archive, size, &wanted, &inside, &mut |names, from| {
-        let name = names[0];
-        let kept = keep(name);
-        let cap = if kept { crate::extract::EVERYTHING_TEXT } else { crate::extract::MAX_TEXT };
-        let text = if streams(name) {
-            crate::extract::text_from(Path::new(name), from, cap)
-        } else {
-            let Some(dir) = made else { return true };
-            let limit = max.min(left.get());
-            let file = dir.join(name.rsplit('/').next().unwrap_or(name));
-            let copied = std::fs::File::create(&file).and_then(|mut to| {
-                std::io::copy(&mut std::io::Read::take(from, limit + 1), &mut to)
-            });
-            let text = copied.ok().and_then(|n| {
-                left.set(left.get().saturating_sub(n));
-                (n <= limit).then(|| crate::extract::text_inside(&file, n, max, cap)).flatten()
-            });
-            let _ = std::fs::remove_file(&file);
-            text
-        };
-        held += text.as_ref().map_or(0, String::len);
-        // The same bytes under several names (links in an image): each gets the text.
-        for n in names {
-            let Some(&id) = want.get(*n) else { continue };
-            read.insert(id);
-            whole.push((id, keep(n), text.is_some()));
-            rows.push((id, text.clone()));
-        }
-        if held > HELD_TEXT {
-            held = 0;
-            if let Err(e) = put(&mut rows, &mut whole) {
-                failed = Some(e);
-                return false;
-            }
-        }
-        true
-    });
+    // Read and not yet written: (id, text) and (id, kept whole, has text).
+    type Rows = (Vec<(i64, Option<String>)>, Vec<(i64, bool, bool)>);
+    let put = |(rows, whole): Rows| -> rusqlite::Result<()> {
+        store.read(&rows)?;
+        store.mark_whole(&whole)
+    };
+    let done = crate::gentle::low_parts(
+        |give: &mut dyn FnMut(Rows) -> bool| {
+            let left = std::cell::Cell::new(crate::archive::SEARCH_READ);
+            let wanted = |name: &str, size: u64| {
+                size > 0
+                    && want.contains_key(name)
+                    && (streams(name) || (made.is_some() && size <= max.min(left.get())))
+            };
+            let inside = |name: &str| nested.contains(name);
+            let (mut rows, mut whole, mut held) = (vec![], vec![], 0);
+            // The ids of all read.
+            let mut read: HashSet<i64> = HashSet::new();
+            let mut left_off = false;
+            let mut each = |names: &[&str], from: &mut dyn std::io::Read| {
+                left_off = if backlog { store.gate.waits() } else { store.gate.by_hand() };
+                if left_off {
+                    return false;
+                }
+                let name = names[0];
+                let kept = keep(name);
+                let cap = if kept { crate::extract::EVERYTHING_TEXT } else { crate::extract::MAX_TEXT };
+                let text = if streams(name) {
+                    crate::extract::text_from(Path::new(name), from, cap)
+                } else {
+                    let Some(dir) = made else { return true };
+                    let limit = max.min(left.get());
+                    let file = dir.join(name.rsplit('/').next().unwrap_or(name));
+                    let copied = std::fs::File::create(&file).and_then(|mut to| {
+                        std::io::copy(&mut std::io::Read::take(from, limit + 1), &mut to)
+                    });
+                    let text = copied.ok().and_then(|n| {
+                        left.set(left.get().saturating_sub(n));
+                        (n <= limit).then(|| crate::extract::text_inside(&file, n, max, cap)).flatten()
+                    });
+                    let _ = std::fs::remove_file(&file);
+                    text
+                };
+                left_off = crate::gentle::was_cut_short();
+                if left_off {
+                    return false;
+                }
+                held += text.as_ref().map_or(0, String::len);
+                // The same bytes under several names (links in an image): each gets the text.
+                for n in names {
+                    let Some(&id) = want.get(*n) else { continue };
+                    read.insert(id);
+                    whole.push((id, keep(n), text.is_some()));
+                    rows.push((id, text.clone()));
+                }
+                if held > HELD_TEXT {
+                    held = 0;
+                    return give((std::mem::take(&mut rows), std::mem::take(&mut whole)));
+                }
+                true
+            };
+            let mut all = || crate::archive::search_read(archive, size, &wanted, &inside, &mut each);
+            let _ = crate::gentle::yielding(&store.gate, !backlog, &mut all);
+            ((rows, whole), read, left_off)
+        },
+        put,
+    );
     if let Some(dir) = made {
         let _ = std::fs::remove_dir(dir);
     }
-    if let Some(e) = failed {
-        return Err(e);
+    let ((mut rows, mut whole), read, left_off) = done?;
+    if left_off {
+        put((rows, whole))?;
+        return Ok(files.into_iter().filter(|(id, _)| !read.contains(id)).collect());
     }
     // Those not read have no text.
     for (id, inner) in &files {
@@ -5762,7 +6322,8 @@ fn read_inside(
             whole.push((*id, keep(inner), false));
         }
     }
-    put(&mut rows, &mut whole)
+    put((rows, whole))?;
+    Ok(vec![])
 }
 
 /// Commits a repository keeps in the store at most, newest first.
@@ -5783,6 +6344,52 @@ pub fn repositories(path: &Path) -> Vec<PathBuf> {
         .and_then(|mut q| q.query_map([], |r| r.get::<_, String>(0))?.collect())
         .map(|v: Vec<String>| v.into_iter().map(PathBuf::from).collect())
         .unwrap_or_default()
+}
+
+/// Why the vectors in a store are kept and not searched (`Store::vectors_held`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Held {
+    /// The model of that name has other weights now: their digest.
+    Changed(String),
+    /// Another name, or another server, which does not say whether the weights are the same.
+    Unsaid,
+}
+
+/// The vectors a store keeps, for `meaning::change_notice`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    /// Files that have them.
+    pub files: usize,
+    pub passages: usize,
+    /// The model they were made with, as `meaning::config_id` names it.
+    pub model: String,
+    /// The digest of its weights, when its server gave one.
+    pub digest: Option<String>,
+}
+
+/// The vectors in the store at `path`, read without writing anything and without a helper: what
+/// a change of model makes again. None when the store is there and cannot be read.
+pub fn vectors_kept(path: &Path) -> Option<Kept> {
+    match std::fs::metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(Kept::default()),
+        Err(_) => return None,
+        Ok(_) => {}
+    }
+    let read = || -> rusqlite::Result<Kept> {
+        let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        db.busy_timeout(Duration::from_secs(10))?;
+        let count = |q: &str| db.query_row(q, [], |r| r.get::<_, i64>(0)).map(|n| n as usize);
+        // A store just made, or from before search by meaning, has no such column.
+        if count("SELECT count(*) FROM pragma_table_info('files') WHERE name = 'embedded'")? == 0 {
+            return Ok(Kept::default());
+        }
+        // The model first: its vectors may go while they are counted, never come.
+        let model = meta_value(&db, "meaning_model").unwrap_or_default();
+        let digest = meta_value(&db, "meaning_digest");
+        Ok(Kept { files: count(WITH_VECTORS)?, passages: count(PASSAGES)?, model, digest })
+    };
+    read().ok()
 }
 
 /// Bytes of the text of commits' changes the store at `path` keeps (`commit_changes`), read
@@ -5915,7 +6522,7 @@ fn history(
             store.apply(&[rows(repo)], &[], &[], false, None)?;
         }
         let Ok(commits) =
-            crate::history::for_search(repo, &head, old.as_deref().filter(|_| grew), HISTORY_MAX)
+            crate::gentle::low(|| crate::history::for_search(repo, &head, old.as_deref().filter(|_| grew), HISTORY_MAX))
         else {
             continue;
         };
@@ -5949,7 +6556,7 @@ fn changes(store: &Store, cfg: &SearchConfig, repo: &Path, root: &str, head: &st
     let wanted: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE path > ?1 AND path < ?2 AND has_text = 1", [&from, &to], |r| r.get(0))?;
     store.changes_left.store(wanted as usize, Ordering::Relaxed);
     // Not read (no hg, git failing): nothing is written as read; tried again next scan.
-    let Ok(rows) = crate::history::changes_for_search(repo, head, since.as_deref(), HISTORY_MAX) else {
+    let Ok(rows) = crate::gentle::low(|| crate::history::changes_for_search(repo, head, since.as_deref(), HISTORY_MAX)) else {
         store.changes_left.store(0, Ordering::Relaxed);
         return Ok(());
     };
@@ -6002,7 +6609,8 @@ pub fn refresh(
         // The folder read itself went (deleted, renamed, its disk unplugged): a scan, at once,
         // tells which, and its rows stay till then.
         if !root.is_dir() {
-            store.hurry.store(true, Ordering::Relaxed);
+            store.rescan.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
             continue;
         }
         // The topmost folder left out on the way down, this one included if it is a folder.
@@ -6067,9 +6675,9 @@ pub fn refresh(
         cfg.archives.then_some(&roots[..]),
     )?;
     // What waits for the mains may have come or gone with it: asked again.
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     walked_now(store, began);
-    read(store, cfg, stop).map(|_| ())
+    read_changed(store, cfg, stop, changed)
 }
 
 /// Measure the folders in `later` again, and take them from it: folders left out that
@@ -6117,9 +6725,25 @@ pub fn measure(
         false,
         cfg.archives.then(|| roots(cfg)).as_deref(),
     )?;
-    store.mains_wait.store(false, Ordering::Relaxed);
+    store.wait_turns.store(0, Ordering::Relaxed);
     walked_now(store, began);
-    read(store, cfg, stop).map(|_| ())
+    read_changed(store, cfg, stop, found.changed)
+}
+
+/// Reads the files in `changed`, no more than `FOLLOWED_MOST` of them: what else waits is the
+/// backlog's. All that waits, when it is not `Store::follow` that asks.
+fn read_changed(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, changed: Vec<(String, u64, i64, bool)>) -> rusqlite::Result<()> {
+    if !FOLLOWS.get() {
+        return read(store, cfg, stop, None).map(|_| ());
+    }
+    if changed.is_empty() {
+        return Ok(());
+    }
+    if changed.len() > FOLLOWED_MOST {
+        store.left_unread.store(true, Ordering::Relaxed);
+    }
+    let some: HashSet<String> = changed.into_iter().map(|c| c.0).take(FOLLOWED_MOST).collect();
+    read(store, cfg, stop, Some(&some)).map(|_| ())
 }
 
 /// Keep the store current until `stop`: a scan, then the watcher's `changes` within seconds
@@ -6131,44 +6755,52 @@ pub fn keep_current(
     stop: &AtomicBool,
     changes: Option<std::sync::mpsc::Receiver<Vec<PathBuf>>>,
 ) {
-    let report = |r: rusqlite::Result<()>| {
-        if let Err(e) = r {
-            crate::helper::note(format_args!("search store: {e}"));
-            store.note_error(None, &e.to_string());
-            *store.error.lock().unwrap() = Some(e.to_string());
-        }
-    };
-    // The watcher's changes are taken at once, also while a scan or a read goes on, into a set.
-    let (waiting, over) = (Mutex::new(HashSet::new()), AtomicBool::new(false));
+    let kept = Arc::new(Changes {
+        cfg: cfg.clone(),
+        waiting: Mutex::default(),
+        over: AtomicBool::new(false),
+        stop: AtomicBool::new(false),
+        seen: Mutex::new(Seen { now: HashSet::new(), later: HashSet::new(), refreshed: Instant::now(), measured: Instant::now() }),
+    });
+    *store.changes.lock().unwrap() = Some(kept.clone());
     // Set when the loop below ends, however it ends: the thread taking the changes ends with it.
     let ended = AtomicBool::new(false);
     std::thread::scope(|s| {
         if let Some(changes) = changes {
-            let (waiting, over, ended) = (&waiting, &over, &ended);
+            let (kept, ended) = (&kept, &ended);
             s.spawn(move || {
                 while !stop.load(Ordering::Relaxed) && !ended.load(Ordering::Relaxed) {
-                    match changes.recv_timeout(Duration::from_millis(200)) {
+                    match changes.recv_timeout(NAP) {
                         Ok(mut paths) => {
                             // Only paths under the folders walked (where `refresh` looks): the
                             // name index sends those of the whole machine.
                             if let Some((roots, _)) = store.walked.lock().unwrap().as_ref() {
                                 paths.retain(|p| roots.iter().any(|r| p.starts_with(r)));
                             }
-                            wait_for(waiting, paths, over)
+                            if !paths.is_empty() {
+                                wait_for(&kept.waiting, paths, &kept.over);
+                                store.gate.bell.ring();
+                            }
                         }
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        // Nothing more comes; the stop is still to be passed on.
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(NAP),
                     }
                 }
+                // What the watcher saw is no longer read either, once told to stop.
+                kept.stop.store(stop.load(Ordering::Relaxed), Ordering::Relaxed);
             });
         }
+        s.spawn(|| watch_weights(store, &|| ended.load(Ordering::Relaxed), &|heard, most| store.gate.bell.wait(heard, most)));
         // A panic in the loop shows at once, in the helper's log and as the store's error,
         // instead of when the helper stops (#1039). The store is no longer kept current; the
         // helper goes on answering, unless the panic came while it held the store.
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            keep_current_loop(store, cfg, stop, &waiting, &over, &report)
+            keep_current_loop(store, cfg, stop, &kept)
         }));
         ended.store(true, Ordering::Relaxed);
+        store.gate.bell.ring();
+        *store.changes.lock().unwrap() = None;
         if let Err(panic) = run {
             let why = panic
                 .downcast_ref::<&str>()
@@ -6181,6 +6813,7 @@ pub fn keep_current(
             // Nothing is being read or waiting for the mains any more.
             store.pending.store(0, Ordering::Relaxed);
             store.paused.store(false, Ordering::Relaxed);
+            store.idle_wait.store(false, Ordering::Relaxed);
         }
     });
 }
@@ -6189,68 +6822,127 @@ pub fn keep_current(
 #[cfg(test)]
 static PANIC_IN_LOOP: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
-/// `keep_current`'s loop, with the watcher's changes waiting in `waiting`.
-fn keep_current_loop(
-    store: &Store,
-    cfg: &SearchConfig,
-    stop: &AtomicBool,
-    waiting: &Mutex<HashSet<PathBuf>>,
-    over: &AtomicBool,
-    report: &dyn Fn(rusqlite::Result<()>),
-) {
+/// How long the store's threads wait, with nothing to do, for what rings no bell: the stop, the
+/// mains, the machine idle again.
+const NAP: Duration = Duration::from_secs(2);
+
+/// `keep_current`'s loop, with the watcher's changes in `kept`.
+fn keep_current_loop(store: &Store, cfg: &SearchConfig, stop: &AtomicBool, kept: &Changes) {
+    let halt = || stop.load(Ordering::Relaxed);
     while !stop.load(Ordering::Relaxed) {
         #[cfg(test)]
         if PANIC_IN_LOOP.lock().unwrap().contains(&store.path) {
             panic!("a test's panic");
         }
+        store.while_by_hand(stop);
         store.cleared.store(false, Ordering::SeqCst);
-        over.store(false, Ordering::Relaxed);
+        store.rescan.store(false, Ordering::Relaxed);
+        store.interrupted.store(false, Ordering::Relaxed);
+        store.left_unread.store(false, Ordering::Relaxed);
+        let over = kept.over.swap(false, Ordering::Relaxed);
+        *store.scan_began.lock().unwrap() = Some(Instant::now());
+        // The scan looks at every file: what was still to be looked at with them.
+        let (now, later) = {
+            let mut seen = kept.seen.lock().unwrap();
+            (std::mem::take(&mut seen.now), std::mem::take(&mut seen.later))
+        };
+        let (demand, asked) = (store.gate.demand(), store.gate.hurry.load(Ordering::Relaxed));
         let scanned = scan_for(store, cfg, stop, Some(SLICE));
+        if store.interrupted.load(Ordering::Relaxed) {
+            // It did not get that far.
+            let mut seen = kept.seen.lock().unwrap();
+            seen.now.extend(now);
+            seen.later.extend(later);
+            kept.over.fetch_or(over, Ordering::Relaxed);
+        }
         let mut more = matches!(scanned, Ok(true));
         // Index now is done with once the backlog is, whether the scan worked or not: a
-        // failing one is not run again at once, over and over.
-        if !more {
-            store.hurry.store(false, Ordering::Relaxed);
+        // failing one is not run again at once, over and over. Asked for while it ran, it is.
+        if asked && !more && !store.interrupted.load(Ordering::Relaxed) {
+            store.gate.served(demand);
         }
         if scanned.is_ok() {
             *store.error.lock().unwrap() = None;
         }
         store.warm_signs();
-        report(scanned.map(|_| ()));
-        let (mut rest, mut refreshed, mut measured) =
-            (Instant::now(), Instant::now(), Instant::now());
-        let (mut now, mut later) = (HashSet::new(), HashSet::new());
+        report(store, scanned.map(|_| ()));
+        let mut rest = Instant::now();
+        // What rang before is in the conditions below.
+        let mut heard = store.gate.bell.heard();
         // Again ten minutes after the hashes and vectors are done, or at Index now; not while
-        // they go on (Index now only takes the rests from them then).
+        // they go on (Index now only takes the rests from them then), nor while the machine is
+        // busy: it reads every folder.
         let calm = |rest: Instant| {
-            rest.elapsed() < Duration::from_secs(600) && !store.hurry.load(Ordering::Relaxed)
+            (rest.elapsed() < Duration::from_secs(600) && !store.interrupted.load(Ordering::Relaxed) || store.held())
+                && !store.gate.hurry.load(Ordering::Relaxed)
+                && !store.rescan.load(Ordering::Relaxed)
         };
         while (more || calm(rest))
+            && !store.scan_due()
             && !store.cleared.load(Ordering::Relaxed)
             && !stop.load(Ordering::Relaxed)
-            && !over.load(Ordering::Relaxed)
+            && (!kept.over.load(Ordering::Relaxed) || store.held())
         {
-            std::thread::sleep(Duration::from_millis(200));
-            // All that came during a slice, at once.
-            now.extend(std::mem::take(&mut *waiting.lock().unwrap()));
-            if !now.is_empty() && refreshed.elapsed() > Duration::from_secs(2) {
-                report(refresh(store, cfg, &mut now, &mut later, stop));
-                refreshed = Instant::now();
+            store.gate.bell.wait(heard, if more { Duration::from_millis(200) } else { NAP });
+            heard = store.gate.bell.heard();
+            store.follow(&halt);
+            if store.look_again.swap(false, Ordering::Relaxed) {
+                store.wait_turns.store(0, Ordering::Relaxed);
+                more = true;
             }
-            if !later.is_empty() && measured.elapsed() > Duration::from_secs(60) {
-                report(measure(store, cfg, &mut later, stop));
-                measured = Instant::now();
+            // What was too much to read with the watcher's changes.
+            if store.left_unread.load(Ordering::Relaxed) {
+                if store.held() {
+                    store.idle_wait.store(true, Ordering::Relaxed);
+                } else if !crate::machine::on_battery() || store.gate.hurry.load(Ordering::Relaxed) {
+                    store.left_unread.store(false, Ordering::Relaxed);
+                    report(store, read(store, cfg, stop, None).map(|_| ()));
+                    more = true;
+                }
             }
             if more {
                 let r = backlog(store, stop, Some(SLICE));
+                // Read now asked for meanwhile is done with after the scan it brings.
                 more = matches!(r, Ok(true));
-                if !more {
-                    store.hurry.store(false, Ordering::Relaxed);
-                }
-                report(r.map(|_| ()));
+                report(store, r.map(|_| ()));
                 rest = Instant::now();
             }
         }
+    }
+}
+
+/// The watcher's changes and how far `Store::follow` is with them.
+struct Changes {
+    cfg: SearchConfig,
+    /// Taken at once from the watcher, also while a scan or a read goes on.
+    waiting: Mutex<HashSet<PathBuf>>,
+    over: AtomicBool,
+    /// `keep_current`'s stop.
+    stop: AtomicBool,
+    seen: Mutex<Seen>,
+}
+
+struct Seen {
+    now: HashSet<PathBuf>,
+    /// Folders left out that changed, to be measured again.
+    later: HashSet<PathBuf>,
+    refreshed: Instant,
+    measured: Instant,
+}
+
+/// The most files the watcher saw change that are read at once; more (a source tree unpacked, a
+/// disk's worth copied) is backlog.
+const FOLLOWED_MOST: usize = 500;
+
+/// The longest the scan for what the watcher missed waits for an idle machine.
+const SCAN_ANYWAY: Duration = Duration::from_secs(24 * 3600);
+
+/// A failure of the store's upkeep, for Settings and the log.
+fn report(store: &Store, r: rusqlite::Result<()>) {
+    if let Err(e) = r {
+        crate::helper::note(format_args!("search store: {e}"));
+        store.note_error(None, &e.to_string());
+        *store.error.lock().unwrap() = Some(e.to_string());
     }
 }
 
@@ -6480,6 +7172,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// Work that goes while it waits for the mains, or for an idle machine, is not said to wait
+    /// any more: asked again after a minute's turns, no scan needed.
+    #[test]
+    fn a_wait_ends_when_the_backlog_is_gone() {
+        let d = std::env::temp_dir().join(format!("coxswain-wait-ends-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        for name in ["a", "b"] {
+            std::fs::write(d.join(name), "words").unwrap();
+            store.db.lock().unwrap().execute("INSERT INTO files(path, size, modified, has_text) VALUES (?1, 5, 1, 1)", [key(&d.join(name)).unwrap()]).unwrap();
+        }
+        store.gate.set(true);
+        let turn = || backlog(&store, &go, Some(SLICE)).unwrap();
+        assert!(turn(), "waits");
+        std::fs::remove_file(d.join("a")).unwrap();
+        std::fs::remove_file(d.join("b")).unwrap();
+        assert!(turn(), "not asked at every turn");
+        assert!(store.idle_wait.load(Ordering::Relaxed) || store.paused.load(Ordering::Relaxed));
+        assert!(store.waits_since.load(Ordering::Relaxed) > 0 || store.paused.load(Ordering::Relaxed));
+        store.wait_turns.store(WAIT_ASKS, Ordering::Relaxed);
+        assert!(!turn(), "none left");
+        assert!(!store.idle_wait.load(Ordering::Relaxed) && !store.paused.load(Ordering::Relaxed));
+        assert_eq!(store.waits_since.load(Ordering::Relaxed), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     /// Pages of the store `f` looks at: work, not time.
     fn pages(store: &Store, f: impl FnOnce()) -> i64 {
         let read = || -> i64 {
@@ -6503,7 +7222,7 @@ mod tests {
     /// A store of `n` made-up files, ten of each size, hashed or not.
     fn store_of(d: &Path, n: i64, hashed: bool) -> Store {
         let store = Store::open(&d.join(format!("{n}.db"))).unwrap();
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         let mut db = store.db.lock().unwrap();
         let tx = db.transaction().unwrap();
         for i in 0..n {
@@ -6568,7 +7287,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         let other = Store::open(&d.join("search.db")).unwrap();
         let stop = AtomicBool::new(false);
         // A file written long ago, as a row for `apply`.
@@ -6630,7 +7349,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let store = Store::open(&d.join("search.db")).unwrap();
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         let stop = AtomicBool::new(false);
         let files = [d.join("a"), d.join("b")];
         std::fs::write(&files[0], "abc").unwrap();
@@ -7851,16 +8570,16 @@ mod tests {
         std::fs::write(src.join("notes/deep.log"), "a stratospheric balloon rose over the lake").unwrap();
         std::fs::write(src.join("doc.txt"), "the subterranean river ran cold").unwrap();
         std::fs::write(src.join("bottom.txt"), "an abyssal note no one reads").unwrap();
-        let tgz = d.join("inner.tar.gz");
+        let tgz = d.join("nest-notes.tar.gz");
         crate::archive::create(&tgz, &[src.join("notes")]).unwrap();
-        // Four deep: outer.zip / inner.zip / l2.zip / l3.zip / l4.zip / bottom.txt.
-        let l4 = d.join("l4.zip");
+        // Four deep: outer.zip / nest-inner.zip / nest-l2.zip / nest-l3.zip / nest-l4.zip / bottom.txt.
+        let l4 = d.join("nest-l4.zip");
         crate::archive::create(&l4, &[src.join("bottom.txt")]).unwrap();
-        let l3 = d.join("l3.zip");
+        let l3 = d.join("nest-l3.zip");
         crate::archive::create(&l3, std::slice::from_ref(&l4)).unwrap();
-        let l2 = d.join("l2.zip");
+        let l2 = d.join("nest-l2.zip");
         crate::archive::create(&l2, std::slice::from_ref(&l3)).unwrap();
-        let inner = d.join("inner.zip");
+        let inner = d.join("nest-inner.zip");
         crate::archive::create(&inner, &[src.join("doc.txt"), l2.clone()]).unwrap();
         let outer = home.join("outer.zip");
         crate::archive::create(&outer, &[tgz.clone(), inner.clone()]).unwrap();
@@ -7868,18 +8587,18 @@ mod tests {
         let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         scan(&store, &cfg, &go).unwrap();
         let paths = |q: &str| store.search(q, None, 10).hits.into_iter().map(|h| h.path).collect::<Vec<_>>();
-        assert_eq!(paths("stratospheric"), [outer.join("inner.tar.gz").join("notes").join("deep.log")]);
-        assert_eq!(paths("subterranean"), [outer.join("inner.zip").join("doc.txt")]);
+        assert_eq!(paths("stratospheric"), [outer.join("nest-notes.tar.gz").join("notes").join("deep.log")]);
+        assert_eq!(paths("subterranean"), [outer.join("nest-inner.zip").join("doc.txt")]);
         assert_eq!(paths("abyssal"), Vec::<PathBuf>::new(), "four deep: not looked into");
         let known = |p: &Path| {
             store.db.lock().unwrap().query_row("SELECT count(*) FROM files WHERE path = ?1", [p.to_string_lossy()], |r| r.get::<_, i64>(0)).unwrap()
         };
-        let deep = outer.join("inner.zip").join("l2.zip").join("l3.zip");
-        assert_eq!(known(&deep.join("l4.zip")), 1, "in the third: found by name");
-        assert_eq!(known(&deep.join("l4.zip").join("bottom.txt")), 0, "the fourth is not looked into");
-        // No copy is left behind.
-        let left = crate::helper::folder().map(|f| f.join("search-nested")).and_then(|f| std::fs::read_dir(f).ok());
-        assert!(left.into_iter().flatten().flatten().all(|run| std::fs::read_dir(run.path()).is_ok_and(|mut d| d.next().is_none())));
+        let deep = outer.join("nest-inner.zip").join("nest-l2.zip").join("nest-l3.zip");
+        assert_eq!(known(&deep.join("nest-l4.zip")), 1, "in the third: found by name");
+        assert_eq!(known(&deep.join("nest-l4.zip").join("bottom.txt")), 0, "the fourth is not looked into");
+        // No copy of these archives is left behind (other tests' copies come and go there).
+        let ours = ["nest-notes.tar.gz", "nest-inner.zip", "nest-l2.zip", "nest-l3.zip", "nest-l4.zip"];
+        assert_eq!(crate::archive::tests::copies_named(&["search-nested"], &ours), (0, 0), "a copy left in the cache");
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -8351,7 +9070,7 @@ mod tests {
         // A reader that learnt more asks for its files again while the disk is away: they keep
         // their text until it is back, and are read then.
         store.db.lock().unwrap().execute("UPDATE files SET has_text = NULL", []).unwrap();
-        assert!(!read(&store, &cfg, &go).unwrap());
+        assert!(!read(&store, &cfg, &go, None).unwrap());
         let kept: i64 = store.db.lock().unwrap().query_row("SELECT count(*) FROM text", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1);
         let unread: Option<bool> = store.db.lock().unwrap().query_row("SELECT has_text FROM files", [], |r| r.get(0)).unwrap();
@@ -8411,7 +9130,7 @@ mod tests {
         let meaning = crate::meaning::installed();
         if meaning {
             store.set_engine(crate::meaning::Engine::from_config(&cfg));
-            store.hurry.store(true, Ordering::Relaxed);
+            store.gate.hurry.store(true, Ordering::Relaxed);
         }
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(store.search("orbit", None, 10).hits.len(), 1);
@@ -8559,7 +9278,7 @@ mod tests {
             .apply(&[], &[(path.clone(), pgn.len() as u64, 1, false), (empty.to_string_lossy().into_owned(), 0, 1, false)], &[], false, None)
             .unwrap();
         // The store's own reading: the text, then the positions of what it read.
-        assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false)).unwrap());
+        assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false), None).unwrap());
         for (query, game) in [("Kieseritzky", 1), ("Dufresne", 2), ("Zukertort", 3), ("Havana", 5), ("Philidor", 0), ("Evans", 2), ("Sicilian", 4)] {
             let hits = store.search(query, None, 10).hits;
             let snippet = hits[0].snippet.as_deref().unwrap_or_default();
@@ -8993,7 +9712,7 @@ mod tests {
             AtomicBool::new(false),
         );
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(store.meaning_counts(), (0, 3));
         let names = |q: &str| {
@@ -9060,6 +9779,11 @@ mod tests {
     /// An embedding server that answers like Ollama (`/api/embed`), or like the OpenAI API
     /// (`/v1/embeddings`), with a vector of letter counts per text.
     fn fake_embed_server() -> String {
+        fake_ollama_server(Arc::new(Mutex::new(Some("{}".into()))))
+    }
+
+    /// The same, with what it answers to `/api/tags`: none is an error of its own (HTTP 503).
+    fn fake_ollama_server(tags: Arc<Mutex<Option<String>>>) -> String {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -9068,6 +9792,7 @@ mod tests {
         // the old loop read it again and again, and answered no request after it.
         std::thread::spawn(move || {
             for mut c in listener.incoming().flatten() {
+                let tags = tags.clone();
                 std::thread::spawn(move || {
                     let (mut got, mut buf) = (Vec::new(), [0u8; 65536]);
                     loop {
@@ -9097,6 +9822,11 @@ mod tests {
                         }
                     }
                     let text = String::from_utf8_lossy(&got);
+                    if text.starts_with("GET /api/tags ") {
+                        let (status, body) = tags.lock().unwrap().clone().map_or(("503 Service Unavailable", String::new()), |b| ("200 OK", b));
+                        let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                        return;
+                    }
                     let v: serde_json::Value =
                         serde_json::from_str(text.split_once("\r\n\r\n").map_or("", |x| x.1))
                             .unwrap_or_default();
@@ -9138,6 +9868,329 @@ mod tests {
         url
     }
 
+    /// What a change of model makes again is counted without a helper: none where there is no
+    /// store or it never had vectors, and not known (never none) where it cannot be read.
+    #[test]
+    fn vectors_kept_are_counted_or_not_known() {
+        let d = std::env::temp_dir().join(format!("coxswain-vectors-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("search.db");
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "no store");
+        assert!(!path.exists(), "none made by looking");
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE files(id INTEGER PRIMARY KEY)").unwrap();
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "from before search by meaning");
+        std::fs::remove_file(&path).unwrap();
+        drop(Store::open(&path).unwrap());
+        assert_eq!(vectors_kept(&path), Some(Kept::default()), "no vectors");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO files(id, path, size, modified, embedded) VALUES (1, 'a', 1, 1, 1), (2, 'b', 1, 1, 1), (3, 'c', 1, 1, NULL);
+                 INSERT INTO chunks(file, n, vector) VALUES (1, 0, x'00'), (1, 1, x'00'), (2, 0, x'00'), (-3, 0, x'00');
+                 INSERT INTO meta(key, value) VALUES ('meaning_model', 'ollama:m');",
+            )
+            .unwrap();
+        assert_eq!(vectors_kept(&path), Some(Kept { files: 2, passages: 3, model: "ollama:m".into(), digest: None }), "with no helper and nothing open");
+        for f in ["search.db-wal", "search.db-shm"] {
+            let _ = std::fs::remove_file(d.join(f));
+        }
+        std::fs::write(&path, "not a database, but something is there".repeat(40)).unwrap();
+        assert_eq!(vectors_kept(&path), None, "not known");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    /// While other programs keep the machine busy a file just saved is read all the same, and the
+    /// backlog waits, unread; *Read now* and an idle machine go on with it, reading nothing twice.
+    #[test]
+    fn a_busy_machine_holds_the_backlog_and_not_a_saved_file() {
+        let d = std::env::temp_dir().join(format!("coxswain-gentle-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        for i in 0..5 {
+            std::fs::write(home.join(format!("old-{i}.txt")), format!("backlog {i}\n")).unwrap();
+        }
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        store.gate.set(true);
+        let until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now() + crate::test_limit(Duration::from_secs(30));
+            while !f() {
+                assert!(Instant::now() < t, "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let found = |q: &str| store.search(q, None, 10).total;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| keep_current(&store, &cfg, &go, Some(rx)));
+            // Whatever fails, the thread ends.
+            struct End<'a>(&'a AtomicBool);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Relaxed);
+                }
+            }
+            let _end = End(&go);
+            until("it waits", &|| store.idle_wait.load(Ordering::Relaxed));
+            assert_eq!((found("backlog"), store.pending.load(Ordering::Relaxed)), (0, 5));
+            std::fs::write(home.join("new.txt"), "saved just now\n").unwrap();
+            tx.send(vec![home.join("new.txt")]).unwrap();
+            until("the saved file", &|| found("saved") == 1);
+            assert_eq!(found("backlog"), 0, "the backlog still waits");
+            assert!(store.held());
+            store.gate.set(false);
+            until("the backlog", &|| found("backlog") == 5);
+            until("nothing waits", &|| !store.idle_wait.load(Ordering::Relaxed));
+            // Read now goes on on a busy machine.
+            store.gate.set(true);
+            store.db.lock().unwrap().execute_batch("UPDATE files SET has_text = NULL WHERE path LIKE '%old-1.txt'; DELETE FROM text").unwrap();
+            store.gate.hurry.store(true, Ordering::Relaxed);
+            until("Read now", &|| found("backlog") == 1);
+        });
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Paused by hand nothing is read or looked for, a file just saved included, whatever else is
+    /// set; resumed, all of it is read, and a scan the pause ended is made again.
+    #[test]
+    fn a_pause_by_hand_holds_everything() {
+        let d = std::env::temp_dir().join(format!("coxswain-by-hand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("old.txt"), "backlog\n").unwrap();
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let limit = crate::test_limit(Duration::from_secs(30));
+        let until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now() + limit;
+            while !f() {
+                assert!(Instant::now() < t, "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let found = |q: &str| store.search(q, None, 10).total;
+        // A walk under way ends, and says that it is to be made again.
+        store.gate.pause(true);
+        assert!(walk(&store, vec![home.clone()], &cfg, true, &go).is_none());
+        assert!(store.interrupted.load(Ordering::Relaxed));
+        store.gate.pause(false);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| keep_current(&store, &cfg, &go, Some(rx)));
+            struct End<'a>(&'a AtomicBool);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Relaxed);
+                }
+            }
+            let _end = End(&go);
+            until("the first reading", &|| found("backlog") == 1);
+            store.gate.pause(true);
+            // Neither saved nor asked for by Read now: the loop has taken the change in and still
+            // holds after several of its turns.
+            store.gate.hurry.store(true, Ordering::Relaxed);
+            std::fs::write(home.join("new.txt"), "saved\n").unwrap();
+            tx.send(vec![home.join("new.txt")]).unwrap();
+            let changes = store.changes.lock().unwrap().clone().unwrap();
+            until("the change is seen", &|| !changes.waiting.lock().unwrap().is_empty());
+            std::thread::sleep(Duration::from_millis(1500));
+            assert_eq!((found("saved"), changes.waiting.lock().unwrap().len()), (0, 1));
+            store.gate.pause(false);
+            until("the saved file", &|| found("saved") == 1);
+        });
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A checksum held on in the middle of a file goes on at *Read now*, and is left when the store
+    /// is emptied, after which saved files are still read.
+    #[test]
+    fn a_checksum_held_on_goes_on_at_read_now_and_ends_at_forget() {
+        let d = std::env::temp_dir().join(format!("coxswain-gentle-hash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        for f in ["a", "b"] {
+            std::fs::write(home.join(f), "the same").unwrap();
+            std::fs::File::options().write(true).open(home.join(f)).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000)).unwrap();
+        }
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        let known = || {
+            let files = ["a", "b"].map(|f| (home.join(f).to_str().unwrap().to_string(), 8u64, 1000i64, false));
+            store.apply(&[], &files, &[], false, None).unwrap();
+        };
+        let hashes = || store.db.lock().unwrap().query_row("SELECT count(*) FROM hashes", [], |r| r.get::<_, i64>(0)).unwrap();
+        let limit = crate::test_limit(Duration::from_secs(30));
+        let until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now() + limit;
+            while !f() {
+                assert!(Instant::now() < t, "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        known();
+        store.gate.set(true);
+        std::thread::scope(|s| {
+            let held = s.spawn(|| hash_by_turns(&store, &go, None).unwrap());
+            until("it holds on", &|| store.idle_wait.load(Ordering::Relaxed));
+            assert_eq!(hashes(), 0);
+            store.gate.read_now();
+            assert!(!held.join().unwrap(), "all done");
+            assert_eq!(hashes(), 2);
+            store.gate.hurry.store(false, Ordering::Relaxed);
+            store.clear().unwrap();
+            store.cleared.store(false, Ordering::SeqCst);
+            known();
+            let held = s.spawn(|| hash_by_turns(&store, &go, None).unwrap());
+            until("it holds on again", &|| store.idle_wait.load(Ordering::Relaxed));
+            store.clear().unwrap();
+            assert!(held.join().unwrap(), "left");
+            assert_eq!(hashes(), 0);
+        });
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Emptied while it waits, the store goes on taking in what is saved.
+    #[test]
+    fn saved_files_are_read_after_the_store_was_emptied_on_a_busy_machine() {
+        let d = std::env::temp_dir().join(format!("coxswain-gentle-forget-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("old.txt"), "backlog").unwrap();
+        let cfg = SearchConfig { text_roots: vec![home.clone()], ..SearchConfig::default() };
+        let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
+        store.gate.set(true);
+        let limit = crate::test_limit(Duration::from_secs(30));
+        let until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now() + limit;
+            while !f() {
+                assert!(Instant::now() < t, "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| keep_current(&store, &cfg, &go, Some(rx)));
+            struct End<'a>(&'a AtomicBool);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Relaxed);
+                }
+            }
+            let _end = End(&go);
+            until("it waits", &|| store.idle_wait.load(Ordering::Relaxed));
+            store.clear().unwrap();
+            until("the new scan", &|| !store.cleared.load(Ordering::Relaxed) && store.idle_wait.load(Ordering::Relaxed) && store.walked.lock().unwrap().is_some());
+            std::fs::write(home.join("new.txt"), "saved").unwrap();
+            tx.send(vec![home.join("new.txt")]).unwrap();
+            until("the saved file", &|| store.search("saved", None, 10).total == 1);
+            assert_eq!(store.search("backlog", None, 10).total, 0);
+        });
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// The machine gets busy in the middle of a batch: what is read stays, the rest waits, and an
+    /// archive goes on with the files not read yet.
+    #[test]
+    fn a_batch_cut_off_goes_on_where_it_was() {
+        let d = std::env::temp_dir().join(format!("coxswain-gentle-batch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let zp = d.join("a.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+        for i in 0..6 {
+            w.start_file(format!("in/{i}.txt"), zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut w, b"packed words").unwrap();
+        }
+        w.finish().unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        let files: Vec<(i64, String)> = (0..6).map(|i| (i + 1, format!("in/{i}.txt"))).collect();
+        for (id, inner) in &files {
+            let path = inner.split('/').fold(zp.clone(), |p, part| p.join(part));
+            store.db.lock().unwrap().execute("INSERT INTO files(id, path, size, modified, inside) VALUES (?1, ?2, 12, 1000, 1)", params![id, path.to_str().unwrap()]).unwrap();
+        }
+        let rule = crate::long_files::Rule::of(&SearchConfig::default());
+        store.gate.set(true);
+        let mut left = read_inside(&store, &zp, files, 1 << 20, &rule, true).unwrap();
+        assert_eq!((left.len(), store.search("packed", None, 10).total), (6, 0), "none read, none marked as without text");
+        store.read(&[(1, Some("packed words".into()))]).unwrap();
+        store.keep_unread(&mut left).unwrap();
+        assert_eq!(left.iter().map(|f| f.0).collect::<Vec<_>>(), [2, 3, 4, 5, 6]);
+        store.gate.set(false);
+        assert_eq!(read_inside(&store, &zp, left, 1 << 20, &rule, true).unwrap(), []);
+        assert_eq!(store.search("packed", None, 10).total, 6);
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// The model is asked with no lock held, so a search is answered however long it takes at a
+    /// low priority; and vectors give way between two askings, writing nothing half done.
+    #[test]
+    fn vectors_give_way_and_never_hold_up_a_search() {
+        let d = std::env::temp_dir().join(format!("coxswain-gentle-vectors-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        for i in 0..40 {
+            std::fs::write(home.join(format!("{i}.txt")), format!("words of file {i} ").repeat(20)).unwrap();
+        }
+        let cfg = SearchConfig {
+            text_roots: vec![home.clone()],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_model: "fake".into(),
+            ..SearchConfig::default()
+        };
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.quiet.store(0, Ordering::Relaxed);
+        let stop = AtomicBool::new(false);
+        scan(&store, &cfg, &stop).unwrap();
+        // A server that searches while it is asked, and makes the machine busy at the third asking.
+        let (asked, back) = (fake_embed_server(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+        let url = format!("http://{}", back.local_addr().unwrap());
+        store.ms_per_passage.store(1000, Ordering::Relaxed);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for n in 1.. {
+                    let Ok((mut c, _)) = back.accept() else { return };
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    assert!(store.db.try_lock().is_ok(), "the store is free while the model works");
+                    if n == 3 {
+                        store.gate.set(true);
+                    }
+                    let mut to = std::net::TcpStream::connect(asked.trim_start_matches("http://")).unwrap();
+                    let (mut c2, mut to2) = (c.try_clone().unwrap(), to.try_clone().unwrap());
+                    std::thread::spawn(move || std::io::copy(&mut c2, &mut to2));
+                    let _ = std::io::copy(&mut to, &mut c);
+                    let _ = c.shutdown(std::net::Shutdown::Both);
+                }
+            });
+            store.set_engine(crate::meaning::Engine::from_config(&SearchConfig { meaning_url: url.clone(), ..cfg.clone() }));
+            store.gate.set(false);
+            let more = embed(&store, &stop, None);
+            let (left, done) = store.meaning_counts();
+            store.gate.set(false);
+            let rest = embed(&store, &stop, None);
+            stop.store(true, Ordering::Relaxed);
+            let _ = std::net::TcpStream::connect(back.local_addr().unwrap());
+            assert!(more.unwrap(), "there is more to do");
+            assert!(left > 0 && left + done == 40, "{left} left, {done} done");
+            assert!(!rest.unwrap());
+        });
+        assert_eq!(store.meaning_counts(), (0, 40));
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     #[test]
     fn passages_of_many_files_go_to_the_model_together_and_come_back_to_each() {
         let d = std::env::temp_dir().join(format!("coxswain-embed-batches-{}", std::process::id()));
@@ -9164,10 +10217,13 @@ mod tests {
         };
         let store = Store::open(&d.join("search.db")).unwrap();
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         store.quiet.store(0, Ordering::Relaxed);
         scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
         assert_eq!(store.meaning_counts(), (0, 149), "all but the refused one");
+        let kept = vectors_kept(&d.join("search.db")).unwrap();
+        assert!(crate::meaning::same_model(&kept.model, &crate::meaning::config_id(&cfg)), "{kept:?}");
+        assert_eq!((kept.files, kept.passages), (149, store.passage_count()), "counted beside the helper that writes");
         // Each file's vectors are the ones it gets alone, in its passages' order.
         let engine = store.engine().unwrap();
         let rows: Vec<(i64, String, String, Option<i64>)> = {
@@ -9214,7 +10270,7 @@ mod tests {
         }
         let mut cfg = SearchConfig { text_roots: vec![home], history: false, ..SearchConfig::default() };
         let store = Store::open(&d.join("search.db")).unwrap();
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         store.quiet.store(0, Ordering::Relaxed);
         scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
         cfg.meaning = true;
@@ -9252,7 +10308,7 @@ mod tests {
         };
         let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
         let found = || store.similar("zebra quartz", None, 10).into_iter().map(|h| h.path).collect::<Vec<_>>();
         assert_eq!(found(), [d.join("home/old/exact.txt")], "the window under the best");
@@ -9272,7 +10328,7 @@ mod tests {
         assert_eq!(store.passages("zebra quartz", None, 10_000).into_iter().map(|p| p.0).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         // Away and left out (Find's line off): the same.
         *store.offline.lock().unwrap() = vec![Offline::path(&old)];
-        assert_eq!(store.similar_with("zebra quartz", None, 10, false).into_iter().map(|h| h.path).collect::<Vec<_>>(), [d.join("home/road.txt")]);
+        assert_eq!(store.similar_with("zebra quartz", None, 10, false).unwrap().into_iter().map(|h| h.path).collect::<Vec<_>>(), [d.join("home/road.txt")]);
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
     }
@@ -9303,7 +10359,7 @@ mod tests {
             AtomicBool::new(false),
         );
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(store.meaning_counts(), (0, 40));
         store.bodies_read.store(0, Ordering::Relaxed);
@@ -9364,7 +10420,7 @@ mod tests {
             AtomicBool::new(false),
         );
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
         let found = store.passages("zebra quartz", None, 10_000);
         assert_eq!(found.len(), 1, "the copy's text is given once: {found:?}");
@@ -9414,7 +10470,7 @@ mod tests {
         };
         let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
         let found = store.passages("zebra quartz", None, 20_000);
         let names: Vec<String> = found
@@ -9455,7 +10511,7 @@ mod tests {
         let open = || {
             let store = Store::open(&d.join("search.db")).unwrap();
             store.set_engine(crate::meaning::Engine::from_config(&cfg));
-            store.hurry.store(true, Ordering::Relaxed);
+            store.gate.hurry.store(true, Ordering::Relaxed);
             store
         };
         let store = open();
@@ -9634,6 +10690,328 @@ mod tests {
         );
         drop(store);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// The same weights under another name, and a server that does not say so: the vectors neither
+    /// go nor count as the new name's. Once it answers they stay, or go when it is another model.
+    #[test]
+    fn a_server_that_does_not_answer_is_never_the_same_model() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-unanswered-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        let says = |other: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"1"}},{{"name":"renamed:latest","digest":"1"}},{{"name":"other:latest","digest":"{other}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("2")));
+        let cfg = |model: &str, url: &str| SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: url.into(),
+            meaning_model: model.into(),
+            ..SearchConfig::default()
+        };
+        let url = fake_ollama_server(tags.clone());
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.gate.hurry.store(true, Ordering::Relaxed);
+        store.quiet.store(0, Ordering::Relaxed);
+        let go = |model: &str| {
+            let cfg = cfg(model, &url);
+            store.set_engine(crate::meaning::Engine::from_config(&cfg));
+            scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
+            let down = store.meaning_error.lock().unwrap().is_some();
+            (store.meaning_counts().1, down, store.similar("zebra quartz", None, 10).len())
+        };
+        let kept = || vectors_kept(&d.join("search.db")).unwrap();
+        assert_eq!(go("fake"), (1, false, 1));
+        assert_eq!((kept().model.as_str(), kept().digest.as_deref()), ("ollama:fake:latest", Some("1")));
+        for model in ["renamed", "other"] {
+            *tags.lock().unwrap() = None;
+            assert_eq!(go(model), (1, true, 0), "{model}: kept, and not searched as its own");
+            assert_eq!(kept().model, "ollama:fake:latest");
+        }
+        // Nor does an answer that is no list say anything.
+        for odd in ["<html>", ""] {
+            *tags.lock().unwrap() = Some(odd.into());
+            assert_eq!(go("renamed"), (1, true, 0), "{odd:?}");
+        }
+        let made = |s: &Store| s.db.lock().unwrap().query_row("SELECT max(rowid) FROM chunks", [], |r| r.get::<_, i64>(0)).unwrap();
+        let before = made(&store);
+        *tags.lock().unwrap() = says("2");
+        assert_eq!(go("renamed"), (1, false, 1));
+        assert_eq!((made(&store), kept().model.as_str()), (before, "ollama:renamed:latest"), "it answers: the same weights, nothing made again");
+        assert_eq!(go("other"), (1, false, 1));
+        assert_eq!(kept().digest.as_deref(), Some("2"), "another model: made again");
+        // The question before the change says the same: nothing for the same weights, asked for
+        // another model and while the server does not answer.
+        let asks = |model: &str| crate::meaning::change_notice(&cfg("other", &url), &cfg(model, &url), Some(kept())).is_some();
+        assert!(asks("renamed"));
+        *tags.lock().unwrap() = says("1");
+        assert!(asks("fake"), "the list now gives both names one digest; the vectors were made with another");
+        *tags.lock().unwrap() = says("2").map(|t| t.replace(r#""1""#, r#""2""#));
+        assert!(!asks("renamed"));
+        *tags.lock().unwrap() = None;
+        assert!(asks("renamed"), "no answer: asked");
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Other weights under the same name (the model pulled again, another server's): the vectors
+    /// are kept, not searched, none is added, until the server has the old weights again or the
+    /// user has every file read again. The same yes is the way out when the server never says.
+    /// Known at the scan's start, so on battery too, where nothing is embedded.
+    #[test]
+    fn other_weights_under_the_same_name_wait_for_the_user() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-same-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        let says = |digest: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"{digest}"}},{{"name":"renamed:latest","digest":"{digest}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("1")));
+        let url = fake_ollama_server(tags.clone());
+        let cfg = |model: &str| SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: url.clone(),
+            meaning_model: model.into(),
+            ..SearchConfig::default()
+        };
+        let open = |model: &str| {
+            let store = Store::open(&d.join("search.db")).unwrap();
+            store.gate.hurry.store(true, Ordering::Relaxed);
+            store.quiet.store(0, Ordering::Relaxed);
+            store.set_engine(crate::meaning::Engine::from_config(&cfg(model)));
+            store
+        };
+        // `began`: the scan's start alone, as far as one on battery comes with the vectors.
+        let go = |store: &Store, model: &str, began: bool| {
+            scan(store, &cfg(model), &AtomicBool::new(began)).unwrap();
+            (store.meaning_counts(), store.similar("zebra quartz", None, 10).len(), store.vectors_held())
+        };
+        let digest = || vectors_kept(&d.join("search.db")).unwrap().digest;
+        let changed = || Some(Held::Changed("2".into()));
+        let store = open("fake");
+        assert_eq!(go(&store, "fake", false), ((0, 1), 1, None));
+        *tags.lock().unwrap() = says("2");
+        std::fs::write(d.join("home/b.txt"), "quartz zebra ".repeat(20)).unwrap();
+        assert_eq!(go(&store, "fake", true).1, 0, "known before anything is read");
+        assert_eq!(go(&store, "fake", false), ((1, 1), 0, changed()), "kept, not searched, none added");
+        assert_eq!(digest().as_deref(), Some("1"));
+        drop(store);
+        // So it stays in a new helper, before it has asked the server and when that is down.
+        let store = open("fake");
+        assert_eq!((store.similar("zebra quartz", None, 10).len(), store.vectors_held()), (0, changed()));
+        *tags.lock().unwrap() = None;
+        assert_eq!(go(&store, "fake", false), ((1, 1), 0, changed()));
+        // The old weights are back: as if nothing had been.
+        *tags.lock().unwrap() = says("1");
+        assert_eq!(go(&store, "fake", false), ((0, 2), 2, None));
+        // A yes with nothing held does nothing; with other weights everything is made with them.
+        store.read_again().unwrap();
+        assert_eq!(store.meaning_counts(), (0, 2));
+        *tags.lock().unwrap() = says("2");
+        assert_eq!(go(&store, "fake", false), ((0, 2), 0, changed()));
+        store.read_again().unwrap();
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((2, 0), None));
+        assert_eq!(go(&store, "fake", false), ((0, 2), 2, None));
+        assert_eq!(digest().as_deref(), Some("2"));
+        // Another name, and a server that never says: held until the yes, then made without it.
+        *tags.lock().unwrap() = None;
+        store.set_engine(crate::meaning::Engine::from_config(&cfg("renamed")));
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 0, Some(Held::Unsaid)));
+        store.read_again().unwrap();
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None));
+        assert_eq!(digest(), None);
+        // It says at last: these weights are the ones the vectors were made with.
+        *tags.lock().unwrap() = says("3");
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None));
+        assert_eq!(digest().as_deref(), Some("3"));
+        // The same name on another server that never says: held too, also in a new helper before
+        // its first scan, until back at the first server or the yes.
+        let elsewhere = SearchConfig { meaning_url: fake_ollama_server(Arc::default()), ..cfg("renamed") };
+        store.set_engine(crate::meaning::Engine::from_config(&elsewhere));
+        scan(&store, &elsewhere, &AtomicBool::new(false)).unwrap();
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((0, 2), Some(Held::Unsaid)));
+        // Nor does a list that does not name the model say anything.
+        let unlisted = SearchConfig { meaning_url: fake_ollama_server(Arc::new(Mutex::new(Some(r#"{"models":[]}"#.into())))), ..cfg("renamed") };
+        store.set_engine(crate::meaning::Engine::from_config(&unlisted));
+        scan(&store, &unlisted, &AtomicBool::new(false)).unwrap();
+        assert_eq!((store.meaning_counts(), store.vectors_held()), ((0, 2), Some(Held::Unsaid)));
+        drop(store);
+        let store = open("renamed");
+        assert_eq!(store.vectors_held(), Some(Held::Unsaid));
+        *tags.lock().unwrap() = None;
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None), "the first server, not answering now, is still the one they were made with");
+        *tags.lock().unwrap() = says("3");
+        // Vectors that are all being made again already wait for nobody.
+        store.db.lock().unwrap().execute_batch("UPDATE files SET embedded = NULL; UPDATE meta SET value = 'stale' WHERE key = 'meaning_digest'").unwrap();
+        assert_eq!(go(&store, "renamed", false), ((0, 2), 2, None));
+        // Another model is taken at the scan's start, on battery too: found by it at once, as its
+        // weights are the same.
+        store.set_engine(crate::meaning::Engine::from_config(&cfg("fake")));
+        assert_eq!(go(&store, "fake", true), ((0, 2), 2, None));
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Other weights are noticed while reading is paused by hand and while it waits for an idle
+    /// machine, with nothing read for it; and the files without vectors, which then wait for the
+    /// user, are not said to wait for the machine.
+    #[test]
+    fn other_weights_are_noticed_while_reading_waits() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-weights-wait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("home")).unwrap();
+        // Of two sizes, so there is nothing to hash.
+        std::fs::write(d.join("home/a.txt"), "zebra quartz ".repeat(20)).unwrap();
+        std::fs::write(d.join("home/b.txt"), "quartz zebra ".repeat(30)).unwrap();
+        let says = |digest: &str| Some(format!(r#"{{"models":[{{"name":"fake:latest","digest":"{digest}"}}]}}"#));
+        let tags = Arc::new(Mutex::new(says("1")));
+        let cfg = SearchConfig {
+            text_roots: vec![d.join("home")],
+            meaning: true,
+            meaning_engine: "ollama".into(),
+            meaning_url: fake_ollama_server(tags.clone()),
+            meaning_model: "fake".into(),
+            ..SearchConfig::default()
+        };
+        let store = Store::open(&d.join("search.db")).unwrap();
+        store.quiet.store(0, Ordering::Relaxed);
+        store.set_engine(crate::meaning::Engine::from_config(&cfg));
+        scan(&store, &cfg, &AtomicBool::new(false)).unwrap();
+        assert_eq!(store.meaning_counts(), (0, 2));
+        store.db.lock().unwrap().execute_batch("UPDATE files SET embedded = NULL WHERE path LIKE '%b.txt'").unwrap();
+        let limit = crate::test_limit(Duration::from_secs(30));
+        let until = |what: &str, f: &dyn Fn() -> bool| {
+            let t = Instant::now() + limit;
+            while !f() {
+                assert!(Instant::now() < t, "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let go = AtomicBool::new(false);
+        // The server is asked again now, as after ten minutes.
+        let again = || {
+            *store.weights.lock().unwrap() = None;
+            store.gate.bell.ring();
+        };
+        store.gate.pause(true);
+        *tags.lock().unwrap() = says("2");
+        again();
+        std::thread::scope(|s| {
+            s.spawn(|| keep_current(&store, &cfg, &go, None));
+            struct End<'a>(&'a AtomicBool);
+            impl Drop for End<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::Relaxed);
+                }
+            }
+            let _end = End(&go);
+            until("noticed while paused by hand", &|| store.vectors_held() == Some(Held::Changed("2".into())));
+            // The old weights are back: the file without vectors waits for the machine again.
+            *tags.lock().unwrap() = says("1");
+            again();
+            until("the old weights", &|| store.vectors_held().is_none());
+            store.gate.set(true);
+            store.gate.pause(false);
+            until("it waits for an idle machine", &|| store.idle_wait.load(Ordering::Relaxed));
+            // Other weights: it waits for the user, which *Read now* would not end.
+            *tags.lock().unwrap() = says("2");
+            again();
+            until("noticed on a busy machine", &|| store.vectors_held() == Some(Held::Changed("2".into())));
+            until("nothing waits for the machine", &|| !store.idle_wait.load(Ordering::Relaxed));
+            assert_eq!(store.meaning_counts(), (1, 1), "nothing was made meanwhile");
+        });
+        // Another name: its vectors go with the scan, which a pause by hand holds, never with this.
+        let named = SearchConfig { meaning_model: "another".into(), ..cfg.clone() };
+        store.set_engine(crate::meaning::Engine::from_config(&named));
+        let waited = std::cell::Cell::new(false);
+        watch_weights(&store, &|| waited.get(), &|_, _| waited.set(true));
+        assert!(store.weights.lock().unwrap().is_some() && store.has_vectors(), "asked, and kept");
+        assert_eq!(crate::find::nothing_close(&store, Some(&d), None), Some(crate::find::Off::MeaningMaking(0, 2)), "why Ask finds nothing");
+        assert_eq!(crate::find::nothing_close(&store, Some(&d.join("elsewhere")), None), None, "nothing waits there");
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// The weights are looked at every ten minutes and no more often, also with no model and with
+    /// a server that said nothing; another model and the end are noticed at once.
+    #[test]
+    fn the_weights_are_not_looked_at_again_and_again() {
+        let d = std::env::temp_dir().join(format!("coxswain-store-weights-sleep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let store = Store::open(&d.join("search.db")).unwrap();
+        // The waits asked for, none of them waited; over after three.
+        let waits = |store: &Store| {
+            let waits = Mutex::new(vec![]);
+            watch_weights(store, &|| waits.lock().unwrap().len() == 3, &|_, most| waits.lock().unwrap().push(most));
+            waits.into_inner().unwrap()
+        };
+        assert_eq!(waits(&store), [WEIGHTS_AGAIN; 3], "without a model");
+        let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let cfg = SearchConfig { meaning: true, meaning_engine: "ollama".into(), meaning_url: format!("http://{nobody}"), meaning_model: "fake".into(), ..SearchConfig::default() };
+        store.set_engine(crate::meaning::Engine::from_config(&cfg));
+        let after = waits(&store);
+        assert!(matches!(*store.weights.lock().unwrap(), Some((_, Err(())))), "asked once, and nothing said");
+        assert!(after.iter().all(|w| *w > WEIGHTS_AGAIN / 2), "{after:?}");
+        // Asleep for ten minutes: only the bell ends the wait within the test.
+        store.set_engine(None);
+        let over = AtomicBool::new(false);
+        let (asleep, sleeps) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let asleep = asleep;
+                watch_weights(&store, &|| over.load(Ordering::Relaxed), &|heard, most| {
+                    if most == WEIGHTS_AGAIN {
+                        asleep.send(()).unwrap();
+                    }
+                    store.gate.bell.wait(heard, most);
+                });
+            });
+            let limit = crate::test_limit(Duration::from_secs(30));
+            sleeps.recv_timeout(limit).unwrap();
+            store.set_engine(crate::meaning::Engine::from_config(&cfg));
+            let t = Instant::now() + limit;
+            while store.weights.lock().unwrap().is_none() {
+                assert!(Instant::now() < t, "another model is not noticed");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            store.set_engine(None);
+            sleeps.recv_timeout(limit).unwrap();
+            over.store(true, Ordering::Relaxed);
+            store.gate.bell.ring();
+        });
+        // A server that came after the first question is asked again with the next query it answers.
+        let (heard, said) = (store.gate.bell.heard(), || store.weights.lock().unwrap().is_some());
+        *store.weights.lock().unwrap() = Some((Instant::now(), Ok(None)));
+        store.server_is_back();
+        assert!(said() && store.gate.bell.heard() == heard, "it has said");
+        *store.weights.lock().unwrap() = Some((Instant::now(), Err(())));
+        store.server_is_back();
+        assert!(!said() && store.gate.bell.heard() > heard, "asked again");
+        // It refuses that and answers questions: not asked with each of them.
+        *store.weights.lock().unwrap() = Some((Instant::now(), Err(())));
+        store.server_is_back();
+        assert!(said(), "once in ten minutes");
+        // What the store's loop waits for rings too.
+        let rings = |f: &dyn Fn()| {
+            let before = store.gate.bell.heard();
+            f();
+            store.gate.bell.heard() > before
+        };
+        assert!(rings(&|| store.gate.read_now()) && rings(&|| store.gate.pause(true)) && rings(&|| store.gate.set(true)));
+        assert!(rings(&|| store.clear().unwrap()) && !rings(&|| store.gate.pause(true)), "only when it changes");
+        drop(store);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// An app older than the helper gets a reason it can read, else it drops the whole answer.
+    #[test]
+    fn an_older_app_is_told_of_changed_weights_in_words() {
+        let off = crate::find::Off::MeaningChanged("ollama:m".into(), 3);
+        assert_eq!(off.clone().for_app("1.0.0"), crate::find::Off::MeaningError(off.text()));
+        assert_eq!(off.clone().for_app(crate::update::VERSION), off);
     }
 
     /// A store from before #963 was fixed: an Ollama model with its digest may hold another
@@ -9874,7 +11252,7 @@ mod tests {
             AtomicBool::new(false),
         );
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         scan(&store, &cfg, &go).unwrap();
         assert_eq!(store.meaning_counts(), (0, 2));
         let first = |q: &str| {
@@ -10267,7 +11645,7 @@ mod tests {
         let store = Store::open(&d.join("search.db")).unwrap();
         let file = |p: &Path| (p.to_string_lossy().into_owned(), std::fs::metadata(p).unwrap().len(), 1, false);
         store.apply(&[], &[file(&odd), file(&plain)], &[], false, None).unwrap();
-        assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false)).unwrap());
+        assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false), None).unwrap());
         let id = |p: &Path| -> i64 { store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [p.to_string_lossy()], |r| r.get(0)).unwrap() };
         let (odd_id, plain_id) = (id(&odd), id(&plain));
         let games = |f: i64| -> Vec<i64> {
@@ -10321,7 +11699,7 @@ mod tests {
         let store = Store::open(&d.join("search.db")).unwrap();
         let file = |p: &Path| (p.to_string_lossy().into_owned(), std::fs::metadata(p).unwrap().len(), 1, false);
         store.apply(&[], &[file(&tail)], &[], false, None).unwrap();
-        assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false)).unwrap());
+        assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false), None).unwrap());
         let gone = d.join("gone").join("x.pgn");
         let big = d.join("big.pgn");
         let (tail_id, gone_id, big_id) = {
@@ -10462,7 +11840,7 @@ mod tests {
         assert!(store.tag_reached("readers.pdf-pages", "1"));
         store.db.lock().unwrap().execute("UPDATE files SET has_text = NULL, embedded = NULL WHERE id = 1", []).unwrap();
         // The store's own reading then gives them the text layer, not OCR.
-        assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false)).unwrap());
+        assert!(!read(&store, &SearchConfig::default(), &AtomicBool::new(false), None).unwrap());
         for id in [1, 2, 3, 7, 8] {
             let body: String = store.db.lock().unwrap().query_row("SELECT body FROM text WHERE rowid = ?1", [id], |r| r.get(0)).unwrap();
             assert_eq!(body, layer);
@@ -10635,11 +12013,11 @@ mod tests {
         let file = d.join("share/long.log");
         let path = file.to_str().unwrap();
         let rows = |id: i64| -> i64 { store.db.lock().unwrap().query_row("SELECT count(*) FROM chunks WHERE file = ?1", [id], |r| r.get(0)).unwrap() };
-        let lines_read = std::cell::Cell::new(true);
+        let lines_read = AtomicBool::new(true);
         let tried = |read: Option<bool>| {
             store.again(now()).unwrap();
             let mut lines = |f: &mut dyn FnMut(&str)| {
-                if read.is_some() && lines_read.get() {
+                if read.is_some() && lines_read.load(Ordering::Relaxed) {
                     (0..100).for_each(|i| f(&format!("line {i} of the engine log, pressure nominal and valves closed")));
                 }
                 read
@@ -10682,7 +12060,7 @@ mod tests {
                     assert_eq!(rows(7), 0);
                 }
                 "nothing" => {
-                    lines_read.set(false);
+                    lines_read.store(false, Ordering::Relaxed);
                     assert!(matches!(tried(Some(false)), Streamed::Part(0)));
                     assert_eq!(rows(7), 0);
                 }
@@ -10767,7 +12145,7 @@ mod tests {
                 Some(false)
             }
         };
-        let embed = |reader: &mut dyn FnMut(&mut dyn FnMut(&str)) -> Option<bool>| embed_streamed(&store, &engine, id, path, reader, &AtomicBool::new(false)).unwrap();
+        let embed = |reader: &mut (dyn FnMut(&mut dyn FnMut(&str)) -> Option<bool> + Send)| embed_streamed(&store, &engine, id, path, reader, &AtomicBool::new(false)).unwrap();
         // Each says what came back instead: a request that failed on a slow machine shows as such.
         let first = match embed(&mut late(3000)) {
             Streamed::Part(n) => n,
@@ -10914,7 +12292,7 @@ mod tests {
         let mode: i64 = store.db.lock().unwrap().pragma_query_value(None, "auto_vacuum", |r| r.get(0)).unwrap();
         assert_eq!(mode, 2, "a new store vacuums incrementally");
         store.set_engine(crate::meaning::Engine::from_config(&sample));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         scan(&store, &sample, &go).unwrap();
         let id = |name: &str| -> i64 {
             store.db.lock().unwrap().query_row("SELECT id FROM files WHERE path = ?1", [home.join(name).to_string_lossy()], |r| r.get(0)).unwrap()
@@ -11019,7 +12397,7 @@ mod tests {
         };
         let (store, go) = (Store::open(&d.join("search.db")).unwrap(), AtomicBool::new(false));
         store.set_engine(crate::meaning::Engine::from_config(&cfg));
-        store.hurry.store(true, Ordering::Relaxed);
+        store.gate.hurry.store(true, Ordering::Relaxed);
         let row = |at: &Path| -> (i64, Option<i64>, Option<i64>, i64, i64, usize) {
             let entry = at.join("logs.zip").join("big.log").to_string_lossy().into_owned();
             let db = store.db.lock().unwrap();

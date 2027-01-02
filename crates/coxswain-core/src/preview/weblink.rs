@@ -46,17 +46,7 @@ pub fn web_link(link: &str) -> Option<WebLink> {
         }
         host.to_string()
     };
-    let href: String = u
-        .as_str()
-        .bytes()
-        .map(|b| {
-            if b.is_ascii_graphic() {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect();
+    let href = crate::fs::percent_encode(u.as_str().as_bytes(), |b| b.is_ascii_graphic());
     let host = if mail { recipients(&href)?.to_string() } else { host };
     (href.len() <= LONGEST_LINK).then_some(WebLink { href, host })
 }

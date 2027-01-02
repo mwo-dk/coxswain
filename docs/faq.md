@@ -43,7 +43,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 - **What takes up the space on this disk?** Alt+U on a folder or a drive (or Shift+F10 → *Space view*) shows every file as a rectangle by its size, coloured by its kind, with the bytes by type and the largest files. [Answer](panels/space.md#how-to-use-it)
 - **Why are some rectangles in Space grey?** Files too small to show one by one, one block per folder; zoom in with a right-click, + or Enter on it. [Answer](panels/space.md#why-are-some-rectangles-grey)
 - **Does Space download my cloud files?** No: it reads only the folders' listings, and a file only in the cloud counts 0 bytes. [Answer](panels/space.md#does-space-download-files-that-are-only-in-the-cloud)
-- **Why is a folder's size not shown?** It is still being measured, you left the folder, measuring is off, or it is /proc, /sys, /dev or /run. [Answer](panels/folder-sizes.md#why-is-a-folders-size-not-shown)
+- **Why is a folder's size not shown?** It is still being measured, you left the folder, measuring is off, it is /proc, /sys, /dev or /run, or it is another disk (a mount point) or a cloud mount whose files are not read. [Answer](panels/folder-sizes.md#why-is-a-folders-size-not-shown)
 - **How do I make Coxswain open Ghostty (or another terminal)?** Settings → Behaviour → Programs → *Terminal*: pick it from the terminals found, or *Another command…* with `{dir}` for the folder; F2's *Open a terminal here* and the git tool use it. [Answer](commands/user-menu.md#how-do-i-make-coxswain-open-ghostty)
 - **I committed in a terminal and the git line did not change.** Both apps watch `.git` and follow a commit within a moment; where the file system sends no change events, press Ctrl+R. [Answer](panels/git.md#i-committed-in-a-terminal-and-the-git-line-did-not-change)
 - **How far behind is my branch, and is that up to date?** Hover the git line (desktop app) or put the cursor on `..` (terminal app): upstream, ahead and behind as of the last fetch, and the remote. Coxswain fetches only when you press Alt+F. [Answer](panels/git.md#how-far-behind-is-my-branch-and-is-that-up-to-date)
@@ -97,7 +97,8 @@ The questions people ask most, with a short answer and a link to the full one. E
 
 ## Search
 
-- **Why doesn't a file I just saved show up in text search?** It is read within seconds, unless it is outside the folders read, too large, the laptop is on battery, or the helper still has a backlog. [Answer](search/text.md#why-doesnt-a-file-i-just-saved-show-up-in-text-search)
+- **Will the search helper disturb a benchmark?** No: one busy processor core makes it wait. `coxswain --reading pause 2h` before and `coxswain --reading resume` after make sure. [Answer](search/idle-reading.md#will-it-disturb-a-benchmark)
+- **Why doesn't a file I just saved show up in text search?** It is read within seconds (a minute or so on a busy machine), unless it is outside the folders read, too large, the laptop is on battery, reading is paused by hand, or the helper still has a backlog. [Answer](search/text.md#why-doesnt-a-file-i-just-saved-show-up-in-text-search)
 - **How do I search only this folder?** Press Ctrl+F (or Alt+F7) again inside Find, or click *In <folder>* beside the field (desktop app): the lit button (`[ everywhere | in rocket ]` in the terminal app) moves, for names, words, meaning and Ask. [Answer](search/find-file.md#how-do-i-search-only-this-folder)
 - **How do I search names only?** Tab once in Find, to the *Names* kind; a query with name syntax (`*.pdf`, `ext:md`) shows names only by itself. [Answer](search/find-file.md#how-do-i-search-names-only)
 - **The setup guide's download button seemed to do nothing.** Before 2.1.1 the page hid the built-in model's progress and errors; now it shows the percentage, then *Search by meaning is on*, or the error in red. [Answer](search/setup.md#i-pressed-the-download-button-and-nothing-seemed-to-happen-why)
@@ -314,6 +315,7 @@ The questions people ask most, with a short answer and a link to the full one. E
 - **Does Coxswain need Full Disk Access on a Mac?** No, and it never asks; Desktop, Documents and Downloads are asked for once each. [Answer](systems/macos.md#does-coxswain-need-full-disk-access)
 - **Do I need Ollama for search by meaning on a Mac?** No: the built-in model runs on the Mac's GPU (Metal); the setup guide recommends it when no server answers. [Answer](systems/macos.md#do-i-need-ollama-for-search-by-meaning-on-a-mac)
 - **Which installer do I need on a Snapdragon laptop?** `Coxswain_<version>_arm64-setup.exe`: native, no emulation. [Answer](systems/windows-arm.md#which-installer-do-i-need-on-a-snapdragon-laptop)
+- **On Windows the app does not start: *MSVCP140.dll was not found*.** Install a version after 3.3.0: 3.1.0 to 3.3.0 needed Microsoft's Visual C++ runtime, on x64 and ARM. [Answer](systems/windows-arm.md#the-app-does-not-start-msvcp140dll-was-not-found-what-now)
 
 ## Coming from 1.x
 

@@ -40,7 +40,7 @@ bar and the status line tell you, and how to start the apps in the folders you w
    brings them back* under it ([The output flashed by](../commands/command-line.md#the-output-flashed-by-in-the-terminal-app-where-is-it)).
 
 On the very first start, before the panels, both apps show the
-[first-run guide](first-run.md): the two panels, how far Find looks, looks and privacy. **Esc**
+[first-run guide](first-run.md): the panels, how far Find looks, looks and privacy. **Esc**
 skips it. **F1** → *Show the guide again* (desktop app), **F1** then **G** (terminal app), or
 *Settings → Overview* brings it back.
 
@@ -238,6 +238,17 @@ too, to your home folder.
 
 The terminal app keeps exact bytes up to 100,000,000, as NC did, so sizes line up digit by
 digit. The desktop app shows exact bytes below 10 KB and then one decimal (`32.7 KB`).
+
+#### The desktop app shows a file and refuses everything I do with it. Why?
+
+Its name holds bytes that are not valid text (Linux, the BSDs and illumos allow that; old archives
+and discs bring such names). The panel shows each of them as `�`, and another file may have the
+very name you see. So the desktop app lists the file and does nothing with it: the preview, Copy,
+Move, Rename, Delete, the clipboard and a drag say *This path cannot be passed on as it is*, never
+taking the other file. With such a file among the marked ones, nothing is done with the rest
+either: unmark it first. [Find](../search/names.md) and
+[Duplicates](../files/duplicates.md) leave such files out. Rename it in the terminal app, which works on the file itself; then the
+desktop app takes it like any other.
 
 #### What is the "archive" badge in the path bar?
 

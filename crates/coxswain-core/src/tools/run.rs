@@ -1,11 +1,14 @@
 //! One way to run a child program to its end: in a process group of its own, so a stop or a
 //! time limit ends what it started too; its output bounded, read while it runs so it is never
 //! held up writing; its lines handed over as they come; a stop flag, a time budget and the
-//! container to end with it.
+//! container to end with it. In the search helper a program runs at the lowest priority, and one
+//! that works for its backlog is ended when the machine is wanted (`gentle`).
 //!
 //! Not run here: what is streamed with the reader holding the program back, and what is started
 //! or ended in a way of its own (`history::records_within`, `wc::run_server`, `remote::tool`'s
-//! session without a terminal, `images::pull_until`'s SIGTERM, `run_stoppable`).
+//! session without a terminal, `images::pull_until`'s SIGTERM, `run_stoppable`, a chess engine
+//! and a plugin's program, which are talked to, and the app's own children whose memory is
+//! watched: a query, an SVG, a plugin compiled). They end their program with `tools::end`.
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -179,7 +182,9 @@ impl<'a> Run<'a> {
     /// Run it to its end, `line` getting each line asked for (`out_lines_raw`, `err_lines`) as
     /// it comes, on this thread. It has ended once what is kept of its outputs is read to their
     /// end too: a program it left behind that holds one open counts against the time budget and
-    /// is ended with it, never waited for without a limit where there is one.
+    /// is ended with it, never waited for without a limit where there is one. An
+    /// `ErrorKind::Interrupted` when it worked for the search helper's backlog and that gave way
+    /// (`gentle::backlog`): it and what it started were ended, and it did not run too long.
     pub fn run_lines(mut self, mut line: impl FnMut(&[u8])) -> io::Result<Finished> {
         let piped = |t: Take| if matches!(t, Take::Null) { Stdio::null() } else { Stdio::piped() };
         self.c.stdin(match (self.stdin.take(), &self.input) {
@@ -189,6 +194,7 @@ impl<'a> Run<'a> {
         });
         self.c.stdout(piped(self.out)).stderr(piped(self.err));
         let mut child = self.c.spawn()?;
+        let _runs = (crate::gentle::program_runs(child.id()), self.container.as_ref().and_then(|(rt, _)| crate::gentle::container_works(rt)));
         if let (Some(mut pipe), Some(bytes)) = (child.stdin.take(), self.input.take()) {
             std::thread::spawn(move || {
                 let _ = pipe.write_all(&bytes);
@@ -206,6 +212,11 @@ impl<'a> Run<'a> {
             rx.try_iter().take(QUEUE).for_each(|l| line(&l));
             if stopped() {
                 break End::Stopped;
+            }
+            // The backlog's, on a machine that is no longer idle: its file waits, unread.
+            if crate::gentle::cut_short() {
+                self.end(&mut child);
+                return Err(io::ErrorKind::Interrupted.into());
             }
             if enough.load(Ordering::SeqCst) {
                 break End::Cut;
@@ -265,13 +276,11 @@ impl<'a> Run<'a> {
 
     /// `child`, which has not been reaped, and what it started, ended, and its container.
     fn end(&self, child: &mut Child) {
-        // `kill_tree` asks for the group first, which the BSDs and macOS do not tell of a program
-        // that has ended and is not reaped.
+        // Its group was made for it at the start. `kill_tree` would ask, which the BSDs and macOS do
+        // not answer for a program that has ended and is not reaped.
         #[cfg(unix)]
-        // SAFETY: a signal to the group made for it at the start; its id is taken until it is reaped.
-        unsafe {
-            libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL)
-        };
+        super::end(child, true);
+        #[cfg(not(unix))]
         super::kill_tree(child);
         self.stop_container();
     }

@@ -16,7 +16,24 @@ fn line() -> String {
     s.trim().to_string()
 }
 
-fn yes(question: &str) -> bool {
+/// Asks before the built-in model the settings name is downloaded, with that model's size and
+/// not the default's; no when it cannot be downloaded, saying why.
+fn yes_download(cfg: &SearchConfig, default_size: u64) -> bool {
+    let named = cfg.meaning_builtin.trim();
+    if named.is_empty() {
+        return yes(&t!("setup.download_builtin", "host" => meaning::hub_host_of(cfg), "size" => format!("{} MB", default_size >> 20)));
+    }
+    match coxswain_core::hub_models::embedding_again_notice(named) {
+        Ok(notice) => notice.is_none_or(|n| yes(&n)),
+        Err(e) => {
+            eprintln!("coxswain: {e}");
+            false
+        }
+    }
+}
+
+/// A question with `[y/N]`: only a yes is one.
+pub(crate) fn yes(question: &str) -> bool {
     print!("{question} [y/N] ");
     let _ = std::io::stdout().flush();
     matches!(line().as_str(), "y" | "Y" | "j" | "J")
@@ -84,6 +101,14 @@ fn heading(text: String) {
     println!("\n\x1b[1m{text}\x1b[0m");
 }
 
+/// What a change means for the vectors, asked when it means something: whether to make it.
+fn confirm(change: &dyn Fn(&mut SearchConfig)) -> bool {
+    let old = search();
+    let mut new = old.clone();
+    change(&mut new);
+    !meaning::may_ask(&old, &new) || meaning::change_notice(&old, &new, coxswain_core::helper::vectors_kept()).is_none_or(|c| yes(&c.why))
+}
+
 pub fn run() {
     heading(t!("setup.title"));
     println!("{}", t!("setup.intro"));
@@ -95,7 +120,7 @@ pub fn run() {
     println!("{}", t!("setup.text_hint"));
     if search().text {
         println!("{}", t!("setup.on"));
-    } else if yes(&t!("setup.turn_on")) {
+    } else if yes(&t!("setup.turn_on")) && confirm(&|c| c.text = true) {
         turn_on("text");
     }
 
@@ -155,19 +180,9 @@ pub fn run() {
 
     // 3. The model for the vectors.
     heading(t!("setup.step_embed"));
-    let confirm = |change: &dyn Fn(&mut SearchConfig)| {
-        let old = search();
-        let mut new = old.clone();
-        change(&mut new);
-        let st = Client::start(&old).status_now();
-        match meaning::change_notice(&old, &new, st.meaning_done, st.meaning_passages) {
-            Some(why) => yes(&why),
-            None => true,
-        }
-    };
     if builtin {
         println!("{}", t!("setup.builtin_hint"));
-        if confirm(&|c| c.meaning_engine = "builtin".into()) && (meaning::installed_for(&search()) || yes(&t!("setup.download_builtin", "host" => meaning::hub_host_of(&search()), "size" => format!("{} MB", builtin_size >> 20)))) {
+        if (meaning::installed_for(&search()) || yes_download(&search(), builtin_size)) && confirm(&|c| c.meaning_engine = "builtin".into()) {
             let p = std::sync::Arc::new(Progress::default());
             match with_progress(&p, || if meaning::installed_for(&search()) { Ok(()) } else { meaning::download_for(&search(), &p).map_err(|e| e.to_string()) }) {
                 Ok(()) => {
@@ -193,7 +208,7 @@ pub fn run() {
         let default = models.iter().position(|m| m.starts_with(&suggest)).unwrap_or(0);
         if let Some(i) = choose(&models, default) {
             let model = models[i].clone();
-            if confirm(&|c| (c.meaning_engine, c.meaning_url, c.meaning_model) = (f.engine.clone(), f.url.clone(), model.clone())) {
+            if confirm(&|c| (c.text, c.meaning, c.meaning_engine, c.meaning_url, c.meaning_model) = (true, true, f.engine.clone(), f.url.clone(), model.clone())) {
                 save("meaning_engine", f.engine.as_str());
                 save("meaning_url", f.url.as_str());
                 save("meaning_model", model.as_str());
@@ -329,6 +344,13 @@ pub fn run() {
     {
         eprintln!("coxswain: {e}");
     }
+    println!("\n{}: {}", t!("setting.search_background"), t!("setting.search_background.hint"));
+    let modes = coxswain_core::gentle::Background::ALL;
+    let labels = modes.map(|(id, _)| t!(&format!("settings.background.{id}")));
+    let now = modes.iter().position(|(_, b)| *b == coxswain_core::gentle::Background::of(&search())).unwrap_or(0);
+    if let Some(i) = choose(&labels, now).filter(|i| *i != now) {
+        save("background", modes[i].0);
+    }
 
     // 7. What is set.
     heading(t!("setup.step_done"));
@@ -339,5 +361,6 @@ pub fn run() {
     println!("{}", t!("setup.sum_meaning", "state" => meaning_now));
     println!("{}", t!("setup.sum_ask", "state" => if s.ask_model.is_empty() { t!("setup.off") } else { chat::shown(&s.ask_model) }));
     println!("{}", t!("setup.sum_service", "state" => on(coxswain_core::service::installed())));
+    println!("{}: {}", t!("setting.search_background"), labels[modes.iter().position(|(_, b)| *b == coxswain_core::gentle::Background::of(&s)).unwrap_or(0)]);
     Client::start(&s).restart_now();
 }

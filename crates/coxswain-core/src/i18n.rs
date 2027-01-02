@@ -331,14 +331,7 @@ pub fn suggest_url(code: &str) -> String {
         env!("CARGO_PKG_VERSION")
     );
     // Everything but the unreserved characters percent-encoded, byte by byte.
-    let enc = |s: &str| {
-        s.bytes()
-            .map(|b| match b {
-                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
-                _ => format!("%{b:02X}"),
-            })
-            .collect::<String>()
-    };
+    let enc = |s: &str| crate::fs::percent_encode(s.as_bytes(), |b| b.is_ascii_alphanumeric() || b"-._~".contains(&b));
     format!("https://github.com/mwo-dk/coxswain/issues/new?title={}&body={}", enc(&title), enc(&body))
 }
 

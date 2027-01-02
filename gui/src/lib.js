@@ -92,6 +92,9 @@ export const without = (list, i) => list.filter((_, j) => j !== i);
 /** The folders to watch: each tab's own, the columns view's other columns, `extra(t)` (a
  *  repository's), then `more`; each once. */
 export const watchList = (tabs, extra, more) => [...new Set([...tabs.flatMap((t) => [t.dir, ...t.columns, ...extra(t)]), ...more].filter(Boolean))];
+/** Whether a name from the backend is no text, or a path goes through one (`names.rs`): it is
+ *  shown, and every command on it is refused. A preview's row has its number for a path. */
+export const isOdd = (p) => typeof p === "string" && p.includes("\0");
 /** Asks that may overlap: `ask(promise, ok, bad)` hands on the newest one's answer alone, whatever
  *  order they come in. */
 export const newestOnly = () => {
@@ -544,3 +547,33 @@ export function fkeyAction(act, pick, refused) {
  *  rule both apps follow): `{ href, host }`, where `href` is both what is shown and what opens, or
  *  null when the link must not open. */
 export const webLink = (l) => invoke("web_link", { link: l }).then((r) => (r ? { href: r[0], host: r[1] } : null));
+
+/** Which question about the vectors' model is the last: working one out takes seconds, and an
+ *  answer to an older one is dropped, or it would save a model the user has left. */
+let vectorsAsked = 0;
+/** Settings to save that may change the vectors' model or where the files' text goes: made by `go`
+ *  when that means nothing, else its question (`{ why, again }`) is given to `show`. What it costs not known is an error for the
+ *  caller to show: the change is never made unasked. */
+export async function vectorsQuestion(changes, go, show, ask = invoke) {
+  const mine = ++vectorsAsked;
+  let question;
+  try {
+    question = await ask("meaning_change", { changes });
+  } catch (e) {
+    if (mine === vectorsAsked) throw e;
+    return;
+  }
+  if (mine !== vectorsAsked) return;
+  if (question) show(question);
+  else await go();
+}
+
+/** `f`, each call started once the one before it has ended, failed or not. */
+export function inTurn(f) {
+  let last = Promise.resolve();
+  return (...args) => {
+    const done = last.then(() => f(...args));
+    last = done.catch(() => {});
+    return done;
+  };
+}

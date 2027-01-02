@@ -129,11 +129,16 @@ app all steps are on one page; the terminal app asks them in order.
 3. **The model for the vectors.** Only models that make vectors are listed. Chat models are left
    out. The suggestion is `bge-m3` (or the server's `nomic-embed-text`). When it is not on the
    server, **Download bge-m3** fetches it (Ollama and Lemonade), with a percentage. **Use** saves
-   it. When files already have vectors from another model, Coxswain first says *Changing the
+   it. When files already have vectors from another model (kept while search by meaning is off
+   too), Coxswain first says *Changing the
    embedding model re-reads the meaning of 3437 files (about 2 hours on this machine)*, with
-   **Change and re-read** and **Keep the current model**. With the built-in model:
-   **Download the built-in model (465 MB, huggingface.co)**, or **Use the built-in model** once it is there. The
-   download shows *Downloading: 42 %*; when it is done, search by meaning and search inside files
+   **Change and re-read** and **Keep the current model**. For a server on another machine or a
+   cloud model it also says where the text of your files is sent, and asks for that alone when
+   nothing has been read yet (**Apply** and **Cancel** then). With the built-in model:
+   **Download the built-in model (465 MB, huggingface.co)**, or **Use the built-in model** once it is there. When
+   the settings name [another model from Hugging Face](meaning.md#another-model-by-name) that is not
+   there, the first press only says its size and the server on the button, and a second press
+   downloads it. The download shows *Downloading: 42 %*; when it is done, search by meaning and search inside files
    are turned on, the step reads *Search by meaning is on, with the built-in model…*, and step 2's
    heading shows *the built-in model*. A download that fails says why in red under the button (no
    network, a proxy that blocks huggingface.co, a full disk); press the button again to go on.
@@ -288,7 +293,9 @@ Coxswain reads your files and makes their vectors only while an app runs, and fo
 after. With **Start with my session**, the [search helper](helper.md) starts when you log in,
 so the store follows your files between launches and the first pass is done while no window is
 open. It uses a little processor time when files change and pauses on battery
-([Battery](battery.md)). No administrator rights are needed.
+([Battery](battery.md)). The same step asks when what has piled up is read: *Only when the machine is idle*
+(chosen for you), *Gently, all the time* or *Full speed*
+([Reading when the machine is idle](idle-reading.md)). No administrator rights are needed.
 
 | System | What is registered | Check that it runs | Turn it off |
 |---|---|---|---|

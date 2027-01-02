@@ -194,6 +194,8 @@ cargo run --release -p coxswain-core --example dupes -- ~/Pictures /mnt/old-disk
 - **Folder groups and the newest/oldest rules.** *Mark all but the newest* and *… the oldest*
   mark copies in file groups only; use *Mark all but the one under*, or the tick boxes, for
   duplicate folders.
+- The desktop app leaves out files whose names are not valid text
+  ([why](../panels/the-screen.md#the-desktop-app-shows-a-file-and-refuses-everything-i-do-with-it-why)).
 - The results list shows the 500 groups that waste the most space.
 - The options (sizes, hidden files, folders) are not remembered between openings.
 

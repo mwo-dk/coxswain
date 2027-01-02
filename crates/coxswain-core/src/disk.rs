@@ -200,7 +200,7 @@ pub fn items(cfg: &Config, loaded: &crate::models::Loaded, images: bool) -> Vec<
             id: e.id.clone(),
             name: e.name.clone(),
             what: e.summary.clone(),
-            cost: t!("disk.model.cost"),
+            cost: std::iter::once(t!("disk.model.cost")).chain(e.instead.clone()).collect::<Vec<_>>().join(" · "),
             bytes: e.bytes,
             paths: vec![e.folder.clone()],
             kind: Kind::Model,
@@ -505,6 +505,9 @@ pub fn cleared(name: &str, freed: u64) -> String {
 
 // ---------------------------------------------------------------- outside the cache folder
 
+/// One at a time at `made_file`: two previews at once would each lose what the other notes.
+static MADE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Where Coxswain notes what it made outside its folder, so it clears nothing it did not make.
 fn made_file() -> Option<PathBuf> {
     Some(crate::helper::folder()?.join("made-outside.txt"))
@@ -556,6 +559,7 @@ const TOOLS: [&Tool; 4] = [&TECTONIC, &TYPST, &KICAD, &KICAD_SETTINGS];
 
 /// The folders noted, those still there, with the tool whose they are.
 fn made_outside() -> Vec<(&'static Tool, PathBuf)> {
+    let _one = MADE.lock().unwrap_or_else(|p| p.into_inner());
     let text = made_file()
         .and_then(|f| std::fs::read_to_string(f).ok())
         .unwrap_or_default();
@@ -571,6 +575,7 @@ fn made_outside() -> Vec<(&'static Tool, PathBuf)> {
 
 fn forget_made(paths: &[PathBuf]) {
     let Some(f) = made_file() else { return };
+    let _one = MADE.lock().unwrap_or_else(|p| p.into_inner());
     let text = std::fs::read_to_string(&f).unwrap_or_default();
     let kept: Vec<&str> = text
         .lines()
@@ -639,6 +644,7 @@ pub fn note_made(absent: &[PathBuf]) {
     let Some(f) = made_file().filter(|_| !made.is_empty()) else {
         return;
     };
+    let _one = MADE.lock().unwrap_or_else(|p| p.into_inner());
     note_in(&f, &made);
 }
 
@@ -1010,8 +1016,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         note_made(&present(&KICAD_SETTINGS));
         note_made(&present(&KICAD_SETTINGS));
-        let text = std::fs::read_to_string(made_file().unwrap()).unwrap();
-        assert_eq!(text.lines().filter(|l| Path::new(l) == d).count(), 1, "{text}");
+        assert_eq!(made_outside().iter().filter(|(_, p)| *p == d).count(), 1);
         let row = yours().into_iter().find(|i| i.id == KICAD_SETTINGS.id).expect("listed");
         assert!(!row.clear && row.kind == Kind::Yours && !goes(&row, true, true));
         assert!(made_outside().iter().any(|(t, p)| t.id == KICAD_SETTINGS.id && *p == d));
@@ -1034,14 +1039,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_former_default_image_is_listed_to_clear() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-disk-former-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let cfg = PreviewConfig::default();
         let now = cfg.images["imagemagick"].clone();
         let rt = d.join("podman");
-        std::fs::write(&rt, format!("#!/bin/sh\n[ \"$1 $2\" = 'image inspect' ] && grep -qxF \"$5\" {}/has && echo 1000\n", d.display())).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\n[ \"$1 $2\" = 'image inspect' ] && grep -qxF \"$5\" {}/has && echo 1000\n", d.display()));
         std::fs::write(d.join("has"), format!("{now}\ndocker.io/dstmodders/imagemagick:latest\n")).unwrap();
         let items = images_in(&cfg, "podman", &rt, &[]);
         let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
@@ -1060,7 +1063,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_older_pin_is_listed_and_cleared_only_when_it_would_go() {
-        use std::os::unix::fs::PermissionsExt;
         let d = std::env::temp_dir().join(format!("coxswain-disk-older-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
@@ -1072,8 +1074,7 @@ mod tests {
         let rt = d.join("podman");
         // `image inspect --format F image` and `image rm name`: what each image says is in the
         // files `id_<n>`, `tags_<n>` of the test's folder; `has` lists the names the runtime knows.
-        std::fs::write(&rt, format!("#!/bin/sh\nf=$(echo \"$5\" | tr '/:@' '___')\ncase \"$1 $2\" in\n'image inspect') grep -qxF \"$5\" {0}/has || exit 1; case \"$4\" in\n*Id*) cat {0}/id_$f 2>/dev/null || echo \"$5\";;\n*RepoTags*) cat {0}/tags_$f;;\n*) [ \"$5\" = '{1}' ] && echo 3600 || echo 1000;; esac;;\n'image rm') echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display(), old)).unwrap();
-        std::fs::set_permissions(&rt, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&rt, format!("#!/bin/sh\nf=$(echo \"$5\" | tr '/:@' '___')\ncase \"$1 $2\" in\n'image inspect') grep -qxF \"$5\" {0}/has || exit 1; case \"$4\" in\n*Id*) cat {0}/id_$f 2>/dev/null || echo \"$5\";;\n*RepoTags*) cat {0}/tags_$f;;\n*) [ \"$5\" = '{1}' ] && echo 3600 || echo 1000;; esac;;\n'image rm') echo \"$3\" >> {0}/rm.log;;\nesac\n", d.display(), old));
         let slug = |i: &str| i.replace(['/', ':', '@'], "_");
         let setup = |tags: &str, id_old: Option<&str>| {
             std::fs::write(d.join("has"), format!("{new}\n{old}\n")).unwrap();

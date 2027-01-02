@@ -107,7 +107,9 @@ Not modelled, so not proven:
   step: it makes a placeholder at `files/<name>` first, so its rename never replaces. The model's
   put is `put_in`, whose rename would in the model (the code's, `fs::rename_new`, does not where
   the system can tell); no trace found depends on that.
-- `fd::real` (a bin whose `files` or `info` is a link is refused, and a disk's bin that fails
+- `fd::real` (a disk's bin that is a link, or whose `files` or `info` is one, is refused; the
+  home bin, or its `info` but never its `files`, may be the user's own link, `fd::own_link`
+  (#2050); through a link for the whole bin Empty takes no strays, and a put into one that is not is refused before its first step; a disk's bin that fails
   the spec's owner and mode checks, `fs::trusted_disk_bin`, since #1077) and `bin::inside`
   (nothing is made in `@bin`): checked at the start of each operation, not raced here. A
   restore whose `Path=` leads out of its disk, or through a folder others could change

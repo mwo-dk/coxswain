@@ -176,6 +176,25 @@ pub fn read_only(dir: &Path) -> Option<&'static str> {
     }
 }
 
+/// Whether `paths`, as the window system handed them over at a drop on the desktop app, are the
+/// files dropped, else why not. It hands a name that is no text over with its odd bytes as
+/// `U+FFFD`, which may be the name of another file: refused when a file beside it reads so.
+pub fn sure(paths: &[PathBuf]) -> Result<(), String> {
+    let changed = |p: &Path| {
+        p.ancestors().filter_map(|a| Some((a.parent()?, a.file_name()?.to_str()?))).any(|(dir, name)| {
+            name.contains('\u{FFFD}')
+                && fs::read_dir(dir).map_or(true, |rd| rd.flatten().any(|e| {
+                    let n = e.file_name();
+                    n.to_str().is_none() && n.to_string_lossy() == name
+                }))
+        })
+    };
+    match paths.iter().find(|p| changed(p)) {
+        Some(p) => Err(crate::images::odd(p)),
+        None => Ok(()),
+    }
+}
+
 /// The files a terminal typed in for a drop, or pasted: one or more absolute paths that exist,
 /// each as the terminal writes it (`'quoted'`, `"quoted"`, with `\ ` before a space, or a
 /// `file://` URI), apart by spaces or lines. Anything else is no drop.
@@ -213,7 +232,7 @@ pub fn dropped(text: &str) -> Option<Vec<PathBuf>> {
     let paths: Vec<PathBuf> = words
         .into_iter()
         .map(|w| match w.strip_prefix("file://") {
-            Some(rest) => PathBuf::from(percent_decode(rest)),
+            Some(rest) => decoded_path(rest),
             None => PathBuf::from(w),
         })
         .collect();
@@ -224,29 +243,17 @@ pub fn dropped(text: &str) -> Option<Vec<PathBuf>> {
     .then_some(paths)
 }
 
-/// `%20` and the like as the bytes they stand for.
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        let hex = |c: u8| (c as char).to_digit(16);
-        match (
-            b[i],
-            b.get(i + 1).copied().and_then(hex),
-            b.get(i + 2).copied().and_then(hex),
-        ) {
-            (b'%', Some(h), Some(l)) => {
-                out.push((h * 16 + l) as u8);
-                i += 3;
-            }
-            (c, ..) => {
-                out.push(c);
-                i += 1;
-            }
-        }
+/// `%20` and the like as the bytes they stand for: a name that is not UTF-8 (a Latin-1
+/// `caf%E9.txt`) stays the bytes it is, where the system's paths can hold them.
+fn decoded_path(s: &str) -> PathBuf {
+    let bytes = crate::fs::percent_decode(s.as_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        PathBuf::from(std::ffi::OsString::from_vec(bytes))
     }
-    String::from_utf8_lossy(&out).into_owned()
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]
@@ -258,6 +265,38 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// The desktop app is handed a dropped `a\xffb` as `a\u{FFFD}b`: refused where that may be
+    /// another file, in the name and in a folder on the way.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_drop_that_may_be_a_look_alike_is_refused() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = scratch("drop-odd");
+        let (odd, like) = (std::ffi::OsStr::from_bytes(b"a\xffb"), "a\u{FFFD}b");
+        fs::write(d.join(like), "like").unwrap();
+        fs::write(d.join("plain"), "").unwrap();
+        assert_eq!(sure(&[d.join("plain"), d.join(like)]), Ok(()), "a file really called so");
+        fs::write(d.join(odd), "odd").unwrap();
+        let handed = PathBuf::from(d.join(odd).to_string_lossy().into_owned());
+        assert_eq!(fs::read(&handed).unwrap(), b"like", "what a copy would take");
+        assert!(sure(&[d.join("plain"), handed]).unwrap_err().contains(like));
+        fs::create_dir(d.join("in")).unwrap();
+        for n in [odd, std::ffi::OsStr::new(like)] {
+            fs::create_dir_all(d.join("in").join(n)).unwrap();
+            fs::write(d.join("in").join(n).join("f"), "").unwrap();
+        }
+        assert!(sure(&[d.join("in").join(like).join("f")]).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A Latin-1 file name in a dropped link is kept as its bytes, not refused.
+    #[cfg(unix)]
+    #[test]
+    fn a_latin1_name_in_a_dropped_link_stays_its_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        assert_eq!(decoded_path("/a/caf%E9.txt").as_os_str().as_bytes(), b"/a/caf\xE9.txt");
     }
 
     /// Past what a run's drags may keep, the earliest go first and the latest stay.

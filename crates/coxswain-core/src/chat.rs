@@ -527,8 +527,8 @@ impl Model {
         }
     }
 
-    /// Delete the model, a named one's every version; it is let go of first, here and in the
-    /// helper.
+    /// Delete the model, a named one's every version; it is let go of first in the helper, the
+    /// one place it runs.
     pub fn remove(&self, helper: &crate::helper::Client) -> io::Result<()> {
         helper.unload();
         match &self.source {
@@ -695,17 +695,30 @@ fn prompt(
         );
         fmt.write(&system, earlier, question, quiet)
     };
-    let (mut turns, mut kept) = (earlier, sources.len());
-    loop {
-        let p = build(turns, &sources[..kept])?;
-        if count(&p) <= budget || (turns.is_empty() && kept <= 1) {
-            return Ok(p);
-        }
-        if turns.is_empty() {
-            kept -= 1;
+    // Dropping the first `k` (the turns, oldest first, then the sources, last first, one kept)
+    // only ever shortens it (a model's own template could, in theory, not; what is found then
+    // still fits, or is all that can go): the fewest that fit are found by halving, so the
+    // whole prompt is built and counted a few times, not once for each turn and source dropped.
+    let most = earlier.len() + sources.len().saturating_sub(1);
+    let at = |k: usize| build(&earlier[k.min(earlier.len())..], &sources[..sources.len() - k.saturating_sub(earlier.len())]);
+    let full = at(0)?;
+    if count(&full) <= budget || most == 0 {
+        return Ok(full);
+    }
+    // `lo` does not fit; `hi` fits, or is all there is to drop.
+    let (mut lo, mut hi, mut best) = (0, most, None);
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        let p = at(mid)?;
+        if count(&p) <= budget {
+            (hi, best) = (mid, Some(p));
         } else {
-            turns = &turns[1..];
+            lo = mid;
         }
+    }
+    match best {
+        Some(p) => Ok(p),
+        None => at(hi),
     }
 }
 
@@ -825,7 +838,7 @@ fn load(m: &Model, device: Device) -> Result<Loaded, Fail> {
     // The tokenizer and the template first: what is wrong with them is said before the weights
     // are read, which takes long.
     let tokenizer = if tokenizer.is_empty() {
-        crate::gguf_tokenizer::build(&content).map_err(|why| Fail::Said(crate::t!("ask.hub_unreadable", "file" => gguf.as_str(), "why" => why)))?
+        crate::gguf_tokenizer::build(&content).map_err(|why| Fail::Said(crate::chat_hub::Unsafe::Bad(why).said(&gguf)))?
     } else {
         tokenizers::Tokenizer::from_file(dir.join(tokenizer)).map_err(|e| Fail::Said(e.to_string()))?
     };
@@ -1155,6 +1168,35 @@ mod tests {
                 && !shorter.contains("<source n=\"2\" path=\"/b.md\">")
                 && shorter.contains("New?")
         );
+    }
+
+    /// A long chat on a small budget: the whole prompt is counted a few times, not once for
+    /// each turn and source dropped; and what is kept is what dropping one at a time keeps.
+    #[test]
+    fn a_long_chat_is_fitted_counting_the_prompt_a_few_times() {
+        let sources: Vec<_> = (0..8).map(|i| (PathBuf::from(format!("/{i}.md")), format!("source{i} ").repeat(40))).collect();
+        let earlier: Vec<_> = (0..40).map(|i| (format!("q{i} ").repeat(20), format!("a{i} ").repeat(30))).collect();
+        let words = |s: &str| s.split_whitespace().count();
+        let all = prompt(&Format::ChatMl, true, &earlier, "New?", &sources, usize::MAX, words).unwrap();
+        for budget in [words(&all) - 1, words(&all) / 2, 200, 50] {
+            let calls = std::cell::Cell::new(0usize);
+            let fitted = prompt(&Format::ChatMl, true, &earlier, "New?", &sources, budget, |s: &str| {
+                calls.set(calls.get() + 1);
+                words(s)
+            })
+            .unwrap();
+            assert!(calls.get() <= 8, "{} prompts counted to drop up to 47 turns and sources", calls.get());
+            // The same as one at a time: the oldest turns first, then the last sources.
+            let (mut t, mut k) = (&earlier[..], sources.len());
+            let slow = loop {
+                let p = prompt(&Format::ChatMl, true, t, "New?", &sources[..k], usize::MAX, words).unwrap();
+                if words(&p) <= budget || (t.is_empty() && k <= 1) {
+                    break p;
+                }
+                if t.is_empty() { k -= 1 } else { t = &t[1..] }
+            };
+            assert_eq!(fitted, slow, "budget {budget}");
+        }
     }
 
     /// An answer a source made the model write with a turn mark in it cannot be a turn of its

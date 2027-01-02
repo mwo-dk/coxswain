@@ -421,17 +421,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_game_reviewed_and_cached() {
-        use std::os::unix::fs::PermissionsExt;
         // A folder no earlier run had: the engine's path is part of the remembered positions' key.
         let d = std::env::temp_dir().join(format!("coxswain-review-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("engine");
-        std::fs::write(
-            &p,
-            "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 2'; echo uciok;; isready) echo readyok;; go*) echo 'info depth 3 multipv 1 score cp 20 pv a2a3'; echo 'bestmove a2a3';; quit) exit 0;; esac; done\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&p, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 2'; echo uciok;; isready) echo readyok;; go*) echo 'info depth 3 multipv 1 score cp 20 pv a2a3'; echo 'bestmove a2a3';; quit) exit 0;; esac; done\n");
         let g = pgn::parse("1.e4 e5 2.Nf3 *");
         let wait = |r: &Reviewer| {
             let t = std::time::Instant::now();
@@ -466,17 +460,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn positions_seen_once_are_not_analysed_again() {
-        use std::os::unix::fs::PermissionsExt;
         // A folder no earlier run had: the engine's path is part of the key.
         let d = std::env::temp_dir().join(format!("coxswain-memory-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let (p, log) = (d.join("engine"), d.join("asked"));
-        std::fs::write(
-            &p,
-            format!("#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 3'; echo uciok;; isready) echo readyok;; go*) echo go >> '{}'; echo 'info depth 3 multipv 1 score cp 20 pv a2a3'; echo 'bestmove a2a3';; quit) exit 0;; esac; done\n", log.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&p, format!("#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 3'; echo uciok;; isready) echo readyok;; go*) echo go >> '{}'; echo 'info depth 3 multipv 1 score cp 20 pv a2a3'; echo 'bestmove a2a3';; quit) exit 0;; esac; done\n", log.display()));
         let asked = || std::fs::read_to_string(&log).map_or(0, |s| s.lines().count());
         let program = Program::Installed(p.clone());
         let chess = ChessConfig { review_time: 50, engine_time: 50, ..Default::default() };

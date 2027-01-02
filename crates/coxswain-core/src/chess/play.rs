@@ -766,8 +766,8 @@ impl Drop for Engine {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // Itself only: what an engine's script started ends when its input closes.
+        crate::tools::end(&mut self.child, false);
         if let Some((rt, name)) = &self.container {
             crate::images::stop(rt, name);
         }
@@ -1019,17 +1019,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_engine_asked() {
-        use std::os::unix::fs::PermissionsExt;
         // A folder no earlier run had: the engine's path is part of the remembered positions' key.
         let d = std::env::temp_dir().join(format!("coxswain-uci-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("engine");
-        std::fs::write(
-            &p,
-            "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 1'; echo uciok;; isready) echo readyok;; go*) echo 'info depth 5 score cp 40 lowerbound pv a7a6'; echo 'info depth 9 seldepth 12 multipv 1 score cp 30 nodes 99 pv e7e5 g1f3 b8c6'; echo 'info depth 9 multipv 2 score mate -4 pv c7c5'; echo 'bestmove e7e5 ponder g1f3';; quit) exit 0;; esac; done\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&p, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo 'id name Fake 1'; echo uciok;; isready) echo readyok;; go*) echo 'info depth 5 score cp 40 lowerbound pv a7a6'; echo 'info depth 9 seldepth 12 multipv 1 score cp 30 nodes 99 pv e7e5 g1f3 b8c6'; echo 'info depth 9 multipv 2 score mate -4 pv c7c5'; echo 'bestmove e7e5 ponder g1f3';; quit) exit 0;; esac; done\n");
         let fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
         let three = crate::config::ChessConfig { engine_time: 100, engine_lines: 3, ..Default::default() };
         let single = crate::config::ChessConfig { engine_lines: 1, ..three.clone() };
@@ -1054,8 +1048,7 @@ mod tests {
         assert_eq!(found, None);
         // One that never answers is given up on when asked to stop, and killed.
         let silent = d.join("silent");
-        std::fs::write(&silent, "#!/bin/sh\nexec sleep 1000\n").unwrap();
-        std::fs::set_permissions(&silent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&silent, "#!/bin/sh\nexec sleep 1000\n");
         let t = std::time::Instant::now();
         let soon = || t.elapsed() > std::time::Duration::from_millis(300);
         assert!(analyse(&Program::Installed(silent), &single, fen, &soon).is_err());
@@ -1119,21 +1112,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_engine_set_up_and_limited() {
-        use std::os::unix::fs::PermissionsExt;
         // A folder no earlier run had: the engine's path is part of the remembered positions' key.
         let d = std::env::temp_dir().join(format!("coxswain-uci-opts-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let log = d.join("sent");
         let p = d.join("engine");
-        std::fs::write(
-            &p,
-            format!(
+        crate::test_script(&p, format!(
                 "#!/bin/sh\nwhile read l; do echo \"$l\" >> '{}'; case \"$l\" in uci) echo 'id name Fake 3.1'; echo 'option name Threads type spin default 1 min 1 max 512'; echo 'option name UCI_LimitStrength type check default false'; echo 'option name UCI_Elo type spin default 1320 min 1320 max 3190'; echo 'option name Style type combo default Normal var Solid var Normal'; echo uciok;; go*) echo 'info depth 4 multipv 1 score cp 10 pv e2e4'; echo 'bestmove e2e4';; quit) exit 0;; esac; done\n",
                 log.display()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            ));
         let mut chess = crate::config::ChessConfig { engine_limit: "depth".into(), engine_depth: 12, engine_lines: 1, ..Default::default() };
         let set: std::collections::BTreeMap<String, toml::Value> = toml::from_str("Threads = 1\nUCI_Elo = 1500\nStyle = \"solid\"\nContempt = 5\n").unwrap();
         chess.engines.insert("Fake".into(), set);
@@ -1150,8 +1137,7 @@ mod tests {
         assert_eq!(analyse(&Program::Installed(p.clone()), &chess, pgn::START, &|| false).unwrap().note, None);
         // An engine that answers `go` only when told to stop: stopped at its cap (time + 5 s).
         let slow = d.join("slow");
-        std::fs::write(&slow, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo uciok;; stop) echo 'bestmove e2e4';; quit) exit 0;; esac; done\n").unwrap();
-        std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script(&slow, "#!/bin/sh\nwhile read l; do case \"$l\" in uci) echo uciok;; stop) echo 'bestmove e2e4';; quit) exit 0;; esac; done\n");
         let mut e = Engine::start(&Program::Installed(slow), &|| false).unwrap();
         let t = std::time::Instant::now();
         let a = e.think(pgn::START, Limit::Time(100), 1, &|| false).unwrap();
