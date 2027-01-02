@@ -108,13 +108,13 @@ def files(d):
     (d / "ia.dot").write_text("digraph { Fuel -> Ignition }\n")
     (d / "j.html").write_text('<!doctype html><title>Rocket</title><h1>Rocket page</h1><img src="h.png">')
     # Self-contained pages (#1560): one file each, styles, pictures, data and a script inside (the
-    # script never runs). A report just under the 4 MB that is still drawn as a page: a large inline style sheet whose last rule
+    # script never runs). A report of several MB: a large inline style sheet whose last rule
     # applies, a large picture as a data: URL, a search box and its data for the script, a long
     # table to its end.
     noise = bytes(random.Random(1560).getrandbits(8) for _ in range(600 * 3 * 400))
     big_png = base64.b64encode(png_bytes(600, 400, noise)).decode()
     filler = "".join(f".unused-{i} {{ color: #{i % 4096:03x}; margin: {i % 9}px }}\n" for i in range(12_000))
-    rows = "".join(f"<tr><td>{i}</td><td>launch_check_{i}</td><td class=ok>passed</td></tr>\n" for i in range(20_000))
+    rows = "".join(f"<tr><td>{i}</td><td>launch_check_{i}</td><td class=ok>passed</td></tr>\n" for i in range(60_000))
     data = json.dumps([{"id": i, "name": f"launch_check_{i}"} for i in range(20_000)])
     (d / "ja.html").write_text(f"<!doctype html><title>Report</title><style>{filler}td.ok {{ color: rgb(0, 128, 0) }}</style>"
                                f"<script>const DATA = {data}; function search(q) {{ location.hash = q; }}</script>"
