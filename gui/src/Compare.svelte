@@ -512,6 +512,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    overflow-anchor: none; /* rows come and go under the view: WebKit would scroll after them */
     position: relative;
   }
   .mono {
