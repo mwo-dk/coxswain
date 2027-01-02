@@ -1895,7 +1895,7 @@
  "feature.languages.q2": "Hvordan går jeg tilbage til at følge systemet?",
  "feature.languages.q3": "En tekst lyder forkert på mit sprog. Hvordan siger jeg det?",
  "feature.languages.title": "Sprog",
- "feature.languages.what": "Begge programmer taler 55 sprog fra én indstilling; som standard følger Coxswain dit systems sprog.",
+ "feature.languages.what": "Begge programmer taler 56 sprog fra én indstilling; som standard følger Coxswain dit systems sprog.",
  "feature.languages.try1": "Tryk {settings}, og vælg Udseende. I skrivebordsprogrammet vises det sprog, der bruges, øverst med sit flag; et felt filtrerer listen, som er grupperet efter region.",
  "feature.languages.try2": "Klik på et andet sprog (terminalprogrammet: sæt markøren på Sprog, tryk Enter, vælg et): hver tekst skifter med det samme, og valget gemmes.",
  "feature.languages.try3": "Vælg Automatisk for at gå tilbage til at følge systemet; det sprog, den nu vælger, vises småt under.",

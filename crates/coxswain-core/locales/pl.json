@@ -1991,7 +1991,7 @@
  "feature.languages.q2": "Jak wrócić do języka systemu?",
  "feature.languages.q3": "Jakiś tekst brzmi źle w moim języku. Jak to zgłosić?",
  "feature.languages.title": "Języki",
- "feature.languages.what": "Obie aplikacje mówią w 55 językach z jednego ustawienia; domyślnie Coxswain stosuje język twojego systemu.",
+ "feature.languages.what": "Obie aplikacje mówią w 56 językach z jednego ustawienia; domyślnie Coxswain stosuje język twojego systemu.",
  "feature.languages.try1": "Naciśnij {settings} i wybierz Wygląd. W aplikacji desktopowej używany język jest pokazany na górze z flagą; pole filtruje listę, pogrupowaną według regionów.",
  "feature.languages.try2": "Kliknij inny język (aplikacja terminalowa: ustaw kursor na Język, naciśnij Enter, wybierz jeden): każdy tekst zmienia się od razu, a wybór jest zapisany.",
  "feature.languages.try3": "Wybierz Automatycznie, aby wrócić do podążania za systemem; język, który wtedy wybiera, jest pokazany małą czcionką pod spodem.",

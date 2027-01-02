@@ -375,7 +375,7 @@ Swiss Standard German has no *ß*: a system locale `de_CH` (or `de_LI`, or Swiss
 picks *Deutsch (Schweiz)*, which writes *ss* and «guillemets». For *ß* and „quotes“ pick
 *Deutsch* in Settings → *Looks* → *Language*, or set `language = "de"`.
 
-#### Polish, Czech, Russian, Ukrainian, Greek, Persian, Armenian, Georgian, Chinese, Japanese or Korean reads oddly in places. Why?
+#### Polish, Czech, Ukrainian, Greek, Persian, Armenian, Georgian, Chinese, Japanese or Korean reads oddly in places. Why?
 
 These translations have not been read by a native speaker yet. While a translation is new (about
 a month, four weekly releases), Settings marks it *new* and Coxswain shows the notice
@@ -484,8 +484,8 @@ and "Commands". A better short word is welcome; see
 
 The translations were written with care but have not all been checked by native speakers yet.
 The ones Settings marks *new* need a native reader most, then the newer ones: Polish, Czech,
-Ukrainian, Greek, Japanese, Korean, Persian, Armenian, Georgian, Basque, Latvian, Lithuanian and
-Russian. Corrections are very welcome, in either of two ways:
+Ukrainian, Greek, Japanese, Korean, Persian, Armenian, Georgian, Basque, Latvian and
+Lithuanian. Corrections are very welcome, in either of two ways:
 
 - **Tell us:** press *Suggest a better translation* under Settings → *Looks* → *Language* (in
   both apps; also **F9** → *Suggest a better translation*). It opens a new

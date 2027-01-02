@@ -1865,7 +1865,7 @@
  "feature.languages.q2": "How do I go back to following the system?",
  "feature.languages.q3": "A text reads wrong in my language. How do I say so?",
  "feature.languages.title": "Languages",
- "feature.languages.what": "Both apps speak 55 languages from one setting; by default Coxswain follows your system's language.",
+ "feature.languages.what": "Both apps speak 56 languages from one setting; by default Coxswain follows your system's language.",
  "feature.languages.try1": "Press {settings} and choose Looks. In the desktop app the language in use is shown at the top with its flag; a field filters the list, which is grouped by region.",
  "feature.languages.try2": "Click another language (terminal app: put the cursor on Language, press Enter, pick one): every text changes at once and the choice is saved.",
  "feature.languages.try3": "Choose Automatic to go back to following the system; the language it picks now is shown small below it.",

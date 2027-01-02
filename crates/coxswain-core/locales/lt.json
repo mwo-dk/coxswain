@@ -1943,7 +1943,7 @@
  "feature.languages.q2": "Kaip vėl sekti sistemos kalbą?",
  "feature.languages.q3": "Tekstas mano kalba skamba netaisyklingai. Kaip apie tai pranešti?",
  "feature.languages.title": "Kalbos",
- "feature.languages.what": "Abi programos kalba 55 kalbomis pagal vieną parametrą; pagal nutylėjimą Coxswain seka jūsų sistemos kalbą.",
+ "feature.languages.what": "Abi programos kalba 56 kalbomis pagal vieną parametrą; pagal nutylėjimą Coxswain seka jūsų sistemos kalbą.",
  "feature.languages.try1": "Paspauskite {settings} ir pasirinkite Išvaizda. Darbalaukio programoje naudojama kalba rodoma viršuje su vėliava; laukas filtruoja sąrašą, sugrupuotą pagal regionus.",
  "feature.languages.try2": "Spustelėkite kitą kalbą (terminalo programa: padėkite žymeklį ant Kalba, paspauskite Enter, pasirinkite): visi tekstai iškart pasikeičia ir pasirinkimas įrašomas.",
  "feature.languages.try3": "Pasirinkite Automatiškai, kad vėl sektumėte sistemą; kalba, kurią ji dabar parenka, rodoma smulkiai po ja.",

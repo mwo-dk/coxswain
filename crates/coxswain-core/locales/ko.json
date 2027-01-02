@@ -1847,7 +1847,7 @@
  "feature.languages.q2": "다시 시스템을 따르게 하려면?",
  "feature.languages.q3": "제 언어로 된 문구가 어색합니다. 어떻게 알리나요?",
  "feature.languages.title": "언어",
- "feature.languages.what": "두 앱은 하나의 설정으로 55개 언어를 씁니다. 기본적으로 Coxswain은 시스템 언어를 따릅니다.",
+ "feature.languages.what": "두 앱은 하나의 설정으로 56개 언어를 씁니다. 기본적으로 Coxswain은 시스템 언어를 따릅니다.",
  "feature.languages.try1": "{settings}를 누르고 모양을 고르세요. 데스크톱 앱에서는 사용 중인 언어가 국기와 함께 맨 위에 나오고, 입력란이 지역별로 묶인 목록을 거릅니다.",
  "feature.languages.try2": "다른 언어를 클릭하세요(터미널 앱: 언어에 커서를 두고 Enter를 누른 다음 하나를 고르세요): 모든 텍스트가 바로 바뀌고 선택이 저장됩니다.",
  "feature.languages.try3": "자동을 고르면 시스템을 따르는 것으로 돌아갑니다. 지금 고른 언어는 그 아래에 작게 표시됩니다.",

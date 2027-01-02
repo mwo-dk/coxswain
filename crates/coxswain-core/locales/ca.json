@@ -1943,7 +1943,7 @@
  "feature.languages.q2": "Com torno a seguir el sistema?",
  "feature.languages.q3": "Un text sona malament en la meva llengua. Com ho dic?",
  "feature.languages.title": "Llengües",
- "feature.languages.what": "Les dues aplicacions parlen 55 llengües des d'un sol paràmetre; per defecte el Coxswain segueix la llengua del sistema.",
+ "feature.languages.what": "Les dues aplicacions parlen 56 llengües des d'un sol paràmetre; per defecte el Coxswain segueix la llengua del sistema.",
  "feature.languages.try1": "Premeu {settings} i trieu Aparença. A l'aplicació d'escriptori la llengua en ús es mostra a dalt amb la seva bandera; un camp filtra la llista, que s'agrupa per regió.",
  "feature.languages.try2": "Feu clic en una altra llengua (aplicació de terminal: poseu el cursor a Llengua, premeu Enter, trieu-ne una): tots els textos canvien a l'instant i l'elecció es desa.",
  "feature.languages.try3": "Trieu Automàtica per tornar a seguir el sistema; la llengua que tria ara es mostra petita a sota.",

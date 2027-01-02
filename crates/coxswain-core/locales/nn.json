@@ -1895,7 +1895,7 @@
  "feature.languages.q2": "Korleis får eg Coxswain til å følgje systemet igjen?",
  "feature.languages.q3": "Ein tekst høyrest feil ut på språket mitt. Korleis seier eg frå?",
  "feature.languages.title": "Språk",
- "feature.languages.what": "Begge appane snakkar 55 språk frå éi innstilling; som standard følgjer Coxswain språket på systemet ditt.",
+ "feature.languages.what": "Begge appane snakkar 56 språk frå éi innstilling; som standard følgjer Coxswain språket på systemet ditt.",
  "feature.languages.try1": "Trykk {settings} og vel Utsjånad. I skrivebordsappen står språket i bruk øvst med flagget sitt; eit felt filtrerer lista, som er gruppert etter region.",
  "feature.languages.try2": "Klikk på eit anna språk (terminalappen: set markøren på Språk, trykk Enter, vel eit): kvar tekst endrar seg med ein gong og valet blir lagra.",
  "feature.languages.try3": "Vel Automatisk for å følgje systemet igjen; språket han vel no, står med liten skrift under.",

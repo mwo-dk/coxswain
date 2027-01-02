@@ -479,7 +479,7 @@
  "feature.languages.q3": "Un texte sonne faux dans ma langue. Comment le signaler?",
  "feature.languages.try1": "Appuyez sur {settings} et choisissez Apparence. Dans l’app de bureau, la langue en cours s’affiche en haut avec son drapeau; un champ filtre la liste, groupée par région.",
  "feature.languages.try3": "Choisissez Automatique pour suivre de nouveau le système; la langue qu’il choisit maintenant s’affiche en petit dessous.",
- "feature.languages.what": "Les deux apps parlent 55 langues à partir d’un seul réglage; par défaut, Coxswain suit la langue de votre système.",
+ "feature.languages.what": "Les deux apps parlent 56 langues à partir d’un seul réglage; par défaut, Coxswain suit la langue de votre système.",
  "feature.latex.q1": "Un fichier de chapitre affiche tout le livre. Pourquoi?",
  "feature.latex.q2": "Il dit « Compilé avec tectonic : latexmk s’est arrêté ». Que s’est-il passé?",
  "feature.latex.q3": "Pourquoi minted ne fonctionne-t-il pas?",

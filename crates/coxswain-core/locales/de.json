@@ -1895,7 +1895,7 @@
  "feature.languages.q2": "Wie folge ich wieder dem System?",
  "feature.languages.q3": "Ein Text klingt in meiner Sprache falsch. Wie sage ich das?",
  "feature.languages.title": "Sprachen",
- "feature.languages.what": "Beide Apps sprechen 55 Sprachen über eine Einstellung; standardmäßig folgt Coxswain der Sprache Ihres Systems.",
+ "feature.languages.what": "Beide Apps sprechen 56 Sprachen über eine Einstellung; standardmäßig folgt Coxswain der Sprache Ihres Systems.",
  "feature.languages.try1": "Drücken Sie {settings} und wählen Sie Aussehen. In der Desktop-App steht die benutzte Sprache oben mit ihrer Flagge; ein Feld filtert die Liste, die nach Region gruppiert ist.",
  "feature.languages.try2": "Klicken Sie auf eine andere Sprache (Terminal-App: Cursor auf Sprache, Enter drücken, eine wählen): Jeder Text ändert sich sofort, und die Wahl wird gespeichert.",
  "feature.languages.try3": "Wählen Sie Automatisch, um wieder dem System zu folgen; die Sprache, die es jetzt nimmt, steht klein darunter.",

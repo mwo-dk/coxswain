@@ -1895,7 +1895,7 @@
  "feature.languages.q2": "Hur går jag tillbaka till att följa systemet?",
  "feature.languages.q3": "En text låter fel på mitt språk. Hur säger jag till?",
  "feature.languages.title": "Språk",
- "feature.languages.what": "Båda apparna talar 55 språk från en enda inställning; som standard följer Coxswain systemets språk.",
+ "feature.languages.what": "Båda apparna talar 56 språk från en enda inställning; som standard följer Coxswain systemets språk.",
  "feature.languages.try1": "Tryck {settings} och välj Utseende. I skrivbordsappen visas språket som används överst med sin flagga; ett fält filtrerar listan, som är grupperad efter region.",
  "feature.languages.try2": "Klicka på ett annat språk (terminalappen: sätt markören på Språk, tryck Enter, välj ett): varje text ändras direkt och valet sparas.",
  "feature.languages.try3": "Välj Automatiskt för att åter följa systemet; språket det väljer nu visas litet under.",

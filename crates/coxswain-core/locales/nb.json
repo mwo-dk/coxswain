@@ -1895,7 +1895,7 @@
  "feature.languages.q2": "Hvordan får jeg den til å følge systemet igjen?",
  "feature.languages.q3": "En tekst høres feil ut på mitt språk. Hvordan sier jeg fra?",
  "feature.languages.title": "Språk",
- "feature.languages.what": "Begge appene snakker 55 språk fra én innstilling; som standard følger Coxswain språket på systemet ditt.",
+ "feature.languages.what": "Begge appene snakker 56 språk fra én innstilling; som standard følger Coxswain språket på systemet ditt.",
  "feature.languages.try1": "Trykk {settings} og velg Utseende. I skrivebordsappen vises språket i bruk øverst med flagget sitt; et felt filtrerer listen, som er gruppert etter region.",
  "feature.languages.try2": "Klikk på et annet språk (terminalappen: sett markøren på Språk, trykk Enter, velg et): alle tekster endres med en gang, og valget lagres.",
  "feature.languages.try3": "Velg Automatisk for å følge systemet igjen; språket den velger nå, vises smått under.",

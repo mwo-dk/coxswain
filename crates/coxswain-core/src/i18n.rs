@@ -971,9 +971,9 @@ mod tests {
         // British English first stays British English; an unknown first language is skipped.
         assert_eq!(pick(&langs(&["en-GB", "da"])), "en-GB");
         assert_eq!(pick(&langs(&["en_IE.UTF-8", "da"])), "en-GB");
-        assert_eq!(pick(&langs(&["ru", "da"])), "ru");
-        assert_eq!(pick(&langs(&["ru", "tr"])), "ru");
-        assert_eq!(pick(&langs(&["ru", "zh-Hant-TW"])), "ru");
+        assert_eq!(pick(&langs(&["tr", "da"])), "da");
+        assert_eq!(pick(&langs(&["tr", "ar"])), "en-GB");
+        assert_eq!(pick(&langs(&["tr", "zh-Hant-TW"])), "zh-TW");
         assert_eq!(pick(&[]), "en-GB");
     }
 

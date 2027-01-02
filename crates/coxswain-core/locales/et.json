@@ -1895,7 +1895,7 @@
  "feature.languages.q2": "Kuidas minna tagasi süsteemi järgimisele?",
  "feature.languages.q3": "Mõni tekst kõlab minu keeles valesti. Kuidas sellest teada anda?",
  "feature.languages.title": "Keeled",
- "feature.languages.what": "Mõlemad rakendused räägivad ühe sätte järgi 55 keelt; vaikimisi järgib Coxswain sinu süsteemi keelt.",
+ "feature.languages.what": "Mõlemad rakendused räägivad ühe sätte järgi 56 keelt; vaikimisi järgib Coxswain sinu süsteemi keelt.",
  "feature.languages.try1": "Vajuta {settings} ja vali Välimus. Töölauarakenduses on kasutatav keel näidatud ülaosas koos oma lipuga; väli filtreerib loendit, mis on rühmitatud piirkondade kaupa.",
  "feature.languages.try2": "Klõpsa mõnel teisel keelel (terminalirakendus: pane kursor reale Keel, vajuta Enter, vali üks): iga tekst muutub kohe ja valik salvestatakse.",
  "feature.languages.try3": "Vali Automaatne, et jälle süsteemi järgida; keel, mille see praegu valib, on selle all väikesena näidatud.",

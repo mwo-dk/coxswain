@@ -1818,7 +1818,7 @@
  "feature.languages.q2": "怎么改回跟随系统？",
  "feature.languages.q3": "我的语言中有段文字读起来不对。要怎么反映？",
  "feature.languages.title": "语言",
- "feature.languages.what": "两个版本用同一个设置支持 55 种语言；默认跟随系统语言。",
+ "feature.languages.what": "两个版本用同一个设置支持 56 种语言；默认跟随系统语言。",
  "feature.languages.try1": "按 {settings} 并选“外观”。在桌面版中，顶部显示正在使用的语言及其旗帜；一个输入框可过滤列表，列表按地区分组。",
  "feature.languages.try2": "点另一种语言（终端版：把光标放在“语言”上，按 Enter，选一种）：每一处文字立即改变，选择会保存。",
  "feature.languages.try3": "选“自动”会回到跟随系统；它现在选中的语言以小字显示在下面。",

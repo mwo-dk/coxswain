@@ -1943,7 +1943,7 @@
  "feature.languages.q2": "¿Cómo vuelvo a seguir el idioma del sistema?",
  "feature.languages.q3": "Un texto suena mal en mi idioma. ¿Cómo lo aviso?",
  "feature.languages.title": "Idiomas",
- "feature.languages.what": "Las dos apps hablan 55 idiomas desde una sola opción; de forma predeterminada, Coxswain sigue el idioma de tu sistema.",
+ "feature.languages.what": "Las dos apps hablan 56 idiomas desde una sola opción; de forma predeterminada, Coxswain sigue el idioma de tu sistema.",
  "feature.languages.try1": "Apretá {settings} y elegí Apariencia. En la app de escritorio el idioma en uso se muestra arriba con su bandera; un campo filtra la lista, que está agrupada por región.",
  "feature.languages.try2": "Hacé clic en otro idioma (app de terminal: poné el cursor sobre Idioma, apretá Enter, elegí uno): todos los textos cambian al instante y la elección se guarda.",
  "feature.languages.try3": "Elegí Automático para volver a seguir el sistema; el idioma que elige ahora se muestra chico debajo.",

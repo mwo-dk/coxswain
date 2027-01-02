@@ -1895,7 +1895,7 @@
  "feature.languages.q2": "Hoe volg ik weer de taal van het systeem?",
  "feature.languages.q3": "Een tekst klinkt verkeerd in mijn taal. Hoe meld ik dat?",
  "feature.languages.title": "Talen",
- "feature.languages.what": "Beide apps spreken 55 talen vanuit één instelling; standaard volgt Coxswain de taal van je systeem.",
+ "feature.languages.what": "Beide apps spreken 56 talen vanuit één instelling; standaard volgt Coxswain de taal van je systeem.",
  "feature.languages.try1": "Druk op {settings} en kies Uiterlijk. In de desktop-app staat de taal in gebruik bovenaan met zijn vlag; een veld filtert de lijst, die per regio is gegroepeerd.",
  "feature.languages.try2": "Klik op een andere taal (terminal-app: zet de cursor op Taal, druk op Enter, kies er een): elke tekst verandert meteen en de keuze wordt opgeslagen.",
  "feature.languages.try3": "Kies Automatisch om weer het systeem te volgen; de taal die het nu kiest staat er klein onder.",
