@@ -76,7 +76,8 @@ pub const MAX_CHUNK: usize = 1024 * 1024;
 pub const LONGEST: usize = 64 * 1024;
 /// The longest link target an app copies out.
 pub const LONGEST_LINK: usize = 2 * 1024;
-/// The bytes one view or chunk may take of an app's memory, in both apps (`Budget`).
+/// The bytes one view or chunk may take of an app's memory for its texts, and again for its lists, in
+/// both apps (`Budget`).
 pub const BUDGET: usize = 32 * 1024 * 1024;
 
 /// What one view or chunk an app copies out of a session's arena may take of its memory. A
