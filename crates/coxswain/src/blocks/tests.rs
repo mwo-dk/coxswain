@@ -2166,6 +2166,8 @@ fn a_tab_in_a_text_goes_to_the_next_stop() {
     let run = |t: &str| Run { text: t.into(), ..Run::default() };
     let line = untabbed(vec![run("\ta"), run("b\tc"), run("\t"), run("日本\t|")]);
     assert_eq!(line.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["    a", "b  c", "   ", "日本    |"]);
+    // A family of three, joined, is drawn as its three emoji: six columns, then two to the stop.
+    assert_eq!(untabbed(vec![run("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\t|")])[0].text, "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}  |");
 
     let d = scratch("tabs");
     let p = d.join("note.eml");

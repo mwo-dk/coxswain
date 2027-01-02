@@ -3468,18 +3468,20 @@ fn lay_out(labels: &[String], width: u16) -> Vec<(u16, u16)> {
 }
 
 /// A line of a text, its tabs as spaces to the next stop of four columns, as the editor shows
-/// them. (In a name a tab is a control character, shown as `?`.)
+/// them. (In a name a tab is a control character, shown as `?`.) Columns are counted a character at
+/// a time, as lines are drawn: joined characters (an emoji family) are as wide as their parts.
 fn untabbed(mut l: Styled) -> Styled {
+    let wide = |s: &str| s.chars().map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)).sum::<usize>();
     let mut col = 0;
     for r in &mut l {
         let mut parts = r.text.split('\t');
         let mut text = parts.next().unwrap_or_default().to_string();
-        col += text.width();
+        col += wide(&text);
         for part in parts {
             let to = 4 - col % 4;
             text.extend(std::iter::repeat_n(' ', to));
             text += part;
-            col += to + part.width();
+            col += to + wide(part);
         }
         r.text = text;
     }
