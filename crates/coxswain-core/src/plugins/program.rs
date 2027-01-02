@@ -262,6 +262,11 @@ impl Program {
             let name = self.entry.file_name().unwrap_or_default().as_bytes();
             (std::os::fd::AsRawFd::as_raw_fd(&*self.file), std::ffi::CString::new(name).map_err(std::io::Error::other)?)
         };
+        #[cfg(target_os = "netbsd")]
+        let path = {
+            use std::os::unix::ffi::OsStrExt as _;
+            std::ffi::CString::new(self.entry.as_os_str().as_bytes()).map_err(std::io::Error::other)?
+        };
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let mut sandbox = if self.sandboxed { Some(super::sandbox::Prepared::new(&self.dir, fd)?) } else { None };
         #[cfg(target_os = "linux")]
@@ -269,7 +274,7 @@ impl Program {
         let sandboxed = self.sandboxed;
         // SAFETY: the closure runs in the child between fork and exec and calls only
         // async-signal-safe functions (setrlimit, fcntl, lseek, getrlimit, prctl, getppid, procctl, the
-        // sandbox's system calls, execveat, fexecve), allocating nothing.
+        // sandbox's system calls, execveat, fexecve, execve), allocating nothing.
         unsafe {
             std::os::unix::process::CommandExt::pre_exec(&mut c, move || {
                 // First: its fallback reads the handle limit, which `limit_self` lowers.
@@ -313,6 +318,15 @@ impl Program {
                     libc::syscall(libc::SYS_execveat, fd, c"".as_ptr(), argv.as_ptr(), envp.as_ptr(), libc::AT_EMPTY_PATH);
                     #[cfg(not(target_os = "linux"))]
                     fexecve(fd, argv.as_ptr(), envp.as_ptr());
+                    return Err(std::io::Error::last_os_error());
+                }
+                // The system call itself: NetBSD's execvp tries again for ever while someone holds
+                // the program open for writing (ETXTBSY), and would then start what they wrote.
+                #[cfg(target_os = "netbsd")]
+                {
+                    let argv = [path.as_ptr(), std::ptr::null()];
+                    let envp: [*const libc::c_char; 1] = [std::ptr::null()];
+                    libc::execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr());
                     return Err(std::io::Error::last_os_error());
                 }
                 #[allow(unreachable_code)]
