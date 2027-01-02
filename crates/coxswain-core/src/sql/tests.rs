@@ -516,6 +516,39 @@ mod with_duckdb {
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// #2113: the preview and a query name the same header and count the same rows, where the first
+    /// line holds another separator than the table under it, and in ordinary files.
+    #[test]
+    fn the_preview_and_a_query_agree_on_the_header() {
+        let d = dir("agree");
+        let p = d.join("t.csv");
+        for (text, names, rows, above) in [
+            ("name;note\nx,y\nA,1\nB,2\n", vec!["x", "y"], 2, 1),
+            ("Sales, 2026\nname;n\nAda;40\nBo;2\n", vec!["name", "n"], 2, 1),
+            ("Sales, 2026\nBy me, today\n\nname;n\nAda;40\nBo;2\n", vec!["name", "n"], 2, 2),
+            ("\u{feff}Sales; 2026\r\nname,n,m\r\nAda,40,x\r\nBo,2,y\r\n", vec!["name", "n", "m"], 2, 1),
+            ("Sales, 2026\nname\tn\nAda\t40\nBo\t2\n", vec!["name", "n"], 2, 1),
+            // Ordinary files: the first line is the header.
+            ("name,n\nAda,40\nBo,2\n", vec!["name", "n"], 2, 0),
+            ("name;price\nAda;1,5\nBo;2,5\n", vec!["name", "price"], 2, 0),
+            ("name;low;high\nAda;1,5;2,5\nBo;2,5;3,5\n", vec!["name", "low", "high"], 2, 0),
+            ("city, country;n;m\nRome, IT;1;a\nOslo, NO;2;b\n", vec!["city, country", "n", "m"], 2, 0),
+            ("city;n\nRome,IT;1\nOslo,NO;2\nBern,CH;3\n", vec!["city", "n"], 3, 0),
+            ("city;n\nRome,x,IT;1\nOslo,3,NO;2\nBern,4,CH;3\n", vec!["city", "n"], 3, 0),
+            ("name,tags\nAda,a;b\nBo,c;d\n", vec!["name", "tags"], 2, 0),
+            ("name,\"note; more\"\nAda,\"x, y\"\nBo,z\n", vec!["name", "note; more"], 2, 0),
+            ("name\tnote\nAda\ta, b\nBo\tc, d\n", vec!["name", "note"], 2, 0),
+        ] {
+            std::fs::write(&p, text).unwrap();
+            let got = ask(&p, Format::Csv, "SELECT * FROM data").unwrap();
+            let said = if above > 0 { crate::t!("sql.above", "lines" => above) } else { String::new() };
+            let (shown, count, left) = crate::preview::tables::header(&p);
+            assert_eq!((shown, count, left), (names.iter().map(|n| n.to_string()).collect(), rows, said), "the preview: {text:?}");
+            assert_eq!((got.columns, got.rows.len(), got.above), (names.iter().map(|n| n.to_string()).collect(), rows, above), "the query: {text:?}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
     /// A value after the rows DuckDB takes the types from is never changed to fit them: the column
     /// takes a type that holds it, whatever the query does with it.
     #[test]

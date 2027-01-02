@@ -403,10 +403,29 @@ pub(crate) fn separator(path: &Path, head: &[u8]) -> u8 {
     b",;\t".iter().copied().max_by_key(|s| (line.iter().filter(|b| *b == s).count(), *s == b',')).unwrap_or(b',')
 }
 
+/// Whether the first line of CSV text has more fields than one by `sep`, and every record of `top`
+/// (`whole`: all of the text) as many: then it is the header, whatever other separators it holds.
+pub(crate) fn even(top: &[u8], sep: u8, whole: bool) -> bool {
+    let (mut at, mut width, mut cells) = (0, None, vec![]);
+    while let Ok(len @ 1..) = record(&mut &top[at..], sep, Some(&mut cells), None) {
+        at += len as usize;
+        // One cut off by the end of `top` says nothing.
+        if at == top.len() && !whole && width.is_some() {
+            break;
+        }
+        let blank = cells.len() == 1 && cells[0].is_empty();
+        if !blank && *width.get_or_insert(cells.len()) != cells.len() {
+            return false;
+        }
+    }
+    width.is_some_and(|w| w > 1)
+}
+
 /// The title or comments above the table of a CSV whose text starts with `top` (`whole`: that is
 /// all of it): their bytes, their records, and the table's separator. None unless the lines can be
 /// nothing else, since a header or a row left out is worse than a title that stays: a first line
-/// `sep=;`, blank lines, or lines that [`titles`] finds above a table by one separator and no other.
+/// `sep=;`, blank lines, or lines that [`titles`] finds above a table by one separator and no other,
+/// which the first line's own separator does not part evenly ([`even`]).
 pub(crate) fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
     let seps: &[u8] = if separator(path, b"") == b'\t' { b"\t" } else { b",;\t" };
     let first = top.iter().position(|b| matches!(b, b'\r' | b'\n')).unwrap_or(top.len());
@@ -426,9 +445,13 @@ pub(crate) fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usiz
         }
         return Some((bytes, records, *sep));
     }
-    let mut found = seps.iter().filter_map(|&sep| titles(top, sep, whole).map(|(bytes, records)| (bytes, records, sep)));
-    if let Some(one) = found.next().filter(|_| found.next().is_none()) {
-        return Some(one);
+    // A `#` line may be a comment as wide as the table.
+    let hash = top.iter().find(|b| !matches!(b, b'\r' | b'\n')) == Some(&b'#');
+    if hash || !even(top, separator(path, top), whole) {
+        let mut found = seps.iter().filter_map(|&sep| titles(top, sep, whole).map(|(bytes, records)| (bytes, records, sep)));
+        if let Some(one) = found.next().filter(|_| found.next().is_none()) {
+            return Some(one);
+        }
     }
     // No header is blank: the first line with text is it, and names the separator.
     let (mut bytes, mut records) = (0, 0);
@@ -629,9 +652,10 @@ impl Tables {
                 let mut names = vec![];
                 let mut body = start + record(&mut file, sep, Some(&mut names), None)?;
                 let mut heads = 1;
-                // One field, Excel's `sep=;` or a `#`: maybe a title or comments above the table.
+                // One field, Excel's `sep=;`, a `#`, or lines its separator does not part as it parts
+                // the first: maybe a title or comments above the table.
                 let text = &head[start as usize..];
-                if names.len() == 1 || text.starts_with(b"#") || text.get(..4).is_some_and(|t| t.eq_ignore_ascii_case(b"sep=")) {
+                if names.len() == 1 || !even(text, sep, false) || text.starts_with(b"#") || text.get(..4).is_some_and(|t| t.eq_ignore_ascii_case(b"sep=")) {
                     let mut top = vec![];
                     file.seek(SeekFrom::Start(start))?;
                     file.by_ref().take(TOP).read_to_end(&mut top)?;
@@ -2108,6 +2132,14 @@ mod tests {
             ("#version: 2, build 7\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, 1),
             ("#a, b\nReport\nid,name,qty\n1,a,2\n2,b,3\n", vec!["id", "name", "qty"], 2, 2),
             ("Sales, 2026\na,b,c\nx,2,3\ny,2,3\n", vec!["Sales", " 2026"], 3, 0),
+            // #2113: a title that holds another separator than the table.
+            ("name;note\nx,y\nA,1\nB,2\n", vec!["x", "y"], 2, 1),
+            ("Sales, 2026\nname;n\nAda;40\nBo;2\n", vec!["name", "n"], 2, 1),
+            ("Sales, 2026\nBy me, today\n\nname;n\nAda;40\nBo;2\n", vec!["name", "n"], 2, 2),
+            // A header whose rows hold another separator too.
+            ("city;n\nRome,x,IT;1\nOslo,3,NO;2\nBern,4,CH;3\n", vec!["city", "n"], 3, 0),
+            ("city, country;n;m\nRome,IT;1,5;a\nOslo,NO;2,5;b\n", vec!["city, country", "n", "m"], 2, 0),
+            ("name;note\nAda;a,b\nBo\nCy;c,d\n", vec!["name", "note"], 3, 0),
             ("title\ncity,amount\n", vec!["title"], 1, 0),
             ("sep=;\n", vec!["sep=", ""], 0, 0),
         ] {

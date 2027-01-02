@@ -914,7 +914,11 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     if width > 1 && skipped <= blank && !sure {
         return plain; // Blank lines above the header are no rows.
     }
-    let sep = crate::preview::tables::separator(path, &head);
+    let sep = crate::preview::tables::separator(path, text);
+    // DuckDB took the table for one by another separator, and its header for a title.
+    if skipped > blank && delim != sep && !lines[blank].starts_with(b"#") && crate::preview::tables::even(text, sep, head.len() < 1 << 16) {
+        return (format!("{NO_COMMENTS}, delim = {}", literal(&char::from(sep).to_string())), 0);
+    }
     // The table's separator and width, best known where `#` lines are left aside.
     let (sep, wide) = match sniff("") {
         Some((_, w, d)) if w > 1 => (d, w),

@@ -271,9 +271,11 @@ leave it out in the query, as in `SELECT * FROM data WHERE name NOT LIKE '#%'`.
 
 What stands above the table is left out, so the header names the columns: a title, or comment lines
 that start with `#`. The status line says how many: *lines above the table left out: 2*. A title
-is a line of one field, or Excel's `sep=;`. A line of two or more fields is a row, so a title with
+is a line of one field as the table's separator parts it (`Sales, 2026` over a table with
+semicolons), or Excel's `sep=;`. A line of two or more fields is a row, so a title with
 the table's separator in it (`Exported: Monday, 4 May` over a table with commas) names the columns
-instead; take the comma out of it, or delete the line.
+instead; take the comma out of it, or delete the line. A first line whose own separator parts every
+line into as many fields is the header, in the preview too.
 
 A `#` line with more than one field is the header when a name follows the `#` at once (`#id,name`),
 also when the rows have fewer fields or more. It is a comment (`#version: 2, build 7`) when it has

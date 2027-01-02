@@ -222,7 +222,9 @@ tab after the table) still shows them. This is done only where the line can be n
 - Excel's `sep=;` as the first line;
 - a title of one field, or a comment that starts with `#`, over a table of two columns or more
   whose lines all have the same number of fields, whose column names all start with a letter, and
-  which has two rows or more and a column of numbers.
+  which has two rows or more and a column of numbers. The table's separator counts: `Sales, 2026`
+  is one field over a table with semicolons. Where the first line's own separator parts every line
+  into as many fields, the first line is the header, whatever else the lines hold.
 
 Anything else stays in the table, and the first line names the columns: a file of one column whose
 texts hold commas, a header that starts with `#` (`#id,name` with no other line of names under it, or
