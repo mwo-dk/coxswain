@@ -6084,6 +6084,7 @@
  "sql.stop_tip": "Aptur vaicājumu, kas darbojas; Esc dara to pašu",
  "sql.running": "Vaicājums darbojas… Esc to aptur",
  "sql.done": "Vaicājums deva {rows} rindas: tās ir cilnē SQL",
+ "sql.mixed_ends": "faila rindas beidzas gan ar LF, gan ar CRLF, tāpēc to nolasīja Coxswain, nevis DuckDB",
  "sql.above": "izlaistās rindas virs tabulas: {lines}",
  "sql.cut": "Vaicājums deva vairāk rindu, nekā tiek glabāts: pirmās {rows} ir cilnē SQL",
  "sql.hint": "Nospiediet SQL…, lai izpildītu vaicājumu šim failam. Fails ir tabula {table}: SELECT * FROM {table} LIMIT 100. Atbilde parādās šeit.",

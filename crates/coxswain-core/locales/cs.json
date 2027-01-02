@@ -6087,6 +6087,7 @@
  "sql.stop_tip": "Zastaví běžící dotaz; Esc dělá totéž",
  "sql.running": "Dotaz běží… Esc ho zastaví",
  "sql.done": "Dotaz vrátil řádků: {rows}; jsou na kartě SQL",
+ "sql.mixed_ends": "řádky souboru končí jak LF, tak CRLF, proto ho přečetl Coxswain, ne DuckDB",
  "sql.above": "vynechané řádky nad tabulkou: {lines}",
  "sql.cut": "Dotaz vrátil víc řádků, než se uchovává: prvních {rows} je na kartě SQL",
  "sql.hint": "Stiskněte SQL… a spusťte dotaz nad tímto souborem. Soubor je tabulka {table}: SELECT * FROM {table} LIMIT 100. Odpověď se zobrazí zde.",

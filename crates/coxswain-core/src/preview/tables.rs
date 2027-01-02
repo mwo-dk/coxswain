@@ -37,7 +37,7 @@ const COUNTING: Duration = Duration::from_secs(120);
 /// a record, and the longest record: past it an open quote is taken as closed, so a stray
 /// quote cannot swallow the rest of the file.
 const MAX_FIELD: usize = 4096;
-const MAX_FIELDS: usize = 4096;
+pub(crate) const MAX_FIELDS: usize = 4096;
 /// CSV: the bytes kept of a line of its text.
 const TEXT_LINE: usize = 64 << 10;
 /// The most tables of a database shown, each a tab.
@@ -1029,6 +1029,9 @@ impl Tables {
         match got {
             Ok(a) => {
                 self.status = if a.cut { crate::t!("sql.cut", "rows" => a.rows.len()) } else { crate::t!("sql.done", "rows" => a.rows.len()) };
+                if a.mixed_ends {
+                    self.status = format!("{} · {}", self.status, crate::t!("sql.mixed_ends"));
+                }
                 if a.above > 0 {
                     self.status = format!("{} · {}", self.status, crate::t!("sql.above", "lines" => a.above));
                 }
@@ -1604,6 +1607,10 @@ mod tests {
         std::fs::write(&p, "# made by x\ncity,people\nAarhus,370000\n").unwrap();
         ask(&mut s, "SELECT * FROM data");
         assert_eq!(s.status, format!("{} · {}", crate::t!("sql.done", "rows" => 1), crate::t!("sql.above", "lines" => 1)));
+        // Lines ending both ways: the answer comes, and the status line says it.
+        std::fs::write(&p, "city,people\nAarhus,370000\r\nOdense,210000\n").unwrap();
+        ask(&mut s, "SELECT * FROM data");
+        assert_eq!(s.status, format!("{} · {}", crate::t!("sql.done", "rows" => 2), crate::t!("sql.mixed_ends")));
         // A mistake: said in the tab, in the answer's place.
         ask(&mut s, "SELECT nope FROM data");
         assert!(s.sql.as_ref().unwrap().error.as_ref().unwrap().contains("nope"));
