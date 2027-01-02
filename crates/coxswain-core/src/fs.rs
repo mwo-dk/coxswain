@@ -1154,7 +1154,7 @@ fn copy_tree(src: &Path, to: &Path, made: &mut Option<PathBuf>) -> io::Result<()
     // leaves the finished copy its owner's alone, which needs no repair. Stopped, it is named with
     // what was copied so far.
     #[cfg(unix)]
-    let handed = || passing.file().is_some_and(|f| f.is_ok_and(|f| has_acl(&f)));
+    let handed = || passing.file().is_some_and(|f| f.is_ok_and(|f| handed_down(&f)));
     #[cfg(unix)]
     let had = handed();
     let named = (filled.is_ok() || crate::stop::asked()).then(|| {
@@ -1973,6 +1973,9 @@ thread_local! {
     /// A test's disk that refuses an ACL set aside when it is given back (`put_within`).
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     static NOT_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A test's disk whose ACLs cannot be read (`set_mode`).
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    static NOT_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// What another program does right after a copy made its passing folder there. Once.
     static PASSING_MADE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the passing name of a small file's copy, before
@@ -2146,6 +2149,10 @@ fn copy_whole(src: &Path, tmp: &Path, meta: &fs::Metadata, moving: bool, late: &
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
         let out = new.open(tmp)?;
+        #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+        if moving {
+            clear_handed_down(&out);
+        }
         *late = Late::of(&from, &out, moving);
         // The data and, as the system's own copy does, extended attributes. Not
         // `COPYFILE_STAT`: it would give root's copy the original's owner and copy flags such as
@@ -2202,21 +2209,47 @@ fn opened_as(src: &Path, meta: &fs::Metadata) -> io::Result<fs::File> {
     Ok(f)
 }
 
+/// Whether the open `f` has entries the folder it is in handed down to it (ZFS). Not told elsewhere.
+#[cfg(unix)]
+fn handed_down(f: &fs::File) -> bool {
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    return HeldAcl::read(f).is_ok_and(|a| a.handed_down(0, true).is_some());
+    #[cfg(not(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris")))]
+    {
+        let _ = f;
+        false
+    }
+}
+
+/// `f`, a move's file or folder just made and still empty, without the entries its folder handed
+/// down (ZFS): one that lets someone in would do so from the first byte, whatever the mode, though
+/// neither the original nor the finished move does. UFS's are held back by the mode.
+#[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+fn clear_handed_down(f: &fs::File) {
+    if has_acl(f) {
+        let _ = HeldAcl::clear(f);
+    }
+}
+
 /// `mode` given to `f`, a copy just made. On ZFS a change of mode would drop the ACL entries it has
 /// from the folder it is in (`aclmode=discard`), and let in who they keep out (#2097): they stay, and
-/// the bits are set as entries after them, as the system's own new files have them. Refused, the copy
-/// keeps its owner's bits alone. Its owner can read it in any case: it is opened once more to get its
+/// the bits are set as entries after them, as the system's own new files have them. Refused, or an ACL
+/// that cannot be read, the copy keeps its owner's bits alone. Its owner can read it in any case: it is opened once more to get its
 /// name (`set_acl_aside`).
 #[cfg(unix)]
 fn set_mode(f: &fs::File, mode: u32) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
-    if has_acl(f)
-        && let Some(acl) = HeldAcl::read(f)?.handed_down(mode | 0o400, f.metadata()?.is_dir())
-    {
-        f.set_permissions(fs::Permissions::from_mode(mode & 0o7700))?;
-        let _ = HeldAcl::set_text(f, &acl);
-        return Ok(());
+    if has_acl(f) {
+        let read = HeldAcl::read(f);
+        #[cfg(test)]
+        let read = if NOT_READ.get() { Err(io::ErrorKind::Other.into()) } else { read };
+        let Ok(held) = read else { return f.set_permissions(fs::Permissions::from_mode(mode & 0o7700)) };
+        if let Some(acl) = held.handed_down(mode | 0o400, f.metadata()?.is_dir()) {
+            f.set_permissions(fs::Permissions::from_mode(mode & 0o7700))?;
+            let _ = HeldAcl::set_text(f, &acl);
+            return Ok(());
+        }
     }
     f.set_permissions(fs::Permissions::from_mode(mode))
 }
@@ -2254,6 +2287,10 @@ fn copy_in_steps(src: &Path, to: &Path, meta: &fs::Metadata, moving: bool, late:
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut new, 0o600);
     let mut out = new.open(&tmp)?;
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if moving {
+        clear_handed_down(&out);
+    }
     *late = Late::of(&from, &out, moving);
     let r = (|| {
         let mut buf = vec![0u8; 1 << 20];
@@ -2721,6 +2758,10 @@ fn move_across(src: &Path, to: &Path, log: &mut Moved) -> io::Result<()> {
     #[cfg(target_vendor = "apple")]
     if let (Some(from), Ok((onto, _))) = (&from, made.open()) {
         clear_inherited(from, &onto);
+    }
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    if let Ok((onto, _)) = made.open() {
+        clear_handed_down(&onto);
     }
     log.made.push(to.to_path_buf());
     let mark = log.done.len();
@@ -7438,8 +7479,65 @@ mod tests {
         super::NOT_BACK.set(true);
         let to = super::copy(&from, &into);
         super::NOT_BACK.set(false);
-        let to = to.unwrap();
-        assert_eq!((super::acl(&to), mode(&to)), (false, 0o700));
+        assert_eq!(mode(&to.unwrap()), 0o700);
+        // One that cannot be read either, for a file: it is copied, for its owner alone.
+        let file = d.join("file");
+        std::fs::write(&file, "x").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        super::NOT_READ.set(true);
+        let to = super::copy(&file, &into);
+        super::NOT_READ.set(false);
+        assert_eq!(mode(&to.unwrap()), 0o600);
+    }
+
+    /// What is moved into a folder that hands down a right to read (ZFS) gives no one that right
+    /// while it is written, as neither its original nor the finished move does.
+    #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
+    #[test]
+    fn a_move_lets_no_one_in_while_it_is_written() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+        let d = super::Scratch(std::env::home_dir().unwrap().join(format!("coxswain-test-moving-in-{}", std::process::id())));
+        std::fs::create_dir(&*d).unwrap();
+        let into = d.join("into");
+        std::fs::create_dir(&into).unwrap();
+        let entry = "user:daemon:read_data/execute:fd:allow";
+        let given = |c: &mut Command| c.arg(&into).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        if !(given(Command::new("chmod").arg(format!("A+{entry}"))) || given(Command::new("setfacl").args(["-a", "0", entry]))) {
+            eprintln!("no NFSv4 ACLs here (the tool or the disk): skipped");
+            return;
+        }
+        std::fs::create_dir(d.join("team")).unwrap();
+        for p in ["large", "team/large"] {
+            std::fs::File::create(d.join(p)).unwrap().set_len(super::STEP + 1).unwrap();
+            std::fs::set_permissions(d.join(p), std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        std::fs::write(d.join("small"), "s").unwrap();
+        // At each look for Stop: between the steps of a large file, and before each item.
+        fn all(p: &Path, found: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(p).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    all(&p, found);
+                }
+                found.push(p);
+            }
+        }
+        let (at, seen) = (into.clone(), std::rc::Rc::new(std::cell::Cell::new(0)));
+        let count = seen.clone();
+        crate::stop::LOOK.set(Some(Box::new(move || {
+            let mut found = vec![];
+            all(&at, &mut found);
+            for p in found {
+                assert!(!super::handed_down(&std::fs::File::open(&p).unwrap()), "{}", p.display());
+                count.set(count.get() + 1);
+            }
+        })));
+        for name in ["large", "small", "team"] {
+            super::move_across(&d.join(name), &into.join(name), &mut super::Moved::default()).unwrap();
+        }
+        crate::stop::LOOK.set(None);
+        assert!(seen.get() > 10 && !super::acl(&into.join("team/large")));
     }
 
     /// What came from the folder above goes first, then the bits, as `cp` has them on OmniOS.
