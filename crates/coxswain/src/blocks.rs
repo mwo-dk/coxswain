@@ -2319,7 +2319,7 @@ impl Viewer {
             let want = if follows { 0..n } else { window(s.top, h, n, pv::MAX_LINES) };
             if let Some(c) = self.fetch(id, rev, Want::Lines(want.clone())) {
                 let s = self.state(id, rev);
-                s.lines = Window::new(want, c.lines);
+                s.lines = Window::new(want, c.lines.into_iter().map(untabbed).collect());
                 s.numbers = c.numbers;
                 s.marks = c.marks.into_iter().collect();
             }
@@ -3465,6 +3465,25 @@ fn lay_out(labels: &[String], width: u16) -> Vec<(u16, u16)> {
             at
         })
         .collect()
+}
+
+/// A line of a text, its tabs as spaces to the next stop of four columns, as the editor shows
+/// them. (In a name a tab is a control character, shown as `?`.)
+fn untabbed(mut l: Styled) -> Styled {
+    let mut col = 0;
+    for r in &mut l {
+        let mut parts = r.text.split('\t');
+        let mut text = parts.next().unwrap_or_default().to_string();
+        col += text.width();
+        for part in parts {
+            let to = 4 - col % 4;
+            text.extend(std::iter::repeat_n(' ', to));
+            text += part;
+            col += to + part.width();
+        }
+        r.text = text;
+    }
+    l
 }
 
 fn plain(l: &Styled) -> String {

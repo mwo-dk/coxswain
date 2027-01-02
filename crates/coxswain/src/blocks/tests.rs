@@ -2159,6 +2159,30 @@ fn a_table_of_a_hundred_columns_keeps_them_readable_and_scrolls_to_the_last_by_a
     std::fs::remove_dir_all(&d).ok();
 }
 
+/// #2092: a tab in a mail's text goes to the next stop of four columns, over its parts; it is no `?`.
+#[test]
+fn a_tab_in_a_text_goes_to_the_next_stop() {
+    use coxswain_core::preview::Session;
+    let run = |t: &str| Run { text: t.into(), ..Run::default() };
+    let line = untabbed(vec![run("\ta"), run("b\tc"), run("\t"), run("日本\t|")]);
+    assert_eq!(line.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["    a", "b  c", "   ", "日本    |"]);
+
+    let d = scratch("tabs");
+    let p = d.join("note.eml");
+    std::fs::write(&p, "From: a@example.com\nSubject: Fuel\n\nhello\n\ttabbed\n").unwrap();
+    let host: Host<Session> = Host::open(Files::path(&p), coxswain_core::viewers::detect_any(&p), Offer::terminal("en-GB", 100, 30), Instant::now()).unwrap();
+    let mut v = Viewer::new(Box::new(host), "note.eml".into(), None);
+    let limit = Instant::now() + coxswain_core::test_limit(std::time::Duration::from_secs(10));
+    let mut s = screen(&mut v, 80, 20);
+    while !s.contains("tabbed") {
+        assert!(Instant::now() < limit, "no lines:\n{s}");
+        v.poll();
+        s = screen(&mut v, 80, 20);
+    }
+    assert!(s.contains("     tabbed") && !s.contains("?tabbed"), "{s}");
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
 #[test]
 fn a_long_line_is_scrolled_sideways_by_arrows_said_on_the_key_line_and_wrapped_by_w() {
     use coxswain_core::preview::Session;
