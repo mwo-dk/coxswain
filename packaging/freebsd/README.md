@@ -110,4 +110,6 @@ it is no longer needed.
 When the filing step failed on a fault of ours and the fix is merged, rerunning the job would run
 the release's own script. File it with master's script instead:
 `gh workflow run freebsd-bugzilla.yml -f tag=vX.Y.Z -f run=<id of the Release run>`, which takes
-that run's *freebsd-port* artifact. Nothing is filed twice.
+that run's *freebsd-port* artifact. Nothing is filed twice. Only a Release run of `master` on
+the tag's commit, or a FreeBSD run started by hand on `master` (after the port's fix has
+merged, never from a branch), is taken.

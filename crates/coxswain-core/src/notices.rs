@@ -94,6 +94,10 @@ pub fn media_from_memory() {
     media_flag().store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The notice that asks whether the terminal's icons show. The terminal app's first-run guide
+/// shows the same two icons and dismisses it for whoever saw them there.
+pub const ICONS_CHECK: &str = "icons-check";
+
 /// The notice to show now, if any. `terminal`: the notice names the command instead of Settings.
 pub fn next(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> Option<Notice> {
     all(cfg, status, state, terminal).into_iter().next()
@@ -113,7 +117,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
         all.push(Notice::new("default-theme-nord", t!("notice.default_theme_nord"), Some("looks")));
     }
     // The terminal draws in its own font, which Coxswain cannot see: whoever never chose icons
-    // is asked once whether they show, with what to do when they are boxes.
+    // and did not see them in the first-run guide is asked once whether they show, with what to do when they are boxes.
     if terminal && cfg.glyphs_unset && !cfg.plain_glyphs() {
         let key = cfg.tty_key(crate::config::Action::Settings).unwrap_or("F12");
         let place = format!("{} ({key}) → {} → {}", t!("settings.title"), t!("settings.area.looks"), t!("setting.glyphs"));
@@ -123,7 +127,7 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
             Some(line) => format!("{text} {line}"),
             None => text,
         };
-        all.push(Notice { copy, ..Notice::new("icons-check", text, Some("glyphs")) });
+        all.push(Notice { copy, ..Notice::new(ICONS_CHECK, text, Some("glyphs")) });
     }
     // An update rewrote config.toml (`migrate`): what, once per rewrite.
     if !state.migrated.is_empty() {

@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
+use bytes::Bytes;
 use coxswain_core::preview::parquet_rows::{FOOTER, FOOTER_HOLDS, MOST, cells, footer_held, open};
 use coxswain_core::t;
 use parquet::basic::{Compression, Encoding};
+use parquet::column::page::Page;
 use parquet::column::writer::ColumnCloseResult;
 use parquet::data_type::{ByteArray, ByteArrayType, Int32Type, Int64Type};
 use parquet::file::metadata::ColumnChunkMetaData;
@@ -102,6 +104,66 @@ fn page(dictionary: bool, unpacked: i32, body: &[u8], values: i32, encoding: u8)
     p
 }
 
+/// A page of the second version: `says` is its values, nulls, rows, encoding and the lengths of its
+/// definition and repetition levels, which `body` starts with, not packed.
+fn page_v2(says: [usize; 6], unpacked: usize, body: &[u8]) -> Vec<u8> {
+    let mut p = vec![];
+    for (head, n) in [(0x15, 3), (0x15, unpacked), (0x15, body.len())] {
+        p.push(head);
+        varint(n as u64 * 2, &mut p);
+    }
+    p.push(0x5c);
+    for n in says {
+        p.push(0x15);
+        varint(n as u64 * 2, &mut p);
+    }
+    p.extend([0x11, 0, 0]);
+    p.extend(body);
+    p
+}
+
+/// `plain`, a file whose pages are not packed, with each packed as Zstandard: the crate itself does
+/// that only with the C library, which no build of Coxswain has.
+fn zstandard(plain: Vec<u8>) -> Vec<u8> {
+    let zstd = Compression::ZSTD(Default::default());
+    let file = SerializedFileReader::new(Bytes::from(plain)).unwrap();
+    let schema = file.metadata().file_metadata().schema_descr().root_schema_ptr();
+    let mut out = vec![];
+    let mut w = SerializedFileWriter::new(&mut out, schema, Arc::new(WriterProperties::builder().set_compression(zstd).build())).unwrap();
+    for g in 0..file.num_row_groups() {
+        let from = file.get_row_group(g).unwrap();
+        let mut group = w.next_row_group().unwrap();
+        for (i, column) in from.metadata().columns().iter().enumerate() {
+            let mut chunk = vec![];
+            for p in from.get_column_page_reader(i).unwrap() {
+                chunk.extend(match p.unwrap() {
+                    Page::DataPage { buf, num_values, encoding, .. } => page(false, buf.len() as i32, &pack(zstd, &buf), num_values as i32, encoding as u8),
+                    Page::DictionaryPage { buf, num_values, encoding, .. } => page(true, buf.len() as i32, &pack(zstd, &buf), num_values as i32, encoding as u8),
+                    Page::DataPageV2 { buf, num_values, encoding, num_nulls, num_rows, def_levels_byte_len: defined, rep_levels_byte_len: repeated, .. } => {
+                        let (levels, values) = buf.split_at((defined + repeated) as usize);
+                        page_v2([num_values, num_nulls, num_rows, encoding as u32, defined, repeated].map(|n| n as usize), buf.len(), &[levels, &pack(zstd, values)].concat())
+                    }
+                });
+            }
+            let bytes_written = chunk.len() as u64;
+            // The chunk starts with its first page, at 0 of its own bytes.
+            let metadata = column.clone().into_builder().set_compression(zstd).set_total_compressed_size(chunk.len() as i64).set_data_page_offset(0).set_dictionary_page_offset(column.dictionary_page_offset().map(|_| 0)).build().unwrap();
+            group.append_column(&Bytes::from(chunk), ColumnCloseResult { bytes_written, rows_written: from.metadata().num_rows() as u64, metadata, bloom_filter: None, column_index: None, offset_index: None }).unwrap();
+        }
+        group.close().unwrap();
+    }
+    w.close().unwrap();
+    out
+}
+
+/// The codec to have the crate write a file with that is to be in `codec`, and what then makes it so.
+fn written(codec: Compression) -> (Compression, fn(Vec<u8>) -> Vec<u8>) {
+    match codec {
+        Compression::ZSTD(_) => (Compression::UNCOMPRESSED, zstandard),
+        _ => (codec, |file| file),
+    }
+}
+
 /// A file of one required column for each of `chunks`: its bytes as they are.
 fn crafted(name: &str, kind: &str, codec: Compression, chunks: &[(&[u8], bool)], rows: i64) -> PathBuf {
     let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-{name}.parquet", std::process::id()));
@@ -185,6 +247,9 @@ fn lists(rows: usize, each: usize, values: &[u8]) -> Vec<u8> {
 
 /// `n` zeros of eight bytes packed by `codec`: the page's body alone.
 fn zeros(codec: Compression, n: usize) -> Vec<u8> {
+    if let Compression::ZSTD(_) = codec {
+        return pack(codec, &vec![0; 8 * n]);
+    }
     let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required int64 c0; }").unwrap());
     let props = WriterProperties::builder().set_compression(codec).set_dictionary_enabled(false).set_data_page_size_limit(usize::MAX).set_data_page_row_count_limit(usize::MAX).set_write_batch_size(usize::MAX);
     let mut file = vec![];
@@ -465,17 +530,7 @@ fn files_of_random_lies() {
             let body = [levels, pack(codec, &body)].concat();
             said.push(format!("{count} values, encoding {encoding}, v2 {v2}, dictionary {dictionary}, {unpacked} from {}", body.len()));
             if v2 {
-                for (head, n) in [(0x15, 3), (0x15, unpacked), (0x15, body.len())] {
-                    chunk.push(head);
-                    varint(n as u64 * 2, &mut chunk);
-                }
-                chunk.push(0x5c);
-                for n in [count, 0, count.min(100), encoding, defined.len(), repeated.len()] {
-                    chunk.push(0x15);
-                    varint(n as u64 * 2, &mut chunk);
-                }
-                chunk.extend([0x11, 0, 0]);
-                chunk.extend(body);
+                chunk.extend(page_v2([count, 0, count.min(100), encoding, defined.len(), repeated.len()], unpacked, &body));
             } else {
                 chunk.extend(page(dictionary, unpacked as i32, &body, count as i32, encoding as u8));
             }
@@ -521,7 +576,7 @@ fn ordinary_files_show() {
     let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-ordinary.parquet", std::process::id()));
     let schema = Arc::new(parquet::schema::parser::parse_message_type("message m { required binary c0 (UTF8); }").unwrap());
     for encoding in [None, Some(Encoding::DELTA_BYTE_ARRAY), Some(Encoding::DELTA_LENGTH_BYTE_ARRAY)] {
-        let props = WriterProperties::builder().set_compression(Compression::ZSTD(Default::default())).set_dictionary_page_size_limit(64 * MB).set_data_page_size_limit(64 * MB);
+        let props = WriterProperties::builder().set_dictionary_page_size_limit(64 * MB).set_data_page_size_limit(64 * MB);
         let props = match encoding {
             None => props,
             Some(e) => props.set_dictionary_enabled(false).set_encoding(e),
@@ -534,6 +589,7 @@ fn ordinary_files_show() {
         c.close().unwrap();
         group.close().unwrap();
         w.close().unwrap();
+        std::fs::write(&p, zstandard(std::fs::read(&p).unwrap())).unwrap();
         assert_eq!(read(&p, MOST).0, Ok(200_000), "{encoding:?}");
     }
     // A list of a million and a half numbers in one row.
@@ -574,7 +630,8 @@ fn lists_are_read_as_ever() {
     let codecs = codecs().into_iter().chain([Compression::UNCOMPRESSED]);
     for (codec, version, dictionary) in codecs.flat_map(|c| [(c, PARQUET_1_0, true), (c, PARQUET_2_0, true), (c, PARQUET_1_0, false), (c, PARQUET_2_0, false)]) {
         let p = std::env::temp_dir().join(format!("coxswain-parquet-memory-{}-lists.parquet", std::process::id()));
-        let props = WriterProperties::builder().set_compression(codec).set_writer_version(version).set_dictionary_enabled(dictionary).set_data_page_row_count_limit(700);
+        let (by, then) = written(codec);
+        let props = WriterProperties::builder().set_compression(by).set_writer_version(version).set_dictionary_enabled(dictionary).set_data_page_row_count_limit(700);
         let mut w = SerializedFileWriter::new(std::fs::File::create(&p).unwrap(), schema.clone(), Arc::new(props.build())).unwrap();
         let mut group = w.next_row_group().unwrap();
         let mut c = group.next_column().unwrap().unwrap();
@@ -617,7 +674,8 @@ fn lists_are_read_as_ever() {
         let file = Arc::new(std::fs::File::open(&p).unwrap());
         let reader = SerializedFileReader::new(file.try_clone().unwrap()).unwrap();
         let theirs: Vec<Vec<String>> = reader.get_row_iter(None).unwrap().map(|r| r.unwrap().get_column_iter().map(|(_, v)| v.to_string()).collect()).collect();
-        let ours = cells(&file, reader.metadata().row_group(0), &(0..3000).collect::<Vec<_>>(), usize::MAX, MOST).unwrap_or_else(|e| panic!("{codec} {version:?} {dictionary}: {e}"));
+        std::fs::write(&p, then(std::fs::read(&p).unwrap())).unwrap();
+        let ours = cells(&file, open(&file).unwrap().row_group(0), &(0..3000).collect::<Vec<_>>(), usize::MAX, MOST).unwrap_or_else(|e| panic!("{codec} {version:?} {dictionary}: {e}"));
         assert_eq!(theirs.len(), 3000);
         assert!(ours == theirs, "{codec} {version:?} {dictionary}");
         std::fs::remove_file(&p).unwrap();
@@ -655,7 +713,8 @@ fn damaged_files() {
     let mut whole = vec![];
     for codec in codecs().into_iter().chain([Compression::UNCOMPRESSED]) {
         let mut file = vec![];
-        let props = WriterProperties::builder().set_compression(codec).set_data_page_row_count_limit(50);
+        let (by, then) = written(codec);
+        let props = WriterProperties::builder().set_compression(by).set_data_page_row_count_limit(50);
         let mut w = SerializedFileWriter::new(&mut file, schema.clone(), Arc::new(props.build())).unwrap();
         let mut group = w.next_row_group().unwrap();
         let ids: Vec<i64> = (0..300).collect();
@@ -681,7 +740,7 @@ fn damaged_files() {
         c.close().unwrap();
         group.close().unwrap();
         w.close().unwrap();
-        whole.push(file);
+        whole.push(then(file));
     }
     const MOST: usize = 16 * MB;
     for turn in 0..(if cfg!(debug_assertions) { 300 } else { 6000 }) {

@@ -428,10 +428,11 @@ pub enum Level {
 impl Level {
     pub const ALL: [Level; 4] = [Level::Debug, Level::Info, Level::Warn, Level::Error];
 
-    /// The theme slot a line at this level is coloured with, in both apps.
+    /// The theme slot a line at this level is coloured with in the terminal app's viewer. `error` is
+    /// no slot of a theme: the alert's red, which the viewer makes to read on its background.
     pub fn slot(self) -> &'static str {
         match self {
-            Level::Error => "git_deleted",
+            Level::Error => "error",
             Level::Warn => "git_modified",
             Level::Info => "git_added",
             Level::Debug => "hidden",

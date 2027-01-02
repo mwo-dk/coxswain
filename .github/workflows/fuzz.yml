@@ -1,0 +1,40 @@
+name: Fuzz targets
+
+# The fuzz targets (fuzz/) still build: they are a workspace of their own, which no other job
+# compiles, so one that used a function since gone stayed broken unseen. Checked, not run:
+# fuzz/README.md says how to run them. On pull requests that change fuzz/, and nightly (it calls
+# this) for a change of the readers they use.
+on:
+  workflow_dispatch:
+  workflow_call: # from nightly.yml
+  pull_request:
+    paths:
+      - "fuzz/**"
+      - ".github/workflows/fuzz.yml"
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run. Called from another workflow, the group is
+# that run's own (github.* is the caller's there), so nothing cancels it.
+concurrency:
+  group: fuzz-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+# Linux jobs run on our own runner when BIG_RUNNER is set, on master only (release.yml, above `jobs:`).
+jobs:
+  check:
+    name: Fuzz targets build
+    # A release pull request's (release/X.Y.Z) run is its Release run, after the merge.
+    if: ${{ !startsWith(github.head_ref, 'release/') }}
+    runs-on: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.repository == 'mwo-dk/coxswain' && vars.BIG_RUNNER && fromJSON(vars.BIG_RUNNER) || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      # Not --locked: fuzz/Cargo.lock names coxswain-core's version, which every release changes.
+      - run: cargo check --manifest-path fuzz/Cargo.toml
