@@ -57,8 +57,8 @@ with the focus is outlined; the arrows move inside it, **Enter** picks.
     on a row found in no file next to the BOM it opens the row.
   - **The sunburst** draws the tree as rings: the item in the middle, its children around it,
     an arc's width in proportion to the assets under it. The arrows step through the arcs, ring
-    by ring (the desktop app shows each one's name, rating and number of assets as you point at
-    it); **Enter** or a click picks one, shows its details, zooms into it and opens the tree to
+    by ring (the desktop app frames the arc, and shows its name, rating and number of assets on the line
+    below, or as you point at it); **Enter** or a click picks one, shows its details, zooms into it and opens the tree to
     it. Arcs too thin to see are merged into one, *12 more*; picking it zooms into what they sit
     in (around the middle there is nothing further to zoom into: use the tree). **z** (*Zoom out*)
     goes back out one ring, and *Zoomed into* above the picture goes back to any ring between it

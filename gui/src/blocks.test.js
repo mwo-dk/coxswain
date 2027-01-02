@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, nextHit, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList, nearRows, keepNearRows, SCREENS_KEPT } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, around, goLine, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, nextHit, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList, nearRows, keepNearRows, SCREENS_KEPT } from "./blocks.js";
 import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
@@ -25,24 +25,17 @@ test("only the chunks around the screen are fetched, once", () => {
 });
 
 test("keys follow the focused block, as in the terminal app", () => {
-  assert.deepEqual(keyAct("grid", "Left"), { move: [-1, 0] });
-  // A board that steps walks the game; ↑ ↓ go to another variation.
-  assert.deepEqual(keyAct("grid", "Left", true), { step: { by: -1 } });
-  assert.deepEqual(keyAct("grid", "Down", true), { step: { aside: 1 } });
-  assert.deepEqual(keyAct("grid", "End", true), { step: "last" });
-  assert.deepEqual(keyAct("tree", "Down"), { move: [0, 1] });
-  assert.deepEqual(keyAct("tree", "Right"), { open: true });
-  assert.deepEqual(keyAct("table", "Right"), { column: 1 });
-  assert.deepEqual(keyAct("timeline", "PageDown"), { step: { by: 10 } });
-  assert.deepEqual(keyAct("pager", "PageDown"), { step: { by: 1 } });
-  assert.equal(keyAct("table", "s"), "sort");
-  assert.equal(keyAct("text", "/"), "filter");
-  // Every key a text block takes (`preview_keys::taken_by`) does something there (#1576).
-  for (const k of ["g", "l", "w", "p", "/", "n", "Shift+N"]) assert.ok(keyAct("text", k), k);
-  assert.equal(keyAct("text", "g"), "goto");
-  assert.equal(keyAct("text", "l"), "numbers");
-  assert.equal(keyAct("text", "p"), "pager");
-  assert.equal(keyAct("table", "g"), null);
+  // What a key does comes with the block (`preview_keys::act`, tested in the core).
+  const view = { blocks: [null, { type: "buttons", buttons: [{ id: "a", key: "m", enabled: false }, { id: "b", key: "m", enabled: true }, { id: "c", key: "PageDown", enabled: true }] }] };
+  const board = { type: "grid", keys: { Left: { move: [-1, 0] }, PageUp: { edge: [0, -1] }, PageDown: { edge: [0, 1] } }, free: ["PageUp", "PageDown"] };
+  assert.deepEqual(keyAct(board, "Left", view), { move: [-1, 0] });
+  assert.equal(keyAct(board, "PageDown", view), null, "left to the button that has it");
+  assert.deepEqual(keyAct(board, "PageUp", view), { edge: [0, -1] }, "no button has it");
+  const last = { blocks: [{ type: "buttons", buttons: [{ id: "c", key: "PageDown", enabled: false }] }] };
+  assert.equal(keyAct(board, "PageDown", last), null, "greyed out at the last game, still the button's");
+  assert.equal(keyAct(board, "s", view), null);
+  assert.equal(keyAct({ type: "fields" }, "Down", view), null);
+  assert.deepEqual([around(2, 1, 3), around(0, -1, 3), around(0, 1, 3)], [0, 2, 1]);
   // G's line: within the text, past its end the last, not yet while it is still read.
   assert.equal(goLine("5", { n: 10, exact: true }), 4);
   assert.equal(goLine("0", { n: 10, exact: true }), 0);
@@ -52,20 +45,11 @@ test("keys follow the focused block, as in the terminal app", () => {
   assert.equal(goLine("five", { n: 10, exact: true }), "no");
   assert.equal(goLine("", { n: 10, exact: true }), "no");
   assert.equal(goLine("3", { n: 0, exact: true }), null);
-  assert.deepEqual(keyAct("table", "Shift+N"), { hit: -1 });
-  assert.deepEqual(keyAct("fields", "Tab"), { focus: 1 });
-  assert.equal(keyAct("fields", "Down"), null);
   assert.deepEqual(nextSort(null, 3), [0, false]);
   assert.deepEqual(nextSort([0, false], 3), [0, true]);
   assert.deepEqual(nextSort([2, true], 3), [0, false]);
-  const view = { blocks: [null, { type: "buttons", buttons: [{ id: "a", key: "m", enabled: false }, { id: "b", key: "m", enabled: true }] }] };
   assert.equal(buttonFor(view, "m").id, "b");
   assert.equal(buttonFor(view, "x"), null);
-  // A board leaves s to a button; a table that sorts keeps it; f is never a block's.
-  const scoped = ["s", "/", "n", "PageDown"];
-  assert.ok(leftToButtons({ type: "grid", free: scoped }, "s", scoped));
-  assert.ok(!leftToButtons({ type: "table", free: ["/", "n"] }, "s", scoped));
-  assert.ok(!leftToButtons({ type: "grid", free: scoped }, "f", scoped));
 });
 
 test("a link in a tooltip shows every byte that is not printable ASCII encoded", () => {
@@ -264,8 +248,6 @@ test("a table's columns: as wide as their content within a cap, never narrower a
   assert.deepEqual(w, [6, COLUMN_MOST]);
   // Shorter rows later leave the widths as they were.
   assert.deepEqual(widen(w, ["id", "a long column name"], [[cell("1"), cell("")]]), w);
-  assert.deepEqual(keyAct("table", "Left"), { column: -1 });
-  assert.deepEqual(keyAct("tree", "Right"), { open: true });
 });
 
 test("a table's widths count wide characters twice, as the terminal app does, and a column never outgrows the row", () => {
@@ -301,14 +283,6 @@ test("the wheel over a table: the dominant axis, a column a notch in any unit, a
   // So does a pause.
   w = wheelColumns({ px: 90, at: 1000 }, ev({ deltaX: 20, timeStamp: 1000 + WHEEL_PAUSE + 1 }));
   assert.deepEqual([w.by, w.carry.px], [0, 20]);
-});
-
-test("text and bytes: ← → scroll long lines sideways, W wraps a text, as in the terminal app (#1571)", () => {
-  assert.deepEqual(keyAct("text", "Right"), { side: 1 });
-  assert.deepEqual(keyAct("bytes", "Left"), { side: -1 });
-  assert.equal(keyAct("text", "w"), "wrap");
-  assert.equal(keyAct("bytes", "w"), null);
-  assert.equal(keyAct("table", "w"), null);
 });
 
 test("a game's steps list keeps its Block when a block appears before it (#1566)", () => {
