@@ -165,6 +165,8 @@ struct Sql {
     format: crate::sql::Format,
     /// The last query typed: the prompt starts with it.
     typed: String,
+    /// `typed` is still the query the preview came with.
+    ready: bool,
     running: Option<crate::sql::Query>,
     answer: Option<crate::sql::Answer>,
     /// The last query's error, shown in the tab in the answer's place.
@@ -691,7 +693,7 @@ impl Tables {
                 (crate::sql::Format::Sqlite, None) => "SELECT * FROM sqlite_schema".to_string(),
                 _ => crate::sql::FIRST.to_string(),
             };
-            s.sql = Some(Sql { path: path.clone(), format, typed, running: None, answer: None, error: None, order: None, sorted: None, revision: 0 });
+            s.sql = Some(Sql { path: path.clone(), format, typed, ready: true, running: None, answer: None, error: None, order: None, sorted: None, revision: 0 });
         }
         s.seen = (0..s.tables.len()).map(|t| s.count_of(t)).collect();
         // Opened as unchanging, a database leaves out what its write-ahead log holds.
@@ -1232,6 +1234,7 @@ impl Preview for Tables {
                 if text.trim().is_empty() {
                     return Ok(Next::Same);
                 }
+                q.ready &= text == q.typed;
                 q.typed = text.to_string();
                 // A workbook's columns are named as the preview shows them: by the first row, or
                 // A, B, C.
@@ -1404,7 +1407,7 @@ impl Preview for Tables {
                     };
                     let tip = out.make(format_args!("{tip}"));
                     let prompt = out.make(format_args!("{prompt}"));
-                    out.buttons.push(Button { id: SQL.into(), label, key: "q".into(), enabled: true, prompt, value: q.typed.as_str().into(), tip });
+                    out.buttons.push(Button { id: SQL.into(), label, key: "q".into(), enabled: true, prompt, value: q.typed.as_str().into(), ready: q.ready, tip });
                 }
             }
             if workbook {
@@ -1881,7 +1884,7 @@ mod tests {
         let mut a = Arena::default();
         s.view(&mut a);
         let b = a.buttons.iter().find(|b| a.str(&b.id) == SQL).expect("the SQL button, in every build");
-        assert_eq!(a.str(&b.value), r#"SELECT * FROM "my orders" LIMIT 100"#);
+        assert_eq!((a.str(&b.value), b.ready), (r#"SELECT * FROM "my orders" LIMIT 100"#, true), "typing replaces it");
         assert_eq!(a.str(&b.prompt), crate::t!("sql.prompt_db"));
         let run = |s: &mut Tables, sql: &str| {
             assert_eq!(s.event(Event::Press(SQL, Some(sql))).unwrap(), Next::View);

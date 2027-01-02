@@ -10,7 +10,7 @@
   import { keyString, keyShown, invoke, convertFileSrc } from "./lib.js";
   import { ui } from "./app.svelte.js";
   import { loadFont, highlightChunk } from "./renderers.js";
-  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, around, nextHit, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows } from "./blocks.js";
+  import { CHUNK, WRAP_MOST, textWidth, chunksFor, keyAct, around, nextHit, tintClass, nextSort, symbol, goLine, boardOf, cardWords, markClasses, countText, treeList, rowOf, hexLines, unbase64, isWeb, shownLink, lineLink, htmlLines, PICKABLE, rowList, childKeys, userRange, keepNear, dropTiles, chosenTabs, widen, columnFlex, wheelColumns, nearRows, keepNearRows, promptSelection } from "./blocks.js";
   import { innerHeight } from "svelte/reactivity/window";
 
   /** `depth`: how deep in containers and pages; past `MAX_DEPTH` nothing more is drawn. */
@@ -630,6 +630,14 @@
     });
   }
   let typed = $state("");
+  /** The prompt's line as it opens; not again when a late view comes while the user types. */
+  let ready = false;
+  const openLine = (input) =>
+    untrack(() => {
+      input.focus();
+      input.setSelectionRange(...promptSelection(typed, ready));
+      if (!ready) input.scrollLeft = input.scrollWidth;
+    });
   let filter = $state("");
   // A table's query box shows the query the session has, so a filter set before
   // Back is still there after it. Only when the session's query changes: a view that comes by
@@ -936,8 +944,7 @@
       <div class="buttons">
         {#each b.buttons as x, i (i)}
           {#if prompting === x.id}
-            <!-- svelte-ignore a11y_autofocus -->
-            <input autofocus placeholder={x.prompt} aria-label={x.prompt} bind:value={typed}
+            <input {@attach openLine} placeholder={x.prompt} aria-label={x.prompt} bind:value={typed}
               onkeydown={(ev) => {
                 if (ev.key === "Enter") ((prompting = null), ctx.send({ press: [x.id, typed] }));
                 else if (ev.key === "Escape") prompting = null;
@@ -947,7 +954,7 @@
                 back(x.id);
               }} />
           {:else}
-            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${keyShown(x.key)})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{keyShown(x.key)}</kbd>{/if}</button>
+            <button data-button={x.id} data-prompt={x.prompt ? "" : undefined} disabled={!x.enabled} title={x.key ? `${x.tip || x.prompt || x.label} (${keyShown(x.key)})` : x.tip || x.prompt || x.label} onclick={() => (x.prompt ? ((before = document.activeElement), (prompting = x.id), (ready = x.ready), (typed = x.value ?? "")) : ctx.send({ press: [x.id, null] }))}>{x.label}{#if x.key}<kbd>{keyShown(x.key)}</kbd>{/if}</button>
           {/if}
         {/each}
       </div>

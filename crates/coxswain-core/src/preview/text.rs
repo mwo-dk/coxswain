@@ -787,7 +787,7 @@ impl Preview for TextFile {
             let label = out.make(format_args!("{label}"));
             let tip = out.make(format_args!("{}", t!(tip)));
             let (prompt, value) = prompt.map_or_else(Default::default, |(p, v)| (out.make(format_args!("{p}")), out.make(format_args!("{v}"))));
-            buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt, value, tip });
+            buttons.push(Button { id: id.into(), label, key: key.into(), enabled: true, prompt, value, tip, ..Default::default() });
         };
         // Source code is not a log that grows: no Follow, no Stop at errors (as 2.40 showed it).
         if !v.is_entry() && !self.code {

@@ -86,6 +86,10 @@ export const COLUMN_MOST = 40;
  *  clicked in a panel meanwhile keeps them. */
 export const keysFree = (active, body, root) => !active || active === body || !!root?.contains(active);
 
+/** What is selected in a prompt's line as it opens: a ready-made line whole, so that typing
+ *  replaces it; of the user's own nothing, the cursor at its end, so that no key loses it (#2125). */
+export const promptSelection = (value, ready) => [ready ? 0 : value.length, value.length];
+
 /** How many character cells `s` takes, as the terminal app counts them (unicode-width): East
  *  Asian wide characters and emoji 2, combining marks and joiners none, the rest 1.
  *  shortcut: the main wide ranges only, not unicode-width's full table; widen it if a script

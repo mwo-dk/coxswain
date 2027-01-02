@@ -34,7 +34,9 @@ Both apps have it.
 2. Press **Q**, or click **SQL…** above the tabs. The line asks for the query: *SQL over this
    file (the table data):* (a database: *SQL over this database (SQLite's SQL, its tables by
    name):*). It starts with the last query typed, at first `SELECT * FROM data LIMIT 100` (a
-   database: its first table, `SELECT * FROM "orders" LIMIT 100`).
+   database: its first table, `SELECT * FROM "orders" LIMIT 100`). That ready-made query is
+   selected, in both apps: typing replaces it, **Backspace** empties the line, and **→** keeps
+   it, to change its end. A query of your own is not selected: the cursor is at its end.
 3. Type the query and press **Enter**. While it runs, the status line says *Running the query…
    Esc stops it*, and the button is **Stop the query**.
 4. The answer opens in the **SQL** tab, its row count in the tab's name (*SQL · 7*). Press **S**

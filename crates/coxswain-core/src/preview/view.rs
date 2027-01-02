@@ -48,6 +48,8 @@ pub struct Button {
     pub prompt: String,
     /// The line its prompt starts with: the value now.
     pub value: String,
+    /// That line is ready-made, not the user's: shown selected, so typing replaces it.
+    pub ready: bool,
     /// What it does: a tooltip, the status line, F1's list (#1358).
     pub tip: String,
 }
@@ -508,6 +510,7 @@ impl<'a, 'b> Copy<'a, 'b> {
                         enabled: b.enabled,
                         prompt: self.text(&b.prompt),
                         value: self.raw(&b.value),
+                        ready: b.ready,
                         tip: self.text(&b.tip),
                     })
                     // Only Coxswain's own previews ask the app to act (`AppAction`).

@@ -291,7 +291,8 @@ impl State {
 /// A line typed at the bottom: a button's prompt, a block's filter, or the path of a file the
 /// session asked for.
 enum Typing {
-    Prompt { button: String, prompt: String, value: String },
+    /// `ready`: the value is ready-made and still selected: typing replaces it.
+    Prompt { button: String, prompt: String, value: String, ready: bool },
     Query { block: u32, value: String },
     File { prompt: String, value: String },
     /// A line number to go to in a text block (**g**).
@@ -926,7 +927,7 @@ impl Viewer {
             // Only Coxswain's own previews ask the app to act; a plugin's `app:` button is a press.
             Some(b) if self.plugin.is_none() && coxswain_core::preview::AppAction::of(&b.id).is_some() => self.app = coxswain_core::preview::AppAction::of(&b.id),
             // The prompt starts with the value now, to change, as the old views' filters did.
-            Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, value: b.value }),
+            Some(b) if !b.prompt.is_empty() => self.typing = Some(Typing::Prompt { button: b.id, prompt: b.prompt, ready: b.ready && !b.value.is_empty(), value: b.value }),
             Some(b) => self.send(Event::Press(&b.id, None)),
             None => {}
         }
@@ -1027,6 +1028,8 @@ impl Viewer {
         }
         let picking = matches!(self.typing, Some(Typing::File { .. }));
         if let Some(typing) = &mut self.typing {
+            // A selected line: typing or Backspace replaces it, any other key keeps it.
+            let selected = if let Typing::Prompt { ready, .. } = typing { std::mem::take(ready) } else { false };
             let value = match typing {
                 Typing::Prompt { value, .. } | Typing::Query { value, .. } | Typing::File { value, .. } | Typing::Line { value, .. } => value,
             };
@@ -1037,6 +1040,7 @@ impl Viewer {
                     let _ = self.pick(None);
                 }
                 KeyCode::Esc => self.typing = None,
+                KeyCode::Backspace if selected => value.clear(),
                 KeyCode::Backspace => _ = value.pop(),
                 KeyCode::Enter => match self.typing.take() {
                     Some(Typing::Prompt { button, value, .. }) => self.send(Event::Press(&button, Some(&value))),
@@ -1075,7 +1079,12 @@ impl Viewer {
                     }
                     None => {}
                 },
-                KeyCode::Char(c) if !key.ctrl && !key.alt => value.push(if key.shift { c.to_ascii_uppercase() } else { c }),
+                KeyCode::Char(c) if !key.ctrl && !key.alt => {
+                    if selected {
+                        value.clear();
+                    }
+                    value.push(if key.shift { c.to_ascii_uppercase() } else { c });
+                }
                 _ => {}
             }
             return Outcome::Stay;
@@ -1682,6 +1691,10 @@ impl Viewer {
             (None, None) => self.view.status.clone(),
         };
         f.render_widget(Paragraph::new(fit(&info_text, info.width as usize)).style(base), info);
+        if let Some(Typing::Prompt { prompt, value, ready: true, .. }) = &self.typing {
+            let at = Rect { x: info.x.saturating_add(prompt.width() as u16 + 1), width: value.width() as u16, ..info };
+            f.buffer_mut().set_style(at.intersection(info), Style::default().add_modifier(Modifier::REVERSED));
+        }
         // On a line with parts to pick, Enter chooses one of them.
         let enter = if self.on_parts() { t!("preview.key.span") } else { t!("preview.key.pick") };
         // In a table ← → scroll its columns sideways: said first, where it applies (#1561).

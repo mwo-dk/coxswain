@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, around, goLine, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, wakes, nextHit, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList, nearRows, keepNearRows, SCREENS_KEPT, keysFree } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, around, goLine, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, wakes, nextHit, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList, nearRows, keepNearRows, SCREENS_KEPT, keysFree, promptSelection } from "./blocks.js";
 import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
@@ -360,4 +360,10 @@ test("a late answer takes the keys only from the preview itself or from nobody",
   const root = { contains: (x) => x === line };
   assert.ok(keysFree(line, body, root) && keysFree(body, body, root) && keysFree(null, body, root));
   assert.ok(!keysFree(panel, body, root) && !keysFree(panel, body, null));
+});
+
+test("a ready-made line opens selected, the user's own with the cursor at its end", () => {
+  assert.deepEqual(promptSelection("SELECT 1", true), [0, 8]);
+  assert.deepEqual(promptSelection("SELECT 1", false), [8, 8]);
+  assert.deepEqual(promptSelection("", true), [0, 0]);
 });

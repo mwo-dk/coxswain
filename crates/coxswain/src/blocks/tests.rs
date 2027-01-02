@@ -461,6 +461,37 @@ fn esc_on_a_question_answers_none_and_keeps_the_preview() {
     assert_eq!(v.key(key(KeyCode::Esc), None), Outcome::Close);
 }
 
+/// A ready-made line is selected: typing replaces it, an arrow keeps it; the user's own is never
+/// replaced by a key.
+#[test]
+fn a_ready_made_line_is_replaced_by_typing_and_kept_by_an_arrow() {
+    let mut v = viewer("mixed", Files::default());
+    for b in Rc::make_mut(&mut v.view).blocks.iter_mut().flatten() {
+        if let pv::view::Block::Buttons { buttons } = &mut b.block {
+            buttons.iter_mut().for_each(|b| b.ready = true);
+        }
+    }
+    let mut line = |ready: bool, keys: &[Key]| {
+        v.press("goto");
+        if let Some(Typing::Prompt { ready: r, .. }) = &mut v.typing {
+            *r &= ready;
+        }
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        term.draw(|f| v.draw(f, &Theme::default())).unwrap();
+        let selected: String = term.backend().buffer().content.iter().filter(|c| c.modifier.contains(Modifier::REVERSED)).map(|c| c.symbol()).collect();
+        assert_eq!(selected.contains("e2"), ready, "{selected}");
+        for k in keys {
+            v.key(*k, None);
+        }
+        let Some(Typing::Prompt { value, .. }) = v.typing.take() else { panic!("no line") };
+        value
+    };
+    assert_eq!(line(true, &[ch('d'), ch('4')]), "d4");
+    assert_eq!(line(true, &[key(KeyCode::Right), ch('!')]), "e2!");
+    assert_eq!(line(true, &[key(KeyCode::Backspace)]), "");
+    assert_eq!(line(false, &[ch('!')]), "e2!");
+}
+
 #[test]
 fn buttons_by_key_by_enter_and_with_a_prompt_and_menus_list_them() {
     let mut v = viewer("mixed", Files::default());

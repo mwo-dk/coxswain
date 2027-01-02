@@ -165,6 +165,8 @@ pub struct Button<'s> {
     pub prompt: Text<'s>,
     /// The line the prompt starts with (the value now, to change); may be empty.
     pub value: Text<'s>,
+    /// `value` is a ready-made line, not one the user wrote: shown selected, so typing replaces it.
+    pub ready: bool,
     /// What the button does, in a sentence: the desktop app's tooltip and F1's list (the
     /// terminal app's blocks show the label only); may be empty (#1358).
     pub tip: Text<'s>,

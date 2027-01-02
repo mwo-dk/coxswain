@@ -862,6 +862,7 @@ fn write_view<'s>(v: &'s w::View, out: &mut Arena<'s>) {
                     enabled: b.enabled,
                     prompt: Text::Borrowed(&b.prompt),
                     value: Text::Borrowed(&b.value),
+                    ready: false,
                     tip: Text::Borrowed(&b.tip),
                 }));
                 Block::Buttons { buttons: start..out.buttons.len() as u32 }
