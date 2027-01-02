@@ -5043,6 +5043,7 @@
  "settings.suggest_translation_hint": "Enter åbner et nyt issue på GitHub i browseren med sproget og versionen udfyldt og kopierer adressen. Coxswain sender ikke selv noget.",
  "settings.suggest_translation_hint_gui": "Åbner et nyt issue på GitHub i browseren med sproget og versionen udfyldt. Coxswain sender ikke selv noget.",
  "notice.sync_binned": "En mappesynkronisering, der sluttede før tid, havde lagt {n} filer ({size}) til side, som den erstattede eller slettede i {folder}. De ligger nu i papirkurven, hvor du kan gendanne dem; {undo} fortryder ikke længere den synkronisering.",
+ "err.kept_unnamed": "Det, der ikke kunne flyttes på plads, er gemt i {path}: flyt det selv derfra.",
  "err.not_only_ours": "Andre kan have lagt noget i den: den er ikke rørt.",
  "notice.unfinished_copy": "En tidligere kørsel sluttede, før en kopi var færdig, og efterlod den i {path} ({size}). Det er en ufærdig kopi, som gerne må slettes. Coxswain gør det ikke selv, da det ikke er sikkert, at alt i den er dens eget: se efter i den først.",
  "notice.sync_kept": "En mappesynkronisering, der er afsluttet, lagde {n} filer ({size}) til side, som den erstattede eller slettede, og papirkurven kan ikke tage dem her, så de ligger stadig i {path}. {undo} fortryder ikke længere den synkronisering. Fjern dem under Indstillinger → Privatliv og opdateringer → Diskforbrug, når du ikke længere har brug for dem.",

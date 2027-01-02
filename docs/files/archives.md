@@ -598,6 +598,11 @@ As a rule no. What comes out is written into a hidden folder beside the place it
 stopped. When it fails, the hidden folder goes again and the status line says why it failed. After a
 crash the next start of either app removes it, as it does [a copy's](copy.md#the-app-crashed-during-a-copy-is-a-half-copy-left-in-the-target).
 
+What came out is never thrown away because its folder cannot be given its name (a program holds a file
+in it on Windows, or a mount such as rclone's renames no folders). Its files are then moved into `photos`
+one by one, and what cannot be moved either stays in the hidden folder beside it, which the error and a
+notice name and no later start removes: move it from there yourself.
+
 Where others could have put a file into it all the same, it stays when anything is in it, and the
 error names it, with *Others may have put something in it: left as it is.*: on ZFS when the folder
 extracted into hands down an ACL that lets others add files, on UFS when it hands any ACL down, on a

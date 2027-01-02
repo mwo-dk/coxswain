@@ -1283,6 +1283,18 @@ pub(crate) fn passing_dir(to: &Path, within: bool) -> io::Result<Passing> {
     }
 }
 
+/// An error that names the folder in which what came out was kept (`Passing::keep`).
+#[derive(Debug)]
+struct Kept(String);
+
+impl std::fmt::Display for Kept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Kept {}
+
 /// A folder under a passing name (`passing_dir`). What is in it is only ever taken away, by this
 /// run or by the start after a crash, while no one else can have put anything there: it is the
 /// folder made, still this user's alone (`only_mine`). Only on a disk that cannot tell whose a
@@ -1420,47 +1432,123 @@ impl Passing {
     /// changes with the folder it is in. On macOS an entry such as `deny delete`, which it has from
     /// the folder `to` is in, would keep it from leaving this one: it is taken off, and given back
     /// once it has its name; meanwhile it is its owner's alone.
-    pub(crate) fn put_out(&self, tmp: &Path, to: &Path) -> io::Result<()> {
+    pub(crate) fn put_out(&self, tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
             let f = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(tmp).ok();
             let dated = f.as_ref().and_then(|f| f.metadata().ok()).filter(fs::Metadata::is_dir).and_then(|m| m.modified().ok());
-            self.put_with_acl(tmp, to, f.as_ref())?;
+            self.put_with_acl(tries, tmp, to, f.as_ref())?;
             if let (Some(f), Some(when)) = (f, dated) {
                 let _ = f.set_modified(when);
             }
             Ok(())
         }
         #[cfg(not(unix))]
-        put(tmp, to)
+        put_within(tries, tmp, to)
     }
 
     #[cfg(unix)]
-    fn put_with_acl(&self, tmp: &Path, to: &Path, f: Option<&fs::File>) -> io::Result<()> {
+    fn put_with_acl(&self, tries: u32, tmp: &Path, to: &Path, f: Option<&fs::File>) -> io::Result<()> {
         #[cfg(target_vendor = "apple")]
         {
             use std::os::unix::fs::PermissionsExt;
             let had = f.and_then(|f| Some((MacAcl::of(f).ok()??, f.metadata().ok()?.permissions(), f)));
             if let Some((acl, mode, f)) = had.filter(|(acl, ..)| acl.denies()) {
                 f.set_permissions(fs::Permissions::from_mode(mode.mode() & 0o700))?;
-                MacAcl::clear(f)?;
-                put(tmp, to)?;
-                // Refused, it stays its owner's alone.
+                let r = MacAcl::clear(f).and_then(|()| put_within(tries, tmp, to));
+                // Also when it got no name: it may get another. Refused, it stays its owner's alone.
                 if acl.give(f).is_ok() {
                     let _ = f.set_permissions(mode);
                 }
-                return Ok(());
+                return r;
             }
         }
         #[cfg(not(target_vendor = "apple"))]
         let _ = f;
-        put(tmp, to)
+        put_within(tries, tmp, to)
+    }
+
+    /// `put_out`; a folder that gets its name neither so (a program holds a file in it on Windows, a
+    /// mount that renames no folders) is made there, and what is in it moved one by one.
+    pub(crate) fn name(&self, tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
+        match self.put_out(tries, tmp, to) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists && fs::symlink_metadata(tmp).is_ok_and(|m| m.is_dir()) => self.move_into(tmp, to, &std::cell::Cell::new(SHORT)),
+            r => r,
+        }
+    }
+
+    /// What is in the folder `from` into the new folder `to`, each renamed: it arrives or stays. All
+    /// are tried, waited for (`tries`) until one fails; the first error. With its mode and date,
+    /// and gone again when nothing arrived.
+    fn move_into(&self, from: &Path, to: &Path, tries: &std::cell::Cell<u32>) -> io::Result<()> {
+        let meta = fs::symlink_metadata(from)?;
+        let inside = fs::read_dir(from)?.collect::<io::Result<Vec<_>>>()?;
+        own_dir().create(to).map_err(|e| if e.kind() == io::ErrorKind::AlreadyExists { exists(to) } else { e })?;
+        // A read-only one would keep them.
+        #[cfg(unix)]
+        let _ = set_mode_at(from, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        let mut all = Ok(());
+        for de in inside {
+            let (at, onto) = (de.path(), to.join(de.file_name()));
+            let r = if de.file_type()?.is_dir() {
+                self.put_out(0, &at, &onto).or_else(|_| self.move_into(&at, &onto, tries))
+            } else {
+                self.put_out(tries.get(), &at, &onto).inspect_err(|_| tries.set(0))
+            };
+            // Never taken for `to` itself being there.
+            all = all.and(r.map_err(|e| io::Error::other(e.to_string())));
+        }
+        if all.is_ok() {
+            let _ = fs::remove_dir(from);
+        } else {
+            #[cfg(unix)]
+            let _ = set_mode_at(from, meta.permissions());
+            if fs::remove_dir(to).is_ok() {
+                return all;
+            }
+        }
+        if let (Ok(f), Ok(when)) = (fs::File::open(to), meta.modified()) {
+            let _ = f.set_modified(when);
+        }
+        #[cfg(unix)]
+        let _ = set_mode_at(to, meta.permissions());
+        all
+    }
+
+    /// `tmp` in this folder is done, with `r`: under its name `to`, and this one goes. Whole and not
+    /// to be named, it is kept (`keep`).
+    pub(crate) fn finish(self, tmp: &Path, to: &Path, r: io::Result<()>) -> io::Result<()> {
+        match r.is_ok().then(|| self.name(SHORT, tmp, to)) {
+            Some(Err(e)) => Err(self.keep(e)),
+            _ => self.end(r),
+        }
+    }
+
+    /// What came out could not be given its name, as `e` says: it is never thrown away for that. It
+    /// stays in this folder, which the next start leaves too, and the error and a notice say where.
+    pub(crate) fn keep(self, e: io::Error) -> io::Error {
+        crate::spill::keep(&self.path);
+        crate::spill::whole_here(&self.path);
+        io::Error::new(e.kind(), Kept(format!("{e}\n{}", crate::t!("err.kept_unnamed", "path" => self.path.display()))))
+    }
+
+    /// `e`, from what was made in this folder, with the path it would have had beside it.
+    fn told(&self, e: io::Error) -> io::Error {
+        let passing = format!("{}{}", self.path.file_name().unwrap_or_default().to_string_lossy(), std::path::MAIN_SEPARATOR);
+        let said = e.to_string();
+        if said.contains(&passing) { io::Error::new(e.kind(), said.replace(&passing, "")) } else { e }
     }
 
     /// What was made in it is through, with `r`: it goes. One that cannot is said with why `r`
     /// failed, or in a notice when it did not.
     pub(crate) fn end(self, r: io::Result<()>) -> io::Result<()> {
+        // What came out is in a folder of its own in this one (a disk image's), which keeps both.
+        if r.as_ref().is_err_and(|e| e.get_ref().is_some_and(|k| k.is::<Kept>())) {
+            crate::spill::keep(&self.path);
+            return r;
+        }
+        let r = r.map_err(|e| self.told(e));
         match (self.remove(), r) {
             (Err(left), Err(e)) => Err(left_behind(e, &self.path, &left)),
             (Err(_), Ok(())) => {
@@ -2026,6 +2114,8 @@ thread_local! {
     #[cfg(any(target_os = "freebsd", target_os = "netbsd", target_os = "illumos", target_os = "solaris"))]
     static NOT_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// What another program does right after a copy made its passing folder there. Once.
+    /// A test's disk that renames none of those this says yes to.
+    pub(crate) static REFUSES: std::cell::Cell<Option<fn(&Path) -> bool>> = const { std::cell::Cell::new(None) };
     pub(crate) static PASSING_MADE: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
     /// A test's other user, called once with the passing name of a small file's copy, before
     /// it is made.
@@ -2505,6 +2595,10 @@ pub(crate) fn remove_passing(tmp: &Path) {
 fn named(tries: u32, tmp: &Path, to: &Path) -> io::Result<()> {
     #[cfg(test)]
     meanwhile(to);
+    #[cfg(test)]
+    if REFUSES.get().is_some_and(|no| no(tmp)) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     // Unix only: Windows refuses to remove a read-only passing name once linked, which would stay.
     #[cfg(unix)]
     if !fs::symlink_metadata(tmp)?.is_dir() {
@@ -6172,6 +6266,15 @@ mod tests {
         super::PERSONAL_GID.set(None);
     }
 
+    /// An error from inside a passing folder names the path it would have had, not the hidden one.
+    #[test]
+    fn an_error_from_a_passing_folder_names_the_final_path() {
+        let d = super::Scratch::named("told");
+        let dir = super::passing_dir(&d.join("x"), true).unwrap();
+        let e = std::io::Error::other(format!("{}: why", dir.path.join("x").join("sub").display()));
+        assert_eq!(dir.end(Err(e)).unwrap_err().to_string(), format!("{}: why", d.join("x").join("sub").display()));
+    }
+
     /// A group's member list read where macOS's getgrgid_r leaves it: at an odd offset in a
     /// byte buffer (a debug build stops on a misaligned read).
     #[cfg(unix)]
@@ -6409,6 +6512,16 @@ mod tests {
             }
             assert_eq!(left(&giving), Vec::<PathBuf>::new());
             if deny {
+                // One whose name is taken keeps its entries and mode for the next name.
+                let dir = super::passing_dir(&giving.join("x"), true).unwrap();
+                let tmp = dir.path.join("x");
+                std::fs::create_dir(&tmp).unwrap();
+                let before = seen(&tmp);
+                assert_eq!(dir.put_out(0, &tmp, &giving.join("made")).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+                assert_eq!(seen(&tmp), before);
+                dir.put_out(0, &tmp, &giving.join("x")).unwrap();
+                assert_eq!(seen(&giving.join("x")), before);
+                dir.remove().unwrap();
                 // Lets the test's own folder go again.
                 chmod(&["-R", "-N"], &giving);
                 continue;

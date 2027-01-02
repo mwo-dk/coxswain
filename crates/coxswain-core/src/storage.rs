@@ -394,8 +394,8 @@ fn copy_out_in(cfg: &StorageConfig, root: &Path, src: &Path, dest: &Path) -> io:
     let plan = plan(&client, &at)?;
     let dir = crate::fs::passing_dir(&to, true)?;
     let tmp = dir.path.join(to.file_name().unwrap_or_default());
-    let r = fetch(&client, &at.bucket, &plan, &tmp).and_then(|()| dir.put_out(&tmp, &to));
-    dir.end(r).map(|()| to)
+    let r = fetch(&client, &at.bucket, &plan, &tmp);
+    dir.finish(&tmp, &to, r).map(|()| to)
 }
 
 /// What a copy fetches: one object, or a folder's objects, each with the folders it lands in.

@@ -314,6 +314,14 @@ fn objects_and_folders_are_copied_out_and_nothing_remote_changes() {
         let e = copy_out_in(&cfg, &root, &root.join(what), &dest.join("none/x")).unwrap_err();
         assert!(e.kind() == io::ErrorKind::NotFound && !dest.join("none").exists(), "{what}: {e}");
     }
+    // One that cannot be given its name is kept, and the error names where (#2101).
+    let odd = scratch("s3-copy-unnamed");
+    crate::fs::REFUSES.set(Some(|_| true));
+    let e = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &odd).unwrap_err().to_string();
+    crate::fs::REFUSES.set(None);
+    let kept = std::fs::read_dir(&odd).unwrap().next().unwrap().unwrap().path();
+    assert!(e.contains(&kept.display().to_string()) && std::fs::read(kept.join("deep/c.txt")).unwrap() == b"c", "{e}");
+    std::fs::remove_dir_all(&odd).unwrap();
     let deep = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &dest).unwrap();
     assert_eq!(std::fs::read(deep.join("c.txt")).unwrap(), b"c");
     // The folder `hns`, its empty marker object left out; `both`, a file and a folder at once,

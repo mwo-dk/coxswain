@@ -2434,7 +2434,7 @@ pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Opti
     let named = if r.is_ok() || (k != Kind::Disk && crate::stop::asked()) || (k == Kind::Mbox && some()) {
         loop {
             // Longer than a copy on Windows, where a scanner reads what was just unpacked.
-            match crate::fs::while_held(4, || dir.put_out(&tmp, &to)) {
+            match dir.name(2 * crate::fs::LONG, &tmp, &to) {
                 // Another program took the name meanwhile: the next free one.
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => to = extract_target(path, dest_dir),
                 named => break named,
@@ -2444,7 +2444,10 @@ pub(crate) fn extract_locked_noting(path: &Path, dest_dir: &Path, password: Opti
     } else {
         Ok(())
     };
-    dir.end(r.and(named)).map(|()| to)
+    if let Err(e) = named {
+        return Err(dir.keep(e));
+    }
+    dir.end(r).map(|()| to)
 }
 
 /// The permission bits an archive cannot give what comes out of it: write for the group and
@@ -4311,15 +4314,12 @@ pub(crate) fn copy_out_noting(
     // Nothing but links below it: they are left out, and nothing was made.
     let nothing = r.is_ok() && std::fs::symlink_metadata(&tmp).is_err();
     // Stopped, what came out so far gets its name, unless it all must come (a move).
-    let r = if !nothing && (r.is_ok() || (!whole && crate::stop::asked())) {
-        let named = dir.put_out(&tmp, &to);
-        if named.is_ok() {
-            *made = Some(to.clone());
+    if !nothing && (r.is_ok() || (!whole && crate::stop::asked() && std::fs::symlink_metadata(&tmp).is_ok())) {
+        if let Err(e) = dir.name(crate::fs::SHORT, &tmp, &to) {
+            return Err(dir.keep(e));
         }
-        r.and(named)
-    } else {
-        r
-    };
+        *made = Some(to.clone());
+    }
     dir.end(r).map(|()| to)
 }
 

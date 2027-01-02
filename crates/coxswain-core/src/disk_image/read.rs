@@ -793,7 +793,7 @@ pub(crate) fn copy_tree(image: &Path, inner: &str, entries: &[Entry], to: &Path)
     let dir = crate::fs::passing_dir(to, true)?;
     // One below it, with the mode a new folder has: all of an image gets its name as it is.
     let stage = dir.path.join("image");
-    let r = (|| -> io::Result<()> {
+    let r = (|| -> io::Result<PathBuf> {
         std::fs::create_dir(&stage)?;
         if p7zip() {
             one_by_one(image, inner, entries, &stage)?;
@@ -822,9 +822,12 @@ pub(crate) fn copy_tree(image: &Path, inner: &str, entries: &[Entry], to: &Path)
                 crate::t!("err.not_in_the_archive", "name" => inner),
             ));
         }
-        dir.put_out(&from, to)
+        Ok(from)
     })();
-    dir.end(r)
+    match r {
+        Ok(from) => dir.finish(&from, to, Ok(())),
+        Err(e) => dir.end(Err(e)),
+    }
 }
 
 /// The entries at and below `inner` into `stage` one file at a time, at their paths inside it

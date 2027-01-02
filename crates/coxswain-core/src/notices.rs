@@ -153,7 +153,11 @@ pub fn all(cfg: &Config, status: &Status, state: &AppState, terminal: bool) -> V
     }
     // An unfinished copy an earlier run left, which the start did not take away. Each once.
     for l in crate::spill::left() {
-        let text = t!("notice.unfinished_copy", "path" => l.path.display(), "size" => crate::settings::human(l.bytes));
+        let text = if l.whole {
+            t!("err.kept_unnamed", "path" => l.path.display())
+        } else {
+            t!("notice.unfinished_copy", "path" => l.path.display(), "size" => crate::settings::human(l.bytes))
+        };
         all.push(Notice::new(format!("unfinished:{}", l.path.display()), text, None));
     }
     // Search has stalled: why, before anything else. Dismissed, it comes back with another why.

@@ -174,9 +174,19 @@ pub(crate) fn staging_in(dir: &Path) {
 /// in it (`fs::Passing`): noted before anything is written in it, so the start after a crash
 /// may take away all of it, and only it. Once per folder, after the one it is in (`staging_in`).
 pub(crate) fn made(path: &Path, id: &crate::pinned::Id) {
-    let line = serde_json::to_string(&Line { path: path.to_path_buf(), id: Some(*id), made: true }).unwrap_or_default();
+    let line = serde_json::to_string(&Line { path: path.to_path_buf(), id: Some(*id), made: true, kept: false }).unwrap_or_default();
     in_journal(|j| {
         // Whole in one write, so none is cut short and it costs one call.
+        let _ = j.file.write_all(format!("{line}\n").as_bytes());
+        sync_soon(&j.file);
+    });
+}
+
+/// The passing folder `path`, which this run may have noted as made, holds what came out and is to
+/// stay: no start removes it from now on.
+pub(crate) fn keep(path: &Path) {
+    let line = serde_json::to_string(&Line { path: path.to_path_buf(), id: None, made: false, kept: true }).unwrap_or_default();
+    in_journal(|j| {
         let _ = j.file.write_all(format!("{line}\n").as_bytes());
         sync_soon(&j.file);
     });
@@ -235,6 +245,9 @@ struct Line {
     id: Option<crate::pinned::Id>,
     #[serde(default)]
     made: bool,
+    /// The passing folder made before holds what came out whole: the start leaves it.
+    #[serde(default)]
+    kept: bool,
 }
 
 /// Which folder is at `dir` now; `None` when it cannot be told.
@@ -244,7 +257,7 @@ fn id_of(dir: &Path) -> Option<crate::pinned::Id> {
 
 /// A folder as a line of a run's list, so the sweep finds the very folder.
 fn line_of(dir: &Path) -> String {
-    serde_json::to_string(&Line { path: dir.to_path_buf(), id: id_of(dir), made: false }).unwrap_or_default()
+    serde_json::to_string(&Line { path: dir.to_path_buf(), id: id_of(dir), made: false, kept: false }).unwrap_or_default()
 }
 
 /// A line of a run's list read back; `None` for one it does not give: cut short, or a newer version's.
@@ -253,7 +266,7 @@ fn read_line(line: &[u8]) -> Option<Line> {
     if line.starts_with(b"{") {
         return serde_json::from_slice(line).ok();
     }
-    Some(Line { path: path_json::path(serde_json::from_slice(line).ok()?)?, id: None, made: false })
+    Some(Line { path: path_json::path(serde_json::from_slice(line).ok()?)?, id: None, made: false, kept: false })
 }
 
 /// A path in JSON, every path whole: a string, or where it is not UTF-8 (possible on the BSDs,
@@ -331,7 +344,7 @@ fn open_journal() -> Option<Journal> {
 /// A passing name: a copy's `.name.coxswain-tmp-<run>-…` (a file or a folder), a disk image's
 /// `.name.<run>.coxswain-tmp`, a save's `.name.coxswain-<run>-….tmp`; with `run`, only that
 /// run's (`run()`, or a bare process id from an older version).
-fn ours(name: &str, run: Option<&str>) -> bool {
+pub(crate) fn ours(name: &str, run: Option<&str>) -> bool {
     if !name.starts_with('.') {
         return false;
     }
@@ -417,8 +430,11 @@ fn sweep_list(path: &Path, run: &str, end: std::time::Instant) {
     let mut text = vec![];
     let mut whole = list.0.read_to_end(&mut text).is_ok();
     let mut folders: std::collections::HashMap<PathBuf, Vec<Line>> = Default::default();
-    for line in text.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
-        match read_line(line) {
+    let lines: Vec<_> = text.split(|&b| b == b'\n').filter(|l| !l.is_empty()).map(read_line).collect();
+    let kept: Vec<PathBuf> = lines.iter().flatten().filter(|l| l.kept).map(|l| l.path.clone()).collect();
+    for line in lines {
+        match line {
+            Some(l) if kept.contains(&l.path) => {}
             Some(l) if l.made => match l.path.parent() {
                 Some(p) => folders.entry(p.to_path_buf()).or_default().push(l),
                 None => whole = false,
@@ -479,10 +495,10 @@ fn sweep_folder(folder: &Path, run: &str, lines: &[Line], lists: &Path) -> bool 
         }
         let path = entry.path();
         match std::fs::symlink_metadata(&path) {
-            Ok(_) if !touch => note_left(lists, &path),
+            Ok(_) if !touch => note_left(lists, &path, false),
             Ok(m) if m.is_file() => crate::fs::remove_passing(&path),
             // Only ever an empty one, whoever made it.
-            Ok(m) if m.is_dir() && std::fs::remove_dir(&path).is_err() && !remove_made(&path, lines) => note_left(lists, &path),
+            Ok(m) if m.is_dir() && std::fs::remove_dir(&path).is_err() && !remove_made(&path, lines) => note_left(lists, &path, false),
             _ => {}
         }
     }
@@ -513,6 +529,9 @@ pub struct Left {
     #[serde(with = "path_json")]
     pub path: PathBuf,
     pub bytes: u64,
+    /// Not unfinished: what came out whole and could not be given its name.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// A note of one left, among the runs' lists: a file each, so no two starts write over one another.
@@ -520,21 +539,30 @@ const LEFT: &str = "left-";
 
 /// The passing folder at `path` could not be taken away, and nothing else says so.
 pub(crate) fn left_here(path: &Path) {
+    note_here(path, false);
+}
+
+/// The passing folder at `path` holds what came out whole and could not be given its name.
+pub(crate) fn whole_here(path: &Path) {
+    note_here(path, true);
+}
+
+fn note_here(path: &Path, whole: bool) {
     if std::fs::symlink_metadata(path).is_err() {
         return;
     }
     if let Some(lists) = staging_dir().filter(|d| crate::fs::private_dir(d).is_ok()) {
-        note_left(&lists, path);
+        note_left(&lists, path, whole);
     }
 }
 
-fn note_left(lists: &Path, path: &Path) {
+fn note_left(lists: &Path, path: &Path, whole: bool) {
     // The same name for the same path, whichever version notes it.
     let note = lists.join(format!("{LEFT}{}", &blake3::hash(path.as_os_str().as_encoded_bytes()).to_hex()[..16]));
     if read_left(&note).is_some_and(|l| l.path == path) {
         return;
     }
-    let left = Left { path: path.to_path_buf(), bytes: crate::fs::dir_size(path).0 };
+    let left = Left { path: path.to_path_buf(), bytes: crate::fs::dir_size(path).0, whole };
     let _ = std::fs::write(note, serde_json::to_vec(&left).unwrap_or_default());
 }
 
@@ -932,7 +960,7 @@ mod tests {
         sweep_staging_in(&lists, SWEEP_WAIT);
         let photos = target.join(".photos.coxswain-tmp-4242-0-a");
         assert!(photos.join("sub/x.jpg").exists());
-        assert_eq!(lefts(&lists).into_iter().map(|(_, l)| l).collect::<Vec<_>>(), [Left { path: photos.clone(), bytes: 1 }]);
+        assert_eq!(lefts(&lists).into_iter().map(|(_, l)| l).collect::<Vec<_>>(), [Left { path: photos.clone(), bytes: 1, whole: false }]);
         assert!(!target.join(".a.txt.coxswain-tmp-4242-1").exists());
         assert!(!target.join(".disk.4242.coxswain-tmp").exists());
         assert!(!lists.join("4242").exists());
@@ -978,7 +1006,7 @@ mod tests {
             if n == "half" && id.born.is_some() {
                 id.dev += 1;
             }
-            lines += &format!("{}\n", serde_json::to_string(&Line { path: at(n), id: Some(id), made: true }).unwrap());
+            lines += &format!("{}\n", serde_json::to_string(&Line { path: at(n), id: Some(id), made: true, kept: false }).unwrap());
         }
         std::os::unix::fs::symlink(&target, at("half").join("link")).unwrap();
         std::fs::rename(at("swapped"), d.join("aside")).unwrap();
@@ -993,6 +1021,81 @@ mod tests {
         assert!(!lists.join("4251").exists(), "all of it is known");
         mode(&at("opened").join("sub"), 0o700);
         mode(&d.join("aside/sub"), 0o700);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// An extract and a copy out on a disk that renames no folders still arrive whole, moved file by
+    /// file; on one that renames nothing at all what came out is kept, the error names where, and the
+    /// next start leaves it (#2101).
+    #[test]
+    fn what_came_out_is_never_thrown_away_for_its_name() {
+        let d = folder("unnamed");
+        let (src, a) = (d.join("src"), d.join("whole.zip"));
+        std::fs::create_dir_all(src.join("sub/deep")).unwrap();
+        for f in ["a", "sub/b", "sub/deep/c"] {
+            std::fs::write(src.join(f), f).unwrap();
+        }
+        crate::archive::create(&a, &[src.clone()]).unwrap();
+        let out = |into: &Path, refuses: fn(&Path) -> bool| {
+            std::fs::create_dir(into).unwrap();
+            crate::fs::REFUSES.set(Some(refuses));
+            let r = [crate::archive::extract(&a, into), crate::archive::copy_out(&a, "src", into, None, false)];
+            crate::fs::REFUSES.set(None);
+            r
+        };
+        let has = |top: &Path| ["a", "sub/b", "sub/deep/c"].iter().filter(|f| std::fs::read(top.join(f)).is_ok_and(|b| b == f.as_bytes())).count();
+        // No folder.
+        let [x, c] = out(&d.join("one"), |p| p.is_dir());
+        let (x, c) = (x.unwrap(), c.unwrap());
+        assert_eq!((&x, &c), (&d.join("one/whole"), &d.join("one/src")));
+        assert_eq!((has(&x.join("src")), has(&c)), (3, 3));
+        assert_eq!(std::fs::read_dir(d.join("one")).unwrap().count(), 2, "no passing folder left");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode();
+            assert_eq!([&x, &x.join("src/sub"), &c, &c.join("sub")].map(|p| mode(p)), [mode(&src); 4]);
+        }
+        // One file held: the others arrive, it stays.
+        let [x, _] = out(&d.join("held"), |p| p.is_dir() || p.ends_with("sub/b"));
+        let e = x.unwrap_err().to_string();
+        assert_eq!(has(&d.join("held/whole/src")), 2, "{e}");
+        let kept = |into: &Path, name: &str| -> PathBuf { std::fs::read_dir(into).unwrap().map(|e| e.unwrap().path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with(&format!(".{name}."))).unwrap() };
+        assert!(kept(&d.join("held"), "whole").join("whole/src/sub/b").is_file());
+        // Nothing at all (but the files that are still written, under names with a dot).
+        let into = d.join("none");
+        let errors = out(&into, |p| !p.file_name().unwrap().to_string_lossy().starts_with('.'));
+        let kept = [kept(&into, "whole"), kept(&into, "src")];
+        assert_eq!(std::fs::read_dir(&into).unwrap().count(), 2, "nothing by its name");
+        assert_eq!((has(&kept[0].join("whole/src")), has(&kept[1].join("src"))), (3, 3));
+        for (r, at) in errors.into_iter().zip(&kept) {
+            let e = r.unwrap_err().to_string();
+            assert!(e.ends_with(&crate::t!("err.kept_unnamed", "path" => at.display()).to_string()), "{e}");
+            assert!(left().iter().any(|l| l.path == *at && l.whole));
+        }
+        // The run ends there, and the next start finds its list under another run's name.
+        let mut text = String::new();
+        {
+            let mut j = JOURNAL.lock().unwrap();
+            let f = &mut j.as_mut().unwrap().file;
+            f.seek(std::io::SeekFrom::Start(0)).unwrap();
+            f.read_to_string(&mut text).unwrap();
+        }
+        let lines: Vec<String> = text.lines().filter(|l| read_line(l.as_bytes()).is_some_and(|l| l.path.starts_with(&into))).map(|l| l.replace(run(), "4254")).collect();
+        let renamed = kept.map(|p| {
+            let to = p.with_file_name(p.file_name().unwrap().to_string_lossy().replace(run(), "4254"));
+            std::fs::rename(&p, &to).unwrap();
+            to
+        });
+        let lists = d.join("staging");
+        sweep_lines(&lists, "4254", &(lines.join("\n") + "\n"));
+        assert!(renamed.iter().all(|p| p.exists()), "kept at the start");
+        // Without the word that it is kept, the start takes it: the note alone does not save it.
+        if lines.iter().any(|l| read_line(l.as_bytes()).is_some_and(|l| l.made)) {
+            let lines: String = lines.iter().filter(|l| !read_line(l.as_bytes()).is_some_and(|l| l.kept)).map(|l| l.clone() + "\n").collect();
+            sweep_lines(&lists, "4254", &lines);
+            assert!(renamed.iter().all(|p| !p.exists()));
+        }
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -1060,7 +1163,7 @@ mod tests {
         let half = target.join(".a.coxswain-tmp-4252-0-a");
         std::fs::create_dir_all(half.join("sub")).unwrap();
         let line = line_of(&target);
-        let other = serde_json::to_string(&Line { path: target.clone(), id: id_of(&d), made: false }).unwrap();
+        let other = serde_json::to_string(&Line { path: target.clone(), id: id_of(&d), made: false, kept: false }).unwrap();
         assert_ne!(line, other);
         for lines in [format!("{line}\n{{\"path\":\"/x"), format!("{line}\n{}\n", line_of(&d.join("gone"))), other] {
             sweep_lines(&lists, "4252", &lines);
@@ -1079,7 +1182,7 @@ mod tests {
         let (file, empty) = (target.join(".b.txt.coxswain-tmp-4252-1"), target.join(".c.coxswain-tmp-4252-2-a"));
         std::fs::write(&file, "half").unwrap();
         std::fs::create_dir(&empty).unwrap();
-        let other = serde_json::to_string(&Line { path: target.clone(), id: id_of(&d), made: false }).unwrap();
+        let other = serde_json::to_string(&Line { path: target.clone(), id: id_of(&d), made: false, kept: false }).unwrap();
         for anew in [false, true] {
             crate::fs::NUMBERS_ANEW.lock().unwrap().clone_from(&anew.then(|| target.clone()));
             sweep_lines(&lists, "4252", &format!("{other}\n"));
@@ -1162,7 +1265,7 @@ mod tests {
     #[test]
     fn a_folders_long_number_is_read_back() {
         let id = crate::pinned::Id { ino: u128::MAX - 1, ..id_of(&std::env::temp_dir()).unwrap() };
-        let line = serde_json::to_string(&Line { path: PathBuf::from("/a"), id: Some(id), made: false }).unwrap();
+        let line = serde_json::to_string(&Line { path: PathBuf::from("/a"), id: Some(id), made: false, kept: false }).unwrap();
         assert_eq!(read_line(line.as_bytes()).and_then(|l| l.id).map(|i| i.ino), Some(id.ino));
     }
 

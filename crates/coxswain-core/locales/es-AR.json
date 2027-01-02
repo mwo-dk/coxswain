@@ -5134,6 +5134,7 @@
  "settings.suggest_translation_hint": "Enter abre en el navegador un issue nuevo en GitHub, con el idioma y la versión ya completados, y copia su dirección. Coxswain no envía nada por su cuenta.",
  "settings.suggest_translation_hint_gui": "Abre en el navegador un issue nuevo en GitHub, con el idioma y la versión ya completados. Coxswain no envía nada por su cuenta.",
  "notice.sync_binned": "Una sincronización de carpetas que terminó antes de tiempo había apartado {n} archivos ({size}) que reemplazó o eliminó en {folder}. Ahora están en la papelera, donde podés recuperarlos; {undo} ya no deshace esa sincronización.",
+ "err.kept_unnamed": "Lo que no se pudo mover a su lugar quedó en {path}. Hay que moverlo a mano desde ahí.",
  "err.not_only_ours": "Otros pueden haber puesto algo dentro: se dejó como está.",
  "notice.unfinished_copy": "Una sesión anterior terminó antes de completar una copia y la dejó en {path} ({size}). Es una copia sin terminar y se puede eliminar. Coxswain no lo hace por su cuenta, porque no puede estar seguro de que todo lo que contiene sea suyo: mirá primero qué hay dentro.",
  "notice.sync_kept": "Una sincronización de carpetas que terminó apartó {n} archivos ({size}) que reemplazó o eliminó, y acá la papelera no puede recibirlos, así que siguen en {path}. {undo} ya no deshace esa sincronización. Quitalos en Configuración → Privacidad y actualizaciones → Uso del disco cuando ya no los necesites.",

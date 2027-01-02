@@ -5043,6 +5043,7 @@
  "settings.suggest_translation_hint": "Sartu teklak arazo berri bat irekitzen du GitHub-en nabigatzailean, hizkuntza eta bertsioa beteta dituela, eta haren helbidea kopiatzen du. Coxswain-ek berak ez du ezer bidaltzen.",
  "settings.suggest_translation_hint_gui": "Arazo berri bat irekitzen du GitHub-en nabigatzailean, hizkuntza eta bertsioa beteta dituela. Coxswain-ek berak ez du ezer bidaltzen.",
  "notice.sync_binned": "Amaitu aurretik eten zen karpeta-sinkronizazio batek {n} fitxategi ({size}) utzi zituen alde batera, {folder}(e)n ordezkatu edo ezabatu zituenak. Orain zakarrontzian daude, eta handik berreskura ditzakezu; {undo}(e)k ez du sinkronizazio hori desegiten jada.",
+ "err.kept_unnamed": "Bere lekura eraman ezin izan dena {path} karpetan gorde da: eraman ezazu zuk handik.",
  "err.not_only_ours": "Beste batzuek zerbait jarri ahal izan dute barruan: dagoen bezala utzi da.",
  "notice.unfinished_copy": "Aurreko saio bat kopia bat osatu aurretik amaitu zen, eta hemen utzi zuen: {path} ({size}). Amaitu gabeko kopia bat da, eta ezaba daiteke. Coxswainek ez du berez egiten, ezin baitu ziur jakin barruko guztia berea denik: begiratu barrura lehenik.",
  "notice.sync_kept": "Amaitutako karpeta-sinkronizazio batek {n} fitxategi ({size}) utzi zituen alde batera, ordezkatu edo ezabatu zituenak, eta zakarrontziak ezin ditu hemen hartu, beraz {path}(e)n daude oraindik. {undo}(e)k ez du sinkronizazio hori desegiten jada. Kendu itzazu Ezarpenak → Pribatutasuna eta eguneratzeak → Diskoaren erabilera atalean behar ez dituzunean.",
