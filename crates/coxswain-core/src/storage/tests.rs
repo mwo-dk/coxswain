@@ -322,6 +322,15 @@ fn objects_and_folders_are_copied_out_and_nothing_remote_changes() {
     let kept = std::fs::read_dir(&odd).unwrap().next().unwrap().unwrap().path();
     assert!(e.contains(&kept.display().to_string()) && std::fs::read(kept.join("deep/c.txt")).unwrap() == b"c", "{e}");
     std::fs::remove_dir_all(&odd).unwrap();
+    // One whose name is taken meanwhile goes: the storage still has it.
+    let taken = scratch("s3-copy-taken");
+    crate::fs::MEANWHILE.set(Some(|to| {
+        let _ = std::fs::create_dir(to);
+    }));
+    let e = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &taken).unwrap_err();
+    crate::fs::MEANWHILE.set(None);
+    assert_eq!((e.kind(), std::fs::read_dir(&taken).unwrap().count()), (io::ErrorKind::AlreadyExists, 1), "{e}");
+    std::fs::remove_dir_all(&taken).unwrap();
     let deep = copy_out_in(&cfg, &root, &root.join("minio/media/docs/deep"), &dest).unwrap();
     assert_eq!(std::fs::read(deep.join("c.txt")).unwrap(), b"c");
     // The folder `hns`, its empty marker object left out; `both`, a file and a folder at once,
