@@ -1213,7 +1213,8 @@ jobs:
           sync: scp # rsync mode first runs `pkg_add rsync` from mirrors we do not choose (the action's start-up hook)
           mem: 12288 # three LTO links at once outgrow the default 6 GB (rustc was killed in the 21 Nov rehearsal)
           prepare: |
-            sh packaging/netbsd/get-pkgin.sh || exit 1
+            # 2026Q4 for 10.x came without webkit-gtk41 (1 Jan 2027): the quarter before it, until it is there.
+            sh packaging/netbsd/get-pkgin.sh 10.0_2026Q3 || exit 1
             # The image has no X: the base system's X sets (libraries, headers and .pc files),
             # checked against the release's SHA512, before pkgsrc's GTK and WebKitGTK, which link to them.
             sh packaging/pkg-retry.sh sh -c 'u=https://archive.netbsd.org/pub/NetBSD-archive/NetBSD-$(uname -r)/amd64/binary/sets && cd /var/tmp && ftp -V -o SHA512 "$u/SHA512" && for s in xbase xcomp; do ftp -V -o $s.tar.xz "$u/$s.tar.xz" &&
