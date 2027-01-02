@@ -11,9 +11,9 @@ yet ([what experimental means](#the-desktop-app-what-experimental-means)).
 Release builds are for **NetBSD 10 on amd64**, built and tested on NetBSD 10.1. NetBSD keeps
 its libraries' interfaces, so the 10.1 build should run on 11 as well, but CI does not test 11.
 
-![The desktop app on NetBSD 10.1 in CI, theme Cyber: the first-run guide's Two panels page over the panes, both showing the Coxswain checkout, and the sidebar's drive System with its free space](../screenshots/netbsd-gui.png)
+![An earlier version of the desktop app on NetBSD 10.1 in CI, theme Cyber: the first-run guide's Two panels page as it was then, over the panes, both showing the Coxswain checkout, and the sidebar's drive System with its free space](../screenshots/netbsd-gui.png)
 *The desktop app on NetBSD 10.1, as CI starts it under Xvfb: the first-run guide over the
-panes.*
+panes. The picture is from an earlier version; the guide looks different now.*
 
 ## Contents
 

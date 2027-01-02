@@ -331,7 +331,8 @@ def base_version(base: str | None) -> str | None:
 # Pictures the sandbox cannot take, each with what it needs. Any other placeholder blocks a minor
 # or major release. Not listed, and with no placeholder: freebsd-gui, netbsd-gui, openbsd-gui,
 # zfs-snapshots-gui and zfs-snapshot-diff, which need a real desktop of those systems and keep
-# the older Cyber colours for good (decided in #1777). What they show is right.
+# the Cyber colours and the earlier version they were taken from for good (decided in #1777):
+# the guide's first page, the F-key names or the command line looked different. The pages say so.
 NEEDS_HARDWARE = {
     "files-properties-zfs.png": "a FreeBSD desktop with ZFS",
     "space-health.png": "a FreeBSD desktop with ZFS (never this machine's own disks in a picture)",

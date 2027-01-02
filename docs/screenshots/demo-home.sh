@@ -892,6 +892,12 @@ truncate -s 410M "$d/Videos/countdown.mkv"
 truncate -s 120M "$d/Videos/pad-tour.webm"
 for i in 1 2 3 4 5 6 7 8; do truncate -s "$((28 + i * 3))M" "$d/Music/Night Drive/0$i Track $i.flac"; done
 for i in 1 2 3 4 5; do truncate -s "$((50 + i * 7))M" "$d/Music/Podcasts/episode-$i.mp3"; done
+# The recording in docs/search/transcripts.md's pictures (search-transcripts*.png), made by hand:
+# not every ffmpeg has the speech synthesiser flite (Ubuntu's has). Those pictures also need
+# `whisper = true` and `whisper_model = "tiny"` under [search], and that model in
+# ~/.cache/coxswain/models/whisper (search-transcripts-ask.png: without it).
+#   echo "The harbour opens at six in the morning. The small boats go out first, and the ferry to the island leaves at a quarter past seven." > words.txt
+#   ffmpeg -f lavfi -i "flite=textfile=words.txt:voice=slt" -ar 44100 -ac 1 -b:a 96k "$d/Music/harbour-notes.mp3"
 for i in $(seq -w 1 24); do truncate -s "$((22 + 10#$i % 7))M" "$d/Pictures/Raw/DSC_00$i.nef"; done
 truncate -s 3100M "$d/VMs/freebsd-15.qcow2"
 truncate -s 1300M "$d/Downloads/installer.iso"
