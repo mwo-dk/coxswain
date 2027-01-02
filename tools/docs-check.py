@@ -332,6 +332,13 @@ def base_version(base: str | None) -> str | None:
 # or major release.
 NEEDS_HARDWARE = {
     "files-properties-zfs.png": "a FreeBSD desktop with ZFS",
+    "freebsd-gui.png": "a FreeBSD desktop",
+    "netbsd-gui.png": "a NetBSD desktop",
+    "openbsd-gui.png": "an OpenBSD desktop",
+    "zfs-snapshots-gui.png": "a FreeBSD desktop with ZFS snapshots",
+    "zfs-snapshot-diff.png": "a FreeBSD desktop with ZFS snapshots",
+    "search-transcripts.png": "not a machine: a Whisper model in the demo home, which is a download the owner has not allowed",
+    "search-transcripts-find.png": "not a machine: a Whisper model in the demo home, which is a download the owner has not allowed",
     "space-health.png": "a FreeBSD desktop with ZFS (never this machine's own disks in a picture)",
     "tui-space-health.png": "FreeBSD with ZFS (never this machine's own disks in a picture)",
     "tui-zfs-snapshots.png": "FreeBSD with ZFS snapshots (the picture there shows the key bar before 12 Settings)",
@@ -340,7 +347,6 @@ NEEDS_HARDWARE = {
     "images-update-notice.png": "not a machine: an image with a newer build than the one pulled, which the sandbox cannot make",
     "images-update-notice-tui.png": "not a machine: an image with a newer build than the one pulled, which the sandbox cannot make",
     "tui-chess-pictures.png": "a terminal that draws sixel pictures (foot): the screenshot sandbox draws text only",
-    "previews-container-pull.png": "not a machine: a first pull of the LaTeX image in progress, which podman-relay.py never lets through",
 }
 
 

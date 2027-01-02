@@ -9,6 +9,7 @@ const ENDINGS: &[&str] = &[
     "iso", "vhd", "vhdx", "vmdk", "qcow2", "vdi", "wim", "dmg", "img", "chm",
     "docx", "odt", "xlsx", "xls", "xlsb", "ods", "pptx", "odp", "epub", "html", "ipynb", "drawio",
     "eml", "msg", "dbf", "rtf", "pdf", "pgn", "parquet", "sqlite", "bin", "json", "mod", "xm", "s3m", "it",
+    "jpg", "png", "webp", "heic",
 ];
 
 /// Opens `p` as a preview shows a table, and reads its first rows.
@@ -28,6 +29,10 @@ fuzz_target!(|data: &[u8]| {
     let p = path.as_path();
     const MAX: u64 = 1 << 20;
     let _ = coxswain_core::facts::of(p);
+    // By itself too: `facts::of` catches the panics of photo and song readers.
+    if matches!(ending, "tif" | "jpg" | "png" | "webp" | "heic") {
+        let _ = std::fs::File::open(p).ok().and_then(coxswain_core::photo_exif::fields);
+    }
     match ending {
         "psd" | "iff" | "lbm" | "pcx" | "xpm" | "tif" | "tga" | "pnm" | "dds" | "hdr" | "exr" | "qoi" | "ff" | "jxl" => {
             let _ = pictures::facts(p);
@@ -70,6 +75,7 @@ fuzz_target!(|data: &[u8]| {
             let _ = coxswain_core::index::Index::facts(p);
             let _ = coxswain_core::store::facts(p);
         }
+        "jpg" | "png" | "webp" | "heic" => {}
         "json" => drop(coxswain_core::state::AppState::load_from(p)),
         _ => drop(coxswain_core::music::read(p)),
     }

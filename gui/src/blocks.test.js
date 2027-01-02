@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, nextHit, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList } from "./blocks.js";
+import { chunksFor, CHUNK, keyAct, goLine, leftToButtons, nextSort, buttonFor, tintClass, isWeb, shownLink, symbol, boardOf, cardWords, markClasses, treeList, hexLines, unbase64, htmlLines, userRange, keepNear, PAGES_KEPT, dropTiles, store, rowOf, pickStart, wakes, nextHit, GESTURE, meant, serial, lineLink, linksOf, widen, COLUMN_MOST, textWidth, columnFlex, wheelColumns, WHEEL_COLUMN, WHEEL_PAUSE, childKeys, rowList, nearRows, keepNearRows, SCREENS_KEPT } from "./blocks.js";
 import { readFileSync } from "node:fs";
 
 test("the links of an answer, each once, in their order", () => {
@@ -343,6 +343,41 @@ test("the pieces the side to move can pick are marked, not only given a pointer 
   assert.ok(rule, "a board cell marked pickable draws a mark");
   assert.match(rule[1], /box-shadow: inset[^;]*var\(--accent-bg\)/, "a ring in the theme's accent");
   assert.equal(markClasses(1 << 5), "pickable");
+});
+
+// Scrolling through a million lines keeps a few screens of chunks, not every chunk passed; a
+// chunk scrolled back to is asked again (#1823). Counted, as the page would fetch and keep them.
+test("a block keeps the chunks near the rows drawn, not every chunk passed", () => {
+  const s = store();
+  const screen = 40;
+  let asked = 0;
+  let most = 0;
+  const draw = (first) => {
+    const last = first + screen;
+    keepNearRows(s, first, last);
+    for (const [a, z] of chunksFor(first, last, 1_000_000, s.asked)) {
+      s.asked.set(a, z);
+      asked++;
+      for (let i = a; i < z; i++) s.items.set(i, [{ t: "line", r: "plain" }]);
+    }
+    most = Math.max(most, s.asked.size);
+  };
+  for (let first = 0; first < 1_000_000 - screen; first += screen) draw(first);
+  const kept = Math.ceil((2 * Math.max(2 * CHUNK, screen * SCREENS_KEPT) + screen) / CHUNK) + 1;
+  assert.ok(most <= kept, `${most} chunks kept at most, not ${kept}`);
+  assert.ok(s.items.size <= kept * CHUNK, `${s.items.size} lines kept`);
+  assert.equal(asked, 1_000_000 / CHUNK, "each chunk asked once on the way down");
+  // Back at the top: its chunk was dropped, so it is asked again.
+  assert.deepEqual(chunksFor(0, screen, 1_000_000, s.asked).slice(0, 1), [[0, CHUNK]]);
+  // A tile or a tree's chunk (keyed by text) is not a row's: kept.
+  s.asked.set("tile 0/0/0", 1);
+  keepNearRows(s, 0, screen);
+  assert.ok(s.asked.has("tile 0/0/0"));
+  // The cursor's chunk stays, far as it is, for Enter on its row.
+  s.asked.set(5 * CHUNK, 6 * CHUNK);
+  keepNearRows(s, 900_000, 900_040, 5 * CHUNK + 3);
+  assert.ok(s.asked.has(5 * CHUNK));
+  assert.ok(nearRows(0, CHUNK, 100, 140) && !nearRows(0, CHUNK, 10_000, 10_040));
 });
 
 test("a search goes to the first hit, line 0 too, then to the next and the one before", () => {

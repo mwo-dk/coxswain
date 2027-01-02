@@ -40,8 +40,10 @@ pub const KINDS: &[&str] = &["markdown", "mermaid", "graphviz", "asciidoc", "htm
 const MOST_TEXT_WEB: u64 = 512 * 1024;
 /// The most of a Word file or notebook the viewer reads (as `renderers.js` `bytes` did).
 const MOST_WHOLE: u64 = 25 * 1024 * 1024;
-/// The most of an HTML page the viewer reads whole.
-const MOST_PAGE: u64 = 64 * 1024 * 1024;
+/// The most of an HTML page the viewer reads whole: it is parsed three times (`DOMParser`,
+/// DOMPurify, `innerHTML`) on a thread WebKitGTK shares with the app. A larger page is shown as
+/// its source, as other kinds are past their most (#1823).
+const MOST_PAGE: u64 = 4 * 1024 * 1024;
 /// The most of a document the terminal app reads.
 const MOST_TERMINAL: u64 = 16 * 1024 * 1024;
 
@@ -290,6 +292,10 @@ impl Preview for Document {
         if !binary_kind && diagram.is_none() && crate::view::decode(&head(&files, 8192)?).is_none() {
             return Err(Error::Failed("not text".into()));
         }
+        // A page too large to draw: its source, highlighted, by the text preview.
+        if kind == "html" && !terminal && size > MOST_PAGE {
+            return Err(Error::Failed(t!("render.too_large")));
+        }
         files.work().made(1);
         let action = match kind {
             "asciidoc" => Some(Action::AdocPdf),
@@ -314,8 +320,8 @@ impl Preview for Document {
         }
         let served = match kind {
             "docx" | "notebook" => (size <= MOST_WHOLE).then_some(size),
-            // A page is read whole by the viewer: up to what a page is.
-            "html" => (size <= MOST_PAGE).then_some(size),
+            // A page is read whole by the viewer: one past its most is the text preview's.
+            "html" => Some(size),
             _ => Some(size.min(MOST_TEXT_WEB)),
         };
         let s = Document {
@@ -489,6 +495,22 @@ mod tests {
         }
         let mut t = Host::<Session>::open(Files::path(&p), "html", Offer::terminal("en-GB", 80, 24), Instant::now()).unwrap();
         assert!(buttons(&mut t).is_empty());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A page past what the viewer parses is shown as its source by the text preview in the
+    /// desktop app; one within it is the viewer's (#1823).
+    #[test]
+    fn a_big_page_is_shown_as_its_source() {
+        let d = folder("big-page");
+        let p = d.join("dump.html");
+        let para = "<p>row</p>\n";
+        std::fs::write(&p, para.repeat(MOST_PAGE as usize / para.len() + 1)).unwrap();
+        let h = Host::<Session>::open(Files::path(&p), "html", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        assert!(matches!(h.session(), Some(Session::Text(_))));
+        std::fs::write(&p, para.repeat(10)).unwrap();
+        let h = Host::<Session>::open(Files::path(&p), "html", Offer::desktop("en-GB", 800, 600), Instant::now()).unwrap();
+        assert!(matches!(h.session(), Some(Session::Document(_))));
         std::fs::remove_dir_all(d).unwrap();
     }
 

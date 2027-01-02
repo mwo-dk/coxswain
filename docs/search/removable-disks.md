@@ -77,7 +77,7 @@ BACKUP1. Their hits are shown · Enter: hide them* (see [Hiding the hits](#hidin
 
 **In Ask**, a source on a disk that is away has the same mark after its folder, in both apps.
 
-![Ask in the desktop app, the line Ask a question, answered from your files · Tab: Names under the kinds: the question orbit, the answer The orbit plan involves a circular orbit at 400 km … The orbit insertion burn requires 42 tonnes of fuel and ignites at apogee [5], and its sources, orbit-plan.md, orbit-budget.txt, orbit-insertion-notes.txt and the rest, each on /run/media/demo/BACKUP1/papers with the badge on BACKUP1 — not plugged in](../screenshots/search-away-ask.png)
+![Ask in the desktop app, the line Ask a question, answered from your files · Tab: All under the kinds: the question orbit, the answer The rocket enters a circular orbit at 400 km … The insertion burn requires 42 tonnes of fuel and ignites at apogee [2], and its sources, orbit-plan.md, orbit-insertion-notes.txt, launch-window.txt and the rest, the first five on /run/media/demo/BACKUP1/papers with the badge on BACKUP1 — not plugged in, and fleet.dbf in /home/demo/Documents](../screenshots/search-away-ask.png)
 
 **In Settings**, under *Folders read* (here with a small disk): *412 MB in the index* while the disk is there, and *412 MB
 in the index, kept while its disk is not plugged in: 1,204 files can still be found. Remove

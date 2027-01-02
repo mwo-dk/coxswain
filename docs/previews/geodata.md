@@ -12,7 +12,7 @@ cloud-optimised GeoTIFF or a PNG of a GeoTIFF, next to the original.
 container image; a GPX file's map and facts need neither. Both apps; the map is the desktop
 app's.
 
-![The desktop app in the Cyber theme with launch-range.geojson under the cursor in Documents/Maps: the preview, scrolled down, shows the Map / Source switch, a map of the range's area with a hole, the shore, the range road as an orange line and the points on it, and under it the Convert geodata button and the facts Format GeoJSON, Layers launch-range (mixed shapes, 6 features), Coordinate system WGS 84 (EPSG:4326) and Extent 15.98, 69.27 – 16.09, 69.32](../screenshots/geodata-map.png)
+![The desktop app with launch-range.geojson under the cursor in Documents/Maps: the preview shows the Map / Source switch, the Render with list on podman gdal, a map of the range's area with a hole, the shore, the range road as an orange line and the points on it, and under it the Convert geodata button and the facts Format GeoJSON, Layers launch-range (mixed shapes, 6 features), Coordinate system WGS 84 (EPSG:4326) and Extent 15.98, 69.27 – 16.09, 69.32](../screenshots/geodata-map.png)
 *A GeoJSON file: GDAL's reading of its shapes, drawn as a map, with its facts.*
 
 ## Contents
