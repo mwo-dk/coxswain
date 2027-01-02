@@ -5895,6 +5895,7 @@
  "sql.stop_tip": "実行中のクエリを停止します。Esc でも同じです",
  "sql.running": "クエリを実行中… Esc で停止します",
  "sql.done": "クエリの結果は {rows} 行です。SQL タブにあります",
+ "sql.above": "表の上の除外した行: {lines}",
  "sql.cut": "クエリの結果が保持できる行数を超えました。最初の {rows} 行が SQL タブにあります",
  "sql.hint": "SQL… を押すと、このファイルにクエリを実行します。ファイルはテーブル {table} です: SELECT * FROM {table} LIMIT 100。答えはここに表示されます。",
  "sql.stopped": "クエリを停止しました",

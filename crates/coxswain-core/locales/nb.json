@@ -5989,6 +5989,7 @@
  "sql.stop_tip": "Stopper spørringen som kjører; Esc gjør det samme",
  "sql.running": "Kjører spørringen … Esc stopper den",
  "sql.done": "Spørringen ga {rows} rader: de står i fanen SQL",
+ "sql.above": "linjer over tabellen utelatt: {lines}",
  "sql.cut": "Spørringen ga flere rader enn det som beholdes: de første {rows} står i fanen SQL",
  "sql.hint": "Trykk på SQL… for å kjøre en spørring på denne filen. Filen er tabellen {table}: SELECT * FROM {table} LIMIT 100. Svaret vises her.",
  "sql.stopped": "Spørringen er stoppet",
