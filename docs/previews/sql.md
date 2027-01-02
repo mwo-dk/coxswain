@@ -283,6 +283,16 @@ quotes, whether the first line is a header (in a file of numbers alone, every ro
 row, and the columns are `column0`, `column1` and so on), and each column's type. A row with more
 fields than all of those, or a text further down in a column of numbers, is refused with an error.
 
+#### What if a column's values change further down in a CSV?
+
+The column takes a type that holds them all. Where a decimal (`2.5`) comes after 20,000 rows of whole
+numbers, the column is read as decimals (`DOUBLE`), or as text when one of its whole numbers has
+more than 15 digits, which a decimal number cannot hold. A date with a time of day makes a column of
+dates one of times (`TIMESTAMP`). A time zone among times without one, a code such as `00501` among
+whole numbers, or a decimal among hexadecimal ones (`0x1E`) makes the column text. The query is then run a second time, after a look
+through the whole file, so on a file of 1 GB it takes a few seconds more. Two limits are DuckDB's
+own: a `DOUBLE` keeps about 15 digits, and a time six digits of a second.
+
 #### Which files can I query?
 
 Parquet (`.parquet`) and CSV or TSV text (`.csv`, `.tsv`), whose separator and header DuckDB

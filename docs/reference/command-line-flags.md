@@ -241,7 +241,7 @@ The terminal app, coxswain, has the rest: coxswain --help
 
 | Flag | Does |
 |---|---|
-| `LEFT`, `RIGHT` | As in the terminal app. The last session is restored, and `LEFT` is added to the left pane as a new tab when no tab there shows it. `RIGHT` is used only when there is no saved session. Started from a desktop menu, where the current folder is `/`, it takes your home folder |
+| `LEFT`, `RIGHT` | As in the terminal app. The last session is restored, and the left pane's tab that has `LEFT` is shown and gets the focus; when no tab there has it, it opens as a new one. `RIGHT` is used only when there is no saved session. Started from a desktop menu, where the current folder is `/`, it takes your home folder |
 | `--settings` | Opens with the Settings window open, at *Overview* |
 | `--settings=search` | …at *Finding files* |
 | `--settings=search_meaning` | …at *Finding files*, with *Details → Meaning* open and scrolled to |

@@ -1312,6 +1312,13 @@ fn run_items(
         let stopped = (stop || done + failed.len() < items.len()).then(|| stopped_line(op, base + done, base + items.len()));
         return Ran { failed, rec, stopped };
     }
+    // Finder is started once for a list of items, not for each. Nothing to undo: a Mac's Trash
+    // gives nothing back (`trash_restores`). Only a copy has items done before these (`base`).
+    #[cfg(target_os = "macos")]
+    if op == Op::Trash {
+        let (failed, stopped) = put_lists(items, at, cfs::trash_many);
+        return Ran { failed, rec, stopped };
+    }
     one_by_one(op, items, base, rec, |i| at(place[i]), |rec, p| match op {
         Op::Forever => cfs::delete_locked(p, password),
         _ => rec.run(p, dst, password),
@@ -1350,6 +1357,43 @@ fn one_by_one(
         }
     }
     Ran { failed, rec, stopped: None }
+}
+
+/// `items` put in the bin a list at a time (`put`, which gives a result for each), `at` before
+/// each list: what failed, and the line for one that was stopped. Stop ends it between the lists,
+/// and inside one where `put` looks at it. A list that Finder did not answer in time ends it too: the
+/// items of the lists after it are not sent, and each is said to have failed for that.
+#[cfg(any(target_os = "macos", all(unix, test)))]
+fn put_lists(items: &[PathBuf], mut at: impl FnMut(usize), mut put: impl FnMut(&[PathBuf]) -> Vec<io::Result<()>>) -> (Vec<(PathBuf, io::Error)>, Option<String>) {
+    let (mut failed, mut done, mut tried) = (vec![], 0, 0);
+    let mut late = None;
+    for list in items.chunks(crate::os_bin::LIST) {
+        if let Some(late) = &late {
+            tried += list.len();
+            failed.extend(list.iter().map(|p| (p.clone(), io::Error::other(String::clone(late)))));
+            continue;
+        }
+        if crate::stop::asked() {
+            break;
+        }
+        at(tried);
+        tried += list.len();
+        for (p, r) in list.iter().zip(put(list)) {
+            match r {
+                Ok(()) => done += 1,
+                // Not tried.
+                Err(e) if crate::stop::is(&e) => tried -= 1,
+                Err(e) => {
+                    if crate::os_bin::timed_out(&e) {
+                        late = Some(e.to_string());
+                    }
+                    failed.push((p.clone(), e));
+                }
+            }
+        }
+    }
+    let stopped = (tried < items.len()).then(|| stopped_line(Op::Trash, done, items.len()));
+    (failed, stopped)
 }
 
 /// Each item's outcome in a job that writes one archive (`in_one_archive`): `None`, not started
@@ -2010,6 +2054,85 @@ mod tests {
         assert_eq!(u.done, 0);
         assert!(u.refused[0].contains(&t!("undo.not_empty")));
         assert!(d.join("z/f").exists());
+    }
+
+    /// Many items go to the bin a list at a time (#1945), each failure named, and Stop says how
+    /// many went: between two lists, and in the middle of one.
+    #[cfg(unix)]
+    #[test]
+    fn items_go_to_the_bin_in_lists() {
+        let n = crate::os_bin::LIST;
+        let items: Vec<PathBuf> = (0..2 * n + 3).map(|i| PathBuf::from(i.to_string())).collect();
+        let no = || Err(io::Error::other("no"));
+        let mut starts = vec![];
+        let (failed, stopped) = put_lists(&items, |i| starts.push(i), |l| l.iter().map(|p| if p.ends_with("5") || p.ends_with("401") { no() } else { Ok(()) }).collect());
+        assert_eq!(starts, [0, n, 2 * n]);
+        assert_eq!(failed.iter().map(|(p, _)| p.to_str().unwrap()).collect::<Vec<_>>(), ["5", "401"]);
+        assert_eq!(stopped, None);
+        // Finder did not answer the second list in time: the third is not sent, and all that is
+        // not in the bin is named with why.
+        let mut lists = 0;
+        let (failed, stopped) = put_lists(&items, |_| {}, |l| {
+            lists += 1;
+            l.iter().map(|_| if lists == 2 { Err(io::Error::other("Finder got an error: AppleEvent timed out. (-1712)")) } else { Ok(()) }).collect()
+        });
+        assert_eq!((lists, stopped), (2, None));
+        assert_eq!(failed.iter().map(|(p, _)| p).collect::<Vec<_>>(), items[n..].iter().collect::<Vec<_>>());
+        assert!(failed.iter().all(|(_, e)| crate::os_bin::timed_out(e)));
+        for inside in [false, true] {
+            let stop = Arc::new(AtomicBool::new(false));
+            let mut lists = 0;
+            let (failed, stopped) = crate::stop::during(&stop, || {
+                put_lists(&items, |_| {}, |l| {
+                    lists += 1;
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    l.iter().enumerate().map(|(i, _)| if i == 0 { no() } else if inside && i > 9 { crate::stop::check() } else { Ok(()) }).collect()
+                })
+            });
+            assert_eq!((lists, failed.len()), (1, 1));
+            assert_eq!(stopped, Some(stopped_line(Op::Trash, if inside { 9 } else { n - 1 }, items.len())));
+        }
+    }
+
+    /// Finder's own put of a list: all go in one call, names with quotes too, and when one of the
+    /// list has gone meanwhile the others still go (#1945). In the real Trash, so only in CI.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn finder_puts_a_list_in_the_trash() {
+        if !in_ci() {
+            return;
+        }
+        // A dialog Finder puts up, which no one answers here, ends the wait by Stop.
+        let (stop, done) = (Arc::new(AtomicBool::new(false)), std::sync::mpsc::channel::<()>());
+        let late = stop.clone();
+        std::thread::spawn(move || {
+            if done.1.recv_timeout(crate::test_limit(std::time::Duration::from_secs(60))) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                late.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        crate::stop::during(&stop, finder_puts_lists);
+        drop(done.0);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn finder_puts_lists() {
+        let d = tmp("finder-list");
+        let items: Vec<PathBuf> = ["cox-1945-a.txt", "cox-1945 \"b\".txt", "cox-1945-ø.txt", "cox-1945-folder"].iter().map(|n| d.join(n)).collect();
+        items[..3].iter().for_each(|p| fs::write(p, "x").unwrap());
+        fs::create_dir(&items[3]).unwrap();
+        crate::os_bin::put_list(&items.iter().map(|p| crate::os_bin::place(p).unwrap()).collect::<Vec<_>>()).unwrap();
+        assert!(items.iter().all(|p| fs::symlink_metadata(p).is_err()));
+        // The folder goes as Finder is handed the list, so the call gets an item it cannot find.
+        items[..3].iter().for_each(|p| fs::write(p, "x").unwrap());
+        fs::create_dir(&items[3]).unwrap();
+        let r = crate::os_bin::put_many(&items, |l| fs::remove_dir(&items[3]).and_then(|()| crate::os_bin::put_list(l)), cfs::trash);
+        assert!(r[..3].iter().all(Result::is_ok), "{r:?}");
+        assert!(items.iter().all(|p| fs::symlink_metadata(p).is_err()));
+        // Through the operation: the one that is not there is the one failure.
+        items[..3].iter().for_each(|p| fs::write(p, "x").unwrap());
+        let (failed, rec) = run(Op::Trash, &items, Path::new(""), None, |_| {});
+        assert_eq!(failed.iter().map(|(p, _)| p).collect::<Vec<_>>(), [&items[3]], "{failed:?}");
+        assert!(rec.is_empty() && items.iter().all(|p| fs::symlink_metadata(p).is_err()));
     }
 
     /// What undo takes away goes to the trash, so these touch the real one: only in CI.
@@ -4264,8 +4387,11 @@ mod tests {
         for kind in ["zip", "7z", "tar", "tar.gz", "tar.bz2", "tar.xz", "tar.zst"] {
             let a = d.join(format!("a.{kind}"));
             crate::archive::create(&a, &items).unwrap();
-            // Deleted for good: one rewrite for five.
+            // The bin takes none of them (on a Mac none is handed to Finder); for good, one rewrite.
             let gone: Vec<PathBuf> = names[..5].iter().map(|n| a.join(n)).collect();
+            let (r, n) = rewrites(|| super::run(Op::Trash, &gone, Path::new(""), None, &Arc::default(), |_| {}));
+            assert_eq!((r.failed.len(), n), (5, 0), "{kind}: {:?}", r.failed);
+            assert!(r.failed.iter().all(|(_, e)| e.kind() == io::ErrorKind::Unsupported), "{kind}: {:?}", r.failed);
             let (r, n) = rewrites(|| super::run(Op::Forever, &gone, Path::new(""), None, &Arc::default(), |_| {}));
             assert!(r.failed.is_empty() && r.stopped.is_none(), "{kind}: {:?}", r.failed);
             assert_eq!(n, 1, "{kind}: delete");

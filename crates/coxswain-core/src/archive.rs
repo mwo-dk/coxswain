@@ -4910,7 +4910,7 @@ fn copy_entries(
         drop(f);
         if again.is_some() {
             // The one written before it may forbid its deleting, as `tmp` may (ZFS).
-            crate::fs::acl_aside(path, || crate::fs::acl_aside(&tmp, || crate::fs::while_held(crate::fs::SHORT, || std::fs::rename(&tmp, path))))
+            crate::fs::acl_aside(path, || crate::fs::acl_aside(&tmp, || crate::fs::replace_held(&tmp, path)))
         } else {
             crate::fs::put(&tmp, path)
         }
