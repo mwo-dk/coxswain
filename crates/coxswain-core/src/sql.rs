@@ -905,9 +905,13 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     // None: `#` lines alone may stand in DuckDB's way.
     let found = sniff(&format!(", {NO_COMMENTS}"));
     let (skipped, width, delim) = found.unwrap_or_default();
-    let lines = lines(head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head));
+    let text = head.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&head);
+    let lines = lines(text);
     let blank = lines.iter().take_while(|l| l.is_empty()).count();
-    if width > 1 && skipped <= blank {
+    // Whether the preview leaves lines out too: only then may a `#` line as wide as the table, which
+    // DuckDB takes for the header, or wider be a comment.
+    let sure = crate::preview::tables::above(path, text, head.len() < 1 << 16).is_some();
+    if width > 1 && skipped <= blank && !sure {
         return plain; // Blank lines above the header are no rows.
     }
     let sep = crate::preview::tables::separator(path, &head);
@@ -915,10 +919,10 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     let (sep, wide) = match sniff("") {
         Some((_, w, d)) if w > 1 => (d, w),
         _ if width > 1 => (delim, width),
-        _ if found.is_some() && lines[0].contains(&sep) => (sep, fields(lines[0], sep)),
+        _ if found.is_some() && lines.get(blank).is_some_and(|l| l.contains(&sep)) => (sep, fields(lines[blank], sep)),
         _ => return plain,
     };
-    let top = notes(&lines, sep, wide);
+    let top = notes(&lines, sep, wide, sure);
     let above = lines[..top].iter().filter(|l| !l.is_empty()).count();
     // A quoted title over two lines is one line to DuckDB, or two: a skip told to it may be wrong.
     let odd = lines[..top].iter().filter(|l| l.iter().filter(|b| **b == b'"').count() % 2 == 1).count();
@@ -938,7 +942,7 @@ fn csv_options(db: &duck::Db, path: &Path, file: &str) -> (String, usize) {
     let whole = format!("{all}, {pad}{}", if blank == 0 { header } else { "" });
     let under = format!("{under}, {pad}{header}");
     let mut tries = vec![(format!("{whole}{quote}"), 0)];
-    if above > 0 && odd == 0 {
+    if top > 0 && odd == 0 {
         tries.splice(..0, [(format!("{under}{quote}"), above), (under, above)]);
     }
     tries.into_iter().find(|t| sniff(&format!(", {}", t.0)).is_some_and(|f| f.1 > 1)).unwrap_or(if found.is_some() { (whole, 0) } else { plain })
@@ -966,17 +970,16 @@ fn fields(mut line: &[u8], sep: u8) -> usize {
 }
 
 /// The lines at the top that are a title or comments over a table `width` wide: blank, of one
-/// field, Excel's `sep=;`, or starting with `#`. A `#` line is a row where it is as wide as the
-/// table, or as the first line after it without one; but `# ` with a blank starts a comment, or
-/// a header right above rows as wide.
+/// field, Excel's `sep=;`, or a `#` line that is no header, as the preview tells them
+/// ([`comment`](crate::preview::tables::comment)); one wider than the table, or right above a row of
+/// another width, only when `sure`.
 #[cfg(all(feature = "sql", not(any(target_os = "illumos", target_os = "solaris"))))]
-fn notes(lines: &[&[u8]], sep: u8, width: usize) -> usize {
+fn notes(lines: &[&[u8]], sep: u8, width: usize, sure: bool) -> usize {
     let row = |at: usize| {
         let n = fields(lines[at], sep);
-        let after = || lines[at..].iter().find(|l| !l.is_empty() && !l.starts_with(b"#")).map(|l| fields(l, sep));
+        let under = lines.get(at + 1).filter(|l| !l.starts_with(b"#")).map_or(0, |l| fields(l, sep));
         let note = match lines[at] {
-            [b'#', b' ' | b'#', ..] if lines.get(at + 1).is_none_or(|l| l.starts_with(b"#") || fields(l, sep) != n) => true,
-            [b'#', ..] => n != width && after() != Some(n),
+            l @ [b'#', ..] => (sure || n < width || n == width && under < 2) && crate::preview::tables::comment(l, n, width, under),
             l => l.get(..4).is_some_and(|l| l.eq_ignore_ascii_case(b"sep=")),
         };
         n > 1 && !note

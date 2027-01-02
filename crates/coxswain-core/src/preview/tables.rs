@@ -393,21 +393,21 @@ pub(crate) fn record(r: &mut impl BufRead, sep: u8, mut cells: Option<&mut Vec<V
     }
 }
 
-/// The separator of CSV text, by its first line: the one of comma, semicolon and tab it holds
-/// most of (a semicolon where a comma is the decimal mark); a `.tsv` is tab.
+/// The separator of CSV text, by its first line that is not blank: the one of comma, semicolon and
+/// tab it holds most of (a semicolon where a comma is the decimal mark); a `.tsv` is tab.
 pub(crate) fn separator(path: &Path, head: &[u8]) -> u8 {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv")) {
         return b'\t';
     }
-    let line = head.split(|&b| b == b'\n' || b == b'\r').next().unwrap_or_default();
+    let line = head.split(|&b| b == b'\n' || b == b'\r').find(|l| !l.is_empty()).unwrap_or_default();
     b",;\t".iter().copied().max_by_key(|s| (line.iter().filter(|b| *b == s).count(), *s == b',')).unwrap_or(b',')
 }
 
 /// The title or comments above the table of a CSV whose text starts with `top` (`whole`: that is
 /// all of it): their bytes, their records, and the table's separator. None unless the lines can be
 /// nothing else, since a header or a row left out is worse than a title that stays: a first line
-/// `sep=;`, or lines that [`titles`] finds above a table by one separator and no other.
-fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
+/// `sep=;`, blank lines, or lines that [`titles`] finds above a table by one separator and no other.
+pub(crate) fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
     let seps: &[u8] = if separator(path, b"") == b'\t' { b"\t" } else { b",;\t" };
     let first = top.iter().position(|b| matches!(b, b'\r' | b'\n')).unwrap_or(top.len());
     // Excel's line names the separator; what is under it may still be a title.
@@ -427,11 +427,21 @@ fn above(path: &Path, top: &[u8], whole: bool) -> Option<(usize, usize, u8)> {
         return Some((bytes, records, *sep));
     }
     let mut found = seps.iter().filter_map(|&sep| titles(top, sep, whole).map(|(bytes, records)| (bytes, records, sep)));
-    found.next().filter(|_| found.next().is_none())
+    if let Some(one) = found.next().filter(|_| found.next().is_none()) {
+        return Some(one);
+    }
+    // No header is blank: the first line with text is it, and names the separator.
+    let (mut bytes, mut records) = (0, 0);
+    while matches!(top.get(bytes)?, b'\r' | b'\n') {
+        bytes += record(&mut &top[bytes..], b',', None, None).ok()? as usize;
+        records += 1;
+    }
+    (records > 0).then(|| (bytes, records, separator(path, &top[bytes..])))
 }
 
 /// The bytes and the records of `top` above a table with this separator, when they are surely a
-/// title or comments: each blank, of one field, or a `# ` comment narrower than the table; and under
+/// title or comments: each blank, of one field, or a `# ` comment that is no header right above rows
+/// as wide ([`comment`]); and under
 /// them a table that is surely one: every record as wide, no fewer rows than title lines and two at
 /// least, every name in its header starting with a letter, and over a column of numbers. A file of
 /// one column whose texts hold commas is none of that.
@@ -449,7 +459,11 @@ fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
         records.push((at, blank, top[from..at].starts_with(b"#"), std::mem::take(&mut cells)));
     }
     let width = records.iter().rev().find(|r| !r.1)?.3.len();
-    let n = records.iter().position(|(_, blank, _, r)| !(*blank || r.len() == 1 || r[0].starts_with(b"# ") && r.len() < width))?;
+    let wide = |at: usize| records.get(at).map_or(0, |r| if r.2 { 0 } else { r.3.len() });
+    let n = (0..records.len()).find(|&at| {
+        let (_, blank, hash, r) = &records[at];
+        !(*blank || r.len() == 1 || *hash && comment(&r[0], r.len(), width, wide(at + 1)))
+    })?;
     let named = records[..n].iter().filter(|(_, blank, hash, _)| !blank && !hash).count();
     let mut table = records[n..].iter().filter(|r| !r.1).map(|r| &r.3);
     let header = table.next()?;
@@ -465,6 +479,21 @@ fn titles(top: &[u8], sep: u8, whole: bool) -> Option<(usize, usize)> {
         && rows.iter().all(|r| r.len() == header.len() && !text(r))
         && (0..header.len()).any(|c| rows.iter().all(|r| number(&r[c])));
     sure.then(|| (records[n - 1].0, n))
+}
+
+/// Whether a `#` line of `n` fields above a table `width` wide may be a comment, its first field and
+/// the fields of the plain line right under it given. `#id` is a name, `# ` and `##` start a comment;
+/// but as wide as the table and right above a line as wide, it may be the header. One wider than the
+/// table may be a header over short rows too: the table under it tells ([`titles`]).
+pub(crate) fn comment(first: &[u8], n: usize, width: usize, under: usize) -> bool {
+    matches!(first, [b'#', b' ' | b'#', ..]) && (n != width || under != n)
+}
+
+/// The columns of a CSV as the preview names them, and what it says of the lines above them.
+#[cfg(test)]
+pub(crate) fn header(path: &Path) -> (Vec<String>, String) {
+    let s = Tables::start(Files::path(path), "sheet").unwrap();
+    (s.tables[0].columns.clone(), s.left_out.clone())
 }
 
 impl Tables {
@@ -2032,6 +2061,9 @@ mod tests {
             ("# made by x, y\n# again\ncity\tamount\tkind\nRome\t1\ta\nOslo\t2\t\n", vec!["city", "amount", "kind"], 2, 2),
             ("# made by x, y\ncity,amount,kind\nRome,1,a\nOslo,2,b\n", vec!["city", "amount", "kind"], 2, 1),
             ("\ncity,amount\nRome,30\nOslo,20\n", vec!["city", "amount"], 2, 0),
+            ("\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 0),
+            ("\r\n\r\ncity\r\nRome\r\n", vec!["city"], 1, 0),
+            ("# say \"hi\", a, b\ncity,amount\nRome,30\nOslo,20\n", vec!["city", "amount"], 2, 1),
             ("sep=;\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 1),
             ("sep=;\n\ncity;kind\nRome;a\n", vec!["city", "kind"], 1, 1),
             ("sep=;\r\r\ncity;kind\r\r\nRome;a\r\r\n", vec!["city", "kind"], 1, 1),

@@ -218,16 +218,18 @@ It is left out of the table, so the line under it names the columns, and the sta
 many such lines there are: *lines above the table left out: 1*. **Source** (the file's text, the
 tab after the table) still shows them. This is done only where the line can be nothing else:
 
+- blank lines at the top;
 - Excel's `sep=;` as the first line;
 - a title of one field, or a comment that starts with `#`, over a table of two columns or more
   whose lines all have the same number of fields, whose column names all start with a letter, and
   which has two rows or more and a column of numbers.
 
 Anything else stays in the table, and the first line names the columns: a file of one column whose
-texts hold commas, a header that starts with `#`, a title over a table without numbers, or one with
-the table's separator in it (`Exported: Monday, 4 May` over a table with commas). Delete such a
-title to see the table under it. [SQL over the file](sql.md#does-a-query-over-a-csv-see-every-row-of-the-file)
-has a rule of its own, which leaves out more.
+texts hold commas, a header that starts with `#` (`#id,name`, or `# id, name` right above rows with
+as many fields), a title over a table without numbers, or one with the table's separator in it
+(`Exported: Monday, 4 May` over a table with commas). Delete such a title to see the table under it.
+[SQL over the file](sql.md#does-a-query-over-a-csv-see-every-row-of-the-file) tells a header from a
+comment by the same rule, but leaves out titles and comments that the table keeps.
 
 #### Why does the row count say *at least*?
 

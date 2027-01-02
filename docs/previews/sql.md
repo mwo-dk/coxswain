@@ -273,13 +273,19 @@ What stands above the table is left out, so the header names the columns: a titl
 that start with `#`. The status line says how many: *lines above the table left out: 2*. A title
 is a line of one field, or Excel's `sep=;`. A line of two or more fields is a row, so a title with
 the table's separator in it (`Exported: Monday, 4 May` over a table with commas) names the columns
-instead; take the comma out of it, or delete the line. A `#` line with as many fields as the rows
-under it is a row too, or the header when it is the first (`#id,name`).
+instead; take the comma out of it, or delete the line.
+
+A `#` line with more than one field is the header when a name follows the `#` at once (`#id,name`),
+also when the rows have fewer fields or more. With a blank after the `#` it is a comment, but the
+header (`# id, name`) when it stands right above rows with as many fields, or has more fields than
+the rows and no other line below can name the columns. The preview's table has the same
+header then; a title or a comment that it is not sure of it keeps, where a query leaves it out.
 
 Where the rows have different numbers of fields, a short row's missing fields are NULL, and a
 column past the header's is `column2`, `column3` and so on. If a row is wider than the header, a
-title above it cannot be left out: it names the columns, and the header is the first row. DuckDB
-reads such files on one thread, so a very large one takes longer.
+title above it cannot be left out: it names the columns, and the header is the first row. With a
+blank line at the top as well, DuckDB may refuse such a file; delete the blank line. DuckDB reads
+files of uneven rows on one thread, so a very large one takes longer.
 
 What DuckDB still finds out by itself, from the first 20,000 rows or so, is the separator, the
 quotes, whether the first line is a header (in a file of numbers alone, every row as wide, it is a
@@ -312,9 +318,9 @@ A file that breaks other rules as well stays refused, with DuckDB's own error in
 inside a field that is not quoted (`5" disk`), text after a closing quote, a line with more or fewer
 fields, a carriage return alone, a zero byte, a value of more than 4,096 bytes, more than 4,096
 columns, or text that is not UTF-8. So does one whose fields DuckDB parts at another character than
-the preview, which goes by the first line: fields parted by `|`, a blank first line above fields
-parted by `;` or tabs, or a `.csv` parted by tabs whose first line has more commas inside quotes than
-tabs. Make the line ends one kind in an editor or with `dos2unix`, and it is read as any other file.
+the preview, which goes by the first line: fields parted by `|`, or a `.csv` parted by tabs whose
+first line has more commas inside quotes than tabs. Make the line ends one kind in an editor or with
+`dos2unix`, and it is read as any other file.
 
 #### Which files can I query?
 
