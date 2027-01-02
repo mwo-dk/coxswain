@@ -228,6 +228,8 @@ pub fn replace(path: &Path, bytes: &[u8], own: bool) -> io::Result<()> {
         if kept {
             #[cfg(unix)]
             without_inherited(&f);
+            #[cfg(windows)]
+            crate::pinned::close_for(path, &tmp);
         }
         io::Write::write_all(&mut f, bytes)?;
         f.sync_all()?;
@@ -2571,7 +2573,7 @@ pub(crate) fn without_inherited(f: &fs::File) {
 /// (`keep_on`). An ACL that is no extended attribute comes once `tmp` has the name, and until then
 /// only the owner's bits: an entry may deny deleting, and both files' are set aside for the rename.
 /// `tmp` was made for this user alone (`without_inherited`), and stays so when `to` cannot be
-/// opened. On Windows the rename alone.
+/// opened. On Windows its access rules (`pinned::close_for`).
 pub(crate) fn over_as_it_was(tmp: &Path, to: &Path, name: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     #[cfg(unix)]
     let kept = {
@@ -2597,6 +2599,8 @@ pub(crate) fn over_as_it_was(tmp: &Path, to: &Path, name: impl FnOnce() -> io::R
             Err(_) => None,
         }
     };
+    #[cfg(windows)]
+    crate::pinned::give_rules(to, tmp)?;
     acl_aside(to, || acl_aside(tmp, name))?;
     // It has the name by now: one whose ACL does not come stays its owner's alone.
     #[cfg(unix)]
@@ -7415,6 +7419,39 @@ mod tests {
                 assert_eq!(now(), (mine, 0o600));
             }
         }
+    }
+
+    /// On Windows a changed archive and a saved file keep the access rules of their own, in a
+    /// folder that gives other ones (#2121).
+    #[cfg(windows)]
+    #[test]
+    fn a_file_written_anew_keeps_its_own_access_rules() {
+        let d = Scratch::named("anew-dacl");
+        let icacls = |p: &Path, args: &[&str]| {
+            let out = std::process::Command::new("icacls").arg(p).args(args).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        std::fs::write(d.join("more"), "m").unwrap();
+        let (a, text, plain) = (d.join("a.zip"), d.join("a.txt"), d.join("plain.zip"));
+        crate::archive::create(&a, &[d.join("more")]).unwrap();
+        crate::archive::create(&plain, &[d.join("more")]).unwrap();
+        std::fs::write(&text, "old").unwrap();
+        for p in [&a, &text] {
+            // Nothing from the folder; this user, and Guests (S-1-5-32-546) reading.
+            icacls(p, &["/inheritance:r", "/grant:r", &format!("{}:F", std::env::var("USERNAME").unwrap()), "/grant", "*S-1-5-32-546:R"]);
+        }
+        // Since then the folder lets everyone (S-1-1-0) read what is made in it.
+        icacls(&d, &["/grant", "*S-1-1-0:(OI)(IO)(R)"]);
+        let before = [&a, &text, &plain].map(|p| icacls(p, &[]));
+        for n in ["one", "two"] {
+            for p in [&a, &plain] {
+                crate::archive::add(p, &[(n.into(), d.join("more"))], None).unwrap();
+            }
+            crate::edit::save(&text, n, crate::edit::Encoding::Utf8, false, None).unwrap();
+        }
+        assert_eq!([&a, &text, &plain].map(|p| icacls(p, &[])), before);
+        assert_eq!(std::fs::read(&text).unwrap(), b"two");
     }
 
     /// On macOS a plain copy (F5) of a small file, a large one (copied in steps) and a folder's

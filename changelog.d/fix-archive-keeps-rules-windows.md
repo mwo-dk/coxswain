@@ -1,0 +1,1 @@
+| **On Windows a changed archive and a saved file keep their access rules.** Adding, deleting or renaming a file in an archive, and saving in the editor (**F4**), write the file anew; the new one now has the old one's access rules. | [What changes, and how safely](files/archives.md#what-changes-and-how-safely) |

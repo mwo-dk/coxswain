@@ -1140,6 +1140,9 @@ fn dacl_lets_none_in(owner: &[u8], dacl: &[u8], me: &[u8]) -> bool {
 }
 
 #[cfg(windows)]
+pub(crate) use imp::{close_for, give_rules};
+
+#[cfg(windows)]
 mod imp {
     use super::*;
     use std::ffi::OsString;
@@ -1459,6 +1462,90 @@ mod imp {
         // SAFETY: the descriptor GetSecurityInfo gave, freed once; nothing of it is used after.
         unsafe { LocalFree(sd) };
         dacl_lets_none_in(&owner, &dacl, &me)
+    }
+
+    /// The file's access rules (its DACL, and whether it is protected from its folder's), with the
+    /// descriptor they lie in, freed on drop.
+    struct Rules(Vec<u8>, u16, PSECURITY_DESCRIPTOR);
+
+    impl Rules {
+        /// Of the file at `p`, read with the right to read them alone.
+        fn of(p: &Path) -> std::io::Result<Rules> {
+            security(&with_access(p, READ_CONTROL)?).map(|(_, dacl, sd, protected)| Rules(dacl, protected, sd))
+        }
+
+        /// Set on `p` as they are, what it inherits not worked out anew, and read again: whether it
+        /// now has them.
+        fn give(&self, p: &Path) -> bool {
+            use windows_sys::Win32::Security::{SE_DACL_AUTO_INHERIT_REQ, SetKernelObjectSecurity, SetSecurityDescriptorControl};
+            let Ok(f) = with_access(p, READ_CONTROL | WRITE_DAC) else { return false };
+            // SAFETY: an open handle with WRITE_DAC and a descriptor not freed yet, in which the mark
+            // that its entries are inherited is asked to be kept.
+            let set = unsafe {
+                SetSecurityDescriptorControl(self.2, SE_DACL_AUTO_INHERIT_REQ, SE_DACL_AUTO_INHERIT_REQ);
+                SetKernelObjectSecurity(f.as_raw_handle() as _, DACL_SECURITY_INFORMATION, self.2) != 0
+            };
+            set && Rules::of(p).is_ok_and(|r| r == *self)
+        }
+
+        /// Its owner's alone.
+        fn owners() -> std::io::Result<Rules> {
+            use windows_sys::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
+            use windows_sys::Win32::Security::GetSecurityDescriptorDacl;
+            let text: Vec<u16> = "D:P(A;;FA;;;OW)\0".encode_utf16().collect();
+            let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+            // SAFETY: a NUL-ended text and a place for the descriptor made of it.
+            if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(text.as_ptr(), SDDL_REVISION_1, &mut sd, std::ptr::null_mut()) } == 0 {
+                return Err(last());
+            }
+            let mut rules = Rules(vec![], 0x1000, sd);
+            let (mut there, mut given, mut dacl) = (0, 0, std::ptr::null_mut::<ACL>());
+            // SAFETY: the descriptor just made, and its DACL inside it, `AclSize` bytes long.
+            unsafe {
+                if GetSecurityDescriptorDacl(sd, &mut there, &mut dacl, &mut given) == 0 || dacl.is_null() {
+                    return Err(last());
+                }
+                rules.0 = std::slice::from_raw_parts(dacl.cast::<u8>(), (*dacl).AclSize as usize).to_vec();
+            }
+            Ok(rules)
+        }
+    }
+
+    impl PartialEq for Rules {
+        fn eq(&self, other: &Self) -> bool {
+            (&self.0, self.1) == (&other.0, other.1)
+        }
+    }
+
+    impl Drop for Rules {
+        fn drop(&mut self) {
+            // SAFETY: the descriptor the system gave, freed once.
+            unsafe { LocalFree(self.2) };
+        }
+    }
+
+    const WRITE_DAC: u32 = 0x4_0000;
+
+    fn with_access(p: &Path, access: u32) -> std::io::Result<std::fs::File> {
+        std::fs::OpenOptions::new().access_mode(access).open(p)
+    }
+
+    /// `new`, empty yet, made its owner's alone when its rules, from its folder, are not those of
+    /// `old`, which it is to replace, and `old`'s can be set there and read back. Where they cannot
+    /// (no right to, a share that makes rules up from Unix modes, a disk without any), it keeps
+    /// its folder's.
+    pub(crate) fn close_for(old: &Path, new: &Path) {
+        let (Ok(had), Ok(now), Ok(owners)) = (Rules::of(old), Rules::of(new), Rules::owners()) else { return };
+        if had != now && !(had.give(new) && owners.give(new)) {
+            now.give(new);
+        }
+    }
+
+    /// `new`, whole now, with the rules of `old` if `close_for` closed it. An error when they were
+    /// taken then and are not now.
+    pub(crate) fn give_rules(old: &Path, new: &Path) -> std::io::Result<()> {
+        let (Ok(now), Ok(owners)) = (Rules::of(new), Rules::owners()) else { return Ok(()) };
+        if now != owners || Rules::of(old)?.give(new) { Ok(()) } else { Err(std::io::ErrorKind::PermissionDenied.into()) }
     }
 
     /// Whether `new` has the very owner and permissions `old` has: a file written anew must not
