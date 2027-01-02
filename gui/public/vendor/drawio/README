@@ -1,3 +1,6 @@
 draw.io viewer (viewer-static.min.js) from https://github.com/jgraph/drawio, tag v32.0.2,
-src/main/webapp/js/viewer-static.min.js. Apache License 2.0, see LICENSE. Unmodified.
+src/main/webapp/js/viewer-static.min.js. Apache License 2.0, see LICENSE. Made by
+gui/drawio/build.mjs from that file (its SHA-256 checked): unmodified but for its copy of DOMPurify, 3.4.16,
+which is replaced by the app's own, 3.5.3, and a first line that says so. 3.4.16 has a known fault
+(GHSA-hj5m-49xm-fr7v).
 index.html and host.js are Coxswain's own (the page the viewer runs in, sealed).
