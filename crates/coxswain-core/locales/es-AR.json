@@ -5972,7 +5972,7 @@
  "plugins.trust_confirm": "¿Confiar en {name}? Se ejecutará con tus permisos: puede leer y cambiar tus archivos, usar la red y abrir otros programas. Confiá en él solo si confiás en quien lo hizo.",
  "plugins.trust_go": "Confiar",
  "plugins.stray": "{name} no se ejecuta: su carpeta contiene {file}, que no forma parte del plugin. Borrá ese archivo o volvé a instalar el plugin.",
- "plugins.untrusted": "{name} es un programa aparte y este sistema no tiene entorno aislado para él: se ejecuta solo cuando confiás en él en Ajustes → Plugins",
+ "plugins.untrusted": "{name} es un programa aparte y este sistema no tiene entorno aislado para él: no se ejecuta acá",
  "plugins.no_sandbox_here": "{name} no puede ejecutarse en el entorno aislado de este sistema ({why}): se ejecuta solo cuando confiás en él en Ajustes → Plugins",
  "plugins.sandboxed_short": "sin confianza: se ejecuta en un entorno aislado",
  "plugin.kind_program_sandboxed": "un programa aparte: se ejecuta en el entorno aislado del sistema, donde lee solo su propia carpeta y los archivos que Coxswain le da",

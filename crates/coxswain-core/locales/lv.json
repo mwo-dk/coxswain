@@ -5972,7 +5972,7 @@
  "plugins.trust_confirm": "Uzticēties {name}? Tā darbosies ar jūsu tiesībām: tā var lasīt un mainīt jūsu failus, lietot tīklu un palaist citas programmas. Uzticieties tai tikai tad, ja uzticaties tās veidotājam.",
  "plugins.trust_go": "Uzticēties",
  "plugins.stray": "{name} netiek palaists: tā mapē ir {file}, kas nav spraudņa daļa. Noņemiet to vai instalējiet spraudni no jauna.",
- "plugins.untrusted": "{name} ir atsevišķa programma, un šai sistēmai nav tai smilškastes: tā darbojas tikai pēc tam, kad tai uzticaties sadaļā Iestatījumi → Spraudņi",
+ "plugins.untrusted": "{name} ir atsevišķa programma, un šai sistēmai nav tai smilškastes: šeit tā nedarbojas",
  "plugins.no_sandbox_here": "{name} nevar darboties šīs sistēmas smilškastē ({why}): tā darbojas tikai pēc tam, kad tai uzticaties sadaļā Iestatījumi → Spraudņi",
  "plugins.sandboxed_short": "neuzticama: darbojas smilškastē",
  "plugin.kind_program_sandboxed": "atsevišķa programma: tā darbojas sistēmas smilškastē, kur lasa tikai savu mapi un failus, ko tai nodod Coxswain",

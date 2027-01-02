@@ -5972,7 +5972,7 @@
  "plugins.trust_confirm": "Voleu confiar en {name}? S'executarà amb els vostres permisos: pot llegir i canviar els vostres fitxers, fer servir la xarxa i iniciar altres programes. Confieu-hi només si confieu en qui l'ha fet.",
  "plugins.trust_go": "Confiar-hi",
  "plugins.stray": "{name} no s'executa: la seva carpeta conté {file}, que no forma part del connector. Elimineu-lo o torneu a instal·lar el connector.",
- "plugins.untrusted": "{name} és un programa a part i aquest sistema no té entorn aïllat per a ell: només s'executa quan hi confieu a Configuració → Connectors",
+ "plugins.untrusted": "{name} és un programa a part i aquest sistema no té entorn aïllat per a ell: no s'executa aquí",
  "plugins.no_sandbox_here": "{name} no es pot executar a l'entorn aïllat d'aquest sistema ({why}): només s'executa quan hi confieu a Configuració → Connectors",
  "plugins.sandboxed_short": "sense confiança: s'executa en un entorn aïllat",
  "plugin.kind_program_sandboxed": "un programa a part: s'executa a l'entorn aïllat del sistema, on només llegeix la seva carpeta i els fitxers que el Coxswain li dona",

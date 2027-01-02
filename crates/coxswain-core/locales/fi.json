@@ -5878,7 +5878,7 @@
  "plugins.trust_confirm": "Luotetaanko {name}? Se toimii sinun oikeuksillasi: se voi lukea ja muuttaa tiedostojasi, käyttää verkkoa ja käynnistää muita ohjelmia. Luota siihen vain, jos luotat sen tekijään.",
  "plugins.trust_go": "Luota",
  "plugins.stray": "{name} ei käynnisty: sen kansiossa on {file}, joka ei kuulu laajennukseen. Poista se tai asenna laajennus uudelleen.",
- "plugins.untrusted": "{name} on erillinen ohjelma, eikä tässä järjestelmässä ole sille hiekkalaatikkoa: se toimii vasta, kun luotat siihen kohdassa Asetukset → Laajennukset",
+ "plugins.untrusted": "{name} on erillinen ohjelma, eikä tässä järjestelmässä ole sille hiekkalaatikkoa: se ei toimi täällä",
  "plugins.no_sandbox_here": "{name} ei voi toimia tämän järjestelmän hiekkalaatikossa ({why}): se toimii vasta, kun luotat siihen kohdassa Asetukset → Laajennukset",
  "plugins.sandboxed_short": "ei luotettu: toimii hiekkalaatikossa",
  "plugin.kind_program_sandboxed": "erillinen ohjelma: se toimii järjestelmän hiekkalaatikossa, jossa se lukee vain omaa kansiotaan ja tiedostoja, jotka Coxswain sille antaa",

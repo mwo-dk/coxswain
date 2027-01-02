@@ -276,10 +276,9 @@ once. See [Compiled once, and kept](security.md#compiled-once-and-kept).
 
 Yes, as any plugin, from a folder or a `.zip`. It then runs in the system's sandbox, where it
 cannot open your files, use the network or start other programs
-([The sandbox](programs.md#the-sandbox)). Where the system has no sandbox (OpenBSD, NetBSD, illumos), the install
-warns in red that it does not run until you trust it: tick **Trust it** in Settings → Plugins
-([Trusting a program](programs.md#trusting-a-program)). `coxswain --plugin test` runs a program
-from its folder untrusted, in the sandbox where there is one, and says which.
+([The sandbox](programs.md#the-sandbox)). Where Coxswain has no sandbox for programs (NetBSD, illumos,
+Android) it does not install one, and says so. `coxswain --plugin test` runs a program
+from its folder untrusted, in the sandbox where it can be set up, and says which.
 
 #### Does `--plugin test` show every failed check?
 

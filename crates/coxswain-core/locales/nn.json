@@ -5878,7 +5878,7 @@
  "plugins.trust_confirm": "Stole på {name}? Det køyrer då med rettane dine: det kan lese og endre filene dine, bruke nettverket og starte andre program. Stol berre på det om du stolar på den som har laga det.",
  "plugins.trust_go": "Stol på det",
  "plugins.stray": "{name} køyrer ikkje: mappa inneheld {file}, som ikkje er ein del av programtillegget. Fjern ho, eller installer programtillegget på nytt.",
- "plugins.untrusted": "{name} er eit eige program, og dette systemet har inga sandkasse for det: det køyrer først når du stolar på det under Innstillingar → Programtillegg",
+ "plugins.untrusted": "{name} er eit eige program, og dette systemet har inga sandkasse for det: det køyrer ikkje her",
  "plugins.no_sandbox_here": "{name} kan ikkje køyre i sandkassa til systemet ({why}): det køyrer først når du stolar på det under Innstillingar → Programtillegg",
  "plugins.sandboxed_short": "ikkje klarert: køyrer i sandkassa",
  "plugin.kind_program_sandboxed": "eit eige program: det køyrer i sandkassa til systemet, der det berre les si eiga mappe og filene Coxswain gjev det",

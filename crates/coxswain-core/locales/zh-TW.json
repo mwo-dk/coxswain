@@ -5795,7 +5795,7 @@
  "plugins.trust_confirm": "要信任 {name} 嗎？它會以你的權限執行：能讀取和變更你的檔案、使用網路、啟動其他程式。只有信任其作者時才信任它。",
  "plugins.trust_go": "信任",
  "plugins.stray": "{name} 不會執行：它的資料夾中有 {file}，它不屬於這個外掛。請移除它，或重新安裝這個外掛。",
- "plugins.untrusted": "{name} 是獨立程式，而這個系統沒有給它用的沙箱：要在 設定 → 外掛 中信任它才會執行",
+ "plugins.untrusted": "{name} 是獨立程式，而這個系統沒有給它用的沙箱：在這裡不會執行",
  "plugins.no_sandbox_here": "{name} 無法在這個系統的沙箱中執行（{why}）：要在 設定 → 外掛 中信任它才會執行",
  "plugins.sandboxed_short": "未信任：在沙箱中執行",
  "plugin.kind_program_sandboxed": "獨立程式：它在系統的沙箱中執行，只讀取它自己的資料夾和 Coxswain 交給它的檔案",

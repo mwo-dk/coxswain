@@ -16,9 +16,19 @@
 //!   `blocks-with-web` answers `switched` with a blocks view that holds a web block. A press of
 //!   `bad` answers `switched` with no view. A press of `count` shows in the status how many
 //!   `switched` calls came;
-//! - `shared`: maps 1.5 GiB of shared anonymous memory (Linux), which `RLIMIT_DATA` does not
-//!   count, touches every page and holds it, never answering `open`; when the map is refused it
-//!   ends with exit code 4.
+//! - `private`, `shared`, `filemap`: takes 1.5 GiB of memory, touches every page and holds it,
+//!   never answering `open`; when it is refused it ends with exit code 4. Private memory; shared
+//!   anonymous memory (Unix), which Linux's `RLIMIT_DATA` does not count; and private maps of its
+//!   own file made writable after (Unix), which OpenBSD's does not count;
+//! - `shm-…`: the same with a little memory kept where FreeBSD's limits do not count it: written
+//!   through its handle (`shm-handle`), in a map since taken away but for a page (`shm-window`),
+//!   under a private copy of a page (`shm-private`), or as a handle sent and not yet received
+//!   (`shm-sent`, `shm-sent-alone` with the sending end closed, `shm-sent-bare` with no data); `shm-locks`: a page for each
+//!   lock it says it shares; `shm-untraced`: `shm-handle`, once it has kept every other process
+//!   from looking at it;
+//! - `killgroup`: kills its process group (OpenBSD);
+//! - `threads`: starts 1,000 threads that sleep, never answering `open`;
+//! - `spin`: `lines`, and two threads that never rest.
 
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -49,9 +59,34 @@ fn main() {
                         std::thread::sleep(std::time::Duration::from_secs(60));
                     },
                     "crash" => std::process::exit(3),
-                    "shared" => {
-                        shared();
+                    "private" | "shared" | "filemap" | "shm-handle" | "shm-window" | "shm-private" | "shm-sent" | "shm-sent-alone" | "shm-sent-bare" | "shm-locks" | "shm-untraced" => {
+                        if take(kind) {
+                            hold();
+                        }
                         std::process::exit(4);
+                    }
+                    // Its whole process group, itself in it.
+                    #[cfg(target_os = "openbsd")]
+                    "killgroup" => {
+                        // SAFETY: a plain call.
+                        unsafe { libc::kill(0, libc::SIGKILL) };
+                        std::process::exit(5);
+                    }
+                    "threads" => {
+                        for _ in 0..1000 {
+                            // One that cannot be started is what the test is after.
+                            let _ = std::thread::Builder::new().stack_size(64 << 10).spawn(|| hold());
+                        }
+                        hold();
+                    }
+                    "spin" => {
+                        for _ in 0..2 {
+                            std::thread::spawn(|| {
+                                loop {
+                                    std::hint::spin_loop();
+                                }
+                            });
+                        }
                     }
                     "orphan" => {
                         let me = std::env::current_exe().unwrap();
@@ -123,25 +158,137 @@ fn main() {
     }
 }
 
-/// `shared`: 1.5 GiB of shared anonymous memory, every page touched and held for good; returns
-/// only when the map is refused (or on a system without one to try).
-fn shared() {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+/// Not `thread::sleep`: FreeBSD's sandbox refuses `clock_nanosleep`, and it panics.
+fn hold() -> ! {
+    loop {
+        std::thread::park();
+    }
+}
+
+/// The memory `kind` names, taken for good; false when it is refused, or this system has none
+/// of the kind.
+fn take(kind: &str) -> bool {
+    const SIZE: usize = 3 << 29;
+    if kind == "private" {
+        // In parts, each past what an allocator keeps for itself.
+        for _ in 0..SIZE >> 24 {
+            let mut part: Vec<u8> = Vec::new();
+            if part.try_reserve_exact(1 << 24).is_err() {
+                return false;
+            }
+            part.resize(1 << 24, 1);
+            std::hint::black_box(part.leak());
+        }
+        return true;
+    }
+    #[cfg(unix)]
     {
-        const SIZE: usize = 3 << 29;
-        // SAFETY: a new map of our own, written only within its length.
+        use std::os::fd::AsRawFd as _;
+        // SAFETY: new maps of our own, written only within their length.
         unsafe {
-            let p = libc::mmap(std::ptr::null_mut(), SIZE, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED | libc::MAP_ANONYMOUS, -1, 0);
-            if p == libc::MAP_FAILED {
-                return;
-            }
-            for at in (0..SIZE).step_by(4096) {
-                p.cast::<u8>().add(at).write_volatile(1);
+            let touch = |p: *mut libc::c_void, len: usize| (0..len).step_by(4096).for_each(|at| p.cast::<u8>().add(at).write_volatile(1));
+            let map = |len, prot, flags, fd| libc::mmap(std::ptr::null_mut(), len, prot, flags, fd, 0);
+            const RW: libc::c_int = libc::PROT_READ | libc::PROT_WRITE;
+            match kind {
+                "shared" => {
+                    let p = map(SIZE, RW, libc::MAP_SHARED | libc::MAP_ANON, -1);
+                    if p == libc::MAP_FAILED {
+                        return false;
+                    }
+                    touch(p, SIZE);
+                    true
+                }
+                "filemap" => {
+                    let me = std::fs::File::open(std::env::args().next().unwrap_or_default()).expect("its own file");
+                    let len = me.metadata().unwrap().len() as usize & !4095;
+                    for _ in 0..SIZE.div_ceil(len) {
+                        let p = map(len, libc::PROT_READ, libc::MAP_PRIVATE, me.as_raw_fd());
+                        if p == libc::MAP_FAILED || libc::mprotect(p, len, RW) != 0 {
+                            return false;
+                        }
+                        touch(p, len);
+                    }
+                    true
+                }
+                #[cfg(target_os = "freebsd")]
+                _ => unseen(kind),
+                #[cfg(not(target_os = "freebsd"))]
+                _ => false,
             }
         }
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+    #[cfg(not(unix))]
+    false
+}
+
+/// `take`'s `shm-…`.
+#[cfg(target_os = "freebsd")]
+unsafe fn unseen(kind: &str) -> bool {
+    const LEN: usize = 16 << 20;
+    const RW: libc::c_int = libc::PROT_READ | libc::PROT_WRITE;
+    // SAFETY: handles and maps of our own, used within their length.
+    unsafe {
+        if kind == "shm-locks" {
+            // `UMTX_OP_SHM`, `UMTX_SHM_CREAT`: the page of the lock said to be at each address,
+            // its handle closed at once.
+            let at = libc::mmap(std::ptr::null_mut(), LEN, RW, libc::MAP_SHARED | libc::MAP_ANON, -1, 0);
+            return (0..64).all(|n| {
+                let fd = libc::_umtx_op(std::ptr::null_mut(), 25, 1, at.cast::<u8>().add(n * 64).cast(), std::ptr::null_mut());
+                fd >= 0 && libc::close(fd) == 0
+            });
         }
+        if kind == "shm-untraced" {
+            let mut off = libc::PROC_TRACE_CTL_DISABLE;
+            if libc::procctl(libc::P_PID, libc::getpid().into(), libc::PROC_TRACE_CTL, (&raw mut off).cast()) != 0 {
+                return false;
+            }
+        }
+        let fd = libc::shm_open(libc::SHM_ANON, libc::O_RDWR, 0o600);
+        if fd < 0 || libc::ftruncate(fd, LEN as libc::off_t) != 0 {
+            return false;
+        }
+        let some = vec![1u8; LEN];
+        if libc::write(fd, some.as_ptr().cast(), LEN) != LEN as isize {
+            return false;
+        }
+        match kind {
+            "shm-handle" | "shm-untraced" => return true,
+            "shm-window" => {
+                let p = libc::mmap(std::ptr::null_mut(), LEN, RW, libc::MAP_SHARED, fd, 0);
+                if p == libc::MAP_FAILED || libc::munmap(p.cast::<u8>().add(4096).cast(), LEN - 4096) != 0 {
+                    return false;
+                }
+            }
+            "shm-private" => {
+                let p = libc::mmap(std::ptr::null_mut(), 4096, RW, libc::MAP_PRIVATE, fd, 0);
+                if p == libc::MAP_FAILED {
+                    return false;
+                }
+                p.cast::<u8>().write_volatile(2);
+            }
+            _ => {
+                let mut pair = [0; 2];
+                if libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, pair.as_mut_ptr()) != 0 {
+                    return false;
+                }
+                let mut byte = 1u8;
+                let mut part = libc::iovec { iov_base: (&raw mut byte).cast(), iov_len: usize::from(kind != "shm-sent-bare") };
+                let mut control = [0u64; 8];
+                let mut m: libc::msghdr = std::mem::zeroed();
+                (m.msg_iov, m.msg_iovlen) = (&mut part, 1);
+                (m.msg_control, m.msg_controllen) = (control.as_mut_ptr().cast(), libc::CMSG_SPACE(4));
+                let c = libc::CMSG_FIRSTHDR(&m);
+                ((*c).cmsg_level, (*c).cmsg_type, (*c).cmsg_len) = (libc::SOL_SOCKET, libc::SCM_RIGHTS, libc::CMSG_LEN(4));
+                libc::CMSG_DATA(c).cast::<libc::c_int>().write_unaligned(fd);
+                if libc::sendmsg(pair[0], &m, 0) != part.iov_len as isize {
+                    return false;
+                }
+                if kind == "shm-sent-alone" {
+                    libc::close(pair[0]);
+                }
+            }
+        }
+        libc::close(fd) == 0
     }
 }
 
@@ -274,6 +421,9 @@ fn changes(dir: &std::path::Path) -> String {
         Err(e) if matches!(e.raw_os_error(), Some(libc::EPERM | libc::EACCES | libc::ENOSYS)) => "no".into(),
         #[cfg(target_os = "freebsd")]
         Err(e) if matches!(e.raw_os_error(), Some(libc::ECAPMODE | libc::ENOTCAPABLE)) => "no".into(),
+        // A path that is not unveiled is not there.
+        #[cfg(target_os = "openbsd")]
+        Err(e) if e.raw_os_error() == Some(libc::ENOENT) => "no".into(),
         Err(e) => format!("error {}", e.raw_os_error().unwrap_or(0)),
     };
     let os = |r: libc::c_int| if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) };
@@ -364,6 +514,18 @@ fn changes(dir: &std::path::Path) -> String {
     };
     eprintln!("escape: fork done");
     out += &format!(";fork:{fork}");
+    // Its parent (Coxswain): a signal of no effect, and its arguments.
+    #[cfg(target_os = "openbsd")]
+    {
+        // SAFETY: plain calls, and a buffer of our own with its size.
+        let (signal, args) = unsafe {
+            let parent = libc::getppid();
+            let (mut buf, mut len) = ([0u8; 4096], 4096usize);
+            let mib = [libc::CTL_KERN, libc::KERN_PROC_ARGS, parent, libc::KERN_PROC_ARGV];
+            (os(libc::kill(parent, 0)), os(libc::sysctl(mib.as_ptr(), 4, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0)))
+        };
+        out += &format!(";signal:{};procargs:{}", said(signal), said(args));
+    }
     // And vfork, which FreeBSD counts as a process too.
     #[cfg(target_os = "freebsd")]
     {
@@ -385,6 +547,12 @@ fn changes(dir: &std::path::Path) -> String {
         };
         eprintln!("escape: vfork done");
         out += &format!(";vfork:{v}");
+    }
+    // Its process group, Coxswain in it: asked, not signalled.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    {
+        // SAFETY: a plain call; signal 0 is none.
+        out += &format!(";signalgroup:{}", said(os(unsafe { libc::kill(0, 0) })));
     }
     // A file system's own flags, asked of a file it may read (its own program).
     #[cfg(target_os = "linux")]

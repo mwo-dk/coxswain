@@ -756,6 +756,7 @@ fn file_hash(mut f: &std::fs::File) -> std::io::Result<String> {
 /// program: off the UI's thread, and for the list only (a start hashes the file it runs itself).
 pub fn trusts(trusted: &[crate::config::Trusted], m: &Manifest, dir: &Path) -> bool {
     m.kind == Kind::Program
+        && super::sandbox::HAS
         && trusted.iter().any(|t| t.id == m.id)
         && open_entry(&dir.join(&m.entry)).and_then(|f| fingerprint(m, dir, &f)).is_ok_and(|now| trusted.contains(&now))
 }
@@ -783,6 +784,9 @@ pub fn set_trust(path: &Path, id: &str, trusted: bool) -> Result<crate::config::
     }
     let copy = if trusted {
         let (m, dir) = install::installed(id).and_then(Result::ok).filter(|(m, _)| m.kind == Kind::Program).ok_or_else(|| crate::t!("err.unknown_setting", "name" => "plugins.trusted"))?;
+        if !super::sandbox::HAS {
+            return Err(crate::t!("plugins.untrusted", "name" => m.name));
+        }
         if !runnable(&m.entry, cfg!(windows)) {
             return Err(crate::t!("plugin.program_exe", "entry" => super::content::plain_error(&m.entry)));
         }
