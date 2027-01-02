@@ -507,13 +507,15 @@ impl Editor {
         let info_text = match (&self.typing, self.asking) {
             (_, Some(Asking::Close)) => t!("editor.ask_close", "name" => &self.title),
             (_, Some(Asking::Changed)) => t!("editor.ask_changed", "name" => &self.title),
-            (Some(Typing::Find(s)), _) => format!("{}: {s}▏", t!("viewer.search")),
-            (Some(Typing::Replace(s, None)), _) => format!("{}: {s}▏", t!("editor.replace")),
-            (Some(Typing::Replace(q, Some(s))), _) => format!("{} {q} {}: {s}▏", t!("editor.replace"), t!("editor.with")),
-            (Some(Typing::Line(s)), _) => format!("{}: {s}▏", t!("viewer.go_to_line")),
+            (Some(Typing::Find(s)), _) => format!("{}: {s}", t!("viewer.search")),
+            (Some(Typing::Replace(s, None)), _) => format!("{}: {s}", t!("editor.replace")),
+            (Some(Typing::Replace(q, Some(s))), _) => format!("{} {q} {}: {s}", t!("editor.replace"), t!("editor.with")),
+            (Some(Typing::Line(s)), _) => format!("{}: {s}", t!("viewer.go_to_line")),
             (None, None) => self.said.clone().unwrap_or_else(|| t!("editor.at", "line" => cur.line + 1, "col" => cx + 1)),
         };
-        f.render_widget(Paragraph::new(fit_typed(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
+        let w = inner.width as usize;
+        let shown = if self.typing.is_some() && self.asking.is_none() { fit_typed(&info_text, "", w) } else { fit(&info_text, w) };
+        f.render_widget(Paragraph::new(shown).style(sty(&theme.status)), info);
         f.render_widget(Paragraph::new(self.key_line.as_str()).wrap(ratatui::widgets::Wrap { trim: true }).style(dim), foot);
         if self.typing.is_none() && self.asking.is_none() {
             let x = body.x + gutter as u16 + (cx - self.left) as u16;

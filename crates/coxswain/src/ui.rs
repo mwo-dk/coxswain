@@ -128,13 +128,24 @@ pub(crate) fn fit_left(s: &str, w: usize) -> String {
     format!("…{}", chars[start..].iter().collect::<String>())
 }
 
-/// `fit`, for a line that may be being typed (`▏` is its cursor): one too long is cut at its
-/// start, the prompt first, then what is typed, so that the cursor stays in sight. What follows
-/// the cursor goes first.
-pub(crate) fn fit_typed(s: &str, w: usize) -> String {
-    match s.rfind('▏') {
-        Some(at) if printable(&s[..at]).width() >= w => fit(&fit_left(&s[..at + '▏'.len_utf8()], w), w),
-        _ => fit(s, w),
+/// `fit`, but one too long is cut in its middle: why something failed names a path first or last.
+pub(crate) fn fit_ends(s: &str, w: usize) -> String {
+    if printable(s).width() <= w {
+        return fit(s, w);
+    }
+    // One column more: its own `…` goes.
+    let end = fit_left(s, w * 2 / 3 + 1);
+    fit(&format!("{}{}", fit(s, w - w * 2 / 3).trim_end(), end.trim_start_matches('…')), w)
+}
+
+/// `fit`, for a line being typed: `before` the cursor (`▏`) and `after` it. One too long is cut at
+/// its start, the prompt first, then what is typed, so that the cursor stays in sight. What
+/// follows the cursor goes first.
+pub(crate) fn fit_typed(before: &str, after: &str, w: usize) -> String {
+    if printable(before).width() + 1 + usize::from(!after.is_empty()) <= w {
+        fit(&format!("{before}▏{after}"), w)
+    } else {
+        fit(&fit_left(&format!("{before}▏"), w), w)
     }
 }
 
@@ -1734,6 +1745,25 @@ fn help_text(app: &App, width: usize) -> Vec<Line<'static>> {
 
 #[cfg(test)]
 mod tests {
+    /// The cursor is in sight however long the line, also where something follows it, and only the
+    /// cursor: a `▏` in the text is text.
+    #[test]
+    fn a_typed_line_keeps_its_cursor() {
+        for (before, after, w, want) in [
+            ("ab", "", 4, "ab▏ "),
+            ("abc", "", 4, "abc▏"),
+            ("abcd", "", 4, "…cd▏"),
+            ("abc", " x", 4, "abc▏"),
+            ("ab", " x", 4, "ab▏…"),
+            ("ab", "x", 4, "ab▏x"),
+            ("a", "▏▏▏", 4, "a▏▏…"),
+        ] {
+            assert_eq!(super::fit_typed(before, after, w), want, "{before:?} {after:?}");
+        }
+        assert_eq!(super::fit_ends("No such file: /a/long/path/to/it.txt", 18), "No su…th/to/it.txt");
+        assert_eq!(super::fit_ends("short", 7), "short  ");
+    }
+
     /// The Find kind line cuts its description on a narrow terminal, never "Tab: …" (#1262).
     #[test]
     fn the_kind_line_keeps_its_tab_part() {

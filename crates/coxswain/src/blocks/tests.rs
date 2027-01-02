@@ -2232,6 +2232,48 @@ fn a_built_in_preview_takes_the_other_panels_file_at_once_and_a_plugin_asks() {
     assert!(events().is_empty());
 }
 
+/// Why a file was refused stands alone on the line, its path and its reason both in sight at 80
+/// columns; the next key brings the line back, with what was typed.
+#[test]
+fn a_refused_file_says_why_and_the_next_key_brings_the_line_back() {
+    let mut v = viewer("mixed", Files::default());
+    v.answered(Ok(Next::PickFile("older".into())));
+    let typed = format!("/nowhere/{}/last.json", "a/long/way/down/".repeat(6));
+    for c in typed.chars() {
+        v.key(ch(c), None);
+    }
+    assert!(screen(&mut v, 80, 30).contains("last.json▏"));
+    v.key(key(KeyCode::Enter), None);
+    let s = screen(&mut v, 80, 30);
+    let why = coxswain_core::t!("preview.no_file", "path" => typed);
+    assert!(v.said().as_deref() == Some(why.as_str()) && s.contains(&why[..20]) && s.contains("last.json") && !s.contains('▏'), "{s}");
+    v.key(ch('x'), None);
+    assert!(v.said().is_none() && screen(&mut v, 80, 30).contains("last.jsonx▏"));
+}
+
+/// A plugin's words on the Save line are words: a cursor's character in them hides neither the
+/// plugin's name nor anything else before it.
+#[test]
+fn a_summary_with_a_cursor_in_it_keeps_the_plugins_name() {
+    let d = scratch("propose-cursor");
+    let p = d.join("a.txt");
+    std::fs::write(&p, "hello\n").unwrap();
+    let mut v = viewer("mixed", Files::path(&p));
+    v.send(Event::Press("edit", None));
+    let ask = v.proposal_ask(&format!("{}▏", "x".repeat(100)));
+    v.proposal.as_mut().unwrap().set_ask(ask, false);
+    let s = screen(&mut v, 80, 30);
+    assert!(s.contains("Rocket: xxx"), "{s}");
+    // And a line not typed here, the session's own status.
+    let mut view = (*v.view).clone();
+    view.status = format!("Rocket says {}▏", "x".repeat(100));
+    v.key(key(KeyCode::Esc), None);
+    v.said = None;
+    v.view = view.into();
+    assert!(screen(&mut v, 80, 30).contains("Rocket says xxx"));
+    let _ = std::fs::remove_dir_all(d);
+}
+
 #[test]
 fn a_table_of_a_hundred_columns_keeps_them_readable_and_scrolls_to_the_last_by_arrows() {
     use coxswain_core::preview::Session;

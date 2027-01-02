@@ -1177,16 +1177,17 @@ impl Viewer {
         }
         f.render_widget(Paragraph::new(drawn).style(base), body);
         let pct = ((self.top + h).min(count) * 100).checked_div(count).unwrap_or(100).min(100);
+        // What stands after the cursor: the names a filter can ask for.
+        let mut after = String::new();
         let info_text = match &self.typing {
-            Some(Typing::Search(s)) => format!("{}: {s}▏", t!("viewer.search")),
-            Some(Typing::Line(s)) => format!("{}: {s}▏", t!("viewer.go_to_line")),
+            Some(Typing::Search(s)) => format!("{}: {s}", t!("viewer.search")),
+            Some(Typing::Line(s)) => format!("{}: {s}", t!("viewer.go_to_line")),
             Some(Typing::Filter(s)) => {
                 let fields: Vec<&str> = self.log().iter().flat_map(|l| l.columns.iter().map(|(c, _)| c.as_str())).collect();
-                if fields.is_empty() {
-                    format!("{}: {s}▏", t!("viewer.filter"))
-                } else {
-                    format!("{}: {s}▏   {}", t!("viewer.filter"), t!("viewer.filter_fields", "fields" => fields.join(", ")))
+                if !fields.is_empty() {
+                    after = format!("   {}", t!("viewer.filter_fields", "fields" => fields.join(", ")));
                 }
+                format!("{}: {s}", t!("viewer.filter"))
             }
             None => self.said.clone().unwrap_or_else(|| {
                 let at = match self.rows_at(self.top, self.top + 1).first() {
@@ -1197,7 +1198,9 @@ impl Viewer {
                 if state.is_empty() { at } else { format!("{at} · {state}") }
             }),
         };
-        f.render_widget(Paragraph::new(fit_typed(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
+        let w = inner.width as usize;
+        let shown = if self.typing.is_some() { fit_typed(&info_text, &after, w) } else { fit(&info_text, w) };
+        f.render_widget(Paragraph::new(shown).style(sty(&theme.status)), info);
         f.render_widget(Paragraph::new(self.key_line.as_str()).wrap(ratatui::widgets::Wrap { trim: true }).style(dim), foot);
     }
 }

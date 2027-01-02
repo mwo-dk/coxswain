@@ -50,7 +50,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
-use crate::ui::{Cols, faint, fit, fit_typed, sty};
+use crate::ui::{Cols, faint, fit, fit_ends, fit_typed, sty};
 
 #[cfg(feature = "games")]
 mod boards;
@@ -669,7 +669,10 @@ impl Viewer {
             Answer::Same | Answer::Staging | Answer::Stopped | Answer::Reply(_) => {}
             Answer::Open(path, state) => self.open = Some((path, state)),
             Answer::Show(path) => self.show = Some(path),
-            Answer::PickFile { prompt, start } if self.typing.is_none() => self.typing = Some(Typing::File { prompt, value: start }),
+            Answer::PickFile { prompt, start } if self.typing.is_none() => {
+                self.said = None;
+                self.typing = Some(Typing::File { prompt, value: start });
+            }
             // Asked again (a button pressed twice): the line is there.
             Answer::PickFile { .. } if matches!(self.typing, Some(Typing::File { .. })) => {}
             // Another line is being typed: the session's question is left.
@@ -1027,6 +1030,9 @@ impl Viewer {
             return if yes { Outcome::Browse(url) } else { Outcome::Stay };
         }
         let picking = matches!(self.typing, Some(Typing::File { .. }));
+        if picking {
+            self.said = None;
+        }
         if let Some(typing) = &mut self.typing {
             // A selected line: typing replaces it, Backspace and Delete empty it, any other key keeps it.
             let selected = if let Typing::Prompt { ready, .. } = typing { std::mem::take(ready) } else { false };
@@ -1525,11 +1531,11 @@ impl Viewer {
         let Some(a) = self.control.proposal().and_then(|s| s.archived()) else { return };
         let archive = crate::ui::printable(&a.archive.file_name().unwrap_or_default().to_string_lossy()).into_owned();
         let ask = match &self.asking_where {
-            Some(Some(dir)) => format!("{}: {dir}▏", t!("chess.save_folder")),
+            Some(Some(dir)) => format!("{}: {dir}", t!("chess.save_folder")),
             _ if a.writable => t!("chess.save_where_in", "archive" => archive),
             _ => t!("chess.save_where", "archive" => archive),
         };
-        cmp.set_ask(ask);
+        cmp.set_ask(ask, matches!(self.asking_where, Some(Some(_))));
     }
 
     /// A key while Save asks where: b or Enter beside the archive, f a folder typed, i inside
@@ -1541,7 +1547,7 @@ impl Viewer {
                 self.asking_where = None;
                 let ask = self.control.proposal().map(|s| self.proposal_ask(&s.summary));
                 if let (Some(cmp), Some(ask)) = (&mut self.proposal, ask) {
-                    cmp.set_ask(ask);
+                    cmp.set_ask(ask, false);
                 }
                 return Outcome::Stay;
             }
@@ -1659,7 +1665,7 @@ impl Viewer {
             }
         }
         self.boards.finish(f.buffer_mut(), body);
-        if self.boards.pictures_unshown() && self.said.is_none() {
+        if self.boards.pictures_unshown() && self.said.is_none() && self.typing.is_none() {
             self.said = Some(t!("chess.pictures_none"));
         }
         if let Some(g) = self.gfx.as_mut() {
@@ -1680,17 +1686,25 @@ impl Viewer {
         // The focus is drawn after the order is known: the focused block's frame is marked.
         let info_text = match (&self.typing, &self.said) {
             _ if self.saving.is_some() => self.saving.clone().unwrap_or_default(),
-            (Some(Typing::Prompt { prompt, value, .. }), _) => format!("{prompt} {value}▏"),
-            (Some(Typing::Query { value, .. }), _) => format!("{} {value}▏", t!("preview.filter")),
-            (Some(Typing::Line { value, .. }), _) => format!("{}: {value}▏", t!("viewer.go_to_line")),
-            (Some(Typing::File { prompt, value }), Some(s)) => format!("{s} · {prompt} {value}▏"),
-            (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}▏"),
+            (Some(Typing::Prompt { prompt, value, .. }), _) => format!("{prompt} {value}"),
+            (Some(Typing::Query { value, .. }), _) => format!("{} {value}", t!("preview.filter")),
+            (Some(Typing::Line { value, .. }), _) => format!("{}: {value}", t!("viewer.go_to_line")),
+            // Why the file was refused, alone: the next key brings the line back.
+            (Some(Typing::File { .. }), Some(s)) => s.clone(),
+            (Some(Typing::File { prompt, value }), None) => format!("{prompt} {value}"),
             (None, _) if self.control.staging() => t!("preview.staging", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, Some(s)) => s.clone(),
             (None, None) if self.driver.waiting() => t!("status.busy", "what" => self.plugin.clone().unwrap_or_else(|| self.title.clone())),
             (None, None) => self.view.status.clone(),
         };
-        let shown = fit_typed(&info_text, info.width as usize);
+        let refused = self.said.is_some() && matches!(self.typing, Some(Typing::File { .. }));
+        let w = info.width as usize;
+        let shown = match &self.typing {
+            _ if self.saving.is_some() => fit(&info_text, w),
+            Some(_) if refused => fit_ends(&info_text, w),
+            Some(_) => fit_typed(&info_text, "", w),
+            None => fit(&info_text, w),
+        };
         f.render_widget(Paragraph::new(shown.as_str()).style(base), info);
         if let (Some(Typing::Prompt { value, ready: true, .. }), Some(end)) = (&self.typing, shown.rfind('▏')) {
             // The selected columns: those before the cursor, as many as the value takes.

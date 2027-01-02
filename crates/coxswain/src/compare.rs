@@ -69,6 +69,8 @@ pub struct Viewer {
     page: usize,
     split: bool,
     said: Option<String>,
+    /// The answer to `ask` is being typed: the line has a cursor.
+    typed: bool,
     asking: Option<Asking>,
     names: [String; 2],
     slots: Slots,
@@ -107,6 +109,7 @@ impl Viewer {
             page: 20,
             split: true,
             said: None,
+            typed: false,
             asking: None,
             names: [name(left), name(right)],
             slots: HashMap::new(),
@@ -131,9 +134,11 @@ impl Viewer {
         self.said = Some(line);
     }
 
-    /// The question on the info line of a proposed change, asked anew (where to save it).
-    pub fn set_ask(&mut self, ask: String) {
+    /// The question on the info line of a proposed change, asked anew (where to save it);
+    /// `typed`: its answer is being typed at its end.
+    pub fn set_ask(&mut self, ask: String, typed: bool) {
         self.ask = Some(ask);
+        self.typed = typed;
     }
 
     /// Looking for the next difference: the screen is drawn more often until it is found.
@@ -378,13 +383,16 @@ impl Viewer {
         let (summary, lines) = self.body(theme, body.width, body.height as usize);
         f.render_widget(Paragraph::new(fit(&summary, inner.width as usize)).style(sty(&theme.header)), head);
         f.render_widget(Paragraph::new(lines).style(base), body);
+        let typed = self.typed && self.said.is_none() && self.asking.is_none() && self.seeking.is_none();
         let info_text = match self.asking {
             Some(Asking::Close) => t!("compare.ask_close"),
             Some(Asking::Changed) => t!("compare.ask_changed"),
             None if self.seeking.is_some() => t!("compare.seeking"),
             None => self.said.clone().or_else(|| self.ask.clone()).unwrap_or_default(),
         };
-        f.render_widget(Paragraph::new(fit_typed(&info_text, inner.width as usize)).style(sty(&theme.status)), info);
+        let w = inner.width as usize;
+        let shown = if typed { fit_typed(&info_text, "", w) } else { fit(&info_text, w) };
+        f.render_widget(Paragraph::new(shown).style(sty(&theme.status)), info);
         f.render_widget(Paragraph::new(keys).wrap(ratatui::widgets::Wrap { trim: true }).style(dim), foot);
     }
 
