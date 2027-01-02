@@ -118,7 +118,7 @@ shown cut, so a file without line ends opens at once.
 
 ![The desktop app with flights.parquet under the cursor: the preview pane says Parquet, with the tabs flights · 300 and Schema, a Filter line, and the table moved three columns to the right with →, so it starts at vehicle, then pad, crew, apogee_km and max_q cut at the pane's edge, each column as wide as its values, the ‹ › buttons at the right end of the header and the cursor on the third row](../screenshots/gui-tables.png)
 
-![The terminal app in Classic blue with launches.db full screen: the tabs crew · 3, launch · 7, telemetry · 930, failures (view) · 1 and Schema above; the launch table sorted by date, newest first (▼ after date), the cursor on the fourth row, and the key line at the bottom](../screenshots/tui-tables.png)
+![The terminal app in Classic blue with launches.db full screen: the SQL… button, then the tabs crew · 3, launch · 7, telemetry · 930, failures (view) · 1, Schema and SQL above; the launch table sorted by date, newest first (▼ after date), the cursor on the fourth row, and the key line at the bottom](../screenshots/tui-tables.png)
 
 ## Coxswain's own index and store
 

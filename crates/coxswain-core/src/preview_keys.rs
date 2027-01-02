@@ -72,26 +72,173 @@ pub fn reserved(key: &Key) -> bool {
 
 /// The keys a block has only where it uses them ([`taken_by`]), as the apps write keys; a button
 /// may have any of them.
-pub const SCOPED: &[&str] = &["s", "/", "n", "Shift+N", "g", "l", "w", "p", "PageUp", "PageDown"];
+const SCOPED: &[&str] = &["s", "/", "n", "Shift+N", "g", "l", "w", "p", "PageUp", "PageDown"];
+
+/// What a key does in the block that has the focus ([`act`]); the apps do it, each with its own
+/// cursor, box and screen height. The desktop app's page reads it as JSON (`{"move":[0,1]}`,
+/// `"sort"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Act {
+    /// The cursor by columns and rows: a list's row, a grid's cell, a picture's part, a button.
+    Move(i32, i32),
+    /// The cursor by screens of rows, down when positive.
+    Screen(i32),
+    /// To the first row (`false`) or the last.
+    Ends(bool),
+    /// A grid's cursor to its edge: -1 the first column or row, 1 the last, 0 where it is.
+    Edge(i32, i32),
+    /// Long lines sideways, 8 characters a press; on a line with parts to pick, to the next one.
+    Side(i32),
+    /// A table's columns sideways.
+    Column(i32),
+    /// Opens a tree's node (`true`), or closes it or goes to its parent.
+    Open(bool),
+    /// Told to the session.
+    Step(crate::preview::Step),
+    /// A timeline by screens of steps.
+    Steps(i32),
+    /// The next tab, or the one before; past the last comes the first.
+    Tab(i32),
+    Pick,
+    Sort,
+    Filter,
+    /// The next hit, or the one before.
+    Hit(i32),
+    Goto,
+    Numbers,
+    Wrap,
+    Pager,
+}
+
+/// What `key` does in `block`; `None` when the block has no use for it.
+pub fn act(block: &Block, key: &Key) -> Option<Act> {
+    use crate::preview::{GridKeys, Step};
+    use KeyCode::*;
+    let letter = match key.code {
+        Char(c) if !key.ctrl && !key.alt => Some(c),
+        Char(_) => return None,
+        _ => None,
+    };
+    let row = match key.code {
+        Up => Some(Act::Move(0, -1)),
+        Down => Some(Act::Move(0, 1)),
+        PageUp => Some(Act::Screen(-1)),
+        PageDown => Some(Act::Screen(1)),
+        Home => Some(Act::Ends(false)),
+        End => Some(Act::Ends(true)),
+        _ => None,
+    };
+    // Left and up, right and down: the one before and the one after.
+    let by = match key.code {
+        Left | Up => Some(-1),
+        Right | Down => Some(1),
+        _ => None,
+    };
+    let sideways = by.filter(|_| matches!(key.code, Left | Right));
+    let step = |s| Some(Act::Step(s));
+    let hit = Act::Hit(if key.shift { -1 } else { 1 });
+    match block {
+        Block::Text { .. } => match letter {
+            Some('g') => Some(Act::Goto),
+            Some('l') => Some(Act::Numbers),
+            Some('w') => Some(Act::Wrap),
+            Some('p') => Some(Act::Pager),
+            Some('/') => Some(Act::Filter),
+            Some('n') => Some(hit),
+            Some(_) => None,
+            None if key.code == Enter => Some(Act::Pick),
+            None => sideways.map(Act::Side).or(row),
+        },
+        Block::Bytes { .. } => sideways.map(Act::Side).or(row),
+        Block::Table { columns, query, .. } => match letter {
+            Some('s') if !columns.is_empty() => Some(Act::Sort),
+            Some('/') if query.is_some() => Some(Act::Filter),
+            Some('n') if query.is_some() => Some(hit),
+            Some(_) => None,
+            None if key.code == Enter => Some(Act::Pick),
+            None => sideways.map(Act::Column).or(row),
+        },
+        Block::Tree { columns, .. } => match letter {
+            Some('s') if !columns.is_empty() => Some(Act::Sort),
+            Some(_) => None,
+            None if key.code == Enter => Some(Act::Pick),
+            None => sideways.map(|n| Act::Open(n > 0)).or(row),
+        },
+        Block::Pager { .. } => match key.code {
+            Left | Up | PageUp => step(Step::By(-1)),
+            Right | Down | PageDown => step(Step::By(1)),
+            Home => step(Step::First),
+            End => step(Step::Last),
+            Enter => Some(Act::Pick),
+            _ => None,
+        },
+        Block::Timeline { .. } => match key.code {
+            Left | Up => step(Step::By(-1)),
+            Right | Down => step(Step::By(1)),
+            PageUp => Some(Act::Steps(-1)),
+            PageDown => Some(Act::Steps(1)),
+            Home => step(Step::First),
+            End => step(Step::Last),
+            Enter => Some(Act::Pick),
+            _ => None,
+        },
+        // A board that steps: the arrows walk the game, up and down to another variation.
+        Block::Grid { keys: GridKeys::Step, .. } => match key.code {
+            Left => step(Step::By(-1)),
+            Right => step(Step::By(1)),
+            Up => step(Step::Aside(-1)),
+            Down => step(Step::Aside(1)),
+            Home => step(Step::First),
+            End => step(Step::Last),
+            Enter => Some(Act::Pick),
+            _ => None,
+        },
+        Block::Grid { .. } => match key.code {
+            Left => Some(Act::Move(-1, 0)),
+            Right => Some(Act::Move(1, 0)),
+            Up | Down => row,
+            Home => Some(Act::Edge(-1, 0)),
+            End => Some(Act::Edge(1, 0)),
+            PageUp => Some(Act::Edge(0, -1)),
+            PageDown => Some(Act::Edge(0, 1)),
+            Enter => Some(Act::Pick),
+            _ => None,
+        },
+        Block::Picture { regions, .. } if !regions.is_empty() => match key.code {
+            Enter => Some(Act::Pick),
+            _ => by.map(|n| Act::Move(n, 0)),
+        },
+        Block::Buttons { .. } | Block::Choice { .. } => match key.code {
+            Enter => Some(Act::Pick),
+            Home => Some(Act::Ends(false)),
+            End => Some(Act::Ends(true)),
+            _ => by.map(|n| Act::Move(n, 0)),
+        },
+        Block::Tabs { .. } => sideways.map(Act::Tab),
+        _ => None,
+    }
+}
+
+/// Every key `block` uses, as the apps write keys, with what it does: the desktop app's page
+/// gets it with the block.
+pub fn acts(block: &Block) -> Vec<(&'static str, Act)> {
+    static WRITTEN: std::sync::LazyLock<Vec<(&str, Key)>> = std::sync::LazyLock::new(|| {
+        let shifted = ["Shift+S", "Shift+G", "Shift+L", "Shift+W", "Shift+P"];
+        let always = ["Up", "Down", "Left", "Right", "Home", "End", "Enter"];
+        SCOPED.iter().copied().chain(shifted).chain(always).filter_map(|k| Some((k, k.parse().ok()?))).collect()
+    });
+    WRITTEN.iter().filter_map(|(k, key)| Some((*k, act(block, key)?))).collect()
+}
 
 /// Whether the focused block `block` takes `key`, so a press of it goes to the block and not to
-/// a button with that key: the [`reserved`] keys; **g**, **l**, **w** and **p** in a `text`
-/// block; **s** in a table or tree with columns; **/** and **n** in a text block and a table
-/// with a query; Page Up and Down in a block that scrolls or steps (not a grid).
+/// a button with that key: the [`reserved`] keys, and those it uses ([`act`]); a grid leaves
+/// Page Up and Down to a button that has them.
 pub fn taken_by(block: &Block, key: &Key) -> bool {
     if reserved(key) {
         return true;
     }
-    if key.ctrl || key.alt {
-        return false;
-    }
-    match (block, key.code) {
-        (Block::Text { .. }, KeyCode::Char('g' | 'l' | 'w' | 'p' | '/' | 'n')) => true,
-        (Block::Table { columns, .. } | Block::Tree { columns, .. }, KeyCode::Char('s')) => !columns.is_empty(),
-        (Block::Table { query, .. }, KeyCode::Char('/' | 'n')) => query.is_some(),
-        (Block::Text { .. } | Block::Bytes { .. } | Block::Table { .. } | Block::Tree { .. } | Block::Pager { .. } | Block::Timeline { .. }, KeyCode::PageUp | KeyCode::PageDown) => true,
-        _ => false,
-    }
+    !key.ctrl && !key.alt && !matches!(block, Block::Grid { .. }) && act(block, key).is_some()
 }
 
 /// Plain Esc, which a built-in preview's button may have to go back.
@@ -139,6 +286,38 @@ mod tests {
         assert!(keys().iter().all(|(_, w)| !w.starts_with("preview.")));
         assert!(button_label(Some("Rocket"), "Refuel").contains("Rocket"));
         assert_eq!(button_label(None, "Refuel"), "Refuel");
+    }
+
+    /// The keys the two apps had each of their own (#1827): one table now.
+    #[test]
+    fn keys_follow_the_focused_block() {
+        use crate::preview::{Count, GridKeys, GridOn, PictureSource, Step};
+        let does = |b: &Block, k: &str| act(b, &k.parse().unwrap());
+        let n = Count::Exact(10);
+        let grid = |keys| Block::Grid { on: GridOn::Cells, keys, columns: 8, rows: 8, cells: 0..0, column_labels: 0..0, row_labels: 0..0, arrows: 0..0 };
+        let (board, game) = (grid(GridKeys::Cursor), grid(GridKeys::Step));
+        let text = Block::Text { lines: n, language: 0, wrap: false, header: None };
+        let bytes = Block::Bytes { file: 0, range: 0..64 };
+        let table = |query| Block::Table { columns: 0..2, rows: n, sorted: None, query };
+        let tree = Block::Tree { columns: 0..0, roots: n, sorted: None };
+        let picture = |regions| Block::Picture { width: 9, height: 9, source: PictureSource::Tiles(None), alt: 0, regions };
+        assert_eq!(does(&board, "Left"), Some(Act::Move(-1, 0)));
+        assert_eq!((does(&board, "End"), does(&board, "PageUp")), (Some(Act::Edge(1, 0)), Some(Act::Edge(0, -1))));
+        assert_eq!((does(&game, "Left"), does(&game, "Down")), (Some(Act::Step(Step::By(-1))), Some(Act::Step(Step::Aside(1)))));
+        assert_eq!((does(&game, "End"), does(&game, "PageUp")), (Some(Act::Step(Step::Last)), None));
+        assert_eq!((does(&tree, "Down"), does(&tree, "Right"), does(&tree, "s")), (Some(Act::Move(0, 1)), Some(Act::Open(true)), None));
+        assert_eq!((does(&table(None), "Right"), does(&table(None), "s")), (Some(Act::Column(1)), Some(Act::Sort)));
+        assert_eq!((does(&table(None), "/"), does(&table(None), "n")), (None, None), "no query, no filter");
+        assert_eq!((does(&table(Some(0)), "/"), does(&table(Some(0)), "Shift+N")), (Some(Act::Filter), Some(Act::Hit(-1))));
+        assert_eq!((does(&text, "Right"), does(&text, "w"), does(&text, "G"), does(&text, "s")), (Some(Act::Side(1)), Some(Act::Wrap), Some(Act::Goto), None));
+        assert_eq!((does(&bytes, "Left"), does(&bytes, "w"), does(&bytes, "Enter")), (Some(Act::Side(-1)), None, None));
+        assert_eq!(does(&Block::Pager { pages: n, current: 0 }, "Down"), Some(Act::Step(Step::By(1))));
+        assert_eq!(does(&Block::Timeline { steps: n, current: 0 }, "PageDown"), Some(Act::Steps(1)));
+        assert_eq!((does(&picture(0..2), "Up"), does(&picture(0..0), "Up")), (Some(Act::Move(-1, 0)), None));
+        assert_eq!((does(&text, "ctrl+g"), does(&text, "alt+n")), (None, None));
+        // As the page reads them.
+        assert_eq!(serde_json::json!(acts(&table(None))), serde_json::json!([["s", "sort"], ["PageUp", {"screen": -1}], ["PageDown", {"screen": 1}], ["Shift+S", "sort"], ["Up", {"move": [0, -1]}], ["Down", {"move": [0, 1]}], ["Left", {"column": -1}], ["Right", {"column": 1}], ["Home", {"ends": false}], ["End", {"ends": true}], ["Enter", "pick"]]));
+        assert_eq!(serde_json::json!([Step::First, Step::By(-1)]), serde_json::json!(["first", {"by": -1}]));
     }
 
     #[test]

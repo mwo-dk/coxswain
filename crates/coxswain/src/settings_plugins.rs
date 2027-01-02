@@ -89,7 +89,8 @@ pub fn rows(v: &mut Vec<Row>, s: &Settings) {
         if p.checking && l.checked.is_some() {
             // As many rows as when it is known, so the cursor stays where it was.
             v.push(Row::Info(format!("   {}", t!("common.loading")), String::new(), t!("plugins.tui_trust")));
-        } else if p.program {
+        } else if p.program && (p.trusted || p.checking || p.not_here.is_none()) {
+            // One that cannot run here has no trust to give, only to take back.
             v.push(Row::PluginTrust(p.id.clone(), (!p.checking).then_some(p.trusted)));
         }
         for (part, label, on, text) in &p.parts {

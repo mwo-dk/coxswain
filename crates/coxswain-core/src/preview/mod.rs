@@ -258,7 +258,8 @@ pub enum Target {
 }
 
 /// A step in a timeline or pager.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Step {
     /// By a count; negative is back.
     By(i64),
