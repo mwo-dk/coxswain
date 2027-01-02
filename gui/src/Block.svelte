@@ -765,7 +765,7 @@
               {#if e.v}<span class="no">{e.v[0]}</span> <span>{e.v[1]}</span> <span class="r-dim">{e.v[2]}</span>{/if}
             {:else}
               <!-- highlight.js's HTML: it escapes the text, so nothing in the file is read as HTML. -->
-              <span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}{@render textSpans(e.v, i)}{/if}
+              <span class="no" style:min-width={noW}>{(version, st.numbers?.get(i)) ?? i + 1}</span>{#if e.v?.html !== undefined}<span class="hljs">{@html e.v.html}</span>{:else if e.v}<span>{@render textSpans(e.v, i)}</span>{/if}
             {/if}
           </div>
         {/snippet}

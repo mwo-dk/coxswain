@@ -70,22 +70,106 @@ pub(crate) fn probes(folder: &[u16]) -> Vec<Vec<u16>> {
 /// whether Coxswain may tell Finder what to do).
 #[cfg(target_os = "macos")]
 pub fn put(path: &Path) -> io::Result<()> {
-    let path = place(path)?;
-    let text = path
-        .to_str()
-        .filter(|t| !t.contains('\0'))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{}: {}", path.display(), crate::t!("undo.no_trash"))))?;
-    let script = format!("tell application \"Finder\" to delete {{ POSIX file \"{}\" }}", applescript_quoted(text));
-    let out = crate::tools::command("/usr/bin/osascript")
-        .args(["-e", &script])
-        .stdin(std::process::Stdio::null())
-        .output()?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        Err(io::Error::other(if said.is_empty() { format!("osascript: {}", out.status) } else { said }))
+    put_list(&[place(path)?])
+}
+
+/// The items at `places` (`place`) moved to the Trash by one call to Finder. An error may come
+/// after some of them went: `put_many` finds out which.
+#[cfg(target_os = "macos")]
+pub(crate) fn put_list(places: &[PathBuf]) -> io::Result<()> {
+    let mut c = crate::tools::command("/usr/bin/osascript");
+    c.args(["-e", &finder_script(places)?]);
+    // Stop ends the wait, not what Finder is at: it may wait for an answer in a dialog of its own.
+    let ran = crate::tools::run_stoppable(c, Path::new("/"), 16 << 20, &crate::stop::flag())?;
+    match ran.status {
+        Some(s) if s.success() => Ok(()),
+        s => {
+            crate::stop::check()?;
+            let said = String::from_utf8_lossy(&ran.err).trim().to_string();
+            Err(io::Error::other(if said.is_empty() { format!("osascript: {s:?}") } else { said }))
+        }
     }
+}
+
+/// The script that has Finder move the items at `places` to the Trash. A list may take longer than
+/// the two minutes a script waits for an answer, after which Finder would still be at it.
+#[cfg_attr(windows, allow(dead_code))]
+fn finder_script(places: &[PathBuf]) -> io::Result<String> {
+    let files = places.iter().map(|p| finder_text(p).map(|t| format!("POSIX file \"{}\"", applescript_quoted(t)))).collect::<io::Result<Vec<_>>>()?;
+    let tell = format!("tell application \"Finder\" to delete {{ {} }}", files.join(", "));
+    Ok(if places.len() > 1 { format!("with timeout of 3600 seconds\n{tell}\nend timeout") } else { tell })
+}
+
+/// `path` as a script can name it; an error when it cannot.
+#[cfg_attr(windows, allow(dead_code))]
+fn finder_text(path: &Path) -> io::Result<&str> {
+    path.to_str()
+        .filter(|t| !t.contains('\0'))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{}: {}", path.display(), crate::t!("undo.no_trash"))))
+}
+
+/// How many items one call to Finder takes: Stop is looked at between the calls, and one item
+/// refused has the rest of its call put one by one.
+#[cfg(unix)]
+pub(crate) const LIST: usize = 200;
+
+/// Whether Finder did not answer in time (AppleScript's `errAETimeout`): it may still be at what it
+/// was asked, or wait for an answer itself, so nothing more is asked of it.
+#[cfg(unix)]
+pub(crate) fn timed_out(e: &io::Error) -> bool {
+    e.to_string().trim_end().ends_with("(-1712)")
+}
+
+/// `paths` put in the bin by one call (`list`, given their places), each with its own result. An
+/// item the call left where it was, as Finder refused it or another of the list, is put alone
+/// (`one`, given its path as asked), which says why when it is the one refused; so is one that
+/// cannot be in a list. What has gone from its place is in the bin and never put again. Another
+/// file at its name is never put: after a call that failed nothing tells whether the item went, so
+/// it is said to have changed. Nor is any put alone after a call that timed out (`timed_out`), the
+/// list's or one item's, which Finder may still be working through: each says so. Stop ends the puts one by one; those not tried say so.
+#[cfg(unix)]
+pub(crate) fn put_many(paths: &[PathBuf], list: impl FnOnce(&[PathBuf]) -> io::Result<()>, mut one: impl FnMut(&Path) -> io::Result<()>) -> Vec<io::Result<()>> {
+    use std::os::unix::fs::MetadataExt;
+    let id = |p: &Path| std::fs::symlink_metadata(p).map(|m| (m.dev(), m.ino()));
+    // Where each is and which file it is; `None` for one put alone.
+    let was: Vec<_> = paths
+        .iter()
+        .map(|p| {
+            let at = place(p).ok().filter(|at| finder_text(at).is_ok() && crate::fs::writable(p).is_ok())?;
+            let which = id(&at).ok()?;
+            Some((at, which))
+        })
+        .collect();
+    let places: Vec<PathBuf> = was.iter().flatten().map(|(at, _)| at.clone()).collect();
+    // One alone is put as ever, below.
+    let all = (places.len() > 1).then(|| list(&places));
+    let mut late = match &all {
+        Some(Err(e)) if timed_out(e) => Some(e.to_string()),
+        _ => None,
+    };
+    let all = matches!(all, Some(Ok(())));
+    paths
+        .iter()
+        .zip(was)
+        .map(|(p, was)| {
+            if let Some((at, which)) = was {
+                match id(&at) {
+                    Ok(now) if now == which => {}
+                    _ if all => return Ok(()),
+                    Ok(_) => return Err(io::Error::other(crate::t!("undo.changed"))),
+                    // Only while its folder is there, on the same disk: a disk taken out put nothing in
+                    // the bin, and may leave the empty folder it was mounted on.
+                    Err(e) if e.kind() == io::ErrorKind::NotFound && at.parent().and_then(|d| id(d).ok()).is_some_and(|d| d.0 == which.0) => return Ok(()),
+                    Err(e) => return Err(e),
+                }
+            }
+            if let Some(late) = &late {
+                return Err(io::Error::other(late.clone()));
+            }
+            crate::stop::check()?;
+            one(p).inspect_err(|e| late = timed_out(e).then(|| e.to_string()))
+        })
+        .collect()
 }
 
 /// The names the shell gives an item whose name is taken, in its order: `stem (2).ext`,
@@ -580,6 +664,106 @@ mod tests {
         let d = std::env::temp_dir();
         assert_eq!(place(&d.join("not-there")).unwrap(), d.canonicalize().unwrap().join("not-there"));
         assert_eq!(applescript_quoted(r#"a"b\c"#), r#"a\"b\\c"#);
+    }
+
+    /// Many items put in the bin (#1945): one call for them all; when it fails, each one still at
+    /// its place alone, so the refused one says why and hides no other. What went is never put
+    /// again, though another file has its name.
+    #[cfg(unix)]
+    #[test]
+    fn many_items_are_put_in_one_call_and_each_says_how_it_went() {
+        let d = crate::fs::Scratch::named("bin-many");
+        let bin = d.join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let names = ["a", "b", "refused", "c", "quoted \"x\""];
+        let paths: Vec<PathBuf> = names.iter().map(|n| d.join(n)).collect();
+        let fill = || paths.iter().for_each(|p| std::fs::write(p, "mine").unwrap());
+        let take = |p: &Path| std::fs::rename(p, bin.join(p.file_name().unwrap()));
+        let refused = |p: &Path| p.ends_with("refused");
+        let alone = std::cell::RefCell::new(Vec::<String>::new());
+        let one = |p: &Path| {
+            alone.borrow_mut().push(p.file_name().unwrap().to_string_lossy().into_owned());
+            if refused(p) { Err(io::Error::other("no")) } else { take(p) }
+        };
+        // All taken: no put alone.
+        fill();
+        let r = put_many(&paths, |l| l.iter().try_for_each(|p| take(p)), one);
+        assert!(r.iter().all(Result::is_ok) && alone.take().is_empty());
+        // Stops at the refused one: that one and those after it alone; the new file at `a`'s name
+        // is not put, and said to be another.
+        fill();
+        let r = put_many(
+            &paths,
+            |l| {
+                l.iter().try_for_each(|p| if refused(p) { Err(io::Error::other("no")) } else { take(p) }).inspect_err(|_| std::fs::write(&paths[0], "theirs").unwrap())
+            },
+            one,
+        );
+        assert_eq!(r.iter().map(Result::is_ok).collect::<Vec<_>>(), [false, true, false, true, true]);
+        assert_eq!(r[2].as_ref().unwrap_err().to_string(), "no");
+        assert_eq!(alone.take(), ["refused", "c", "quoted \"x\""]);
+        assert_eq!(std::fs::read_to_string(&paths[0]).unwrap(), "theirs");
+        assert!(paths[2].exists());
+        // Refused whole, nothing taken; and one that was never there is no success.
+        fill();
+        let mut with = paths.clone();
+        with.push(d.join("not-there"));
+        let r = put_many(&with, |l| if l.len() == 5 { Err(io::Error::other("no")) } else { panic!("{l:?}") }, |p| one(p));
+        assert_eq!(r.iter().map(Result::is_ok).collect::<Vec<_>>(), [true, true, false, true, true, false]);
+        assert_eq!(alone.take().len(), 6);
+        // A call said to be done that left one: that one alone.
+        fill();
+        let r = put_many(&paths, |l| l.iter().filter(|p| !refused(p)).try_for_each(|p| take(p)), one);
+        assert!(r[2].is_err() && r.iter().filter(|r| r.is_ok()).count() == 4);
+        assert_eq!(alone.take(), ["refused"]);
+        // Timed out with Finder still at the list: what went is no failure, and what has not gone
+        // is not put a second time.
+        fill();
+        let r = put_many(&paths, |l| take(&l[0]).and(Err(io::Error::other("Finder got an error: AppleEvent timed out. (-1712)"))), one);
+        assert!(r[0].is_ok() && r[1..].iter().all(Result::is_err) && alone.take().is_empty());
+        // One put alone timed out: those after it are not tried, and say so.
+        fill();
+        let r = put_many(&paths, |_| Err(io::Error::other("no")), |p| {
+            alone.borrow_mut().push(p.file_name().unwrap().to_string_lossy().into_owned());
+            if p.ends_with("b") { Err(io::Error::other("AppleEvent timed out. (-1712)")) } else { take(p) }
+        });
+        assert_eq!(alone.take(), ["a", "b"]);
+        assert!(r[0].is_ok() && r[1..].iter().all(|r| timed_out(r.as_ref().unwrap_err())) && paths[1..].iter().all(|p| p.exists()));
+        // The folder gone with the items (a disk taken out): not in the bin.
+        let sub = d.join("disk");
+        std::fs::create_dir(&sub).unwrap();
+        let on = [sub.join("x"), sub.join("y")];
+        on.iter().for_each(|p| std::fs::write(p, "x").unwrap());
+        let r = put_many(&on, |_| std::fs::remove_dir_all(&sub).and(Err(io::Error::other("gone"))), |_| Err(io::ErrorKind::NotFound.into()));
+        assert!(r.iter().all(Result::is_err));
+        // Stop: none is put alone after it.
+        fill();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let r = crate::stop::during(&stop, || {
+            put_many(
+                &paths,
+                |l| {
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    take(&l[0]).and(Err(io::Error::other("no")))
+                },
+                one,
+            )
+        });
+        assert!(r[0].is_ok() && r[1..].iter().all(|r| crate::stop::is(r.as_ref().unwrap_err())));
+        assert!(alone.take().is_empty() && paths[1..].iter().all(|p| p.exists()));
+        // One item: put as ever, no list.
+        let r = put_many(&paths[1..2], |_| panic!("a list of one"), one);
+        assert!(r[0].is_ok());
+    }
+
+    #[test]
+    fn finder_is_given_every_item_in_one_script() {
+        let of = |l: &[&str]| finder_script(&l.iter().map(PathBuf::from).collect::<Vec<_>>()).unwrap();
+        assert_eq!(of(&["/a"]), r#"tell application "Finder" to delete { POSIX file "/a" }"#);
+        assert_eq!(of(&["/a", r#"/b "c"\d"#]), r#"with timeout of 3600 seconds
+tell application "Finder" to delete { POSIX file "/a", POSIX file "/b \"c\"\\d" }
+end timeout"#);
+        assert!(finder_script(&["/a\0b".into()]).is_err());
     }
 
     #[test]

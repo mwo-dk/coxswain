@@ -359,9 +359,9 @@ struct Copy<'a, 'b> {
 }
 
 impl Copy<'_, '_> {
-    /// A text as the session wrote it (an id, a link, a line to edit), cut to `most` bytes.
-    fn raw<'t>(&'t self, t: &'t Text<'_>, most: usize) -> &'t str {
-        self.budget.text(self.whole(t), most)
+    /// A text as the session wrote it (an id, a line to edit), cut to [`LONGEST`] bytes.
+    fn raw(&self, t: &Text<'_>) -> String {
+        self.budget.text(self.whole(t), LONGEST)
     }
     fn whole<'t>(&'t self, t: &'t Text<'_>) -> &'t str {
         // A range out of `made` is a wrong view, drawn empty.
@@ -375,13 +375,13 @@ impl Copy<'_, '_> {
         part(v, r).iter().take(self.most).take_while(|_| self.budget.take(size_of::<T>()))
     }
     fn text(&self, t: &Text<'_>) -> String {
-        clean(self.raw(t, LONGEST))
+        clean(&self.raw(t))
     }
     fn named(&self, i: u32) -> String {
         self.a.texts.get(i as usize).map(|t| self.text(t)).unwrap_or_default()
     }
     fn named_raw(&self, i: u32) -> String {
-        self.a.texts.get(i as usize).map(|t| self.raw(t, LONGEST).to_string()).unwrap_or_default()
+        self.a.texts.get(i as usize).map(|t| self.raw(t)).unwrap_or_default()
     }
     fn texts(&self, r: &Range<u32>) -> Vec<String> {
         self.items(&self.a.texts, r).map(|t| self.text(t)).collect()
@@ -391,8 +391,8 @@ impl Copy<'_, '_> {
             .map(|s| Run {
                 text: self.text(&s.text),
                 role: s.role,
-                // A link longer than a link may be is left out: cut, it goes elsewhere.
-                link: s.link.as_ref().filter(|l| self.whole(l).len() <= LONGEST_LINK).map(|l| self.raw(l, LONGEST_LINK).to_string()).filter(|l| !l.is_empty()),
+                // A link longer than a link may be, or past the budget, is left out: cut, it goes elsewhere.
+                link: s.link.as_ref().map(|l| self.whole(l)).filter(|l| !l.is_empty() && l.len() <= LONGEST_LINK && self.budget.take(l.len())).map(str::to_string),
             })
             .collect()
     }
@@ -491,12 +491,12 @@ impl Copy<'_, '_> {
                 buttons: self
                     .items(&a.buttons, buttons)
                     .map(|b| Button {
-                        id: self.raw(&b.id, LONGEST).into(),
+                        id: self.raw(&b.id),
                         label: self.text(&b.label),
-                        key: self.raw(&b.key, LONGEST).parse().ok().filter(|k| preview_keys::usable(k, self.built_in)),
+                        key: self.raw(&b.key).parse().ok().filter(|k| preview_keys::usable(k, self.built_in)),
                         enabled: b.enabled,
                         prompt: self.text(&b.prompt),
-                        value: self.raw(&b.value, LONGEST).into(),
+                        value: self.raw(&b.value),
                         tip: self.text(&b.tip),
                     })
                     // Only Coxswain's own previews ask the app to act (`AppAction`).

@@ -1066,7 +1066,7 @@ mod tests {
         let sent = json!(Chunk::of(&a, false, MAX_WHOLE)).to_string().len();
         assert!(sent <= 200 * (p::LONGEST + 64), "{sent} bytes sent for 200 MB of lines");
         assert!(sent >= 200 * p::LONGEST, "each line its first 64 KiB");
-        // More lines than the budget holds: the rest come empty.
+        // More lines than the budget holds: of the rest only the mark of the cut comes.
         let mut a: Arena<'_> = Arena::default();
         for _ in 0..1000 {
             a.line([p::Span { text: long.as_str().into(), ..Default::default() }]);
@@ -1074,6 +1074,7 @@ mod tests {
         a.got = p::Got::Lines;
         let sent = json!(Chunk::of(&a, false, MAX_WHOLE)).to_string().len();
         assert!(sent <= p::BUDGET + 1000 * 64, "{sent} bytes sent, the budget {}", p::BUDGET);
+        assert_eq!(p::Budget::new().text(&long, p::LONGEST).strip_suffix('…').map(str::len), Some(p::LONGEST), "a cut is said");
     }
 
     #[test]
